@@ -1,0 +1,26 @@
+[package]
+name = "vlie-cfg-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Control-flow graph representation, builder, and dataflow algorithms."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+la-arena = "0.3"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }

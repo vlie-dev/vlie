@@ -14,10 +14,10 @@ states:
 | Field                         | Value                                                                        |
 | ----------------------------- | ---------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **7** (`6 Error`, `1 Warning`, `0 Information`, `0 Hint`): `K03001`–`K03007` |
-| Emitting crate                | `vlie-resolve` (`crates/vlie-resolve/src/import_map.rs`)                     |
+| Emitting crate                | `vlie-name-resolution` (`import_map.rs`)                                     |
 
 All 7 descriptors are declared in
-`crates/vlie-common/src/diagnostics/kind.rs` with
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
 `Counterpart::Kotlinc`: `K03001`–`K03005` and `K03007` use
 `LevelRule::Fixed(Severity::Error)`, and `K03006` uses
 `LevelRule::Fixed(Severity::Warning)` (`REQ-9200`). Gold fixtures live
@@ -35,11 +35,11 @@ whole-catalog contract lives in `SPC-1500`.
 ## Boundary
 
 - Every code is a model by-product of building `file_import_map`
-  (`crates/vlie-resolve/src/import_map.rs`), recorded in
-  `FileImportMap.diagnostics` and surfaced by `resolution_diagnostics`:
-  `K03001`–`K03003`, `K03005`, and `K03007` are emitted in
-  `resolve_kotlin_named_import`, `K03006` is checked per named Kotlin
-  import by `operator_renamed_on_import` when
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`),
+  recorded in `FileImportMap.diagnostics` and surfaced by
+  `resolution_diagnostics`: `K03001`–`K03003`, `K03005`, and `K03007`
+  are emitted in `resolve_kotlin_named_import`, `K03006` is checked per
+  named Kotlin import by `operator_renamed_on_import` when
   `vlie_salsa::check_enabled` enables it (`REQ-3915`), and `K03004` is
   emitted in the `ImportItem::Star` arm of `file_import_map`. Resolving
   every directive once catches unused bad imports and avoids repeating
@@ -66,8 +66,8 @@ whole-catalog contract lives in `SPC-1500`.
 
 `K03001`–`K03005` and `K03007` have `Error` severity in `kind.rs`;
 `K03006` has `Warning` severity (configurable, gated by
-`vlie_salsa::check_enabled`). All seven are emitted by `vlie-resolve`
-during `file_import_map`.
+`vlie_salsa::check_enabled`). All seven are emitted by
+`vlie-name-resolution` during `file_import_map`.
 
 ### K03001 UnresolvedImport
 

@@ -1,0 +1,100 @@
+[package]
+name = "vlied"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Engine binary, background daemon server, admin RPC handlers, and vlie bench workspace (SPC-0755)."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[[bin]]
+name = "vlied"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-session = { path = "../vlie-lsp-session" }
+vlie-lsp-workspace-indexing = { path = "../vlie-lsp-workspace-indexing" }
+vlie-lsp-memory = { path = "../vlie-lsp-memory" }
+vlied-navigation = { path = "../vlied-navigation" }
+vlied-script-commands = { path = "../vlied-script-commands" }
+vlied-watch = { path = "../vlied-watch" }
+vlied-edit-commands = { path = "../vlied-edit-commands" }
+vlied-check = { path = "../vlied-check" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
+vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
+vlie-ide-workspace-indexes = { path = "../../ide/vlie-ide-workspace-indexes" }
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
+anstream = "1"
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+# `mi_collect`, which the language server calls to give freed pages back
+# once it drops memos (ADR-0871).
+libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
+mimalloc = { workspace = true }
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+similar = "3"
+thiserror = "2"
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "1"
+tracing = { workspace = true }
+# The command line `vlie` and `vlied` share.
+vlie = { path = "../../.." }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-ipc = { path = "../../base/vlie-ipc" }
+vlie-lsp = { path = "../vlie-lsp" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
+vlie-mcp = { path = "../vlie-mcp" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-release-check = { path = "../../base/vlie-release-check" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-script = { path = "../../ext/vlie-script" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
+vlied-engine = { path = "../vlied-engine" }
+vlied-format = { path = "../vlied-format" }
+vlied-output = { path = "../vlied-output" }
+vlied-logging = { path = "../vlied-logging" }
+vlied-transport = { path = "../vlied-transport" }
+xxhash-rust = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["process"] }
+
+# `vlie check --watch` ends on the console's Ctrl+C (REQ-8265).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+
+[features]
+test-utils = []
+## Forward `vlie-runtime`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
+alloc-stats = ["vlie-runtime/alloc-stats"]
+## The instrumented build of the release pipeline (`cargo xtask pgo train`). No
+## shipped binary has it.
+pgo-train = []

@@ -29,14 +29,14 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — the shared lex, all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                              |
-| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/queries.rs`, `src/counters.rs`), `vlie-common` (`memo_capacity`)                                                                                                                                                       |
+| Owning crates  | `vlie-parse-queries` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-runtime` (`memo_capacity`)                                                                                                                                                          |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0175` (persistent store), `SPC-0200` (pipeline), `SPC-0220` (service layer), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST), `SPC-0480` (CST validator) |
 
 ## Scope
 
-`crates/vlie-parser/src/queries.rs` owns the Salsa-tracked parse
-queries, the `ParseResult` value type, the open-document incremental
-edit bridge, memo-capacity tuning, and the five Phase 0
+`crates/syntax/vlie-parse-queries/src/queries.rs` owns the Salsa-tracked
+parse queries, the `ParseResult` value type, the open-document
+incremental edit bridge, memo-capacity tuning, and the five Phase 0
 syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST
 validation rules belong to `SPC-0480`, and body-level reparse mechanics
 belong to `SPC-0430` and `SPC-0170`.
@@ -52,12 +52,13 @@ pub struct ParseResult {
 ```
 
 - **Crate ownership (`REQ-9101`)**: All tracked parse and Phase 0
-  diagnostic queries live in `vlie-parser` rather than `vlie-salsa` so
-  `vlie-salsa` has no upward dependency on parser, HIR, or semantic
-  crates (`SPC-0110`). This means `vlie-parser` depends directly on
-  `vlie-salsa` and `salsa` (so `vlie-parser` cannot be built
-  independently of Salsa) and callers needing database-backed parses
-  depend on `vlie-parser` rather than `vlie-salsa` alone.
+  diagnostic queries live in `vlie-parse-queries` rather than
+  `vlie-salsa` so `vlie-salsa` has no upward dependency on parser, HIR,
+  or semantic crates (`SPC-0110`). This means `vlie-parse-queries`
+  depends directly on `vlie-salsa` and `salsa` (so `vlie-parse-queries`
+  cannot be built independently of Salsa) and callers needing
+  database-backed parses depend on `vlie-parse-queries` rather than
+  `vlie-salsa` alone.
 - **Rowan and Salsa query boundary (`REQ-1801`)**: `ParseResult` stores
   a `Send + Sync` `Arc<rowan::GreenNode>` rather than a `!Send + !Sync`
   `Rc`-backed `SyntaxNode`; Salsa enforces this boundary at compile time
@@ -141,7 +142,7 @@ indexing mitigate the memory footprint of Vlie's lossless CST
 - **Diet vs. full consumers (`REQ-1831`, `REQ-1832`)**: `ItemTree`
   (`vlie_def::queries::item_tree`) reads only `diet_cst` (`REQ-1832`).
   The declaration hash and the subtype edges, declaration links included
-  (`SPC-0270`), in `vlie-service` and `module_graph` pass 1 in
+  (`SPC-0270`), in the IDE owner crates and `module_graph` pass 1 in
   `vlie-analysis` for `module-info.java` read `diet_cst`. The word
   filter lexes source text directly. These background index builders
   execute no `full_cst` queries. Post-index `usages::collect` in
@@ -166,9 +167,9 @@ indexing mitigate the memory footprint of Vlie's lossless CST
   `parse_kotlin`, `Language::KotlinScript` to `parse_kotlin_script`, and
   `Language::Unknown`, `Scala`, `Groovy`, and `Clojure` to
   `ParseResult::empty`.
-- **LRU tuning (`vlie_common::memo_capacity`)**: `set_memo_capacity`
-  skips calling Salsa's `set_lru_capacity` whenever the computed value
-  equals the declared default attribute, avoiding allocation overhead on
+- **LRU tuning (`vlie_core::memo_capacity`)**: `set_memo_capacity` skips
+  calling Salsa's `set_lru_capacity` whenever the computed value equals
+  the declared default attribute, avoiding allocation overhead on
   default runs. `set_diet_capacity(db, trees)` updates `diet_cst` (`0` =
   unbounded). Evicted memos are rebuilt on demand (`REQ-1833`).
 
@@ -186,8 +187,8 @@ in `u32`. It stores the trees, language, edit span, and updated
 clears an existing `undecodable` record at the same durability, and
 records the text as `LOW` (`REQ-1033`, `REQ-6215`, `REQ-8271`).
 
-In `vlie-lsp`, `crates/vlie-lsp/src/document.rs::did_change` coalesces
-the ranged changes of one notification into one edit and calls
+In `vlie-lsp`, `crates/app/vlie-lsp-session/src/document.rs::did_change`
+coalesces the ranged changes of one notification into one edit and calls
 `edit_open_document` with it on the primary `FileId` (`SPC-0260`). A
 batch with a whole-document change, one that leaves the text unchanged
 and an empty one replace the text through `VfsChange::modify` instead.
@@ -220,9 +221,11 @@ On the next query evaluation:
    incremental parse matches a fresh parse of the edited text
    (`REQ-1039`).
 
-The nightly run checks both targets with `mise run bench:keystroke`
-(SPC-0830). The release benchmark checks the minimum reparse time per
-language and tree mode on fixed 5,000-line Java and Kotlin inputs.
+The nightly run checks incremental reparsing with
+`mise run bench:keystroke --checks-only` (SPC-0830), requiring zero
+declined reparses. The manual benchmark measures the minimum reparse
+time per language and tree mode on fixed 5,000-line Java and Kotlin
+inputs.
 
 ### Diagnostic queries
 
@@ -286,29 +289,30 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   `KDuplicateSuspendModifier` and `KNullableTypeMultiple` still re-run
   it when they change.
 - **Caller-side open-file gating and consumer contract (`REQ-1837`,
-  `REQ-1838`)**: Diagnostics live outside `vlie-service` (`SPC-0220`),
-  and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks
-  an open-file set inside Salsa. Instead, callers enforce open-file and
-  explicit-request gating outside the parse queries: `vlie-lsp` tracks
-  open documents in `ServerState.open` (`crates/vlie-lsp/src/server.rs`)
-  and publishes push diagnostics (`crates/vlie-lsp/src/delivery.rs`) for
-  open files, plus the closed files that still hold a nonempty report an
-  edit elsewhere can change (`REQ-8804`, `SPC-0262`), whose recheck runs
-  the validator on them, while pull requests (`textDocument/diagnostic`,
+  `REQ-1838`)**: Diagnostics live outside the IDE owner crates
+  (`SPC-0220`), and neither `syntax_check_diagnostics` nor
+  `syntax_diagnostics` checks an open-file set inside Salsa. Instead,
+  callers enforce open-file and explicit-request gating outside the
+  parse queries: `vlie-lsp` tracks open documents in `ServerState.open`
+  (`crates/app/vlie-lsp-session/src/server.rs`) and publishes push
+  diagnostics (`crates/app/vlie-lsp-session/src/delivery.rs`) for open
+  files, plus the closed files that still hold a nonempty report an edit
+  elsewhere can change (`REQ-8804`, `SPC-0262`), whose recheck runs the
+  validator on them, while pull requests (`textDocument/diagnostic`,
   `workspace/diagnostic`), code actions, and CLI commands (`vlie check`)
   evaluate only explicitly requested files. Consumers wanting only Phase
   0 syntax feedback call `syntax_diagnostics` directly, whereas
   `vlie check` and `vlie-lsp` consume `all_diagnostics` (`SPC-0200`) for
   unified cross-stage aggregation and suppression. Every `vlie-lsp`
-  diagnostic target carries a `vlie_service::diagnostics::Demand`
+  diagnostic target carries a `vlie_ide_diagnostic_reports::Demand`
   (`Open`, `Requested`, or `PriorReport`). A file that no request names
   gets it from a `DiagnosticScope`, and one the scope does not admit is
   no target (`SPC-0220`). Unopened files receive no full-CST structural
   diagnostics unless explicitly requested. Background indexing,
   including workspace scans, persisted-index loads, and usage
   collection, never runs either query, so
-  `vlie_parser::counters::SYNTAX_CHECK_FILES` stays zero until a file is
-  opened or requested.
+  `vlie_parse_queries::counters::SYNTAX_CHECK_FILES` stays zero until a
+  file is opened or requested.
 
 ## Failure paths
 

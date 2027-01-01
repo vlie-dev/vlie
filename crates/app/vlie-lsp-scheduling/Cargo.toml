@@ -1,0 +1,29 @@
+[package]
+name = "vlie-lsp-scheduling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP admission priority, cancellation, snapshot leases, and scheduling policy."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+thiserror = "2"
+async-lsp = { version = "0.2.4", default-features = false }
+gen-lsp-types = "0.11.0"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+tokio = { version = "1", features = ["sync"] }
+tower = "0.5"
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }

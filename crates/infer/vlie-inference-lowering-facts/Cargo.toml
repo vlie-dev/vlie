@@ -1,0 +1,42 @@
+[package]
+name = "vlie-inference-lowering-facts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Opt-in per-body lowering facts extraction and compiler-independent semantic type records."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-inference-interface = { path = "../vlie-inference-interface" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-type-overrides = { path = "../vlie-type-overrides" }
+vlie-inference-constraints = { path = "../vlie-inference-constraints" }
+vlie-inference-constraints-kotlin = { path = "../vlie-inference-constraints-kotlin" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+salsa = "0.28"
+vlie-inference-type-lookup = { path = "../vlie-inference-type-lookup" }
+vlie-inference-flow-attribution = { path = "../vlie-inference-flow-attribution" }

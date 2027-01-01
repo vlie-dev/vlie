@@ -21,10 +21,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                         |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                     |
-| Owning crates / modules | `crates/vlie-service/src/inlay_hints.rs`, `crates/vlie-service/src/inlay_hints/lambda.rs`, `crates/vlie-lsp/src/inlay.rs`, `crates/vlie-lsp/src/workspace.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/refresh.rs`, `crates/vlie-lsp/src/capabilities.rs` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                    |
+| Owning crates / modules | `crates/ide/vlie-ide-decorations/src/inlay_hints.rs`, `crates/ide/vlie-ide-decorations/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-session/src/workspace.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs`, `crates/app/vlie-lsp-delivery/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 ## Scope
 
@@ -46,8 +46,8 @@ and `SPC-0262`.
 
 ## Boundary
 
-`crates/vlie-service/src/inlay_hints.rs` provides the protocol-agnostic
-API:
+`crates/ide/vlie-ide-decorations/src/inlay_hints.rs` provides the
+protocol-agnostic API:
 
 - `inlay_hints(db: &VlieDatabase, file: SourceFile, range: TextRange, kinds: HintKinds) -> Vec<InlayHint>`
 - `resolve_hint(db: &dyn Db, parts: &[Option<SymbolId>], language: Language) -> ResolvedHint`
@@ -97,16 +97,17 @@ Inference, formatting, and suppression rules:
   whether top-level, member, extension, local, anonymous, or declared by
   a local or anonymous class, shows its return type after the `)` of its
   parameter list, ahead of any `where` clause. A declared function reads
-  `vlie_infer::fn_inferred_return_type`, so a type that depends on
-  itself shows no hint; a local or anonymous function reads the inferred
-  type of its body. Lowering records the position in `BodySourceMap`
-  (`implicit_return_anchor_at`, `implicit_return_functions_at`), so a
-  requested range that reaches the signature alone includes the hint.
+  `vlie_inference_bodies::fn_inferred_return_type`, so a type that
+  depends on itself shows no hint; a local or anonymous function reads
+  the inferred type of its body. Lowering records the position in
+  `BodySourceMap` (`implicit_return_anchor_at`,
+  `implicit_return_functions_at`), so a requested range that reaches the
+  signature alone includes the hint.
 - Kotlin body lowering resolves written types through
   `vlie_def::kotlin_type_ref`, preserving function types and generic
   arguments so nested lambda parameters receive inferred types.
 - Types render through
-  `vlie_infer::TypePrinter::new(db).with_kotlin_style(kotlin).with_max_depth(6)`
+  `vlie_inference_bodies::TypePrinter::new(db).with_kotlin_style(kotlin).with_max_depth(6)`
   via `display_parts`, which shares `display_type`'s formatting so hints
   match hover while keeping each named type part navigable via its
   `SymbolId`. Adjacent punctuation parts without a `SymbolId` are
@@ -189,22 +190,22 @@ before the last expression of its body (`REQ-8493`):
 
 ### LSP wiring, settings, refresh, and resolve
 
-- **Registration (`crates/vlie-lsp/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-protocol/src/registration.rs`)**:
   `textDocument/inlayHint` registers at
   `AvailabilityLevel::FullSemantic` with `{"resolveProvider": true}`.
   Library documents (`Document::Library`) return an empty array `[]`.
-- **Settings (`crates/vlie-lsp/src/workspace.rs`)**:
+- **Settings (`crates/app/vlie-lsp-session/src/workspace.rs`)**:
   `vlie.inlayHints.types`, `vlie.inlayHints.parameterNames`,
   `vlie.inlayHints.lambdaReceivers` and `vlie.inlayHints.lambdaReturns`
   default to `true` (`REQ-9937`). Toggling one updates
   `ServerState.settings.inlay_hints` and triggers a refresh; the
   editor's own inlay-hint toggle hides all hints (`REQ-8483`).
-- **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-delivery/src/refresh.rs`)**: sends
   `workspace/inlayHint/refresh` (coalesced over 50 ms) on
   `Cause::Indexed`, `InlayHintSettingsChanged`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares
   `workspace.inlayHint.refreshSupport` (`REQ-9936`).
-- **Resolve (`crates/vlie-lsp/src/inlay.rs`, `REQ-9938`)**:
+- **Resolve (`crates/app/vlie-lsp/src/inlay.rs`, `REQ-9938`)**:
 - Every hint carries `ResolveData` with
   `ResolveItem::InlayHint { parts }`, storing `SymbolId`s rather than
   source offsets because `SymbolId` does not depend on document text, so

@@ -1,0 +1,21 @@
+[package]
+name = "vlie-ast-java"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Salsa-free generated typed Java AST wrappers and builders."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-parser-java = { path = "../vlie-parser-java" }
+vlie-syntax = { path = "../vlie-syntax" }
+vlie-syntax-kind = { path = "../vlie-syntax-kind" }

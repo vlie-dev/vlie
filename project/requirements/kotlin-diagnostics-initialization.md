@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/24-initialization-and-construction,
   tests/diagnostics/kotlin/24-initialization-and-construction/InitBlockInInvalidContext_class_and_object_initializers.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/InitBlockInInvalidContext_file_initializer.kt,
@@ -28,7 +28,8 @@ InitBlockInInvalidContext.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/semantic/kotlin/construction.rs,
+- tests:
+  [crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_acyclic_delegation.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_ambiguous_arity.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_default_and_vararg.kt,

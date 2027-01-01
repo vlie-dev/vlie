@@ -1,0 +1,44 @@
+[package]
+name = "vlied-output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "CLI diagnostic formatters (text, compact, json, sarif, agent, github, gitlab), streams, init, and doctor."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
+anstream = "1"
+clap = { version = "4", features = ["derive"] }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+similar = "3"
+thiserror = "2"
+toml = "1"
+tracing = { workspace = true }
+vlie = { path = "../../.." }
+vlie-config = { path = "../../base/vlie-config" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+xxhash-rust = { workspace = true }

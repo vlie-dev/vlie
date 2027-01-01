@@ -7,22 +7,22 @@ name: "Build: Binaries"
 
 on:
   workflow_call:
+    outputs:
+      debug-compiled:
+        description: Whether the debug job compiled binaries instead of reusing an exact build
+        value: ${{ jobs.debug.outputs.compiled }}
     inputs:
       debug:
         description: "Build `vlie`, `vlied`, and `xtask` in the debug profile"
         default: false
         type: boolean
       tests:
-        description: "Build the debug binaries together with every test, and archive the tests of each crate"
+        description: "Include the normal determinism fixture tool, in addition to the debug binaries"
         default: false
         type: boolean
       full:
-        description: "Archive the tests of every crate, not only of those picked for the change"
+        description: "The associated gate selects the entire workspace"
         default: true
-        type: boolean
-      cache-only:
-        description: "Warm the build caches without publishing test job artifacts"
-        default: false
         type: boolean
       release:
         description: "System to build the release binaries for: Linux, macOS, Windows, or all. Empty builds none"
@@ -46,12 +46,13 @@ jobs:
     if: inputs.debug || inputs.tests
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      compiled: ${{ steps.make.outcome == 'success' || steps.make.outcome == 'failure' }}
     permissions:
       contents: read
       actions: read
     env:
       CARGO_INCREMENTAL: "0"
-      SCCACHE_CACHE_SIZE: 2G
       SCCACHE_GHA_ENABLED: "false"
       SCCACHE_CACHE_PROC_MACROS: "1"
       TESTS: ${{ inputs.tests }}
@@ -64,8 +65,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
       - uses: ./.github/actions/setup-xtask
-      # A run that only fills the compiler cache needs the compiler to run, so
-      # it takes no build. The API verifies the origin of any other.
+      # The API verifies the origin of an exact build before reuse.
       - name: Find an exact build
         id: exact
         run: mise run ci:exact-build find
@@ -75,7 +75,7 @@ jobs:
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Download the exact build
-        if: steps.exact.outputs.run != '' && !inputs.cache-only
+        if: steps.exact.outputs.run != ''
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -85,61 +85,31 @@ jobs:
           path: ${{ runner.temp }}/binaries
       - name: Restore the exact build
         id: restored
-        if: steps.exact.outputs.run != '' && !inputs.cache-only
+        if: steps.exact.outputs.run != ''
         run: mise run ci:exact-build restore --directory "$RUNNER_TEMP/binaries"
         env:
           BUILD_NAME: ${{ steps.exact.outputs.name }}
       - if: steps.restored.outputs.hit != 'true'
         run: tools/attempt.sh "Rust toolchain" rustup toolchain install
-      - name: Install the compiler cache
-        if: steps.restored.outputs.hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: sccache
-      - name: Install nextest
-        if: inputs.tests && steps.restored.outputs.hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: github:nextest-rs/nextest
-      - name: Use the compiler cache
-        if: steps.restored.outputs.hit != 'true'
-        run: |
-          {
-            echo "RUSTC_WRAPPER=$(mise which sccache)"
-            echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
-          } >> "$GITHUB_ENV"
       - name: Restore the compiler cache
-        id: compiler-cache
         if: steps.restored.outputs.hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        uses: ./.github/actions/setup-compiler-cache
         with:
-          path: ${{ runner.temp }}/sccache
-          key: debug-sccache-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
-          restore-keys: debug-sccache-v1-${{ hashFiles('rust-toolchain.toml') }}-
+          family: debug
+          local-bytes: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
       - name: Download the Rust packages
         if: steps.restored.outputs.hit != 'true'
         run: tools/attempt.sh "Rust packages" cargo fetch --locked
-      - name: Fill the compiler cache
-        if: inputs.cache-only
-        run: cargo test --locked --workspace --no-run
       - name: Build the binaries
-        if: steps.restored.outputs.hit != 'true' && !inputs.cache-only
+        id: make
+        if: steps.restored.outputs.hit != 'true'
         run: >-
           mise run ci:exact-build make
           --directory "$RUNNER_TEMP/binaries"
-          --archives "$RUNNER_TEMP/archives"
         env:
           BUILD_NAME: ${{ steps.exact.outputs.name }}
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
-      # The archives stay with the run that made them. A run that takes its build
-      # reads them from there.
-      - name: Upload the test archives
-        if: inputs.tests && steps.restored.outputs.hit != 'true' && !inputs.cache-only
-        uses: ./.github/actions/upload-files
-        with:
-          directory: ${{ runner.temp }}/archives
       - name: Upload the debug binaries
-        if: ${{ !inputs.cache-only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debug-binaries
@@ -149,7 +119,7 @@ jobs:
           retention-days: 7
       # The last upload: whoever finds it can rely on the ones before.
       - name: Mark the exact build
-        if: steps.restored.outputs.hit != 'true' && !inputs.cache-only
+        if: steps.restored.outputs.hit != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.exact.outputs.name }}
@@ -157,32 +127,18 @@ jobs:
           path: ${{ runner.temp }}/binaries/build.json
           if-no-files-found: error
           retention-days: 1
-      - name: Compiler cache statistics
-        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
-        run: |
-          {
-            echo '### Compiler cache (rustc calls)'
-            echo '```'
-            "$RUSTC_WRAPPER" --show-stats
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          "$RUSTC_WRAPPER" --show-stats --stats-format json > "$RUNNER_TEMP/cache-use.json"
-      # For the report of the run.
-      - name: Upload the compiler cache statistics
-        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' && !inputs.cache-only }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Share newly compiled objects
+        id: save-cache
+        if: ${{ !cancelled() && steps.restored.outputs.hit != 'true' }}
+        continue-on-error: true
+        uses: ./.github/actions/save-compiler-cache
         with:
-          name: cache-use-debug
-          overwrite: true
-          path: ${{ runner.temp }}/cache-use.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Save the compiler cache
-        if: github.ref == 'refs/heads/main' && inputs.tests && steps.restored.outputs.hit != 'true' && steps.compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/sccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+          family: debug
+          subject: debug
+          label: Debug build
+      - name: Report cache publication failure
+        if: ${{ !cancelled() && steps.save-cache.outcome == 'failure' }}
+        run: echo '::warning::Compiler cache statistics or delta could not be published.'
 
   # Everything a night needs, in one Cargo call for each system: the jobs behind
   # it compile nothing. The nightly channel publishes these builds, so they need
@@ -214,12 +170,14 @@ jobs:
         env:
           TOOLS: ${{ inputs.tools }}
         run: |
+          packages=(vlie vlied)
           programs=(vlie vlied)
           # The benchmarks, the corpora, and the oracle run on Linux.
           if [ "$TOOLS" = true ] && [ "$RUNNER_OS" = Linux ]; then
+            packages+=(vlie-bench vlie-source-conformance-corpus vlie-oracle)
             programs+=(vlie-bench vlie-corpus vlie-oracle)
           fi
-          cargo build --release --locked "${programs[@]/#/--package=}"
+          cargo build --release --locked "${packages[@]/#/--package=}"
           suffix=
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           mkdir -p "$RUNNER_TEMP/binaries"

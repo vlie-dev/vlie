@@ -73,13 +73,12 @@ jobs:
         run: tools/attempt.sh "Rust toolchain" rustup toolchain install
       - uses: ./.github/actions/setup-xtask
         if: ${{ !cancelled() }}
+      # Rust contract tests run in the instrumented test subjects. These
+      # steps check this checkout directly.
       # The checks are the `mise` tasks a contributor runs, at the versions
       # `mise.toml` pins, so the two can't disagree.
       - uses: ./.github/actions/setup-mise
         if: ${{ !cancelled() }}
-      - name: Test editor protocol guard
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask editor_protocol
       - name: Check editor protocol changes
         if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         run: |
@@ -90,18 +89,9 @@ jobs:
             BASE=$(git merge-base origin/main HEAD)
           fi
           "$VLIE_XTASK" check-editor-protocol --base "$BASE"
-      - name: Test release commands and first-use benchmark
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask release
-      - name: Test installers
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask installers
       - name: Check SPDX headers
         if: ${{ !cancelled() }}
         run: mise run license-headers
-      - name: Test Python file policy
-        if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask check_python
       - name: Check tracked Python files
         if: ${{ !cancelled() }}
         run: mise run check-python

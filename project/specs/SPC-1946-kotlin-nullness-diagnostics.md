@@ -14,7 +14,7 @@ states: [REQ-6192]
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                 |
 | Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 23 fixtures, of which 15 report it. Gold fixtures in themes 03, 06, 08, 10, 11, 12 and 21 also report it, including calls of Java synthetic properties through implicit receivers and `InvalidArgumentCount_java-interface-constructor.kt` (two reports). |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                              |
+| Emitting crates   | `vlie-inference-member-attribution` (`call.rs`, `overload.rs`), `vlie-inference-bodies` (`expr.rs`, `entry.rs`), `vlie-inference-expressions` (`flow.rs`)                                                                                                                                                                                       |
 
 ## Scope
 
@@ -48,7 +48,7 @@ off silences no compiler-parity diagnostic.
 ### K46001 PlatformTypeCoercion
 
 - **Descriptor**: `DiagnosticKind::KPlatformTypeCoercion`
-  (`crates/vlie-common/src/diagnostics/kind.rs`).
+  (`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`).
 - **Level and defaults**: `Warning`
   (`LevelRule::Fixed(Severity::Warning)`), enabled by default and
   configurable. Counterpart: `Counterpart::VlieOnly` (`vlie_only`),
@@ -65,11 +65,11 @@ off silences no compiler-parity diagnostic.
   JSpecify-annotated JDKs make most platform types definite) or corpus
   runs on interop-heavy Kotlin projects show `K46001` counts small
   enough that error severity does not dominate diagnostic counts.
-- **Emission**: `vlie-infer` during the per-body inference walk. Every
-  site checks `platform_coercion_checked(ctx)`
-  (`crates/vlie-infer/src/walk/flow.rs`), which skips type printing and
-  records no check execution when `K46001` is disabled in configuration
-  (`REQ-3915`).
+- **Emission**: `vlie-inference-bodies` during the per-body inference
+  walk. Every site checks `platform_coercion_checked(ctx)`
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`),
+  which skips type printing and records no check execution when `K46001`
+  is disabled in configuration (`REQ-3915`).
 - **Trigger** (`REQ-6192`): Fires on Kotlin source when a resolved value
   with `Nullability::Unknown` (a Java platform type `T!`) flows into one
   of five non-null positions, checked independently of

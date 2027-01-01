@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Building the module graph MUST NOT resolve symbols; it reads only each
 `module-info` CST and each file's `package` declaration.
@@ -23,7 +23,9 @@ Building the module graph MUST NOT resolve symbols; it reads only each
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph/tests.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 The readability relation MUST hold from every module to itself and from
 every module to `java.base`.
@@ -34,7 +36,9 @@ every module to `java.base`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph/tests.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 The readability query MUST terminate on a `requires` graph that contains
 a cycle.
@@ -45,7 +49,7 @@ a cycle.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/25-modules/ImportModuleNotFound_platform_without_jdk_negative.java,
   tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release.java,
   tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release_negative.java,
@@ -63,7 +67,9 @@ exist.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph/tests.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 A file interned at workspace bootstrap and a file created later through
 the change pipeline MUST attribute to the same module when they have the
@@ -75,7 +81,7 @@ same logical path.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/invalidation.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 For source edits, the module graph MUST be recomputed only when a
 workspace file is added or removed or a graph-relevant `module-info` or
@@ -88,8 +94,9 @@ also invalidate the affected graph facts.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph/descriptor_tests.rs,
-  crates/vlie-def/src/module_imports.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs,
+  tests/crates/vlie-declaration-tests/tests/it/module_import_invalidation.rs,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_type_of_test_descriptor_export.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_test_source_of_module_negative.java,
   tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_exported_by_a_test_descriptor.java,
@@ -124,7 +131,7 @@ descriptor's `requires` nor its `exports`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The module graph MUST place a source file in the module whose
 `module-info.java` the file's compilation holds, wherever the file's

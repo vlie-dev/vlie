@@ -22,19 +22,19 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **704** total (**557** `Error`, **143** `Warning`, **2** `Information`, **2** `Hint`): 687 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                              |
-| Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes                                                                                    |
-| Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery); `J33063` alone comes from the `vlie` CLI and `vlie-lsp`, on `vlie-project`'s freshness verdict |
+| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented codes (`kind.rs`) | **704** total (**557** `Error`, **143** `Warning`, **2** `Information`, **2** `Hint`): 687 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                                                                      |
+| Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes                                                                                                                            |
+| Emitting crates               | `vlie-parse-queries` (lexer, parser, CST syntax analysis, version gates), `vlie-name-resolution` (import map, name resolution), `vlie-inference-bodies` (type inference, call resolution), `vlie-cfg-queries` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery); `J33063` alone comes from the `vlie` CLI and `vlie-lsp`, on `vlie-sync-dispatch`'s freshness verdict |
 
 All 29 populated compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`,
 `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50`
 (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and the internal band
 (`J90001`–`J90002`) have active descriptors in
-`crates/vlie-common/src/diagnostics/kind.rs`. Automated tests in
-`crates/vlie-common/src/diagnostics/tests.rs` and
-`crates/vlie-testsuite/tests/it/` enforce code uniqueness,
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. Automated tests
+in `tests/crates/vlie-diagnostics-tests/tests/it/model.rs` and
+`tests/crates/vlie-testsuite/tests/it/` enforce code uniqueness,
 theme-language alignment, `javac` lint category rules, per-code
 requirements, condition coverage, and `javac` counterpart and range
 agreement.
@@ -58,12 +58,12 @@ scheme lives in `SPC-0780`.
 - Themes `16` (Delegation), `17` (Smart casts), `18` (Operators and
   conventions), `26` (Multiplatform expect/actual), and `64` (Idiomatic
   library calls) are Kotlin-only in `Category`
-  (`crates/vlie-common/src/diagnostics/category.rs`) and have no Java
-  members.
+  (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`) and have
+  no Java members.
 - Theme `12` (Nullability) has no Java members because Java has no
   null-safety type system of its own (`REQ-9743`).
 - Every built-in Java diagnostic is defined once in the `diagnostics!`
-  table in `crates/vlie-common/src/diagnostics/kind.rs`.
+  table in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 - Apart from `J33063`, the project-model notice the CLI and the language
   server emit on build files outside any query (`SPC-0160`), each Java
   diagnostic is emitted inside its stage's existing memoized per-file
@@ -77,8 +77,8 @@ scheme lives in `SPC-0780`.
   code's rule describes (`REQ-9783`). In `kind.rs`, the counterpart sits
   beside the code (for example,
   `TypeMismatch = "J08001" => javac["prob.found.req"]`), and
-  `crates/vlie-testsuite/tests/it/counterparts.rs` verifies both the
-  descriptor and every theme specification's `javac ref:` entries
+  `tests/crates/vlie-testsuite/tests/it/counterparts.rs` verifies both
+  the descriptor and every theme specification's `javac ref:` entries
   against the recorded fixture verdicts.
 - Every Java descriptor states its compiler counterpart explicitly in
   `kind.rs` (`REQ-3417`): 672 descriptors map to `Counterpart::Javac`,
@@ -189,8 +189,8 @@ Kotlin-only and have no Java members.
 
 Outside the numbered themes, the internal band (`90`) holds 2 `Error`
 codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the
-total in `crates/vlie-common/src/diagnostics/kind.rs` to **704** Java
-descriptors.
+total in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` to
+**704** Java descriptors.
 
 ### Compiler parity
 
@@ -236,12 +236,12 @@ release pins in `tests/oracle/reference.toml` (SPC-0790).
 Each distinct `javac` 25 error gets its own `Error`-level code in the
 subject theme whose rules it enforces—rather than folding unrelated
 rules into an existing or generic code, so counterpart tests and
-quick-fixes stay exact; two codes merge only if `javac` merges them
-under one key. Each error is emitted from the earliest pipeline stage
-that has the facts to decide it: CST syntax analysis handles syntactic
-shapes so syntax errors do not wait on inference, while semantic or
-inference checks run when resolved names or types are needed so semantic
-errors are not guessed from syntax.
+`quickfix` code actions stay exact; two codes merge only if `javac`
+merges them under one key. Each error is emitted from the earliest
+pipeline stage that has the facts to decide it: CST syntax analysis
+handles syntactic shapes so syntax errors do not wait on inference,
+while semantic or inference checks run when resolved names or types are
+needed so semantic errors are not guessed from syntax.
 
 Each `javac` warning is a `Warning`-level diagnostic—one descriptor per
 distinct condition—that Vlie reports on the line where `javac` 25
@@ -256,16 +256,18 @@ reports it (`REQ-9720`):
   `-XDfind=method`, `-XDuseBeforeDeclarationWarning`, and
   `-XDwarnOnAccessToMembers`).
 - Default-on state is declared directly on each descriptor in
-  `crates/vlie-common/src/diagnostics/kind.rs` via `default = off`
-  (`REQ-3415`, `REQ-9720`) and verified against `javac_default_lint` in
-  `crates/vlie-common/src/diagnostics/meta/mod.rs`, tracking `javac`'s
-  measured defaults rather than advisory-tier default-off rules: enabled
-  by default for `dep-ann` (from Java 9), `strictfp` (from Java 17),
-  `requires-transitive-automatic`, `opens`, `module`, `removal`,
-  `preview` (while preview is off; the preview-only warnings `J27022`
-  and `J33052` declare `default = off`), `identity`, `incubating`,
-  `always`, and `options`; disabled by default for every other category
-  and for `-Xdoclint` and `-XD*` option-gated diagnostics.
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` via
+  `default = off` (`REQ-3415`, `REQ-9720`) and verified against
+  `javac_default_lint` in
+  `crates/base/vlie-diagnostics/src/diagnostics/meta/mod.rs`, tracking
+  `javac`'s measured defaults rather than advisory-tier default-off
+  rules: enabled by default for `dep-ann` (from Java 9), `strictfp`
+  (from Java 17), `requires-transitive-automatic`, `opens`, `module`,
+  `removal`, `preview` (while preview is off; the preview-only warnings
+  `J27022` and `J33052` declare `default = off`), `identity`,
+  `incubating`, `always`, and `options`; disabled by default for every
+  other category and for `-Xdoclint` and `-XD*` option-gated
+  diagnostics.
 - Off-by-default compiler-mirror warning checks gate their work
   structurally (`check_enabled`), so disabled warnings incur zero
   analysis cost on a default run.
@@ -342,8 +344,8 @@ the theme specification documents the exception. If wider
 declaration-header ranges prove noisy in editors, those codes narrow to
 the declaration's name while recording `javac`'s position in
 `Diagnostic::reported_at`.
-`crates/vlie-testsuite/tests/it/counterparts.rs` checks every Java gold
-row with a recorded `javac` verdict against this invariant.
+`tests/crates/vlie-testsuite/tests/it/counterparts.rs` checks every Java
+gold row with a recorded `javac` verdict against this invariant.
 
 ### Card fields
 
@@ -368,4 +370,4 @@ their severity and lint category explicitly.
 - **Per-code requirement coverage**: Every Java `Error` descriptor other
   than `Counterpart::VlieOnly` internal codes (`J90001`, `J90002`) has
   at least one requirement in force naming its code, enforced by
-  `crates/vlie-testsuite/tests/it/requirements.rs`.
+  `tests/crates/vlie-testsuite/tests/it/requirements.rs`.

@@ -1,0 +1,36 @@
+[package]
+name = "vlie-inference-contract-attribution-kotlin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Kotlin contract effects and stable places for flow narrowing."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-hir-model = { path = "../../frontend/vlie-hir-model" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-inference-member-attribution = { path = "../vlie-inference-member-attribution" }
+vlie-inference-type-lookup = { path = "../vlie-inference-type-lookup" }
+vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
+vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../vlie-inference-type-attribution" }
+vlie-inference-candidate-preparation = { path = "../vlie-inference-candidate-preparation" }

@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Measured cost: what a body or a file took to analyze last time, so the next
+//! batch can claim the most expensive work first.
+//!
+//! The driver knows nothing about where a cost is kept. A [`CostLedger`] hands
+//! back what an earlier run measured and takes what this one measured; storage
+//! adapters (such as a workspace-store ledger) live outside `vlie-analysis`.
+//! The LSP and the MCP server schedule without a ledger, so the driver is not
+//! forked to give `vlie check` a memory.
+//!
+//! A cost is only worth keeping if it is the cost of the work itself. Salsa
+//! charges a shared query to whichever unit forces it first, so
+//! [`warm_shared_queries`] forces the workspace-wide ones before any cost is
+//! measured, and a measured batch is not run without it.
+
+use std::time::Duration;
+
+use vlie_core::ContentHash;
+use vlie_salsa::{Db, SourceFile};
+
+/// The version of the cost table's values: a little-endian `u64` of
+/// nanoseconds under a one-byte kind and a 16-byte content hash.
+pub const COST_FORMAT_VERSION: u32 = 1;
+
+/// What a cost is of, named by the content it was measured on.
+///
+/// A body is named by the text of its body expression and a file by its
+/// content, so an edit leaves every cost it did not touch where it was.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CostKey {
+    /// One function body: inference on it, in the batch's forcing phase.
+    Body(ContentHash),
+    /// One file: all of its bodies and its collection.
+    File(ContentHash),
+}
+
+impl CostKey {
+    /// Encode this key as a 17-byte storage key: a one-byte kind tag followed
+    /// by the 16-byte content hash.
+    pub fn to_bytes(&self) -> [u8; 17] {
+        let (kind, hash) = match *self {
+            CostKey::Body(hash) => (0, hash),
+            CostKey::File(hash) => (1, hash),
+        };
+        let mut key = [kind; 17];
+        key[1..].copy_from_slice(hash.as_bytes());
+        key
+    }
+}
+
+/// Where measured costs are kept between runs.
+pub trait CostLedger: Sync {
+    /// What each of `keys` cost when last recorded, in the order given.
+    fn recall(&self, keys: &[CostKey]) -> Vec<Option<Duration>>;
+
+    /// Keep what this run measured, replacing any earlier cost of a key.
+    fn record(&self, measured: &[(CostKey, Duration)]);
+}
+
+/// Force the workspace-wide queries every unit's analysis reads, so no unit
+/// is charged for them: the module graph, the workspace type index and the
+/// classpath module names. A memo hit when they are already warm.
+pub fn warm_shared_queries(db: &dyn Db) {
+    crate::module_graph::module_graph(db);
+    vlie_declaration_index::workspace_type_index(db);
+    crate::module_graph::classpath_module_names(db);
+}
+
+/// One scheduling priority per item, in nanoseconds, most expensive first
+/// when sorted descending.
+///
+/// An item with a recalled cost takes it. An item without one is priced from
+/// its static `size` (a body's expression count, a file's byte length) at the
+/// rate the recalled items imply, so the two kinds sort on one scale: a new
+/// body that is as large as a recalled slow one is as slow as it. With nothing
+/// recalled the rate is one, and the priority is the size itself.
+pub fn priorities(sizes: &[u64], recalled: &[Option<Duration>]) -> Vec<u64> {
+    let nanos = |cost: Duration| u64::try_from(cost.as_nanos()).unwrap_or(u64::MAX);
+    let (mut seen_nanos, mut seen_size) = (0u64, 0u64);
+    for (&size, cost) in sizes.iter().zip(recalled) {
+        if let Some(cost) = cost {
+            seen_nanos = seen_nanos.saturating_add(nanos(*cost));
+            seen_size = seen_size.saturating_add(size);
+        }
+    }
+    let rate = if seen_size == 0 {
+        1
+    } else {
+        seen_nanos.div_ceil(seen_size).max(1)
+    };
+    sizes
+        .iter()
+        .zip(recalled)
+        .map(|(&size, cost)| match cost {
+            Some(cost) => nanos(*cost),
+            None => size.saturating_mul(rate),
+        })
+        .collect()
+}
+
+/// The indices of `units` in the order a batch should analyze them, most
+/// expensive file first.
+///
+/// A file's cost is what the ledger recalls for its content, or its byte
+/// length priced at the recalled rate. Ties keep input order. Splitting a
+/// large batch into waves in this order keeps the files that dominate the run
+/// out of its last waves, where nothing remains to overlap them.
+pub fn order_by_cost(db: &dyn Db, units: &[SourceFile], ledger: &dyn CostLedger) -> Vec<usize> {
+    let keys: Vec<CostKey> = units
+        .iter()
+        .map(|unit| CostKey::File(unit.content_hash(db)))
+        .collect();
+    let sizes: Vec<u64> = units
+        .iter()
+        .map(|unit| unit.content(db).len() as u64)
+        .collect();
+    let costs = priorities(&sizes, &ledger.recall(&keys));
+    let mut order: Vec<usize> = (0..units.len()).collect();
+    order.sort_by_key(|&index| std::cmp::Reverse(costs[index]));
+    order
+}

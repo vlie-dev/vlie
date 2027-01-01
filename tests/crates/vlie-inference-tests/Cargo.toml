@@ -1,0 +1,76 @@
+[package]
+name = "vlie-inference-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public Java and Kotlin body inference, constraints, flow, attribution, and overload contract tests."
+
+[package.metadata.vlie]
+test-tools = ["jdk", "kotlinc"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+la-arena = "0.3"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smallvec = "1"
+smol_str = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-inference-diagnostics = { path = "../../../crates/infer/vlie-inference-diagnostics" }
+vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context", features = ["test-utils"] }
+vlie-inference-expressions = { path = "../../../crates/infer/vlie-inference-expressions" }
+vlie-inference-member-attribution = { path = "../../../crates/infer/vlie-inference-member-attribution" }
+vlie-inference-functional = { path = "../../../crates/infer/vlie-inference-functional" }
+vlie-inference-receiver-constraints = { path = "../../../crates/infer/vlie-inference-receiver-constraints" }
+vlie-inference-type-lookup = { path = "../../../crates/infer/vlie-inference-type-lookup" }
+vlie-inference-callback-attribution = { path = "../../../crates/infer/vlie-inference-callback-attribution" }
+vlie-inference-candidate-mapping = { path = "../../../crates/infer/vlie-inference-candidate-mapping" }
+vlie-inference-candidate-preparation = { path = "../../../crates/infer/vlie-inference-candidate-preparation" }
+vlie-inference-call-completion = { path = "../../../crates/infer/vlie-inference-call-completion" }
+vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots", features = ["test-utils"] }
+vlie-inference-branch-coverage = { path = "../../../crates/infer/vlie-inference-branch-coverage" }
+vlie-inference-flow-attribution = { path = "../../../crates/infer/vlie-inference-flow-attribution" }
+vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }
+vlie-inference-expression-disambiguation = { path = "../../../crates/infer/vlie-inference-expression-disambiguation" }
+vlie-inference-lowering-facts = { path = "../../../crates/infer/vlie-inference-lowering-facts" }
+vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }
+vlie-inference-constraints = { path = "../../../crates/infer/vlie-inference-constraints", features = ["test-utils"] }
+vlie-inference-constraints-kotlin = { path = "../../../crates/infer/vlie-inference-constraints-kotlin" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+vlie-type-views = { path = "../../../crates/infer/vlie-type-views", features = ["test-utils"] }
+vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
+vlie-type-overrides = { path = "../../../crates/infer/vlie-type-overrides" }
+vlie-type-relations = { path = "../../../crates/infer/vlie-type-relations", features = ["test-utils"] }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+
+vlie-inference-constraints-java = { path = "../../../crates/infer/vlie-inference-constraints-java" }
+vlie-type-nullability-java = { path = "../../../crates/infer/vlie-type-nullability-java" }
+vlie-inference-dataframe-kotlin = { path = "../../../crates/infer/vlie-inference-dataframe-kotlin" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts", features = ["test-utils"] }
+vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
+vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }

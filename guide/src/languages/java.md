@@ -39,4 +39,4 @@ output directory required by `-m` or `--module`).
 - **Color previews:** editor color previews recognize constant Android
   and Compose color calls.
 - **Formatting and imports:** see [Configuration](../configuration.md)
-  and [Refactoring and quick fixes](../refactoring.md).
+  and [Code actions and rename](../refactoring.md).

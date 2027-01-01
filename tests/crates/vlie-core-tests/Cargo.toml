@@ -1,0 +1,22 @@
+[package]
+name = "vlie-core-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public foundational data, language, and pure algorithm tests."
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+smol_str = { workspace = true }
+tempfile = "3"
+unicode-general-category = "1"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-test-support = { path = "../vlie-test-support" }

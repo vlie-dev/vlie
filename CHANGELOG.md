@@ -14,6 +14,10 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ### Breaking
 
+- **Editor protocol 14 and code actions.** Code action resolve payloads
+  use `codeAction` and carry version 3. The diagnostic JSON output names
+  its actions `codeActions`; the script API uses `file.code_actions` and
+  `tx.apply_code_action`. LSP kind names are unchanged.
 - **Editor protocol 13.** `vlie.sync` and `vlie.openBuildFile` now
   reject malformed document arguments. Update the VS Code, coc.nvim and
   Neovim plugins together with Vlie. The plugins still support protocols
@@ -777,12 +781,12 @@ Kotlin.
 
 #### Checks
 
-- Kotlin: unused imports, with a quick fix (`K50001`), integer division
-  by zero (`K32001`), a blank `trimMargin` prefix (`K32003`), and syntax
-  newer than the module's language version (`K27010` to `K27017`).
-  Members of nested classes and objects are now analyzed. The
-  unused-variable and redundant-type warnings run when a module passes
-  `-Wextra`.
+- Kotlin: unused imports, with a `quickfix` code action (`K50001`),
+  integer division by zero (`K32001`), a blank `trimMargin` prefix
+  (`K32003`), and syntax newer than the module's language version
+  (`K27010` to `K27017`). Members of nested classes and objects are now
+  analyzed. The unused-variable and redundant-type warnings run when a
+  module passes `-Wextra`.
 - Java: optional advice on `Optional` and collections (`J43001` to
   `J43006`) and on JDK calls that can be simpler (`J54001` to `J54006`).
   Turn on a code in `[lint.rules]`, such as `J43001 = "warning"`.

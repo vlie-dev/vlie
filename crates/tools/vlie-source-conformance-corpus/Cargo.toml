@@ -1,0 +1,43 @@
+[package]
+name = "vlie-source-conformance-corpus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Pinned upstream source files, lexer/parser/HIR conformance, and compiler verdict comparison."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "vlie-corpus"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-fixtures = { path = "../vlie-fixtures" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-real-project-corpus = { path = "../vlie-real-project-corpus" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+tracing-subscriber = { workspace = true }
+roxmltree = "0.21.1"
+walkdir = "2"

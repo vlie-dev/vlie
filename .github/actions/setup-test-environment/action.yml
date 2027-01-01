@@ -6,7 +6,7 @@ description: Restore the shared layers of the test jobs and point the tests at t
 
 inputs:
   runner:
-    description: "The program that runs archived tests"
+    description: "The program that runs the unit tests"
     default: "false"
   jdk:
     description: "The default JDK and the Kotlin libraries"
@@ -22,19 +22,19 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-environment/runner
-        key: test-env-v1-runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+        key: test-env-v1-runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
         fail-on-cache-miss: true
     - if: inputs.jdk == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-environment/jdk
-        key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+        key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
         fail-on-cache-miss: true
     - if: inputs.gold == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/test-environment/gold
-        key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+        key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
         fail-on-cache-miss: true
     - shell: bash
       env:

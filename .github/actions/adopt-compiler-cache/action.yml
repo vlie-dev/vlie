@@ -1,0 +1,116 @@
+name: Adopt compiler cache deltas
+description: Consolidate trusted matching-tree deltas on the default branch
+inputs:
+  family:
+    description: Compiler cache family (debug or coverage)
+    required: true
+  source-run:
+    description: Completed CI run of the main commit
+    required: true
+  source-commit:
+    description: Exact main commit of that CI run
+    required: true
+  family-bytes:
+    description: Optional maximum retained cache size for this family in bytes
+    default: ''
+  local-bytes:
+    description: Maximum local compiler cache size in bytes
+    default: '21474836480'
+  budget-bytes:
+    description: Total repository cache budget in bytes
+    default: '45000000000'
+runs:
+  using: composite
+  steps:
+    - name: Choose an adoption disk budget and key
+      id: capacity
+      if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main'
+      continue-on-error: true
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
+        TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
+        FAMILY_BYTES: ${{ inputs.family-bytes }}
+        LOCAL_BYTES: ${{ inputs.local-bytes }}
+      run: |
+        free=$(df -PB1 "$RUNNER_TEMP" | awk 'END { print $4 }')
+        [[ "$LOCAL_BYTES" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]]
+        # Keep room for a downloaded delta alongside the retained objects.
+        limit=$((free / 2))
+        if (( LOCAL_BYTES < limit )); then limit=$LOCAL_BYTES; fi
+        if [[ -n "$FAMILY_BYTES" ]]; then
+          [[ "$FAMILY_BYTES" =~ ^[0-9]+$ ]]
+          if (( FAMILY_BYTES < limit )); then limit=$FAMILY_BYTES; fi
+        fi
+        delta_limit=$((free / 2))
+        if (( LOCAL_BYTES < delta_limit )); then delta_limit=$LOCAL_BYTES; fi
+        (( limit >= 1048576 && delta_limit >= 1048576 ))
+        echo "Compiler cache adoption: $limit bytes of $free available runner bytes"
+        echo "limit=$limit" >> "$GITHUB_OUTPUT"
+        echo "delta-limit=$delta_limit" >> "$GITHUB_OUTPUT"
+        case "$FAMILY" in
+          debug) echo "key=debug-sccache-v1-$TOOLCHAIN-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ;;
+          coverage) echo "key=coverage-sccache-v2-shared-$TOOLCHAIN-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ;;
+          *) exit 1 ;;
+        esac >> "$GITHUB_OUTPUT"
+    - name: Find a previous main cache that fits
+      id: lookup
+      if: steps.capacity.outputs.key != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FAMILY: ${{ inputs.family }}
+        TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
+        LIMIT: ${{ steps.capacity.outputs.limit }}
+      run: |
+        "$VLIE_XTASK" ci compiler-cache lookup --family "$FAMILY" \
+          --toolchain "$TOOLCHAIN" --limit "$LIMIT"
+    - name: Restore the previous main cache
+      id: cache
+      if: steps.lookup.outputs.key != ''
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sccache
+        key: ${{ steps.lookup.outputs.key }}
+    - name: Merge the finished trusted deltas
+      id: adopt
+      if: steps.capacity.outputs.key != '' && (steps.cache.outputs.cache-hit != 'true' || steps.lookup.outputs.key != steps.capacity.outputs.key)
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FAMILY: ${{ inputs.family }}
+        LIMIT: ${{ steps.capacity.outputs.limit }}
+        DELTA_LIMIT: ${{ steps.capacity.outputs.delta-limit }}
+        BUDGET: ${{ inputs.budget-bytes }}
+        RESTORED: ${{ steps.cache.outputs.cache-hit == 'true' && steps.lookup.outputs.key || '' }}
+        SOURCE_RUN: ${{ inputs.source-run }}
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
+      run: |
+        args=(--family "$FAMILY" --cache "$RUNNER_TEMP/sccache" \
+          --run "$SOURCE_RUN" --commit "$SOURCE_COMMIT" \
+          --budget "$BUDGET" --family-limit "$LIMIT" --delta-limit "$DELTA_LIMIT")
+        if [[ -n "$RESTORED" ]]; then args+=(--restored-key "$RESTORED"); fi
+        "$VLIE_XTASK" ci compiler-cache adopt "${args[@]}"
+    - name: Save the consolidated main cache
+      id: save
+      if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && steps.adopt.outputs.changed == 'true' && (steps.cache.outputs.cache-hit != 'true' || steps.lookup.outputs.key != steps.capacity.outputs.key)
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sccache
+        key: ${{ steps.capacity.outputs.key }}
+    - name: Report compiler cache adoption failures
+      if: ${{ !cancelled() && (steps.capacity.outcome == 'failure' || steps.lookup.outcome == 'failure' || steps.cache.outcome == 'failure' || steps.adopt.outcome == 'failure' || steps.save.outcome == 'failure') }}
+      shell: bash
+      run: echo '::warning::Compiler cache adoption was incomplete.'
+    # Each family's restore/save uses the same path as its old cache keys.
+    # This runner has no compilation step that needs the adopted cache.
+    - name: Release the adoption workspace
+      if: ${{ always() && steps.capacity.outputs.key != '' }}
+      continue-on-error: true
+      shell: bash
+      run: rm -rf -- "$RUNNER_TEMP/sccache"

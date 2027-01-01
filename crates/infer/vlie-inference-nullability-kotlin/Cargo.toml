@@ -1,0 +1,33 @@
+[package]
+name = "vlie-inference-nullability-kotlin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Kotlin diagnostic checks for Java type annotations, nullability, and read-only collection mutability."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-type-nullability-java = { path = "../vlie-type-nullability-java" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
+vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
+vlie-inference-expression-disambiguation = { path = "../vlie-inference-expression-disambiguation" }
+smol_str = { workspace = true }

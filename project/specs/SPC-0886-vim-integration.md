@@ -10,10 +10,10 @@ states: [REQ-8830, REQ-9967, REQ-0797]
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                            |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                  |
-| Owning paths         | `editors/vim/` (`coc-vlie/`, `ale/`, `test/`, `mise.toml`), `.github/workflows/editor-vim.yml`, the `npm-coc-vlie` job of `.github/workflows/release-publish.yml`, and the `run_vim` scope of `crates/vlie-xtask/src/verify.rs`. |
+| Field                | Value                                                                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                               |
+| Owning paths         | `editors/vim/` (`coc-vlie/`, `ale/`, `test/`, `mise.toml`), `.github/workflows/editor-vim.yml`, the `npm-coc-vlie` job of `.github/workflows/release-publish.yml`, and the `run_vim` scope of `crates/tools/vlie-xtask-verify/src/verify.rs`. |
 
 ## Scope
 

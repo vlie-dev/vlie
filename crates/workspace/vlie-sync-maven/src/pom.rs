@@ -1,0 +1,811 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Maven effective-POM reactor model, dependencies, repositories, and JPMS metadata.
+
+use rustc_hash::FxHashMap;
+use std::path::{Path, PathBuf};
+
+use super::ant::{
+    SourceCopy, UnpackedArchive, parse_unpacked_archives, source_copies, xml_child_text,
+};
+use super::compiler::{JavaLevel, parse_project_model, parse_test_java_level};
+use super::extras::{ExtraCompileExecution, parse_compiler_extras};
+use super::generated::{GeneratedDirectory, lifecycle_generated_dirs};
+use super::toolchain::{derive_gav_from_repository_path, toolchain_requirements};
+use vlie_sync_core::config::{ModuleCoordinates, SourceRootConfig};
+
+/// A `<repository>` declared in an effective POM, preserved when materializing
+/// missing external artifacts via a synthetic POM.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MavenRepository {
+    pub id: String,
+    pub url: String,
+    pub releases_enabled: Option<bool>,
+    pub snapshots_enabled: Option<bool>,
+}
+
+/// A resolved `<dependency>` declared in a module's effective POM.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PomDependency {
+    pub group: String,
+    pub artifact: String,
+    pub version: String,
+    pub kind: String,
+    pub classifier: Option<String>,
+    pub scope: String,
+    pub optional: bool,
+    pub system_path: Option<String>,
+    pub exclusions: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MavenKotlin {
+    pub present: bool,
+    pub version: Option<String>,
+    pub language: Option<String>,
+    pub api: Option<String>,
+    pub args: Vec<String>,
+    pub plugin_ids: Vec<String>,
+    pub executions: [Option<Vec<String>>; 2],
+}
+
+fn kotlin_plugin_id(name: &str) -> &str {
+    match name {
+        "spring" | "all-open" => "org.jetbrains.kotlin.allopen",
+        "jpa" | "no-arg" => "org.jetbrains.kotlin.noarg",
+        "kotlinx-serialization" | "serialization" => "org.jetbrains.kotlinx.serialization",
+        "sam-with-receiver" => "org.jetbrains.kotlin.samWithReceiver",
+        "lombok" => "org.jetbrains.kotlin.lombok",
+        _ => name,
+    }
+}
+
+impl MavenKotlin {
+    fn read(project: roxmltree::Node<'_, '_>, build: roxmltree::Node<'_, '_>) -> Self {
+        let child_text = |parent: roxmltree::Node, name: &str| {
+            parent
+                .children()
+                .find(|n| n.has_tag_name(name))
+                .and_then(|n| n.text())
+                .map(|s| s.trim().to_owned())
+        };
+        let Some(plugin) = build
+            .children()
+            .filter(|n| n.has_tag_name("plugins"))
+            .flat_map(|n| n.children())
+            .find(|n| {
+                n.has_tag_name("plugin")
+                    && child_text(*n, "artifactId").as_deref() == Some("kotlin-maven-plugin")
+            })
+        else {
+            return Self::default();
+        };
+        let property = |name: &str| {
+            project
+                .children()
+                .find(|n| n.has_tag_name("properties"))
+                .and_then(|properties| child_text(properties, name))
+                .filter(|value| !value.is_empty())
+        };
+        let mut options = Self {
+            present: true,
+            version: child_text(plugin, "version"),
+            ..Self::default()
+        };
+        let mut collect = |config: roxmltree::Node, args: &mut Vec<String>| {
+            for (tag, flag) in [("jvmTarget", "-jvm-target"), ("moduleName", "-module-name")] {
+                if let Some(value) = child_text(config, tag) {
+                    args.push(format!("{flag}={value}"));
+                }
+            }
+            for list in config.children().filter(|n| n.is_element()) {
+                for value in list
+                    .children()
+                    .filter(|n| n.is_element())
+                    .filter_map(|n| n.text())
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                {
+                    match list.tag_name().name() {
+                        "args" => args.push(value.into()),
+                        "compilerPlugins" => {
+                            let id = kotlin_plugin_id(value);
+                            if !options.plugin_ids.iter().any(|entry| entry == id) {
+                                options.plugin_ids.push(id.into());
+                            }
+                            if matches!(value, "spring" | "jpa") {
+                                args.extend(["-P".into(), format!("plugin:{id}:preset={value}")]);
+                            }
+                        }
+                        "pluginOptions" => {
+                            if let Some((plugin, option)) = value.split_once(':') {
+                                args.extend([
+                                    "-P".into(),
+                                    format!("plugin:{}:{option}", kotlin_plugin_id(plugin)),
+                                ]);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        };
+        for config in plugin
+            .children()
+            .filter(|n| n.has_tag_name("configuration"))
+        {
+            options.language = child_text(config, "languageVersion");
+            options.api = child_text(config, "apiVersion");
+            collect(config, &mut options.args);
+        }
+        // `kotlin.compiler.languageVersion` and `kotlin.compiler.apiVersion`
+        // are the user properties the plugin's `languageVersion` and
+        // `apiVersion` parameters default to.
+        options.language = options
+            .language
+            .or_else(|| property("kotlin.compiler.languageVersion"));
+        options.api = options
+            .api
+            .or_else(|| property("kotlin.compiler.apiVersion"));
+        for execution in plugin
+            .children()
+            .filter(|n| n.has_tag_name("executions"))
+            .flat_map(|e| e.children())
+            .filter(|n| n.has_tag_name("execution"))
+        {
+            if child_text(execution, "phase").as_deref() == Some("none") {
+                continue;
+            }
+            for goal in execution
+                .children()
+                .filter(|n| n.has_tag_name("goals"))
+                .flat_map(|g| g.children())
+                .filter(|n| n.has_tag_name("goal"))
+                .filter_map(|n| n.text())
+            {
+                let slot = match goal.trim() {
+                    "compile" => &mut options.executions[0],
+                    "test-compile" => &mut options.executions[1],
+                    _ => continue,
+                };
+                if let Some(config) = execution
+                    .children()
+                    .find(|n| n.has_tag_name("configuration"))
+                {
+                    let mut args = Vec::new();
+                    for (tag, flag) in [
+                        ("languageVersion", "-language-version"),
+                        ("apiVersion", "-api-version"),
+                    ] {
+                        if let Some(value) = child_text(config, tag) {
+                            args.push(format!("{flag}={value}"));
+                        }
+                    }
+                    collect(config, &mut args);
+                    *slot = Some(args);
+                }
+            }
+        }
+        options
+    }
+}
+
+/// One module of the reactor the effective POM describes.
+pub struct ReactorProject {
+    pub coordinates: (String, String, String),
+    pub dir: PathBuf,
+    pub build_dir: PathBuf,
+    /// Whether `dir` and `build_dir` were already normalized via
+    /// `build_inputs::resolved` by `maven::extract`.
+    pub paths_resolved: bool,
+    pub roots: Vec<SourceRootConfig>,
+    pub level: JavaLevel,
+    pub test_level: JavaLevel,
+    pub toolchains: [Option<String>; 2],
+    pub outputs: [PathBuf; 2],
+    pub kotlin: bool,
+    pub kotlin_options: MavenKotlin,
+    pub companion_compilers: Vec<&'static str>,
+    pub shaded_or_plugin: bool,
+    pub build_plugins: Vec<(String, String)>,
+    pub source_copies: Vec<SourceCopy>,
+    pub unpacked_archives: Vec<UnpackedArchive>,
+    pub classpath_report_filtered: bool,
+    pub repositories: Vec<MavenRepository>,
+    pub declared_java_module: Option<String>,
+    pub declares_source_processor: bool,
+    pub lifecycle_generated_dirs: Vec<GeneratedDirectory>,
+    pub processor_outputs: [PathBuf; 2],
+    pub custom_generated_dirs: Vec<(PathBuf, &'static str)>,
+    pub extra_executions: Vec<ExtraCompileExecution>,
+    pub dependencies: Vec<PomDependency>,
+    pub managed_dependencies: Vec<PomDependency>,
+}
+
+/// The projects of an effective POM: the `<project>` children of a
+/// reactor's `<projects>`, or the one `<project>` of a single module.
+///
+/// Text after the document's end is not read. `maven-dependency-plugin` 2.x,
+/// the default of Maven 3.6, still takes the `output` property that
+/// names the effective POM's file as its tree's, and appends the tree there.
+pub fn parse_reactor(xml: &str) -> Vec<ReactorProject> {
+    // The parser reads the root element and every comment after it, and
+    // fails at the first text that belongs to no document. An error inside
+    // the document leaves a prefix that is no document either.
+    let parsed = roxmltree::Document::parse(xml).or_else(|error| {
+        let end = byte_offset(xml, error.pos()).unwrap_or(xml.len());
+        roxmltree::Document::parse(&xml[..end])
+    });
+    let Ok(doc) = parsed else {
+        return Vec::new();
+    };
+    let root = doc.root_element();
+    let nodes: Vec<roxmltree::Node> = if root.has_tag_name("projects") {
+        root.children()
+            .filter(|n| n.has_tag_name("project"))
+            .collect()
+    } else {
+        vec![root]
+    };
+    nodes.into_iter().filter_map(reactor_project).collect()
+}
+
+/// The byte offset of `at`, a row and a column in characters, both from 1.
+fn byte_offset(text: &str, at: roxmltree::TextPos) -> Option<usize> {
+    let row = usize::try_from(at.row).ok()?.checked_sub(1)?;
+    let column = usize::try_from(at.col).ok()?.checked_sub(1)?;
+    let start: usize = text.split_inclusive('\n').take(row).map(str::len).sum();
+    let line = &text[start..];
+    let within = line
+        .char_indices()
+        .nth(column)
+        .map_or(line.len(), |(i, _)| i);
+    Some(start + within)
+}
+
+pub fn module_coordinates(
+    (group, artifact, _version): &(String, String, String),
+) -> Option<ModuleCoordinates> {
+    (!artifact.is_empty()).then(|| ModuleCoordinates {
+        group: group.clone(),
+        artifact: artifact.clone(),
+    })
+}
+
+fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
+    let build = project.children().find(|n| n.has_tag_name("build"))?;
+    let build_dir = PathBuf::from(xml_child_text(build, "directory")?);
+    let dir = build_dir.parent()?.to_path_buf();
+    let (main, test, level) = parse_project_model(project, &dir)?;
+    let test_level = parse_test_java_level(project, &level);
+    let repositories = parse_repositories(project);
+    let dependencies = parse_dependency_container(project);
+    let managed_dependencies = project
+        .children()
+        .find(|n| n.has_tag_name("dependencyManagement"))
+        .map(parse_dependency_container)
+        .unwrap_or_default();
+    let declared_java_module = parse_declared_java_module(build, &dir);
+    let declares_source_processor = module_declares_source_processor(build, &dir);
+    let executions = parse_compiler_extras(project, build, &dir, &build_dir, &level);
+    let lifecycle_generated_dirs = lifecycle_generated_dirs(build, &dir, &build_dir);
+    let mut roots = main;
+    roots.extend(test);
+    let output = |name: &str, default: &str| {
+        xml_child_text(build, name).map_or_else(|| build_dir.join(default), PathBuf::from)
+    };
+    let kotlin = roots
+        .iter()
+        .any(|r| r.language.as_deref() == Some("kotlin"));
+    let companion_compilers = parse_companion_compilers(build);
+    let packaging = xml_child_text(project, "packaging").unwrap_or_default();
+    let build_plugins = parse_build_plugins(build);
+    let shaded_or_plugin = packaging == "maven-plugin"
+        || build_plugins
+            .iter()
+            .any(|(_, artifact)| artifact == "maven-shade-plugin");
+    let main_output = compiler_plugin_output_dir(build, &dir, false)
+        .unwrap_or_else(|| output("outputDirectory", "classes"));
+    let test_output = compiler_plugin_output_dir(build, &dir, true)
+        .unwrap_or_else(|| output("testOutputDirectory", "test-classes"));
+    let unpacked_archives = parse_unpacked_archives(project, build, &build_dir, &main_output);
+    Some(ReactorProject {
+        coordinates: (
+            xml_child_text(project, "groupId").unwrap_or_default(),
+            xml_child_text(project, "artifactId").unwrap_or_default(),
+            xml_child_text(project, "version").unwrap_or_default(),
+        ),
+        source_copies: source_copies(project, build, &build_dir, &main_output),
+        outputs: [main_output, test_output],
+        toolchains: toolchain_requirements(build),
+        classpath_report_filtered: classpath_report_filtered(build),
+        kotlin,
+        kotlin_options: MavenKotlin::read(project, build),
+        companion_compilers,
+        shaded_or_plugin,
+        build_plugins,
+        unpacked_archives,
+        dir,
+        build_dir,
+        paths_resolved: false,
+        roots,
+        level,
+        test_level,
+        repositories,
+        declared_java_module,
+        declares_source_processor,
+        lifecycle_generated_dirs,
+        processor_outputs: executions.processor_outputs,
+        custom_generated_dirs: executions.custom_generated_dirs,
+        extra_executions: executions.extras,
+        dependencies,
+        managed_dependencies,
+    })
+}
+
+fn compiler_plugin_output_dir(
+    build: roxmltree::Node,
+    module_root: &Path,
+    is_test: bool,
+) -> Option<PathBuf> {
+    let resolve = |raw: &str| {
+        let p = Path::new(raw);
+        let joined = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            module_root.join(p)
+        };
+        super::compiler::normalize_pom_path(&joined.to_string_lossy())
+    };
+    let plugin = build
+        .children()
+        .filter(|n| n.has_tag_name("plugins"))
+        .flat_map(|p| p.children())
+        .filter(|n| n.has_tag_name("plugin"))
+        .find(|p| xml_child_text(*p, "artifactId").as_deref() == Some("maven-compiler-plugin"))?;
+    let target_id = if is_test {
+        "default-testCompile"
+    } else {
+        "default-compile"
+    };
+    let target_goal = if is_test { "testCompile" } else { "compile" };
+    let exec_out = plugin
+        .children()
+        .filter(|n| n.has_tag_name("executions"))
+        .flat_map(|e| e.children())
+        .filter(|n| n.has_tag_name("execution"))
+        .find(|e| {
+            let id = xml_child_text(*e, "id");
+            id.as_deref() == Some(target_id)
+                || (id.is_none()
+                    && e.children()
+                        .filter(|n| n.has_tag_name("goals"))
+                        .flat_map(|g| g.children())
+                        .filter(|n| n.has_tag_name("goal"))
+                        .any(|g| g.text().map(str::trim) == Some(target_goal)))
+        })
+        .and_then(|e| e.children().find(|n| n.has_tag_name("configuration")))
+        .and_then(|cfg| xml_child_text(cfg, "outputDirectory"));
+    let plugin_out = plugin
+        .children()
+        .find(|n| n.has_tag_name("configuration"))
+        .and_then(|cfg| xml_child_text(cfg, "outputDirectory"));
+    exec_out.or(plugin_out).map(|raw| resolve(&raw))
+}
+
+fn module_declares_source_processor(build: roxmltree::Node, module_dir: &Path) -> bool {
+    const SERVICE: &str = "META-INF/services/javax.annotation.processing.Processor";
+    let declared_dirs = build
+        .children()
+        .filter(|n| n.has_tag_name("resources"))
+        .flat_map(|r| r.children())
+        .filter(|n| n.has_tag_name("resource"))
+        .filter_map(|r| {
+            r.children()
+                .find(|n| n.has_tag_name("directory"))
+                .and_then(|n| n.text())
+                .map(|t| {
+                    let p = Path::new(t.trim());
+                    if p.is_absolute() {
+                        p.to_path_buf()
+                    } else {
+                        module_dir.join(p)
+                    }
+                })
+        });
+    declared_dirs
+        .chain([
+            module_dir.join("src/main/resources"),
+            module_dir.join("src"),
+        ])
+        .any(|dir| dir.join(SERVICE).is_file())
+}
+
+const CLASSPATH_REPORT_PARAMETERS: &[&str] = &[
+    "includeScope",
+    "excludeScope",
+    "includeTypes",
+    "excludeTypes",
+    "includeClassifiers",
+    "excludeClassifiers",
+    "includeGroupIds",
+    "excludeGroupIds",
+    "includeArtifactIds",
+    "excludeArtifactIds",
+    "excludeTransitive",
+    "excludeReactor",
+    "classifier",
+    "type",
+    "outputFile",
+    "skip",
+    "pathSeparator",
+    "fileSeparator",
+    "prefix",
+    "localRepoProperty",
+    "outputFilterFile",
+];
+
+fn classpath_report_filtered(build: roxmltree::Node) -> bool {
+    build
+        .children()
+        .filter(|n| n.has_tag_name("plugins"))
+        .flat_map(|p| p.children())
+        .filter(|n| n.has_tag_name("plugin"))
+        .filter(|p| {
+            p.children()
+                .find(|n| n.has_tag_name("artifactId"))
+                .and_then(|n| n.text())
+                .is_some_and(|t| t.trim() == "maven-dependency-plugin")
+        })
+        .flat_map(|p| p.children().filter(|n| n.has_tag_name("configuration")))
+        .flat_map(|c| c.children())
+        .any(|n| n.is_element() && CLASSPATH_REPORT_PARAMETERS.contains(&n.tag_name().name()))
+}
+
+fn parse_dependency_container(container: roxmltree::Node) -> Vec<PomDependency> {
+    let text = |parent: roxmltree::Node, name: &str| -> Option<String> {
+        xml_child_text(parent, name).filter(|t| !t.is_empty())
+    };
+    container
+        .children()
+        .filter(|n| n.has_tag_name("dependencies"))
+        .flat_map(|d| d.children())
+        .filter(|n| n.has_tag_name("dependency"))
+        .filter_map(|dep| {
+            let group = text(dep, "groupId")?;
+            let artifact = text(dep, "artifactId")?;
+            let scope = text(dep, "scope").unwrap_or_else(|| "compile".to_string());
+            if scope == "import" {
+                return None;
+            }
+            let exclusions = dep
+                .children()
+                .filter(|n| n.has_tag_name("exclusions"))
+                .flat_map(|e| e.children())
+                .filter(|n| n.has_tag_name("exclusion"))
+                .filter_map(|ex| Some((text(ex, "groupId")?, text(ex, "artifactId")?)))
+                .collect();
+            Some(PomDependency {
+                group,
+                artifact,
+                version: text(dep, "version").unwrap_or_default(),
+                kind: text(dep, "type").unwrap_or_else(|| "jar".to_string()),
+                classifier: text(dep, "classifier"),
+                scope,
+                optional: text(dep, "optional").as_deref() == Some("true"),
+                system_path: text(dep, "systemPath"),
+                exclusions,
+            })
+        })
+        .collect()
+}
+
+fn parse_repositories(project: roxmltree::Node) -> Vec<MavenRepository> {
+    let policy_enabled = |repo: roxmltree::Node, tag: &str| -> Option<bool> {
+        let policy = repo.children().find(|n| n.has_tag_name(tag))?;
+        match xml_child_text(policy, "enabled")?.as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
+    };
+    project
+        .children()
+        .filter(|n| n.has_tag_name("repositories"))
+        .flat_map(|r| r.children())
+        .filter(|n| n.has_tag_name("repository"))
+        .filter_map(|repo| {
+            let url = xml_child_text(repo, "url")?;
+            (!url.is_empty()).then(|| MavenRepository {
+                id: xml_child_text(repo, "id").unwrap_or_default(),
+                url,
+                releases_enabled: policy_enabled(repo, "releases"),
+                snapshots_enabled: policy_enabled(repo, "snapshots"),
+            })
+        })
+        .collect()
+}
+
+fn valid_java_module_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains("${") {
+        return None;
+    }
+    let valid = trimmed.split('.').all(|seg| {
+        let mut chars = seg.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        (first.is_ascii_alphabetic() || first == '_' || first == '$')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+    });
+    valid.then(|| trimmed.to_string())
+}
+
+fn extract_module_name_from_source(source: &str) -> Option<String> {
+    let mut cleaned = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek() == Some(&'/') {
+            chars.next();
+            for next in chars.by_ref() {
+                if next == '\n' {
+                    cleaned.push('\n');
+                    break;
+                }
+            }
+        } else if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(next) = chars.next() {
+                if next == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+            }
+            cleaned.push(' ');
+        } else if c == '"' {
+            // Skip string literals (e.g., annotation arguments) so `//` or `/*`
+            // inside them are not treated as comments.
+            cleaned.push(' ');
+            while let Some(next) = chars.next() {
+                if next == '\\' {
+                    let _ = chars.next();
+                } else if next == '"' {
+                    break;
+                }
+            }
+        } else {
+            cleaned.push(c);
+        }
+    }
+    let mut tokens = cleaned
+        .split(|c: char| c.is_whitespace() || c == '{' || c == ';')
+        .filter(|t| !t.is_empty());
+    while let Some(tok) = tokens.next() {
+        if tok == "module" {
+            let next = tokens.next()?;
+            return valid_java_module_name(next);
+        }
+    }
+    None
+}
+
+fn parse_declared_java_module(build: roxmltree::Node, module_root: &Path) -> Option<String> {
+    let mut explicit: Option<String> = None;
+    let mut automatic: Option<String> = None;
+
+    for plugin in build
+        .children()
+        .filter(|n| n.has_tag_name("plugins"))
+        .flat_map(|p| p.children())
+        .filter(|n| n.has_tag_name("plugin"))
+    {
+        let Some(artifact) = xml_child_text(plugin, "artifactId") else {
+            continue;
+        };
+        let configs = plugin
+            .children()
+            .filter(|n| n.has_tag_name("configuration"))
+            .chain(
+                plugin
+                    .children()
+                    .filter(|n| n.has_tag_name("executions"))
+                    .flat_map(|e| e.children())
+                    .filter(|e| e.has_tag_name("execution"))
+                    .flat_map(|e| e.children())
+                    .filter(|n| n.has_tag_name("configuration")),
+            );
+        match artifact.as_str() {
+            "module-info" if explicit.is_none() => {
+                explicit = configs
+                    .flat_map(|c| c.descendants())
+                    .filter(|n| n.has_tag_name("moduleName"))
+                    .filter_map(|n| n.text())
+                    .find_map(valid_java_module_name);
+            }
+            "moditect-maven-plugin" if explicit.is_none() => {
+                for config in configs {
+                    if let Some(name) = config
+                        .descendants()
+                        .filter(|n| n.has_tag_name("moduleInfo"))
+                        .filter_map(|mi| xml_child_text(mi, "name"))
+                        .find_map(|raw| valid_java_module_name(&raw))
+                    {
+                        explicit = Some(name);
+                        break;
+                    }
+                    if let Some(name) = config
+                        .descendants()
+                        .filter(|n| n.has_tag_name("moduleInfoSource"))
+                        .filter_map(|n| n.text())
+                        .find_map(extract_module_name_from_source)
+                    {
+                        explicit = Some(name);
+                        break;
+                    }
+                    if let Some(name) = config
+                        .descendants()
+                        .filter(|n| n.has_tag_name("moduleInfoFile"))
+                        .filter_map(|n| n.text())
+                        .map(str::trim)
+                        .filter(|p| !p.is_empty() && !p.contains("${"))
+                        .find_map(|rel| {
+                            let path = if Path::new(rel).is_absolute() {
+                                PathBuf::from(rel)
+                            } else {
+                                module_root.join(rel)
+                            };
+                            let src = std::fs::read_to_string(path).ok()?;
+                            extract_module_name_from_source(&src)
+                        })
+                    {
+                        explicit = Some(name);
+                        break;
+                    }
+                }
+            }
+            "maven-jar-plugin" | "maven-bundle-plugin" if automatic.is_none() => {
+                automatic = configs
+                    .flat_map(|c| c.descendants())
+                    .filter(|n| n.has_tag_name("Automatic-Module-Name"))
+                    .filter_map(|n| n.text())
+                    .find_map(valid_java_module_name);
+            }
+            "bnd-maven-plugin" if automatic.is_none() => {
+                automatic = configs
+                    .flat_map(|c| c.descendants())
+                    .filter(|n| n.has_tag_name("bnd"))
+                    .filter_map(|n| n.text())
+                    .flat_map(|text| text.lines())
+                    .find_map(|line| {
+                        let rest = line.trim().strip_prefix("Automatic-Module-Name")?;
+                        let rest = rest
+                            .trim_start()
+                            .strip_prefix(':')
+                            .or_else(|| rest.trim_start().strip_prefix('='))?;
+                        valid_java_module_name(rest)
+                    });
+            }
+            _ => {}
+        }
+    }
+
+    explicit.or(automatic)
+}
+
+pub fn parse_companion_compilers(build: roxmltree::Node) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    for plugin in build
+        .children()
+        .filter(|n| n.has_tag_name("plugins"))
+        .flat_map(|p| p.children())
+        .filter(|n| n.has_tag_name("plugin"))
+    {
+        let Some(artifact) = xml_child_text(plugin, "artifactId") else {
+            continue;
+        };
+        let compiler = match artifact.trim() {
+            "gmavenplus-plugin" | "groovy-eclipse-compiler" => Some("groovyc"),
+            "scala-maven-plugin" => Some("scalac"),
+            _ => None,
+        };
+        if let Some(c) = compiler
+            && !out.contains(&c)
+        {
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub fn parse_build_plugins(build: roxmltree::Node) -> Vec<(String, String)> {
+    build
+        .children()
+        .filter(|n| n.has_tag_name("plugins"))
+        .flat_map(|p| p.children())
+        .filter(|n| n.has_tag_name("plugin"))
+        .filter_map(|p| {
+            let artifact = xml_child_text(p, "artifactId")?;
+            let group = xml_child_text(p, "groupId")
+                .filter(|g| !g.is_empty())
+                .unwrap_or_else(|| "org.apache.maven.plugins".to_string());
+            Some((group, artifact))
+        })
+        .collect()
+}
+
+pub fn module_id(root: &Path, dir: &Path) -> String {
+    match dir.strip_prefix(root) {
+        Ok(rel) if !rel.as_os_str().is_empty() => {
+            format!(":{}", rel.to_string_lossy().replace(['/', '\\'], ":"))
+        }
+        _ => ":root".to_string(),
+    }
+}
+
+/// Pre-indexed reactor lookup table avoiding O(M) scans and redundant
+/// `canonicalize` syscalls on external repository JARs.
+pub struct ReactorIndex<'a> {
+    by_gav: FxHashMap<(&'a str, &'a str, &'a str), usize>,
+}
+
+impl<'a> ReactorIndex<'a> {
+    pub fn new(reactor: &'a [ReactorProject]) -> Self {
+        let mut by_gav = FxHashMap::default();
+        for (index, p) in reactor.iter().enumerate() {
+            if !p.coordinates.0.is_empty() && !p.coordinates.1.is_empty() {
+                by_gav
+                    .entry((
+                        p.coordinates.0.as_str(),
+                        p.coordinates.1.as_str(),
+                        p.coordinates.2.as_str(),
+                    ))
+                    .or_insert(index);
+            }
+        }
+        Self { by_gav }
+    }
+
+    pub fn lookup(
+        &self,
+        reactor: &[ReactorProject],
+        entry: &Path,
+        repository: Option<&Path>,
+    ) -> Option<(usize, Option<String>)> {
+        let name = entry.file_name()?.to_string_lossy();
+        let is_test_name = name.ends_with("-tests.jar") || name == "test-classes";
+        if let Some((group, artifact, version)) = derive_gav_from_repository_path(entry, repository)
+        {
+            if let Some(&index) =
+                self.by_gav
+                    .get(&(group.as_str(), artifact.as_str(), version.as_str()))
+            {
+                return Some((index, is_test_name.then(|| "test".to_string())));
+            }
+            // Path lies inside the local Maven repository and didn't match any
+            // reactor GAV: skip build_dir scans and `canonicalize` syscalls.
+            if repository.is_some_and(|repo| entry.starts_with(repo)) {
+                return None;
+            }
+        }
+        let index = reactor
+            .iter()
+            .position(|p| entry.starts_with(&p.build_dir))
+            .or_else(|| {
+                let resolved_entry = vlie_sync_inputs::build_inputs::resolved(entry);
+                reactor.iter().position(|p| {
+                    if p.paths_resolved {
+                        resolved_entry.starts_with(&p.build_dir)
+                    } else {
+                        resolved_entry
+                            .starts_with(vlie_sync_inputs::build_inputs::resolved(&p.build_dir))
+                    }
+                })
+            })?;
+        let is_test = is_test_name
+            || (reactor[index].outputs[0] != reactor[index].outputs[1]
+                && entry == reactor[index].outputs[1]);
+        Some((index, is_test.then(|| "test".to_string())))
+    }
+}

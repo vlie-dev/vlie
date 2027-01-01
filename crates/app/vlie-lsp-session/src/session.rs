@@ -1,0 +1,636 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Finite calls submitted to the language server's workspace write turn.
+
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+
+use vlie_lsp_editor_state::read_selection::SelectedWorkspace;
+use vlie_salsa::{ExtensionHost, VlieDatabase};
+use vlie_vfs::Vfs;
+
+use crate::bridge::Client;
+use crate::guard::Update;
+use crate::server::ServerState;
+
+pub mod actor;
+mod commit;
+use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
+mod gate;
+pub use actor::SessionRouter;
+pub use actor::WorkspaceActor;
+pub use gate::GateWorkspace;
+use vlie_lsp_scheduling::session_error::SessionError;
+
+type FolderChange = dyn Fn(&Arc<SessionEndpoint>, &[PathBuf], &[PathBuf]) -> Result<(), FoldersRefused>
+    + Send
+    + Sync;
+
+/// Folders a connection may not take: with those it has, they are served by
+/// more than one workspace writer, and one folder has one writer.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the daemon already analyzes these folders in separate sessions: {}; \
+     close one of those editors, or open the folders in separate windows",
+    .folders.iter().map(|folder| folder.display().to_string()).collect::<Vec<_>>().join(", ")
+)]
+pub struct FoldersRefused {
+    /// The folders asked for.
+    pub folders: Vec<PathBuf>,
+}
+
+/// A connection's published workspace roots and main-loop endpoint.
+pub struct SessionEndpoint {
+    roots: Mutex<Vec<PathBuf>>,
+    client: Mutex<Option<Client>>,
+    actor: Mutex<Option<Arc<WorkspaceActor>>>,
+    folders_changed: Box<FolderChange>,
+}
+
+impl SessionEndpoint {
+    /// Create an endpoint whose folder changes attach and detach canonical
+    /// roots from the daemon's session map, which may refuse a change.
+    pub fn new(
+        folders_changed: impl Fn(&Arc<Self>, &[PathBuf], &[PathBuf]) -> Result<(), FoldersRefused>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            roots: Mutex::default(),
+            client: Mutex::default(),
+            actor: Mutex::default(),
+            folders_changed: Box::new(folders_changed),
+        })
+    }
+
+    /// Attach the writer selected by the daemon's canonical root map.
+    pub fn set_actor(&self, actor: Arc<WorkspaceActor>) {
+        *self.actor.lock() = Some(actor);
+    }
+
+    /// The writer currently serving this editor connection.
+    pub fn attached_actor(&self) -> Option<Arc<WorkspaceActor>> {
+        self.actor.lock().clone()
+    }
+
+    /// The unsaved editor buffers known to this workspace
+    /// ([`WorkspaceActor::unsaved_buffers`]).
+    pub fn unsaved_buffers(&self) -> Vec<(PathBuf, Arc<str>)> {
+        self.attached_actor()
+            .map_or_else(Vec::new, |actor| actor.unsaved_buffers())
+    }
+
+    /// The paths of those buffers, for disk fallback.
+    pub fn unsaved_paths(&self) -> Vec<PathBuf> {
+        self.unsaved_buffers()
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect()
+    }
+
+    /// Register the endpoint on a newly created server.
+    pub fn attach(self: &Arc<Self>, state: &mut ServerState) {
+        state.session_endpoint = Some(self.clone());
+        *self.client.lock() = Some(state.client().clone());
+    }
+
+    pub fn set_roots(self: &Arc<Self>, roots: &[PathBuf]) -> Result<(), FoldersRefused> {
+        let mut next: Vec<_> = roots.iter().map(|root| Vfs::canonical_path(root)).collect();
+        next.sort();
+        next.dedup();
+        let previous = self.roots.lock().clone();
+        let added: Vec<_> = next
+            .iter()
+            .filter(|root| !previous.contains(root))
+            .cloned()
+            .collect();
+        let removed: Vec<_> = previous
+            .into_iter()
+            .filter(|root| !next.contains(root))
+            .collect();
+        (self.folders_changed)(self, &added, &removed)?;
+        *self.roots.lock() = next;
+        Ok(())
+    }
+
+    pub fn detach(self: &Arc<Self>) {
+        // A change that only removes folders joins no writers.
+        if let Err(refused) = self.set_roots(&[]) {
+            tracing::warn!("{refused}");
+        }
+        drop(self.client.lock().take());
+    }
+
+    /// Submit work to the editor's serialized workspace turn.
+    ///
+    /// The caller can stop waiting before its work starts. Once admitted,
+    /// the work completes its restoration before the answer is delivered.
+    ///
+    /// # Errors
+    /// Returns an error if the connection closes, the turn is cancelled, or
+    /// the workspace has no usable semantic index.
+    pub fn call<T: Send + 'static>(
+        &self,
+        root: PathBuf,
+        cancellation: &Arc<vlie_salsa::CallCancellation>,
+        work: impl FnOnce(&mut ServerState) -> T + Send + 'static,
+    ) -> Result<T, SessionError> {
+        self.submit(root, cancellation, work)?.wait(cancellation)
+    }
+
+    /// Submit a turn that lends this thread a value and lasts until
+    /// `borrow` has used it. The turn calls [`Lender::lend`] at most once,
+    /// and the workspace does nothing else until `borrow` returns or unwinds.
+    /// Returns what the turn gave, and what `borrow` gave if it ran.
+    ///
+    /// # Errors
+    /// As [`call`](Self::call).
+    pub fn lend<L: Send + 'static, T: Send + 'static, R>(
+        &self,
+        root: PathBuf,
+        cancellation: &Arc<vlie_salsa::CallCancellation>,
+        turn: impl FnOnce(&mut ServerState, Lender<L>) -> T + Send + 'static,
+        borrow: impl FnOnce(L) -> R,
+    ) -> Result<(T, Option<R>), SessionError> {
+        let (lent, loan) = mpsc::sync_channel(1);
+        let (returned, on_return) = mpsc::sync_channel::<()>(1);
+        let lender = Lender { lent, on_return };
+        let pending = self.submit(root, cancellation, move |state| turn(state, lender))?;
+        // The loan ends without a value when the turn does not lend one.
+        let borrowed = loop {
+            match loan.recv_timeout(Duration::from_millis(10)) {
+                Ok(value) => break Some(borrow(value)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+                Err(mpsc::RecvTimeoutError::Timeout) if pending.abandoned(cancellation) => {
+                    return Err(SessionError::Cancelled);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        };
+        // Ends the turn, which waits for this.
+        drop(returned);
+        Ok((pending.wait(cancellation)?, borrowed))
+    }
+
+    fn submit<T: Send + 'static>(
+        &self,
+        root: PathBuf,
+        cancellation: &Arc<vlie_salsa::CallCancellation>,
+        work: impl FnOnce(&mut ServerState) -> T + Send + 'static,
+    ) -> Result<Pending<T>, SessionError> {
+        let client = self.client.lock().clone().ok_or(SessionError::Closed)?;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let cancelled = cancellation.clone();
+        let admitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let running = admitted.clone();
+        let context = vlie_runtime::context::current();
+        let turn = crate::executor::workspace_turn(&client, move |state| {
+            running.store(true, std::sync::atomic::Ordering::Release);
+            if cancelled.is_cancelled() {
+                let _ = sender.send(Err(SessionError::Cancelled));
+                return;
+            }
+            if !state
+                .roots
+                .iter()
+                .any(|folder| Vfs::canonical_path(folder) == root)
+            {
+                let _ = sender.send(Err(SessionError::Closed));
+                return;
+            }
+            if !state.command_index_ready() {
+                let _ = sender.send(Err(SessionError::Unavailable));
+                return;
+            }
+            let _entered = context.map(|context| context.enter());
+            // A failing turn is either cancelled or recovered by reloading
+            // the workspace before serving another call.
+            let answer =
+                match vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| work(state))) {
+                    Ok(answer) => Ok(answer),
+                    Err(panic) if crate::cancellation::is_cancellation(panic.as_ref()) => Err(SessionError::Cancelled),
+                    Err(panic) => {
+                        tracing::warn!(message = %crate::panic_message(panic.as_ref()), "workspace turn panicked");
+                        // A failed mutation may have left project inputs incomplete.
+                        // Reload from the authoritative disk and editor buffers.
+                        state.reload();
+                        Err(SessionError::Failed)
+                    }
+                };
+            let _ = sender.send(answer);
+        })
+        .map_err(|_| SessionError::Closed)?;
+        Ok(Pending {
+            receiver,
+            admitted,
+            _turn: turn,
+        })
+    }
+}
+
+/// A turn that was submitted to the editor's workspace.
+struct Pending<T> {
+    receiver: mpsc::Receiver<Result<T, SessionError>>,
+    admitted: Arc<std::sync::atomic::AtomicBool>,
+    _turn: crate::executor::PendingTurn,
+}
+
+impl<T> Pending<T> {
+    /// Whether the caller stops waiting for a turn that has not started.
+    fn abandoned(&self, cancellation: &vlie_salsa::CallCancellation) -> bool {
+        cancellation.is_cancelled() && !self.admitted.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn wait(self, cancellation: &vlie_salsa::CallCancellation) -> Result<T, SessionError> {
+        loop {
+            match self.receiver.recv_timeout(Duration::from_millis(10)) {
+                Ok(answer) => return answer,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(SessionError::Closed),
+                Err(mpsc::RecvTimeoutError::Timeout) if self.abandoned(cancellation) => {
+                    return Err(SessionError::Cancelled);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+}
+
+/// Lends a value from a workspace turn to the thread that submitted it
+/// ([`SessionEndpoint::lend`]).
+pub struct Lender<L> {
+    lent: mpsc::SyncSender<L>,
+    on_return: mpsc::Receiver<()>,
+}
+
+impl<L> Lender<L> {
+    /// Hands `value` over and waits until the borrower is done with it.
+    pub fn lend(self, value: L) {
+        if self.lent.send(value).is_ok() {
+            // An error says the borrower is gone, which ends the loan too.
+            let _ = self.on_return.recv();
+        }
+    }
+}
+
+/// Classify an unwound workspace read and log unexpected failures.
+fn session_error_of_unwind(panic: &(dyn std::any::Any + Send)) -> SessionError {
+    if crate::cancellation::is_cancellation(panic) {
+        SessionError::Cancelled
+    } else {
+        tracing::warn!(message = %crate::panic_message(panic), "workspace analysis panicked");
+        SessionError::Failed
+    }
+}
+
+pub use vlie_lsp_protocol::text_source::TextSource;
+
+/// Whether a command shares the editor's database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Isolation {
+    /// Read a snapshot of it, whose warm answers the next edit cancels.
+    Shared,
+    /// Read a database of its own with the same inputs and no answers yet,
+    /// which no edit cancels.
+    Private,
+}
+
+/// A workspace analysis revision and the paths whose editor text differs.
+pub struct WorkspaceView<'a> {
+    /// A snapshot of the session's database.
+    pub db: &'a VlieDatabase,
+    /// The VFS's stable file identities.
+    pub vfs: &'a Vfs,
+    /// Paths that have unsaved text.
+    pub unsaved: &'a [PathBuf],
+    /// Whether this session contains only the requested workspace folder.
+    pub single_root: bool,
+    /// Workspace and classpath warnings from indexing.
+    pub warnings: &'a [String],
+}
+
+/// The revision and owned file table handed to a finite command worker.
+pub struct CommandSnapshot {
+    /// A shared snapshot, or an independent revision for temporary disk/config inputs.
+    pub db: VlieDatabase,
+    /// File identities for the selected revision.
+    pub vfs: Vfs,
+    /// Source-root placement rules for the selected revision.
+    pub layout: vlie_workspace::SourceLayout,
+    /// Files whose editor text differs from disk.
+    pub unsaved: Vec<PathBuf>,
+    /// Connection-owned buffers and versions pinned with this revision.
+    pub open_buffers: Vec<OpenBuffer>,
+    /// Whether there is only one workspace folder.
+    pub single_root: bool,
+    /// Warnings recorded when installing the workspace.
+    pub warnings: Vec<String>,
+    /// Writer generation used to reject a changed revision between waves.
+    pub revision: u64,
+    /// How a private revision places its sources, which the command can
+    /// write. `None` for a snapshot of the editor's own database.
+    pub private: Option<vlie_workspace::SourceLayout>,
+}
+
+/// Inputs captured by the writer for off-thread filesystem verification.
+pub struct CommandRefresh {
+    revision: u64,
+    roots: Vec<PathBuf>,
+    scan: vlie_vfs::ScanSnapshot,
+    layout: vlie_workspace::SourceLayout,
+    fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
+}
+
+/// Verified disk changes, tagged with the writer revision they were read from.
+pub struct CommandRefreshResult {
+    revision: u64,
+    bootstrap_current: bool,
+    events: Vec<vlie_vfs::RawFileEvent>,
+    discovery: Option<vlie_workspace::Discovery>,
+    unread: Vec<PathBuf>,
+}
+
+impl CommandRefreshResult {
+    /// Whether verification found a change requiring membership discovery.
+    pub fn has_discovery(&self) -> bool {
+        self.discovery.is_some()
+    }
+}
+
+impl CommandRefresh {
+    /// Verify source and bootstrap inputs without occupying the workspace writer.
+    pub fn read(self) -> CommandRefreshResult {
+        let bootstrap_current = self.layout.roots_match()
+            && self
+                .fingerprints
+                .iter()
+                .all(vlie_workspace::BootstrapFingerprint::is_current);
+        let vlie_vfs::KnownFileScan { events, unread } =
+            vlie_vfs::scan_known_files_with_errors(&self.scan);
+        let discovery = if !events.is_empty() || self.layout.discovery_changed(&self.scan) {
+            Some(
+                if events.is_empty()
+                    && let [root] = self.roots.as_slice()
+                {
+                    vlie_workspace::Discovery::from_snapshot(root, &self.scan)
+                } else {
+                    vlie_workspace::Discovery::of(&self.roots, &self.scan.reader)
+                },
+            )
+        } else {
+            None
+        };
+        CommandRefreshResult {
+            revision: self.revision,
+            bootstrap_current,
+            events,
+            discovery,
+            unread,
+        }
+    }
+}
+
+impl ServerState {
+    /// Whether a finite command can use the current workspace index.
+    pub fn command_index_ready(&self) -> bool {
+        self.workspace.rebuilds.is_ready()
+            && self.workspace.db.availability() == vlie_salsa::AvailabilityLevel::FullSemantic
+    }
+
+    /// Accept a command that can't tell its folder's files from those of the
+    /// editor's other folders.
+    ///
+    /// # Errors
+    /// Returns [`SessionError::OtherFolders`] when there are others.
+    pub fn require_single_folder(&self) -> Result<(), SessionError> {
+        if self.roots.len() == 1 {
+            Ok(())
+        } else {
+            Err(SessionError::OtherFolders)
+        }
+    }
+
+    /// Whether background work reads a snapshot of the database or has yet to
+    /// write to it: indexing, a build sync, or a usage collection that runs or
+    /// waits for edits to pause. Such a write is a new revision, which ends a
+    /// staging run on the one before.
+    pub fn has_background_work(&self) -> bool {
+        crate::idle::busy(self) || self.workspace.usages.is_pending()
+    }
+
+    /// Capture the inputs for a command's filesystem verification.
+    pub fn prepare_command_refresh(&self) -> CommandRefresh {
+        CommandRefresh {
+            revision: self.workspace.db_mutations,
+            roots: self.roots.clone(),
+            scan: self.workspace.vfs.snapshot_for_scanner(),
+            layout: self.workspace.layout.clone(),
+            fingerprints: self.workspace.fingerprints.clone(),
+        }
+    }
+
+    /// Apply a verified filesystem refresh.
+    /// # Errors
+    /// The caller must retry if the revision changed or bootstrap was stale.
+    /// Returns a disk error if the refresh could not read a source or directory.
+    pub fn apply_command_refresh(
+        &mut self,
+        result: CommandRefreshResult,
+    ) -> Result<(), SessionError> {
+        if self.workspace.db_mutations != result.revision {
+            return Err(SessionError::RevisionChanged);
+        }
+        if !result.bootstrap_current {
+            self.reload();
+            return Err(SessionError::Refreshing);
+        }
+        let mut unread = result.unread;
+        unread.extend(crate::disk_sync::refresh_for_command(
+            self,
+            &result.events,
+            result.discovery,
+        ));
+        let first = unread.first().cloned();
+        self.workspace.layout.record_unread(unread);
+        if let Some(path) = first {
+            return Err(SessionError::Disk {
+                path,
+                error: std::io::Error::other("could not establish workspace source contents"),
+            });
+        }
+        Ok(())
+    }
+
+    /// Prepare a command snapshot and release the main loop before analysis.
+    /// Disk text and a severity floor need inputs of their own, so either
+    /// makes the snapshot private.
+    ///
+    /// # Errors
+    /// Returns an error when the selected revision cannot be prepared.
+    pub fn command_snapshot(
+        &mut self,
+        source: TextSource,
+        floor: Option<vlie_diagnostics::Severity>,
+        isolation: Isolation,
+    ) -> Result<CommandSnapshot, SessionError> {
+        crate::idle::command_activity(self);
+        let selected = self.select_workspace(source, floor, isolation)?;
+        let layout = self.workspace.layout.clone();
+        Ok(CommandSnapshot {
+            db: selected.db,
+            vfs: selected.vfs,
+            layout: layout.clone(),
+            unsaved: selected.unsaved,
+            open_buffers: self.workspace.commit_buffers(),
+            single_root: self.roots.len() == 1,
+            warnings: self.workspace.workspace_warnings.clone(),
+            revision: self.workspace.db_mutations,
+            private: selected.private.then_some(layout),
+        })
+    }
+
+    /// Reclaim a finished wave and take the next snapshot of the same revision,
+    /// after the caller drops its preceding snapshot.
+    ///
+    /// # Errors
+    /// Returns an error if another writer changed the revision or a snapshot
+    /// still holds it. The caller waits off the main loop in the latter case.
+    pub fn command_wave(&mut self, revision: u64) -> Result<VlieDatabase, SessionError> {
+        if self.workspace.db_mutations != revision {
+            return Err(SessionError::RevisionChanged);
+        }
+        if self.workspace.db.outstanding_snapshots() != 0 {
+            return Err(SessionError::Busy);
+        }
+        // With no snapshot live, the sweep cancels nothing, and it changes no
+        // input. So it is no write of the revision, and work that waits on a
+        // disk or a store between two snapshots goes on after it.
+        self.workspace.db.gc_sweep();
+        vlie_runtime::memory::purge();
+        crate::idle::command_activity(self);
+        Ok(self.workspace.db.clone())
+    }
+
+    /// Verify that the command and editor have the same project settings and
+    /// extension trust decision before they share an analysis revision. `root`
+    /// is the folder as the command names it, which `config` was loaded by.
+    ///
+    /// # Errors
+    /// Returns an error if the root, configuration or trust cannot be shared.
+    pub fn validate_command_config(
+        &mut self,
+        root: &std::path::Path,
+        config: &vlie_sync_dispatch::Config,
+    ) -> Result<vlie_workspace_extensions::ExtensionReport, SessionError> {
+        if self.reload_project_configs(|_| true) {
+            crate::watch::refresh_config_watch(self);
+            crate::delivery::configuration_changed(self);
+        }
+        let canonical = Vfs::canonical_path(root);
+        let folder = self
+            .roots
+            .iter()
+            .find(|folder| Vfs::canonical_path(folder) == canonical)
+            .ok_or(SessionError::Closed)?;
+        // The command follows the user's list, whatever policy the editor set.
+        let trusted = vlie_sync_dispatch::is_workspace_trusted_in(
+            &canonical,
+            self.trust_config_dir().as_deref(),
+        );
+        // The editor and the command may name the folder by different paths.
+        let of_folder = self
+            .workspace
+            .project_configs
+            .iter()
+            .find(|(path, _)| Vfs::canonical_path(path) == canonical)
+            .map(|(path, config)| vlie_workspace::ProjectSettings::new(config, path));
+        if of_folder != Some(vlie_workspace::ProjectSettings::new(config, root))
+            || !self
+                .project_config()
+                .is_some_and(|installed| vlie_workspace::same_settings(installed, config))
+            || self.is_folder_trusted(folder) != trusted
+        {
+            return Err(SessionError::Configuration);
+        }
+        // Like a warm command-only call, reread the permitted manifests and
+        // entry scripts. Avoid a mutation when the structural identities match.
+        let collected = vlie_workspace_extensions::collect_extensions(&canonical, trusted.into());
+        let active = self.workspace.db.active_extensions().clone();
+        if active.extensions.as_ref() != collected.host.extensions() {
+            if self
+                .roots
+                .first()
+                .is_none_or(|first| Vfs::canonical_path(first) != canonical)
+            {
+                return Err(SessionError::Configuration);
+            }
+            self.internal_change();
+            self.before_db_mutation(Update::Configuration);
+            self.workspace.db.set_extension_host(
+                Arc::new(collected.host),
+                active.enable,
+                active.disable,
+            );
+            crate::delivery::configuration_changed(self);
+        }
+        crate::watch::reload_extension_config(self);
+        Ok(vlie_workspace_extensions::ExtensionReport {
+            refused: collected.refused,
+            skipped: collected.skipped,
+        })
+    }
+
+    /// Read the chosen revision without changing the editor's inputs.
+    /// A disk selection, severity floor, or a different selected buffer uses
+    /// independent Salsa storage; an ordinary overlay selection retains the
+    /// workspace's warm query answers.
+    ///
+    /// # Errors
+    /// Returns an error when disk text is inaccessible or analysis unwinds.
+    pub fn with_workspace<T>(
+        &self,
+        source: TextSource,
+        min_severity: Option<vlie_diagnostics::Severity>,
+        work: impl FnOnce(WorkspaceView<'_>) -> T,
+    ) -> Result<T, SessionError> {
+        let selected = self.select_workspace(source, min_severity, Isolation::Shared)?;
+        vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
+            work(WorkspaceView {
+                db: &selected.db,
+                vfs: &selected.vfs,
+                unsaved: &selected.unsaved,
+                single_root: self.roots.len() == 1,
+                warnings: &self.workspace.workspace_warnings,
+            })
+        }))
+        .map_err(|panic| session_error_of_unwind(panic.as_ref()))
+    }
+
+    /// Select input values before constructing a private read revision.
+    fn select_workspace(
+        &self,
+        source: TextSource,
+        min_severity: Option<vlie_diagnostics::Severity>,
+        isolation: Isolation,
+    ) -> Result<SelectedWorkspace, SessionError> {
+        vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
+            vlie_lsp_editor_state::read_selection::select(
+                &self.workspace.db,
+                &self.workspace.vfs,
+                &self.workspace.overlays,
+                source,
+                min_severity,
+                isolation == Isolation::Private,
+            )
+            .map_err(|error| SessionError::Disk {
+                path: error.path,
+                error: error.error,
+            })
+        }))
+        .map_err(|panic| session_error_of_unwind(panic.as_ref()))?
+    }
+}

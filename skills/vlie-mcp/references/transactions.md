@@ -46,19 +46,19 @@ checked = tx.check(["src/q/Use.kt"])
  "diagnostics": checked.items, "truncated": renamed.truncated or checked.truncated}
 ```
 
-## Apply an offered quick fix
+## Apply an offered `quickfix` code action
 
 Read the current diagnostic and its offered fixes. Select a unique fix
 that matches the intended repair. After staging it, check the affected
 file and use the final verification delta to review the transaction.
-Read `api("file.fixes")` and `api("tx")` for details.
+Read `api("file.code_actions")` and `api("tx")` for details.
 
 ```starlark
 file = ws.file("src/q/NeedsImport.java")
-fixes = [f for d in file.diagnostics() for f in file.fixes(d)
+fixes = [f for d in file.diagnostics() for f in file.code_actions(d)
          if f.id == "add-import:p.Shape"]
 fix = fixes[0] if len(fixes) == 1 else fail("Select a unique offered import fix")
-tx.apply_fix(fix.id)
+tx.apply_code_action(fix.id)
 checked = tx.check(["src/q/NeedsImport.java"])
 {"diagnostics": checked.items, "truncated": checked.truncated}
 ```

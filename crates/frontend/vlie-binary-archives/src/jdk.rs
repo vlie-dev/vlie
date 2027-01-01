@@ -1,0 +1,384 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! JDK access: detect the JDK installation and read classes from it.
+//!
+//! Supports:
+//! - JDK 9+: `lib/modules`, in jimage format 1.0 or 1.1 (ADR-0792)
+//! - JDK 8: `jre/lib/rt.jar` or `lib/rt.jar`
+
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+
+use vlie_runtime::jdk::{
+    home_candidates, java_home_on_path, program_files, system_install_roots, unix_install_roots,
+};
+
+use crate::jar::JarReader;
+use crate::jimage::{JImage, JImageError};
+
+/// A detected JDK source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JdkSource {
+    /// JDK 9+ runtime image (`$JAVA_HOME/lib/modules`).
+    JImage { path: PathBuf },
+    /// JDK 8 runtime JAR (`$JAVA_HOME/jre/lib/rt.jar` or similar).
+    RtJar { path: PathBuf },
+    /// No JDK detected.
+    Unknown,
+}
+
+impl JdkSource {
+    /// Return the path to the JDK source file.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            JdkSource::JImage { path } | JdkSource::RtJar { path } => Some(path),
+            JdkSource::Unknown => None,
+        }
+    }
+
+    /// Return `true` if a JDK was detected.
+    pub fn is_known(&self) -> bool {
+        !matches!(self, JdkSource::Unknown)
+    }
+}
+
+/// Detect the JDK installation from the environment (REQ-8623).
+///
+/// Checks `$JAVA_HOME` first, then the JDK macOS's `/usr/libexec/java_home`
+/// names, then the common install directories, and last the `java`
+/// launcher on `PATH`. An editor started from the macOS Dock has no
+/// `JAVA_HOME`, and macOS keeps each JDK one level down, at
+/// `<name>.jdk/Contents/Home`, so a directory of JDKs is searched for the
+/// newest one it holds (BUG-0853). Windows installers put JDKs under
+/// `Program Files\Java` and one directory per vendor beside it. No step
+/// starts a JVM.
+pub fn detect_jdk() -> JdkSource {
+    detect_jdk_with_runner(&vlie_core::OsProcessRunner)
+}
+
+/// Detect the JDK installation from the environment using `runner` for any
+/// platform helper process such as macOS's `/usr/libexec/java_home`.
+pub fn detect_jdk_with_runner(runner: &dyn vlie_core::ProcessRunner) -> JdkSource {
+    with_host_search(|search| search.detect(|| java_home_macos(runner)).0)
+}
+
+/// Inspect the default analysis platform using filesystem discovery only.
+pub fn inspect_jdk() -> (JdkSource, Option<&'static str>) {
+    with_host_search(|search| search.inspect())
+}
+
+fn with_host_search<T>(inspect: impl FnOnce(JdkSearch<'_>) -> T) -> T {
+    let program_files = program_files();
+    let unix_roots = unix_install_roots();
+    inspect(JdkSearch {
+        java_home: std::env::var_os("JAVA_HOME").map(PathBuf::from),
+        unix_roots: &unix_roots,
+        program_files: &program_files,
+        path: std::env::var_os("PATH"),
+    })
+}
+
+/// Filesystem inputs to analysis JDK discovery.
+#[derive(Default)]
+pub struct JdkSearch<'a> {
+    /// Explicit JDK home.
+    pub java_home: Option<PathBuf>,
+    /// Unix installation directories.
+    pub unix_roots: &'a [PathBuf],
+    /// Windows Program Files directories.
+    pub program_files: &'a [PathBuf],
+    /// The launcher search path.
+    pub path: Option<std::ffi::OsString>,
+}
+
+impl JdkSearch<'_> {
+    /// Find a runtime image and identify the discovery step that selected it.
+    pub fn inspect(&self) -> (JdkSource, Option<&'static str>) {
+        self.detect(|| None)
+    }
+
+    fn detect(
+        &self,
+        platform_home: impl FnOnce() -> Option<PathBuf>,
+    ) -> (JdkSource, Option<&'static str>) {
+        if let Some(source) = self.java_home.as_deref().and_then(detect_from_home) {
+            return (source, Some("JAVA_HOME"));
+        }
+
+        if let Some(source) = platform_home().as_deref().and_then(detect_from_home) {
+            return (source, Some("macOS java_home"));
+        }
+
+        for root in system_install_roots(self.unix_roots, self.program_files) {
+            if let Some(source) = detect_in(&root) {
+                return (source, Some("system installation"));
+            }
+        }
+
+        self.path
+            .as_deref()
+            .and_then(java_home_on_path)
+            .and_then(|home| detect_from_home(&home))
+            .map_or((JdkSource::Unknown, None), |source| (source, Some("PATH")))
+    }
+}
+
+/// The platform classes of the JDK installed at `home`, as a build's
+/// toolchain names it (REQ-9985).
+pub fn jdk_at(home: &Path) -> JdkSource {
+    detect_from_home(home).unwrap_or(JdkSource::Unknown)
+}
+
+/// Companion JDK 8 boot classpath JARs residing beside `rt.jar` (`jce.jar`,
+/// `jsse.jar`, `charsets.jar`, `resources.jar`), which JDK 8 places on its
+/// bootstrap classpath alongside `rt.jar`.
+pub fn jdk_boot_companion_jars(platform_path: &Path) -> Vec<PathBuf> {
+    if platform_path.file_name().and_then(|n| n.to_str()) != Some("rt.jar") {
+        return Vec::new();
+    }
+    let Some(lib_dir) = platform_path.parent() else {
+        return Vec::new();
+    };
+    ["jce.jar", "jsse.jar", "charsets.jar", "resources.jar"]
+        .into_iter()
+        .map(|name| lib_dir.join(name))
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// The home of the JDK macOS's `/usr/libexec/java_home` selects, when the
+/// tool exists and names one, invoked via `runner`.
+pub fn java_home_macos(runner: &dyn vlie_core::ProcessRunner) -> Option<PathBuf> {
+    let tool = Path::new("/usr/libexec/java_home");
+    if !tool.is_file() {
+        return None;
+    }
+    java_home_macos_at(tool, runner)
+}
+
+pub fn java_home_macos_at(tool: &Path, runner: &dyn vlie_core::ProcessRunner) -> Option<PathBuf> {
+    let output = runner.output(&vlie_core::ProcessRequest::new(tool)).ok()?;
+    if !output.success {
+        return None;
+    }
+    let home = String::from_utf8(output.stdout).ok()?;
+    let home = home.trim();
+    (!home.is_empty()).then(|| PathBuf::from(home))
+}
+
+/// The JDK at `path`: `path` itself when it's a JDK home, or else the newest
+/// JDK of the directory of JDKs it is, each at `<name>` or, on macOS, at
+/// `<name>/Contents/Home`.
+fn detect_in(path: &Path) -> Option<JdkSource> {
+    if let Some(source) = detect_from_home(path) {
+        return Some(source);
+    }
+    let mut found: Vec<(Vec<u32>, JdkSource)> = std::fs::read_dir(path)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let dir = entry.path();
+            let source = home_candidates(&dir)
+                .iter()
+                .find_map(|home| detect_from_home(home))?;
+            Some((version_of(&entry.file_name().to_string_lossy()), source))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.pop().map(|(_, source)| source)
+}
+
+/// The version numbers a JDK directory's name carries, in order, so
+/// `temurin-25.jdk` sorts after `jdk-21.0.2.jdk`.
+fn version_of(name: &str) -> Vec<u32> {
+    name.split(|c: char| !c.is_ascii_digit())
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+fn detect_from_home(home: &Path) -> Option<JdkSource> {
+    // JDK 9+ check
+    let modules = home.join("lib").join("modules");
+    if modules.is_file() {
+        return Some(JdkSource::JImage { path: modules });
+    }
+
+    // JDK 8 check: jre/lib/rt.jar
+    let rt_jar = home.join("jre").join("lib").join("rt.jar");
+    if rt_jar.is_file() {
+        return Some(JdkSource::RtJar { path: rt_jar });
+    }
+
+    // JDK 8 check: lib/rt.jar
+    let rt_jar_alt = home.join("lib").join("rt.jar");
+    if rt_jar_alt.is_file() {
+        return Some(JdkSource::RtJar { path: rt_jar_alt });
+    }
+
+    None
+}
+
+/// Read the raw bytes of a class from the JDK source.
+///
+/// `class_path` should be in the format `java/lang/String.class` for JDK 8,
+/// or `/java.base/java/lang/String.class` for JDK 9+ jimage.
+pub fn read_jdk_class(source: &JdkSource, class_path: &str) -> Result<Vec<u8>, JdkError> {
+    match source {
+        JdkSource::JImage { path } => read_from_jimage(path, class_path),
+        JdkSource::RtJar { path } => read_from_rt_jar(path, class_path),
+        JdkSource::Unknown => Err(JdkError::NoJdk),
+    }
+}
+
+fn read_from_jimage(image_path: &Path, class_path: &str) -> Result<Vec<u8>, JdkError> {
+    Ok(JImage::open(image_path)?.read(class_path)?)
+}
+
+/// Whether Vlie can read the platform `source` names: a runtime image's
+/// index, or an `rt.jar`'s central directory (REQ-9471).
+pub fn check_jdk_readable(source: &JdkSource) -> Result<(), JdkError> {
+    match source {
+        JdkSource::JImage { path } => JImage::open(path).map(drop).map_err(JdkError::from),
+        JdkSource::RtJar { path } => {
+            let file = File::open(path)?;
+            JarReader::from_reader(BufReader::new(file))
+                .map(drop)
+                .map_err(JdkError::JarRead)
+        }
+        JdkSource::Unknown => Err(JdkError::NoJdk),
+    }
+}
+
+fn read_from_rt_jar(jar_path: &Path, class_path: &str) -> Result<Vec<u8>, JdkError> {
+    let file = File::open(jar_path).map_err(JdkError::Io)?;
+    let reader = BufReader::new(file);
+    let mut jar = JarReader::from_reader(reader).map_err(JdkError::JarRead)?;
+    jar.read_class_bytes(class_path).map_err(JdkError::JarRead)
+}
+
+/// List all class names in the JDK source.
+pub fn list_jdk_classes(source: &JdkSource) -> Result<Vec<String>, JdkError> {
+    match source {
+        JdkSource::JImage { path } => {
+            list_jimage_entries(path).map(|v| v.into_iter().map(|(fqn, _)| fqn).collect())
+        }
+        JdkSource::RtJar { path } => list_rt_jar_classes(path),
+        JdkSource::Unknown => Err(JdkError::NoJdk),
+    }
+}
+
+/// Returns `(fqn, internal_path)` pairs for all non-anonymous classes in a JDK source.
+///
+/// For jimage, `internal_path` is the full resource name as returned by the jimage
+/// library (e.g. `"/java.base/java/lang/Object.class"`), suitable for passing
+/// directly to `read_jdk_class`.
+/// For rt.jar, `internal_path` is the standard JAR entry path
+/// (e.g. `"java/lang/Object.class"`).
+pub fn list_jdk_entries(source: &JdkSource) -> Result<Vec<(String, String)>, JdkError> {
+    match source {
+        JdkSource::JImage { path } => list_jimage_entries(path),
+        JdkSource::RtJar { path } => list_rt_jar_entries(path),
+        JdkSource::Unknown => Err(JdkError::NoJdk),
+    }
+}
+
+fn list_jimage_entries(image_path: &Path) -> Result<Vec<(String, String)>, JdkError> {
+    let image = JImage::open(image_path)?;
+    Ok(jimage_entries(&image))
+}
+
+/// The classes in the already opened runtime image.
+pub fn jimage_entries(image: &JImage) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    for full in image.names() {
+        if full.ends_with(".class") {
+            // full is e.g. "/java.base/java/lang/Object.class".
+            // Strip the leading "/" + module component to get the class path,
+            // then derive the FQN.
+            let without_slash = full.trim_start_matches('/');
+            // without_slash: "java.base/java/lang/Object.class"
+            // split on first '/': module="java.base", class_path="java/lang/Object.class"
+            if let Some((_, class_path_slash)) = without_slash.split_once('/') {
+                let class_path_slash = class_path_slash.trim_end_matches(".class");
+                // Anonymous/local classes (`Outer$1`, `Outer$1Local`) have a
+                // digit immediately after the last '$' and carry no source
+                // name a Java file could ever reference — skip them. A named
+                // nested/inner class (`Outer$Inner`) keeps its '$' separator so
+                // `resolve_nested_type`'s binary-name lookup (`pkg.Outer$Inner`)
+                // finds it; dropping all '$'-classes here left every JDK nested
+                // type (`Map.Entry`, `AbstractMap.SimpleEntry`, …) unresolved.
+                if class_path_slash
+                    .rsplit('$')
+                    .next()
+                    .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_digit()))
+                {
+                    continue;
+                }
+                let fqn = class_path_slash.replace('/', ".");
+                // internal_path is the full original name; read_jdk_class uses it as-is
+                // when it starts with '/', which it does.
+                entries.push((fqn, full.to_string()));
+            }
+        }
+    }
+
+    entries
+}
+
+fn list_rt_jar_entries(jar_path: &Path) -> Result<Vec<(String, String)>, JdkError> {
+    let file = File::open(jar_path).map_err(JdkError::Io)?;
+    let reader = BufReader::new(file);
+    let mut jar = JarReader::from_reader(reader).map_err(JdkError::JarRead)?;
+    let names = jar.class_names().map_err(JdkError::JarRead)?;
+    Ok(names
+        .into_iter()
+        .map(|fqn| {
+            let path = format!("{}.class", fqn.replace('.', "/"));
+            (fqn, path)
+        })
+        .collect())
+}
+
+fn list_rt_jar_classes(jar_path: &Path) -> Result<Vec<String>, JdkError> {
+    let file = File::open(jar_path).map_err(JdkError::Io)?;
+    let reader = BufReader::new(file);
+    let mut jar = JarReader::from_reader(reader).map_err(JdkError::JarRead)?;
+    jar.class_names().map_err(JdkError::JarRead)
+}
+
+/// The detected JDK runtime-image entry, resolved once per process.
+/// Its key is the same content digest used by the workspace classpath scan.
+pub fn jdk_jar_entry() -> Option<&'static vlie_salsa::JarEntry> {
+    static JDK: std::sync::OnceLock<Option<vlie_salsa::JarEntry>> = std::sync::OnceLock::new();
+    JDK.get_or_init(|| {
+        let jdk = detect_jdk();
+        let path = jdk.path()?;
+        Some(vlie_salsa::JarEntry::new(
+            path.to_path_buf(),
+            archive_version_fingerprint(path),
+        ))
+    })
+    .as_ref()
+}
+
+/// The content identity of a JDK runtime image or archive, shared with the
+/// classpath scan. Returns the unknown identity when hashing fails.
+pub fn archive_version_fingerprint(path: &Path) -> [u8; 16] {
+    vlie_runtime::hash_classpath_entry_cached(path).map_or([0; 16], |hash| *hash.as_bytes())
+}
+
+/// Error type for JDK access failures.
+#[derive(Debug, thiserror::Error)]
+pub enum JdkError {
+    #[error("no JDK detected")]
+    NoJdk,
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("JAR read error: {0}")]
+    JarRead(crate::jar::JarReadError),
+    /// A runtime image, or a class in it, couldn't be read.
+    #[error("the JDK's runtime image can't be read")]
+    JImage(#[from] JImageError),
+}

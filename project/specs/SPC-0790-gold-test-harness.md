@@ -74,10 +74,10 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | **Live**                                                                                                                                                |
-| Owning crates | `vlie-gold`, `vlie-testsuite`, `vlie-common` (`fixture.rs`), `vlie-salsa` (`TestDb`), `vlie-oracle` (`verdict.rs`), `vlie-xtask`, `vlie-fuzz` (`fuzz/`) |
+| Field         | Value                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | **Live**                                                                                                                                                  |
+| Owning crates | `vlie-gold`, `vlie-testsuite`, `vlie-fixtures` (`fixture.rs`), `vlie-salsa` (`TestDb`), `vlie-oracle` (`verdict.rs`), `vlie-xtask`, `vlie-fuzz` (`fuzz/`) |
 
 The core harness — `GoldWriter`, inline annotations, `//!` fixture
 headers, incremental `edit::` verification, layer trees, Java
@@ -100,13 +100,14 @@ harnesses (`corpus` and `check-corpus`) belong to `SPC-0800` and
 
 ## Boundary
 
-Source-observable properties belong in layer or diagnostics gold
-fixtures (`REQ-9418`). Unit tests are reserved for incremental
-recomputation (`REQ-9422`), concurrency/cancellation, generated-input
-properties, pure data structures/algorithms, config/project/CLI parsing,
-bytecode decoding, and unreachable error paths, and unit tests
-duplicated by gold fixtures are removed rather than kept alongside them
-(`REQ-9419`, `REQ-9420`).
+Source-observable pipeline outputs belong in layer or diagnostics gold
+fixtures (`REQ-9418`). Unit-test coverage is independent of the gold
+suites: a gold fixture never replaces or forbids focused unit tests, and
+no unit test is omitted or deleted solely because gold fixtures exercise
+the same input (`REQ-9419`). Every workspace crate is covered by
+isolated unit tests for its public API, invariants, error paths,
+incremental recomputation (`REQ-9422`), concurrency/cancellation, and
+port contracts using `tests/crates/vlie-test-mocks/` (`REQ-9420`).
 
 ## Behaviour
 
@@ -123,12 +124,12 @@ rendered text to the byte passes: a missing, empty or truncated one, one
 with text after its last section and one that isn't UTF-8 all fail, and
 a missing or unreadable gold is named as that.
 
-| Suite                        | Fixture root                          | Sidecar                  | Runner                                       |
-| ---------------------------- | ------------------------------------- | ------------------------ | -------------------------------------------- |
-| `vlie-testsuite` diagnostics | `tests/diagnostics/<lang>/<MM-slug>/` | `<Name>.<lang>.gold`     | `crates/vlie-testsuite/tests/diagnostics.rs` |
-| `vlie-testsuite` pipeline    | `tests/pipeline/<lang>/<feature>/`    | `<Name>.<lang>.gold`     | `crates/vlie-testsuite/tests/diagnostics.rs` |
-| Per-layer gold trees         | `tests/layers/<layer>/<lang>/`        | `<Name>.<lang>.<d>.gold` | `crates/vlie-testsuite/tests/layers.rs`      |
-| Multi-file project golds     | `tests/projects/<name>/`              | `project.gold`           | `crates/vlie-testsuite/tests/it/projects.rs` |
+| Suite                        | Fixture root                          | Sidecar                  | Runner                                             |
+| ---------------------------- | ------------------------------------- | ------------------------ | -------------------------------------------------- |
+| `vlie-testsuite` diagnostics | `tests/diagnostics/<lang>/<MM-slug>/` | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs` |
+| `vlie-testsuite` pipeline    | `tests/pipeline/<lang>/<feature>/`    | `<Name>.<lang>.gold`     | `tests/crates/vlie-testsuite/tests/diagnostics.rs` |
+| Per-layer gold trees         | `tests/layers/<layer>/<lang>/`        | `<Name>.<lang>.<d>.gold` | `tests/crates/vlie-testsuite/tests/layers.rs`      |
+| Multi-file project golds     | `tests/projects/<name>/`              | `project.gold`           | `tests/crates/vlie-testsuite/tests/it/projects.rs` |
 
 - `<lang>` is `java` or `kotlin`.
 - `<MM-slug>` mirrors the diagnostic theme catalog (`00-lexical`,
@@ -165,25 +166,26 @@ set without compiling a second dependency tree. Use
 `cargo xtask verify --fast`, like the CI of a pull request, runs a part
 of the diagnostics and pipeline trials and names it in the file
 `VLIE_GOLD_ONLY` points to
-(`crates/vlie-xtask/src/verify/selection.rs`): the fixtures the change
-edits, fixtures whose gold reports a diagnostic the changed Rust lines
-name, the themes of the changed modules, and, when a crate that all
-diagnostics rest on changed, a fixed sample of every theme and all of
-`tests/pipeline/`. Paths in `VLIE_VERIFY_GOLD_EXTRA`, one on each line,
-run too, so a fixture that failed in CI is checked before the next
+(`crates/tools/vlie-xtask-verify/src/verify/selection.rs`): the fixtures
+the change edits, fixtures whose gold reports a diagnostic the changed
+Rust lines name, the themes of the changed modules, and, when a crate
+that all diagnostics rest on changed, a fixed sample of every theme and
+all of `tests/pipeline/`. Paths in `VLIE_VERIFY_GOLD_EXTRA`, one on each
+line, run too, so a fixture that failed in CI is checked before the next
 attempt. A name in the file that is no fixture fails the run, which
 names it, and so does a file that lists none. `cargo xtask` lists only
 fixtures that exist, so a deleted one is never named. The merge queue
 runs every trial.
 
-`crates/vlie-testsuite/tests/diagnostics.rs` is a custom `libtest_mimic`
-harness (`harness = false`) that walks `tests/diagnostics/` and
-`tests/pipeline/` automatically without requiring per-fixture test
-functions (`REQ-3611`). Both `diagnostics` and `layers` discover
-fixtures through `vlie_gold::layer::discover_fixtures`, which fails the
-run on unreadable directories or entries, misplaced files outside
-`<lang>/` (and `<lang>/<group>/` for diagnostics, pipeline, and grouped
-`items` fixtures), wrong-language fixtures (with
+`tests/crates/vlie-testsuite/tests/diagnostics.rs` is a custom
+`libtest_mimic` harness (`harness = false`) that walks
+`tests/diagnostics/` and `tests/pipeline/` automatically without
+requiring per-fixture test functions (`REQ-3611`). Both `diagnostics`
+and `layers` discover fixtures through
+`vlie_gold::layer::discover_fixtures`, which fails the run on unreadable
+directories or entries, misplaced files outside `<lang>/` (and
+`<lang>/<group>/` for diagnostics, pipeline, and grouped `items`
+fixtures), wrong-language fixtures (with
 `java/33-compilation/MissingKotlinStdlib.kt` explicitly exempted because
 `J33062` is a Java theme-33 workspace diagnostic requiring a Kotlin
 compilation), orphaned sidecars, and unexpected files (`README.md` at
@@ -193,17 +195,17 @@ its workspace-relative path with `/` separators (`REQ-0518`).
 - **Isolation and timeouts** apply to every diagnostics, pipeline, edit,
   layer dump, and reachability trial. `vlie_gold::fixture_trial` runs
   each check on a reusable worker with Vlie's analysis stack
-  (`vlie_common::depth::stack_size`). A panic, a `salsa::Cancelled`
-  unwind, or a 300-second timeout fails the named trial. The failure of
-  a panic holds its message and place, and a gold that differs is named
-  as that. On timeout, the runner drops the worker's channels and starts
-  a fresh worker for the next trial without waiting for the stalled
-  check (`REQ-0518`, `REQ-9431`).
+  (`vlie_runtime::depth::stack_size`). A panic, a `salsa::Cancelled`
+  unwind, or a 30-minute hang guard fails the named trial. The failure
+  of a panic holds its message and place, and a gold that differs is
+  named as that. On timeout, the runner drops the worker's channels and
+  starts a fresh worker for the next trial without waiting for the
+  stalled check (`REQ-0518`, `REQ-9431`).
 - **CI separation** — `.config/nextest.toml` excludes
   `binary(diagnostics)` and `binary(layers)` so each runner shares
   platform indexes across its fixtures. Nextest starts one process per
   test and sets
-  `slow-timeout = { period = "60s", terminate-after = 5 }`. In
+  `slow-timeout = { period = "300s", terminate-after = 6 }`. In
   `.github/workflows/build-and-test.yml`, the tests of the crates and
   the gold tests are in different jobs. All of them run prebuilt
   artifacts and no failure stops another job, so a crate's test failure
@@ -218,41 +220,40 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   Gradle and Kotlin test-data JVM tests ahead of fast unit tests.
   Selected-crate verification includes `vlie` and `vlied` when testing
   the oracle, whose integration test launches both executables. Missing
-  sibling executables fail immediately in CI and relocated test
-  archives. Only a local developer run can build them inside the test.
-  Gradle model tests in `vlie-project` run offline on Gradle 5.5.1 with
-  JDK 11 and on the current Gradle toolchain. Each Gradle test runs with
-  its own writable `GRADLE_USER_HOME` and never reads the user's home or
-  `GRADLE_RO_DEP_CACHE`; before running tests, CI prepares one read-only
-  Gradle store (`xtask gradle-test-store`, exported as
-  `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
-  compiled init-script caches that each test copies into its isolated
-  home. The Maven compile capture tests in `vlie-project` sync offline,
-  once. `cargo xtask maven-test-repository`
-  (`mise run maven-test-repository`) downloads the plugins their fixture
-  POM pins, falling back to Central's Google-hosted mirror, and proves
-  that they serve an offline run; the job of each crate that names
-  `maven` runs it before the tests. When the local Maven repository
-  lacks a plugin, those tests skip, and fail on CI. Those jobs restore
-  the repository from a cache, and a run on `main` saves it after the
-  fill succeeds. The Maven private-network fixtures pin the same plugins
-  and read the warmed repository as a local tail. Their Central mirror
-  names an empty local repository with the original Central repository
-  id, so neither plugin lookup nor a refused private parent dependency
-  depends on an external repository. The fixture proxy accepts tunnels
-  only to its own private HTTPS repository, whose real authentication
-  and certificate are exercised by both clients. Bazel sync tests share
-  a content-addressed repository cache, and the Android fixture's
-  dependencies are prepared before the test deadline in
-  `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk cache
-  (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and `mise.toml` so
-  unchanged runs reuse compiled `rules_android` tool outputs without
-  recompiling them. The runner's Bazel downloader tries Central's
-  Google-hosted mirror and retains the official repositories as fallback
-  URLs for the same verified artifacts. Every test job that reads a JDK
-  exports `KOTLIN_STDLIB`, the reference `kotlin-stdlib` jar, which CI
-  checks against the SHA-256 of `tests/oracle/reference.toml`
-  (`REQ-7908`).
+  declared executables fail immediately in CI. Only a local developer
+  run can build them inside the test. Gradle model tests run offline on
+  Gradle 5.5.1 with JDK 11 and on the current Gradle toolchain. Each
+  Gradle test runs with its own writable `GRADLE_USER_HOME` and never
+  reads the user's home or `GRADLE_RO_DEP_CACHE`; before running tests,
+  CI prepares one read-only Gradle store (`xtask gradle-test-store`,
+  exported as `VLIE_TEST_GRADLE_STORE`) holding unpacked native
+  libraries and compiled init-script caches that each test copies into
+  its isolated home. The Maven compile capture tests in
+  `vlie-sync-dispatch` sync offline, once.
+  `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
+  downloads the plugins their fixture POM pins, falling back to
+  Central's Google-hosted mirror, and proves that they serve an offline
+  run; the job of each crate that names `maven` runs it before the
+  tests. When the local Maven repository lacks a plugin, those tests
+  skip, and fail on CI. Those jobs restore the repository from a cache,
+  and a run on `main` saves it after the fill succeeds. The Maven
+  private-network fixtures pin the same plugins and read the warmed
+  repository as a local tail. Their Central mirror names an empty local
+  repository with the original Central repository id, so neither plugin
+  lookup nor a refused private parent dependency depends on an external
+  repository. The fixture proxy accepts tunnels only to its own private
+  HTTPS repository, whose real authentication and certificate are
+  exercised by both clients. Bazel sync tests share a content-addressed
+  repository cache, and the Android fixture's dependencies are prepared
+  before the test deadline in `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a
+  Bazel disk cache (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture
+  and `mise.toml` so unchanged runs reuse compiled `rules_android` tool
+  outputs without recompiling them. The runner's Bazel downloader tries
+  Central's Google-hosted mirror and retains the official repositories
+  as fallback URLs for the same verified artifacts. Every test job that
+  reads a JDK exports `KOTLIN_STDLIB`, the reference `kotlin-stdlib`
+  jar, which CI checks against the SHA-256 of
+  `tests/oracle/reference.toml` (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
@@ -261,16 +262,17 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   its process: the `harness = false` runners (`diagnostics`, `layers`);
   readers of process-wide counters (`body_scaling.rs`, `counts.rs`,
   `disabled_checks.rs` and `folder_diagnostics.rs` in `vlie-testsuite`,
-  `scope_lookup.rs` in `vlie-resolve`); tests that confine their process
-  to a few directories (`confined_reader.rs` in `vlie-vfs`,
-  `confined_configuration.rs` and `confined_discovery.rs` in
-  `vlie-project`, `confined_store.rs` in `vlie-store`,
-  `confined_writer.rs` in `vlie-workspace`, `confined_commands.rs` in
-  `vlied`); the test that sets the memory purge hook (`scheduler.rs` in
-  `vlie-common`); and the test with the server's global allocator
-  (`scale.rs` in `vlie-service`). The local verifier runs every test
-  binary of the suite besides the two runners together in its meta step,
-  which applies whenever a changed crate or file affects the suite.
+  `scope_lookup.rs` in `vlie-name-resolution-tests`); tests that confine
+  their process to a few directories (`confined_reader.rs` in
+  `vlie-vfs-tests`, `confined_configuration.rs` and
+  `confined_discovery.rs` in `vlie-project-tests`, `confined_store.rs`
+  in `vlie-store-tests`, `confined_writer.rs` in `vlie-workspace-tests`,
+  `confined_commands.rs` in `vlied-tests`); the test that sets the
+  memory purge hook (`scheduler.rs` in `vlie-runtime-tests`); and the
+  test with the server's global allocator (`scale.rs` in
+  `vlie-ide-tests`). The local verifier runs every test binary of the
+  suite besides the two runners together in its meta step, which applies
+  whenever a changed crate or file affects the suite.
 - **Configuration root of a test process:** Every test executable links
   `vlie-test-support`, which the C runtime calls before `main`. It makes
   an empty directory that only the user can open, points
@@ -284,200 +286,114 @@ its workspace-relative path with `/` separators (`REQ-0518`).
 
 ### Test jobs of a CI run
 
-`crates/vlie-xtask/src/verify/jobs.rs` lists the jobs of a run and
-writes a test archive for each crate with a job. `binaries.yml` runs it
-after the build, through `cargo xtask ci exact-build make`, and
-`build-and-test.yml` makes the matrices of its `test` and `gold` jobs
-from the list. `cargo xtask test-jobs` prints the same list. No list of
-crates or fixtures is kept by hand.
+`cargo xtask ci coverage plan` plans the required tests without building
+them. `build-and-test.yml` invokes the measurement jobs of
+`coverage.yml`; the report workflow combines their parts without running
+the tests again.
 
-- **Crates** — `binaries.yml` builds every test once, with the features
-  unified for the whole workspace, and lists them with
-  `cargo nextest list`. A crate whose tests start a tool has a job of
-  its own, named after it, or several if its manifest splits its tests.
-  The other crates share jobs: one for each 250 tests, at most three for
-  the crates that read no JDK and at most four for those that do. The
-  crate with the most tests is placed first, each in the job with the
-  fewest so far.
-- **A split crate** — under `[package.metadata.vlie]`, `test-jobs` says
-  how many jobs share the crate's tests, and the table `test-group`
-  names tests that have a job of their own: its `name`, the nextest
-  `filter` that picks them, and their `test-tools`
-  (`crates/vlie-xtask/src/verify/jobs/split.rs`). The other jobs get the
-  opposite filter and one slice each of what it picks, so all jobs
-  together run each test once, and a new test needs no entry. The jobs
-  read the same archive and install only the tools of their own tests.
-  `vlie-project` is split into three jobs for its Gradle and Maven
-  builds and one for Bazel, the only one that prepares the Android
-  tools.
-- **Gold fixtures** — the fixtures of `tests/diagnostics/` and
-  `tests/pipeline/` share jobs of their own, one for each 150 fixtures
-  and at most eight. They are dealt out in turn, which spreads the
-  fixtures of a topic, whose costs are alike, over all jobs. The command
-  writes the fixtures of each job to a file, which the job names in
-  `VLIE_GOLD_ONLY`. A Java fixture of `tests/diagnostics/` is checked in
-  the same job for agreement of the two reachability judgments. One more
-  job runs `layers`, which holds the layer golds only.
-- **Selection** — a full run, as in the merge queue and at night, gets
-  every job and checks every edit. A pull request gets the changed
-  crates and the crates that name one of them in their manifest, except
-  those whose tests start a build tool, with `vlie` and `vlied`
-  together. A change to `Cargo.lock` or to the root manifest selects
-  every crate, because any of them can use what it moved. The pull
-  request gets the gold fixtures that `cargo xtask verify --fast`
-  selects, with `VLIE_GOLD_EDITS=stated`. A crate or fixture that isn't
-  selected is in no job.
-- **Exact build** — `cargo xtask ci exact-build`
-  (`crates/vlie-xtask/src/ci/exact_build.rs`) gives each commit one
-  debug build. The name of a build is a hash of the commit, the
-  toolchain, the runner image, the flags, and whether it holds the
-  tests, and all of them or those of a change. A run that builds uploads
-  the programs, the job list and the test archives, and then an artifact
-  of that name, which so proves that the others are there. A later run
-  of the same commit finds it and compiles nothing. It takes a build
-  only from a run of this repository that GitHub reports for the same
-  commit, from an event it can trust as much as its own, and that is
-  less than 18 hours old, because the archives are kept for a day. It
-  downloads the programs and reads the archives from the run that made
-  them. A build holds no test verdict.
-- **Compiler cache** — a run without an exact build compiles with
-  `sccache`, with incremental compilation disabled, procedural macros
-  cached, and a limit of 2 GiB. Only `main` saves the cache, and every
-  run restores the one of the toolchain and the commit, or the newest of
-  the toolchain. A push to `main` that the merge queue has verified, and
-  that changes Rust, fills the cache and runs no test. The queue has
-  verified a commit when the required job `CI` of its run passed: the
-  report of that run may still be missing or have failed. The summary of
-  the job shows the hits, the misses and the calls that can't be cached.
-  Linux x64 links with `rust-lld`, the toolchain's default.
-- **Archives** — each crate with a job has a nextest archive of its own,
-  `nextest-<crate>.tar.zst`, and a job downloads only those of its
-  crates (`crates/vlie-xtask/src/verify/archives.rs`). The archives are
-  cut from the one build, four at a time, so nothing is compiled again.
-  An archive holds the test binaries and the programs of its crate, and
-  the programs of other crates that the manifest names as
-  `test-binaries` under `[package.metadata.vlie]`: `vlied` for `vlie`,
-  and both for `vlie-oracle`. The command reads back what each archive
-  holds and fails unless together they hold each test binary of the
-  crates with a job exactly once. `.github/actions/upload-files` uploads
-  each archive as an artifact.
-- **Test environment** — what several jobs read is kept in three caches:
-  `runner` holds `cargo-nextest`, `jdk` the default JDK and the Kotlin
-  libraries, and `gold` the JDKs of the explicit releases that fixtures
-  name. A key holds the lock files and `tests/oracle/reference.toml`, so
-  a cache lasts until a pin moves. `test-environment.yml` looks each of
-  them up, and fills the ones that are missing with
-  `cargo xtask ci prepare-env`. A CI or nightly run calls it once, and
-  the tests and the coverage need it. A run of either workflow on its
-  own, and the release preparation, call it too.
-  `.github/actions/setup-test-environment` restores in a job only the
-  layers its tests read, and sets the variables that name them.
-- **Tools of a crate** — a crate names what else its tests start, as
-  `test-tools` under `[package.metadata.vlie]` in its manifest, and only
-  its job installs that. `jdk` and `gold` name the layers of the test
-  environment: a crate whose tests look for a JDK, or load a fixture
-  through the gold harness, without `jdk` fails the tests of
-  `vlie-xtask`. `vlie-gold` alone names `gold`.
-  `tests/toolchains/sync/mise.toml` pins the oldest supported Gradle and
-  the JDK it runs on. `vlie-project` alone names `android`, whose
-  fixture Bazel builds ahead of the tests.
-- **Verdict** — a job has 60 minutes. `cargo xtask ci verify-gate`
-  decides the required check `CI` from the results of all workflows and
-  from the ones the run selected. It fails when one of them fails or is
-  cancelled, and when a selected one was skipped, as after a failed
-  build.
+- **Subjects** — `.config/test-jobs.toml` names each job after its
+  subject. Whole test packages share related jobs, and a large package
+  is divided by its top-level test modules and integration targets. The
+  manifest and subject inventory is validated before compilation. Each
+  job checks its own nextest inventory against all subjects of the
+  packages it builds, so every runnable test belongs to one subject and
+  every companion crate has a subject. The dependencies and executable
+  inputs of those tests, together with the gold runners, reach every
+  workspace crate. Gold jobs group fixtures by language and diagnostic
+  subject, with pipeline and layer jobs by language. The names begin
+  with `Gold diagnostics / Java:`, `Gold layers / Java`, or
+  `Gold pipeline / Java`, with Kotlin jobs following the same scheme.
+- **Selection** — the merge queue and nightly run select every test and
+  every gold fixture. A pull request selects changed crates, all their
+  transitive dependents (including dev, build, platform and executable
+  dependencies), readers of changed inputs, and the same gold fixtures
+  as `cargo xtask verify --fast`. Root `Cargo.toml` or `Cargo.lock`
+  changes select everything. Gold edit trials use
+  `VLIE_GOLD_EDITS=stated` for a selected change and `full` for a
+  complete run.
+- **Build** — each subject compiles only the test packages it runs, with
+  coverage counters, and their required dependencies. Listing and
+  running use the same Cargo inputs so the executable is built once on
+  that runner. Each gold subject builds its own harness target. A
+  subject builds the external fixture executables its manifests name
+  with the same instrumentation. `VLIE_TEST_EXACT_BUILD` prohibits a
+  test from building an undeclared executable on the runner. Paths to
+  the executables come from Cargo's artifacts. The ordinary debug
+  artifact supplies the editor and parallel-determinism checks of the
+  actual product binaries. No test executable archive is transferred.
+- **Compiler cache and tools** — each build uses `sccache` and the
+  pinned Rust toolchain. See SPC-0100 for the exchange of compiled
+  objects between jobs. `test-environment.yml` prepares the runner, JDK
+  and gold layers once. A subject restores only the layers it reads;
+  manifests declare `test-tools` and `test-binaries` under
+  `[package.metadata.vlie]`, and the subject configuration can select
+  the relevant tools of a split package.
+- **Verdict** — each unit subject runs nextest once, checks that the
+  JUnit test IDs match its planned IDs, and writes the required verdict
+  before exporting coverage. Gold subjects run their selected gold
+  fixtures once. `cargo xtask ci verify-gate` reads the required
+  workflow results and fails if a selected check fails, is cancelled or
+  is skipped. Coverage comparison is informational. Ten minutes is a job
+  duration target, with the main build exempt. The final CI report names
+  longer jobs and their longest step. Hang guards are set generously and
+  measure no speed requirement.
 
 ### Coverage reports
 
-`cargo xtask ci coverage` (`crates/vlie-xtask/src/ci/coverage.rs`)
-reports what the unit tests cover and what the gold fixtures cover, as
-two reports that are never added up. `coverage.yml` runs it with the
-`cargo-llvm-cov` that `mise.toml` pins. The figures are lines, regions
-and functions for the workspace, each crate and each module, where a
-module is a source file. Branches aren't measured, because the pinned
-stable compiler can't measure them.
+The unit and gold reports contain lines, regions and functions, by crate
+and source module. They are never added together. The same instrumented
+tests produce the required test verdict and the coverage figures.
 
-- **What is counted** — both reports have the same product code: what
-  either kind of build instrumented, and each function that only the
-  sources show, such as one of a module no binary links or a generic one
-  that nothing instantiates, with the lines of its body, none covered.
-  `.config/coverage.toml` lists the files that are left out, each with
-  its reason. Every item that only a test build compiles is left out
-  too, and so is the file of a module that such an item declares. The
-  crates and their folders come from the workspace. A crate with the
-  tools for tests says `test-crate = true` under
-  `[package.metadata.vlie]`.
-- **Unit tests** — a crate's figure is what the tests of its own
-  libraries and binaries reach, never what a fixture, an integration
-  test or the tests of another crate reach. The time of those tests
-  stands beside it. The tool crates have a section of their own and no
-  part in the total, and module tables, an LCOV file and pages of their
-  own. Integration tests are in neither report, which names the number
-  of them in each measured crate, as their test programs list them. A
-  crate with tests must leave their number and time.
-- **Gold fixtures** — the product code that the fixtures of
-  `tests/diagnostics/`, `tests/layers/` and `tests/pipeline/` reach, in
-  total, for each of these kinds and for Java and Kotlin, each by crate
-  and module. It lists the modules of the analysis crates, those that
-  the gold runners render fixtures with, that no fixture reaches.
-- **Jobs** — `plan` derives them from the workspace and the gold trees:
-  one job for each crate whose tests run builds, the other crates dealt
-  out to a job for every four of them and at most eight, and a job for
-  each kind and language of fixtures, split at 150 fixtures into at most
-  eight (`layers` isn't split). Each `measure` job writes parts that
-  hold every instrumented line, region and function and which of them
-  ran, and `combine` merges them as the union.
-- **Failures** — `combine` fails when the plan isn't of the checkout,
-  when a planned part is missing, as it names, even when no part
-  arrived, there twice, of another commit or unreadable, when a part
-  lacks a kind of figure, ran code that it doesn't list or has a file
-  that isn't its own, when a full run plans no unit or no gold job, and
-  when a crate that has code has no figure. The run report of CI, the
-  nightly run and the release preparation fails when the coverage jobs
-  passed and left no report with figures.
-- **Comparison** — a pull request measures the unit tests of the crates
-  it changes, and names the changed lines that no unit test reaches.
-  Every figure of every crate, module, kind and language stands beside
-  the earlier one. A change is compared with the reports of the nearest
-  ancestor on `main` of its first parent, and a night with those of the
-  night before. A lower figure is said at the top of the report and
-  fails nothing.
-- **Where** — `ci.yml` measures a pull request that changes Rust, every
-  merge group and every manual run. A push to `main` takes the reports
-  of its merge group, found by an artifact named after the Git tree,
-  from a run of the same commit that the exact build would trust too.
-  While such a run of `ci.yml` is unfinished, the push waits for its
-  reports, for at most 150 minutes. It measures itself when the run
-  ended without them, as a cancelled group does, or when they aren't
-  whole. The release preparation does the same, and the nightly run
-  always measures.
-- **No waiting** — the required check `CI` doesn't need the coverage
-  jobs.
-- **Compiler cache** — the instrumented builds have caches of their own,
-  one of the unit jobs and one of the gold jobs, of at most 2 GiB each.
-  A push to `main` that changes Rust, whether or not the merge queue
-  verified it, builds what the unit jobs build, crate by crate, runs no
-  test and saves the first: no pull request can read a cache of a merge
-  group, and no unit job saves one. The first gold job of a run on
-  `main` that measures saves the second. The log and the summary of each
-  job that compiles show the hits and misses.
-- **Form** — the figures are on the summary page of the run, and the
-  report of a CI, nightly or preparation run holds them without the
-  tables by module. The artifact `coverage-report` has `report.json`,
-  the Markdown, `unit.lcov`, `tools.lcov`, `gold.lcov` and pages to
-  browse. The instrumented build stays on its runner. Nothing is sent to
+- **What is counted** — product code from the instrumented measurements
+  and uncovered functions from the sources, excluding test-only items
+  and files named with a reason in `.config/coverage.toml`. Test-tool
+  crates have their own presentation. A companion's tests contribute to
+  the production dependencies they exercise, including external
+  instrumented executables. A subject exports the shared instrumented
+  run once. Each package's part contains the job's figures for its own
+  code and eligible production dependencies, including dependencies
+  shared with other packages in the subject. Combining parts takes the
+  union of covered lines, regions, and functions, so the shared figures
+  are counted once. Each unit part records its exact executed test
+  identities. If a package ran tests of counted production code, a part
+  without a covered product file is a failed measurement. A test-only
+  package such as `vlie-test-support` with no counted product dependency
+  may have passed tests and no coverage figures.
+- **Gold** — the product code exercised by `tests/diagnostics/`,
+  `tests/layers/` and `tests/pipeline/`, in total, by kind and by
+  language.
+- **Reports** — `combine` validates the commit, planned parts and source
+  figures, rejecting missing or inconsistent data. Cleanup and both
+  exports use the instrumented build environment. LLVM merges readable
+  raw profiles even if some are damaged, and warns with each rejected
+  file's name. Each part records the job's damaged profile count, and
+  the report lists these jobs once while retaining their figures for
+  totals and comparisons. A job with no readable raw profile fails its
+  measurement. A job whose coverage export fails warns; an incomplete
+  report names the subjects without figures and publishes no comparable
+  totals. CI shows one informational coverage check with the figure and
+  signed difference from main (fell, rose, the same, or not comparable).
+  Comparison uses matching crates and exact test sets. New and unmatched
+  crates are named, and a fall never fails CI. The nightly comparison
+  uses the preceding nightly baseline. A push to main takes its merge
+  group's full report by tree, and release preparation also reuses a
+  complete report when available. A missing report can be measured by a
+  standalone run.
+- **Form** — `coverage-report` contains `report.json`, Markdown,
+  `unit.lcov`, `tools.lcov`, `gold.lcov` and browsable module pages. The
+  CI and nightly run reports include the figures. Nothing is sent to
   another service.
 
-## Applied quick fixes
+## Applied `quickfix` code actions
 
 A diagnostics gold does not apply a code action. The applied result of a
-quick fix is verified on fixtures with the same `//!` headers and
-`// ===== file: =====` markers, which the `vlie-service` tests load
-through `vlie_gold::GoldWriter`
-(`crates/vlie-service/src/fixes/harness.rs`). The harness applies each
-offered `WorkspaceEdit` and fails when the diagnostic code that offered
-it is still reported at the edited position (`REQ-9410`). `SPC-0370`
-defines the harness's whole contract.
+`quickfix` code action is verified on fixtures with the same `//!`
+headers and `// ===== file: =====` markers, which the the IDE owner
+crates tests load through `vlie_gold::GoldWriter`
+(`tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs`). The
+harness applies each offered `WorkspaceEdit` and fails when the
+diagnostic code that offered it is still reported at the edited position
+(`REQ-9410`). `SPC-0370` defines the harness's whole contract.
 
 ### Gold formats
 
@@ -536,22 +452,22 @@ Each layer owns one gold tree under `tests/layers/<layer>/<lang>/`. The
 shared items tree also accepts one group directory below each language,
 so related declaration and HIR fixtures stay together. Every fixture and
 sidecar must still satisfy the tree layout and language. Each tree runs
-through the combined `crates/vlie-testsuite/tests/layers.rs` binary via
-`vlie_gold::layer::layer_trials(layer, dump, render)` with no
+through the combined `tests/crates/vlie-testsuite/tests/layers.rs`
+binary via `vlie_gold::layer::layer_trials(layer, dump, render)` with no
 crate-local loader or database setup (`REQ-9407`, `REQ-9418`,
 `REQ-9421`). Sidecars are named `<Name>.<lang>.<dump>.gold` and hold
 `## Source` followed by that layer's dump alone:
 
-| Layer      | Exercised crate | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                        |
-| ---------- | --------------- | ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lexer`    | `vlie-parser`   | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                     |
-| `cst`      | `vlie-parser`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                   |
-| `items`    | `vlie-def`      | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                 |
-| `items`    | `vlie-hir`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                    |
-| `resolve`  | `vlie-resolve`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                    |
-| `types`    | `vlie-infer`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                  |
-| `flow`     | `vlie-cfg`      | `flow::`                  | `flow`                 | Per function: edges before types are known (`## Skeleton`), edges the types leave or add (`## Typed flow`), and `vlie_cfg::body_flow_graph` as `Cfg::display` prints it, dead edges included (`## CFG`) |
-| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                    |
+| Layer      | Exercised crate         | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                                |
+| ---------- | ----------------------- | ------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexer`    | `vlie-parse-queries`    | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                             |
+| `cst`      | `vlie-parse-queries`    | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                           |
+| `items`    | `vlie-item-tree`        | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                         |
+| `items`    | `vlie-hir-queries`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                            |
+| `resolve`  | `vlie-name-resolution`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                            |
+| `types`    | `vlie-inference-bodies` | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                          |
+| `flow`     | `vlie-cfg-queries`      | `flow::`                  | `flow`                 | Per function: edges before types are known (`## Skeleton`), edges the types leave or add (`## Typed flow`), and `vlie_cfg_queries::body_flow_graph` as `Cfg::display` prints it, dead edges included (`## CFG`) |
+| `semantic` | `vlie-analysis`         | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                            |
 
 Lexer dumps check losslessness and nonempty tokens before rendering. The
 diagnostic section records each lexical diagnostic's code, kind, and
@@ -565,8 +481,8 @@ tree is checked for losslessness.
 
 #### Multi-file project golds
 
-`crates/vlie-testsuite/tests/it/projects.rs` discovers every project
-directory under `tests/projects/` through
+`tests/crates/vlie-testsuite/tests/it/projects.rs` discovers every
+project directory under `tests/projects/` through
 `vlie_gold::layer::discover_projects` under the `meta` test target
 (`REQ-8943`), failing on unreadable entries, stray files, or empty
 project directories. For each project it reads all `.java`, `.kt`, and
@@ -582,55 +498,55 @@ last file alphabetically as primary, and compares against `project.gold`
 
 A fixture may begin with a contiguous block of `//! <key>: <value>`
 lines parsed by `vlie_gold::FixtureHeader`
-(`crates/vlie-gold/src/header.rs`). `vlie_common::FixtureHeaderSplit`
-detects both ASCII-compatible headers (UTF-8, US-ASCII, ISO-8859-_,
-windows-125_, Shift_JIS, etc.) and UTF-16 headers (with a UTF-16LE BOM,
-a UTF-16BE BOM, or big-endian/little-endian UTF-16 without a BOM),
-decoding the header lines to UTF-8 while keeping the trailing body bytes
-untouched. The header parser, verdict capture, the verdict hash and
-encoding detection split each line with
-`vlie_common::fixture_header_line`, which trims the key and value, so
-spacing around them does not change what a line means. Unknown keys,
-keys without a value, malformed values, duplicate single-valued keys,
-combining `release:` with `source:`, or a javac `verdict:` whose version
-is no version fail the fixture. Gold regeneration (`UPDATE_EXPECT=1`)
-rewrites only `.gold` sidecars and never edits fixture files
-(`REQ-9405`). It leaves the gold of a diagnostics, pipeline or
-types-layer fixture as it is when one of the fixture's own checks fails
-(`vlie_gold::layer::finish_gold_check`), and the failure says so. An
-expectation, a verdict or a type record is therefore corrected before
-its fixture's gold is regenerated.
+(`tests/crates/vlie-gold/src/header.rs`).
+`vlie_fixtures::FixtureHeaderSplit` detects both ASCII-compatible
+headers (UTF-8, US-ASCII, ISO-8859-_, windows-125_, Shift_JIS, etc.) and
+UTF-16 headers (with a UTF-16LE BOM, a UTF-16BE BOM, or
+big-endian/little-endian UTF-16 without a BOM), decoding the header
+lines to UTF-8 while keeping the trailing body bytes untouched. The
+header parser, verdict capture, the verdict hash and encoding detection
+split each line with `vlie_fixtures::fixture_header_line`, which trims
+the key and value, so spacing around them does not change what a line
+means. Unknown keys, keys without a value, malformed values, duplicate
+single-valued keys, combining `release:` with `source:`, or a javac
+`verdict:` whose version is no version fail the fixture. Gold
+regeneration (`UPDATE_EXPECT=1`) rewrites only `.gold` sidecars and
+never edits fixture files (`REQ-9405`). It leaves the gold of a
+diagnostics, pipeline or types-layer fixture as it is when one of the
+fixture's own checks fails (`vlie_gold::layer::finish_gold_check`), and
+the failure says so. An expectation, a verdict or a type record is
+therefore corrected before its fixture's gold is regenerated.
 
-| Header key             | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expect: none`         | States that the fixture expects zero diagnostics (`REQ-9403`). Cannot combine with inline annotations, `at:`, or `compilation:`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `at:`                  | Numeric fallback `<code>@<line>:<column>` for diagnostics no line can annotate (such as EOF) (`REQ-9439`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `tests:`               | `<code> <condition>` targeting a rule condition without expecting the diagnostic (used on near misses and `at:` fixtures).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `release:`             | Java target release (`--release N`), reading `lib/ct.sym` at release `N` for all-Java fixtures.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `source:`              | Java `-source N -target N` without `--release`, reading the runtime JDK image (excludes `release:`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `preview: true`        | Enables Java preview features (`--enable-preview`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `language-version:`    | Kotlin language version (for example `2.0` or `2.4`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `api-version:`         | Kotlin API version (for example `2.0` or `2.2`). Defaults to `language-version:` when omitted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `kotlin-compiler:`     | The kotlinc release that builds the fixture and judges it (for example `2.4.20`). A fixture without it has an unknown Kotlin compiler and the release its language version selects.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `verdict:`             | Recorded compiler verdict written by `cargo xtask verdict` in `vlie_common::Verdict` grammar (`REQ-9423`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `from:`                | Upstream test identifier a reduced regression fixture came from.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `varies:`              | Nonempty description of what a second fixture for an already-covered condition varies when its other `//!` headers, file layout, or filename suffix do not already state the variation. Leaves the verdict hash unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `xlint:`               | Enables javac lint categories (comma/space separated), `-XD` flags, or `-Xdoclint` options.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `enable:`              | Turns on default-off configurable codes without a javac lint category (comma/space separated), such as `J50002`, at their own level. The harness rejects an unknown code, one on by default or not configurable, and one with a javac lint, which `xlint:` turns on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `disable:`             | Turns off configurable codes by their diagnostic code through the per-rule configuration (comma/space separated). The same code cannot appear in both `enable:` and `disable:`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `lint-exclude:`        | Globs of `[lint].exclude` (space separated), matched against the paths of the fixture's file markers. The files they select keep only their hard errors.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `lint-override:`       | One `[[lint.overrides]]` entry, repeatable and applied in order: a glob, then `<name>=<level>` words, where a name is a code, a theme slug or a diagnostic group and a level is `off`, `hint`, `information`, `warning` or `error`. The harness rejects an invalid glob, an unknown name or level, a code that isn't configurable, and an entry that sets nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `class-output:`        | Accepts `none` and omits the verdict's automatic `-d` and the harness's default output location for `-m` (`REQ-9990`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `module-source-path:`  | Accepts `none`; compiles a fixture containing `<dir>/module-info.java` in javac single-module mode instead of multi-module (`REQ-6783`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `kotlin-module-name:`  | Nonempty Kotlin JVM module name passed to the gold compilation and kotlinc before capturing a mixed-source javac verdict.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `module-options:`      | `:mod <options>` passing per-build-module javac options after `options:` for multi-module fixtures, overriding any fixture-wide `-d` for that module's compilation. Its `-sourcepath sourcepath/<dir>` gives the module that directory as its own source path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `test-modules:`        | Names the build modules (comma/space separated, as `// MODULE:` lines name them, such as `:a-test`) whose compilation compiles tests: the harness gives every build module of the fixture a compilation and marks these in `FileCompilations::tests`. It leaves the verdict unchanged, because `verdict` compiles each build module apart either way. The harness reports a header error where the two would compile the fixture differently: a named module no file is of, `module-source-path: none`, a `patcharchive/` file, or `// MODULE:` lines that don't state the complete graph `vlie_common::build_modules` orders for both (every file naming its module and its dependencies, each dependency a module of the fixture, with no cycle).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `no-stdlib-modules:`   | Names the build modules (comma/space separated, as `// MODULE:` lines name them, such as `commonMain`) whose compilation receives an empty archive list (`archives: Some([])`) rather than the shared classpath pool, modeling a common source set compiled without `kotlin-stdlib` beside a refining platform compilation that sees the full classpath. Leaves the verdict hash unchanged; reports a header error when empty or naming a module no file belongs to.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `processors:`          | Bundled Starlark processor plugin IDs (such as `lombok`) enabled in the database’s installed host and `ActiveExtensions` input and run by `verdict` via `reference.toml`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `compilation:`         | Expected position-less compilation-level diagnostic codes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `workspace-classpath:` | Simulates classpath-incomplete files (`incomplete`), an absent JDK (`no-jdk`), or an absent Kotlin standard library (`no-stdlib`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `cst:`                 | Selects full, diet, or both parse modes with their parser diagnostics for a CST layer fixture.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `options:`             | Extra javac arguments (`VALUE_OPTIONS`, including `-d` to set the compilation's `class_output_dir`, `OWN_WORD_OPTIONS`, `-Werror`, `-nowarn`, `-deprecation`, `-warnunchecked`, or class-name operands) (`REQ-9990`), and Kotlin `-XXLanguage:+Feature` / `-XXLanguage:-Feature` switches, validated against `vlie_common::KOTLIN_FEATURES` and applied as the fixture's Kotlin language features rather than passed to javac (`REQ-3418`), `-Wextra`, which gives the fixture's compilation kotlinc arguments so the theme-29 warnings run as they do in a module built with it, `-Xuse-fir-experimental-checkers`, which does the same for `K32002`, `-Xreturn-value-checker=...`, under which kotlinc accepts an unnamed local `val _`, `-Xjsr305=...`, `-Xjsr305-annotations=...`, `-Xjspecify-annotations=...`, and `-Xnullability-annotations=...`, which configure Java nullability and mutability annotation modes for Kotlin (`REQ-9721`), `-Xreport-all-warnings`, under which kotlinc also prints the warnings of a file that holds an error, so that the recorded verdict of such a fixture includes them, `-opt-in=<fqn>` and `-Xopt-in=<fqn>`, which supply compilation-level Kotlin opt-in markers, `-nowarn`, which silences Kotlin compiler warnings, `-P` followed by `plugin:org.jetbrains.kotlin.assignment:annotation=<name>`, which configures the assignment compiler plugin for the fixture's compilation, and `-P=plugin:<id>:<option>=<value>`, which configures any compiler plugin; for such an option of the assignment or the sam-with-receiver plugin, the recorder loads the plugin from the compiler's distribution. |
+| Header key             | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expect: none`         | States that the fixture expects zero diagnostics (`REQ-9403`). Cannot combine with inline annotations, `at:`, or `compilation:`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `at:`                  | Numeric fallback `<code>@<line>:<column>` for diagnostics no line can annotate (such as EOF) (`REQ-9439`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `tests:`               | `<code> <condition>` targeting a rule condition without expecting the diagnostic (used on near misses and `at:` fixtures).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `release:`             | Java target release (`--release N`), reading `lib/ct.sym` at release `N` for all-Java fixtures.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `source:`              | Java `-source N -target N` without `--release`, reading the runtime JDK image (excludes `release:`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `preview: true`        | Enables Java preview features (`--enable-preview`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `language-version:`    | Kotlin language version (for example `2.0` or `2.4`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `api-version:`         | Kotlin API version (for example `2.0` or `2.2`). Defaults to `language-version:` when omitted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `kotlin-compiler:`     | The kotlinc release that builds the fixture and judges it (for example `2.4.20`). A fixture without it has an unknown Kotlin compiler and the release its language version selects.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `verdict:`             | Recorded compiler verdict written by `cargo xtask verdict` in `vlie_syntax_kind::Verdict` grammar (`REQ-9423`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `from:`                | Upstream test identifier a reduced regression fixture came from.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `varies:`              | Nonempty description of what a second fixture for an already-covered condition varies when its other `//!` headers, file layout, or filename suffix do not already state the variation. Leaves the verdict hash unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `xlint:`               | Enables javac lint categories (comma/space separated), `-XD` flags, or `-Xdoclint` options.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `enable:`              | Turns on default-off configurable codes without a javac lint category (comma/space separated), such as `J50002`, at their own level. The harness rejects an unknown code, one on by default or not configurable, and one with a javac lint, which `xlint:` turns on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `disable:`             | Turns off configurable codes by their diagnostic code through the per-rule configuration (comma/space separated). The same code cannot appear in both `enable:` and `disable:`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `lint-exclude:`        | Globs of `[lint].exclude` (space separated), matched against the paths of the fixture's file markers. The files they select keep only their hard errors.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `lint-override:`       | One `[[lint.overrides]]` entry, repeatable and applied in order: a glob, then `<name>=<level>` words, where a name is a code, a theme slug or a diagnostic group and a level is `off`, `hint`, `information`, `warning` or `error`. The harness rejects an invalid glob, an unknown name or level, a code that isn't configurable, and an entry that sets nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `class-output:`        | Accepts `none` and omits the verdict's automatic `-d` and the harness's default output location for `-m` (`REQ-9990`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `module-source-path:`  | Accepts `none`; compiles a fixture containing `<dir>/module-info.java` in javac single-module mode instead of multi-module (`REQ-6783`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `kotlin-module-name:`  | Nonempty Kotlin JVM module name passed to the gold compilation and kotlinc before capturing a mixed-source javac verdict.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `module-options:`      | `:mod <options>` passing per-build-module javac options after `options:` for multi-module fixtures, overriding any fixture-wide `-d` for that module's compilation. Its `-sourcepath sourcepath/<dir>` gives the module that directory as its own source path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `test-modules:`        | Names the build modules (comma/space separated, as `// MODULE:` lines name them, such as `:a-test`) whose compilation compiles tests: the harness gives every build module of the fixture a compilation and marks these in `FileCompilations::tests`. It leaves the verdict unchanged, because `verdict` compiles each build module apart either way. The harness reports a header error where the two would compile the fixture differently: a named module no file is of, `module-source-path: none`, a `patcharchive/` file, or `// MODULE:` lines that don't state the complete graph `vlie_diagnostics::build_modules` orders for both (every file naming its module and its dependencies, each dependency a module of the fixture, with no cycle).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `no-stdlib-modules:`   | Names the build modules (comma/space separated, as `// MODULE:` lines name them, such as `commonMain`) whose compilation receives an empty archive list (`archives: Some([])`) rather than the shared classpath pool, modeling a common source set compiled without `kotlin-stdlib` beside a refining platform compilation that sees the full classpath. Leaves the verdict hash unchanged; reports a header error when empty or naming a module no file belongs to.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `processors:`          | Bundled Starlark processor plugin IDs (such as `lombok`) enabled in the database’s installed host and `ActiveExtensions` input and run by `verdict` via `reference.toml`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `compilation:`         | Expected position-less compilation-level diagnostic codes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `workspace-classpath:` | Simulates classpath-incomplete files (`incomplete`), an absent JDK (`no-jdk`), or an absent Kotlin standard library (`no-stdlib`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `cst:`                 | Selects full, diet, or both parse modes with their parser diagnostics for a CST layer fixture.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `options:`             | Extra javac arguments (`VALUE_OPTIONS`, including `-d` to set the compilation's `class_output_dir`, `OWN_WORD_OPTIONS`, `-Werror`, `-nowarn`, `-deprecation`, `-warnunchecked`, or class-name operands) (`REQ-9990`), and Kotlin `-XXLanguage:+Feature` / `-XXLanguage:-Feature` switches, validated against `vlie_diagnostics::KOTLIN_FEATURES` and applied as the fixture's Kotlin language features rather than passed to javac (`REQ-3418`), `-Wextra`, which gives the fixture's compilation kotlinc arguments so the theme-29 warnings run as they do in a module built with it, `-Xuse-fir-experimental-checkers`, which does the same for `K32002`, `-Xreturn-value-checker=...`, under which kotlinc accepts an unnamed local `val _`, `-Xjsr305=...`, `-Xjsr305-annotations=...`, `-Xjspecify-annotations=...`, and `-Xnullability-annotations=...`, which configure Java nullability and mutability annotation modes for Kotlin (`REQ-9721`), `-Xreport-all-warnings`, under which kotlinc also prints the warnings of a file that holds an error, so that the recorded verdict of such a fixture includes them, `-opt-in=<fqn>` and `-Xopt-in=<fqn>`, which supply compilation-level Kotlin opt-in markers, `-nowarn`, which silences Kotlin compiler warnings, `-P` followed by `plugin:org.jetbrains.kotlin.assignment:annotation=<name>`, which configures the assignment compiler plugin for the fixture's compilation, and `-P=plugin:<id>:<option>=<value>`, which configures any compiler plugin; for such an option of the assignment or the sam-with-receiver plugin, the recorder loads the plugin from the compiler's distribution. |
 
 #### Inline expectations and range checks
 
@@ -683,7 +599,7 @@ language versions are Java 8 and Kotlin 2.0.
   JDK pin of `mise.toml` repeats the default javac version.
 
 The verdict tool, the oracle and the diagnostics harness read the pins
-through `vlie_common::ReferencePins`, which selects the compiler of a
+through `vlie_core::ReferencePins`, which selects the compiler of a
 fixture from its `release:`, `source:`, `kotlin-compiler:`,
 `language-version:` or `api-version:` header. The verdict tool and the
 oracle use an installed kotlinc whose `build.txt` names the pinned
@@ -694,10 +610,10 @@ into the cache, checked against its published SHA-256.
 #### Recorded compiler verdicts
 
 `cargo xtask verdict <path>` (dispatched by `vlie-xtask` to
-`vlie-oracle verdict`, `crates/vlie-oracle/src/verdict.rs`) records each
-fixture's verdict from its reference compiler:
+`vlie-oracle verdict`, `crates/tools/vlie-oracle/src/verdict.rs`)
+records each fixture's verdict from its reference compiler:
 
-- javac judges a fixture that `vlie_common::carries_javac_verdict`
+- javac judges a fixture that `vlie_fixtures::carries_javac_verdict`
   accepts: all-Java fixtures, which require a verdict, and mixed
   fixtures ending in Java with a `kotlin-module-name:` header, which
   require one too. For the latter, kotlinc compiles the Kotlin sources
@@ -728,8 +644,9 @@ fixture's verdict from its reference compiler:
   compiler that refuses its arguments gives no verdict, and the command
   fails for the fixture. The compilations run through
   `tools/kotlinc-verdict/KotlinVerdict.java` in JVMs that stay up
-  between fixtures (`crates/vlie-oracle/src/verdict/kotlin.rs`), which
-  state Java 24 to a kotlinc that refuses the reference JDK's version.
+  between fixtures (`crates/tools/vlie-oracle/src/verdict/kotlin.rs`),
+  which state Java 24 to a kotlinc that refuses the reference JDK's
+  version.
 - Java fixtures with Kotlin files and no module name get no verdict and
   rely on their gold sidecars.
 - Each fixture compiles alone in an isolated scratch directory
@@ -773,7 +690,7 @@ In `diagnostics.rs`, the harness verifies without invoking a compiler
 that every fixture where `carries_javac_verdict` holds has a
 `//! verdict:`, and that each recorded verdict, javac's or kotlinc's,
 names the reference compiler and version of the fixture's level and
-matches `vlie_common::fixture_source_hash` (first 8 bytes of xxh3-128
+matches `vlie_fixtures::fixture_source_hash` (first 8 bytes of xxh3-128
 over any leading UTF-16 byte order mark, the `release:`, `source:`,
 `preview:`, `language-version:`, `kotlin-compiler:`, `xlint:`,
 `options:`, `module-options:`, `kotlin-module-name:`,
@@ -870,72 +787,72 @@ conditions and guards, and integer array indices and dimensions. It also
 includes javac's compatibility check of a throw operand against
 `Throwable`.
 
-`vlie_infer::type_records` visits the file's declared and nested bodies,
-including Java field initializers, using opt-in inference facts. Each
-observation has a logical source file name, one-based UTF-16 start and
-exclusive end, and a role (expression, inferred declaration, inferred
-invocation arguments, substituted signature, or expected type). Source
-maps translate local expression and binding sites into file positions.
-Leading and trailing trivia are removed from Vlie's syntax ranges using
-its lexed token boundaries. The Kotlin compiler recorder trims trailing
-trivia from real block source ranges using its light-tree tokens. HIR
-nodes with no source pointer, synthetic class initialization bodies, and
-statement nodes that do not produce expressions are excluded, as are
-type and package qualifiers. Kotlin singleton object names remain value
-expressions. Raw FIR flattens a plus tree whose leaves are all string
-templates into one concatenation. Its top-level expression, template
-leaves, interpolation expressions and contextual expected type remain
-observations. The intermediate plus expressions, selected plus
-signatures, and intrinsic operand targets have no corresponding compiler
-observations. FIR folds signs on an unsuffixed integer literal into the
-outer literal, and types delegated constructor calls on an object under
-construction as `Unit`. These observations preserve the remaining
-written operand values and actual constructor metadata where available.
-Kotlin named local classes use the `<local>.` qualification of their
-local declaration path. The record includes the converted `Unit` result
-of a lambda body and the natural reflective type of an unadapted
-callable reference, using the corresponding inference facts. Invocation
-signatures include the retained declaration formals before call-argument
-projection, the selected arithmetic member's numeric promotion
-signature, the selected Kotlin function value's `invoke` signature, and
-`String.plus(Any?): String` when inference uses that intrinsic. Java
-reference nullability is unknown because javac's attributed trees do not
-encode the Kotlin distinction, and Java's null expression is nullable
-bottom. In a Kotlin view, a nominal Java platform type with unknown
-nullability is written as the flexible pair of its non-null and nullable
-bounds. A flexible type with different constructors or projections
-retains those differences. Error types, flexible bounds, use-site
-projections, capture bounds, and intersections are represented
-structurally, rather than read from the type printer. Intersections and
-union alternatives are sorted and deduplicated. Nominal names retain
-their qualification and Kotlin names are used in Kotlin source. The same
-range and role may have several observations. Duplicate observations are
-deduplicated; differing sets or an observation on only one side are
-disagreements.
+`vlie_inference_bodies::type_records` visits the file's declared and
+nested bodies, including Java field initializers, using opt-in inference
+facts. Each observation has a logical source file name, one-based UTF-16
+start and exclusive end, and a role (expression, inferred declaration,
+inferred invocation arguments, substituted signature, or expected type).
+Source maps translate local expression and binding sites into file
+positions. Leading and trailing trivia are removed from Vlie's syntax
+ranges using its lexed token boundaries. The Kotlin compiler recorder
+trims trailing trivia from real block source ranges using its light-tree
+tokens. HIR nodes with no source pointer, synthetic class initialization
+bodies, and statement nodes that do not produce expressions are
+excluded, as are type and package qualifiers. Kotlin singleton object
+names remain value expressions. Raw FIR flattens a plus tree whose
+leaves are all string templates into one concatenation. Its top-level
+expression, template leaves, interpolation expressions and contextual
+expected type remain observations. The intermediate plus expressions,
+selected plus signatures, and intrinsic operand targets have no
+corresponding compiler observations. FIR folds signs on an unsuffixed
+integer literal into the outer literal, and types delegated constructor
+calls on an object under construction as `Unit`. These observations
+preserve the remaining written operand values and actual constructor
+metadata where available. Kotlin named local classes use the `<local>.`
+qualification of their local declaration path. The record includes the
+converted `Unit` result of a lambda body and the natural reflective type
+of an unadapted callable reference, using the corresponding inference
+facts. Invocation signatures include the retained declaration formals
+before call-argument projection, the selected arithmetic member's
+numeric promotion signature, the selected Kotlin function value's
+`invoke` signature, and `String.plus(Any?): String` when inference uses
+that intrinsic. Java reference nullability is unknown because javac's
+attributed trees do not encode the Kotlin distinction, and Java's null
+expression is nullable bottom. In a Kotlin view, a nominal Java platform
+type with unknown nullability is written as the flexible pair of its
+non-null and nullable bounds. A flexible type with different
+constructors or projections retains those differences. Error types,
+flexible bounds, use-site projections, capture bounds, and intersections
+are represented structurally, rather than read from the type printer.
+Intersections and union alternatives are sorted and deduplicated.
+Nominal names retain their qualification and Kotlin names are used in
+Kotlin source. The same range and role may have several observations.
+Duplicate observations are deduplicated; differing sets or an
+observation on only one side are disagreements.
 
-`vlie_common::inferred_types` compares the union of the observed source
+`vlie_core::inferred_types` compares the union of the observed source
 sites. Each disagreement reports the position and both type sets. A
 tracked difference in the sidecar needs a nonempty reason, issue number
 and the exact disagreement. New or disappeared differences fail the
 fixture. Changing an attributed type without changing diagnostics
 therefore still fails a recorded fixture.
 
-The named `type_records_full_comparison` trial emits one JSONL report
-row per required fixture, containing the compared and equal site counts,
-the exact differences, and any capture or analysis error. With
-`VLIE_TYPES_UPDATE_GOLD_HEADER` set, it also copies a renewed
-`//! verdict:` line into the `## Source` of each existing gold and moves
-the byte offsets of a type dump with it. It refuses a gold that differs
-from its fixture in anything else. Its optional `VLIE_TYPES_MANIFEST`
-selects an explicit set of source fixtures for a renewal check.
-`VLIE_TYPES_STRICT=1` also fails the trial for a missing, stale, invalid
-or changed tracked observation, using the same snapshot agreement check
-as each individual gold fixture.
+The explicit `cargo run -p vlie-gold --bin type_records_report` command
+emits one JSONL report row per required fixture, containing the compared
+and equal site counts, the exact differences, and any capture or
+analysis error. With `VLIE_TYPES_UPDATE_GOLD_HEADER` set, it also copies
+a renewed `//! verdict:` line into the `## Source` of each existing gold
+and moves the byte offsets of a type dump with it. It refuses a gold
+that differs from its fixture in anything else. Its optional
+`VLIE_TYPES_MANIFEST` selects an explicit set of source fixtures for a
+renewal check. `VLIE_TYPES_STRICT=1` also fails the trial for a missing,
+stale, invalid or changed tracked observation, using the same snapshot
+agreement check as each individual gold fixture.
 
-`vlie_gold::compare_with_verdict` (`crates/vlie-gold/src/agreement.rs`)
-compares a recorded verdict with Vlie's diagnostics, each placed in the
-whole fixture, without invoking a compiler. It returns one sentence per
-disagreement:
+`vlie_gold::compare_with_verdict`
+(`tests/crates/vlie-gold/src/agreement.rs`) compares a recorded verdict
+with Vlie's diagnostics, each placed in the whole fixture, without
+invoking a compiler. It returns one sentence per disagreement:
 
 - a recorded key, at either level, that `CompilerKeyMap` neither maps
   nor names as outside the comparison (`SPC-0815`);
@@ -950,8 +867,8 @@ disagreement:
   still have independent expectations and gold output.
 
 `GoldWriter::withholding_requirement`
-(`crates/vlie-gold/src/withheld.rs`) decides from the analyzed fixture
-whether a requirement withholds a recorded error, and names it:
+(`tests/crates/vlie-gold/src/withheld.rs`) decides from the analyzed
+fixture whether a requirement withholds a recorded error, and names it:
 
 | Requirement            | Withheld                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -994,10 +911,10 @@ that captures the verdict again.
 A file's marker name is its logical workspace path
 (`GoldWriter::logical_path`), which is `src/<fixture>` when it has no
 marker; the lexer, CST and parse stages read it through
-`vlie_parser::parse_java_at`, so a file named `module-info.java`, by
-marker alone, is parsed as a module descriptor even in a single-file
+`vlie_parse_queries::parse_java_at`, so a file named `module-info.java`,
+by marker alone, is parsed as a module descriptor even in a single-file
 fixture, where the section label is left out.
-`vlie_common::split_multi_file_fixture` splits a fixture on
+`vlie_fixtures::split_multi_file_fixture` splits a fixture on
 `// ===== file: <name> =====` markers (`TestDb::load_fixture` delegates
 to the same splitter). An optional `// MODULE: <id>` or
 `// MODULE: <id> -> <dep>, ...` line immediately following a file marker
@@ -1026,7 +943,7 @@ consistently:
 | Path prefix / pattern             | Handling in `GoldWriter` and `cargo xtask verdict`                                                                                                                                                                                                                                                                                  |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `<dir>/.../module-info.java`      | Enables multi-module mode (`--module-source-path` / `ModulePlacement::SourcePath`) unless `//! module-source-path: none` is set (`REQ-6783`).                                                                                                                                                                                       |
-| `modulepath/<jar>/...`            | Compiled in `requires` dependency order (`vlie_common::module_path_jars`) into `<jar>.jar` files under the temp dir, cached by their content and the JDK that builds them, and placed on module path (`REQ-6784`, `REQ-9990`).                                                                                                      |
+| `modulepath/<jar>/...`            | Compiled in `requires` dependency order (`vlie_core::module_path_jars`) into `<jar>.jar` files under the temp dir, cached by their content and the JDK that builds them, and placed on module path (`REQ-6784`, `REQ-9990`).                                                                                                        |
 | `classpath/<jar>/...`             | Compiled into cached `<jar>.jar` files and placed on the unnamed-module classpath only. A `.class` or `.kotlin_module` entry holds its hex-encoded bytes, and `META-INF/MANIFEST.MF` is the JAR manifest. A multi-release JAR is read at `release:`, or without it at the release of the javac its verdict records (27 by default). |
 | `classpath/<name>.jar`            | A JAR spelled as hex-encoded bytes, written unchanged and placed on the unnamed-module classpath. It holds what compiling sources can't produce, such as an entry whose data can't be decompressed. Content that isn't hexadecimal pairs fails the fixture.                                                                         |
 | `classfiles/<path>.class`         | Hex-encoded raw `.class` bytes materialized into a content-hashed directory on the classpath. A directory an earlier run left is checked file by file and each missing or differing class file is written again. Content that isn't hexadecimal pairs fails the fixture.                                                            |
@@ -1086,14 +1003,15 @@ The edit sequence covers:
 
 ### Coverage, counterpart, and reader-invariant suites
 
-- **Condition coverage (`crates/vlie-testsuite/tests/it/coverage.rs`):**
-  Parses `### Conditions` tables in `project/specs/SPC-1*.md` and
-  matches them against fixture annotation conditions and `//! tests:`
-  headers. Fails CI naming each listed condition with no targeting
-  fixture and each fixture naming a condition missing from its code's
-  list (`REQ-9411`, `REQ-9412`, `REQ-9415`, `REQ-9433`–`REQ-9436`,
-  `REQ-9440`). A typed table has columns `Code`, `Condition`, `Kind`,
-  and `What the fixture shows`. The kinds are `fires`, `near-miss`,
+- **Condition coverage
+  (`tests/crates/vlie-testsuite/tests/it/coverage.rs`):** Parses
+  `### Conditions` tables in `project/specs/SPC-1*.md` and matches them
+  against fixture annotation conditions and `//! tests:` headers. Fails
+  CI naming each listed condition with no targeting fixture and each
+  fixture naming a condition missing from its code's list (`REQ-9411`,
+  `REQ-9412`, `REQ-9415`, `REQ-9433`–`REQ-9436`, `REQ-9440`). A typed
+  table has columns `Code`, `Condition`, `Kind`, and
+  `What the fixture shows`. The kinds are `fires`, `near-miss`,
   `unknown`, `gate`, `binary`, `recovery`, `configured`, and
   `suppressed`. Every diagnostic owes the first five kinds. A compiler
   counterpart with a default error level owes `recovery`; compiler
@@ -1110,8 +1028,8 @@ The edit sequence covers:
   quoted code, or without a quoted condition in such a table, fails the
   check. No fixed fixture count per code applies.
 - **Crate testing inventory
-  (`crates/vlie-testsuite/tests/it/crate_testing_docs.rs`):** Parses the
-  `# Testing` table
+  (`tests/crates/vlie-testsuite/tests/it/crate_testing_docs.rs`):**
+  Parses the `# Testing` table
   (`| Invariant | Category (REQ-9420) | Requirement | Test |`) in the
   root module doc (`src/lib.rs`, or `src/main.rs` for a binary-only
   crate) of every workspace crate under `crates/` and the root `vlie`
@@ -1126,61 +1044,64 @@ The edit sequence covers:
   a crate in the test's `REQUIRED` list has no section (`REQ-9464`). The
   parser has tests of its own.
 - **Javac counterpart and position alignment
-  (`crates/vlie-testsuite/tests/it/counterparts.rs`):** Verifies against
-  committed Java verdicts that every targeted Java code's descriptor
-  names the javac key javac reports on that line, reports on the same
-  line (using a matching gold row's explicit `reported` position when
-  available), contains javac's reported position inside its range or
-  records it explicitly, and matches the theme specification's
-  `javac ref:` entries. A `workspace-classpath: no-jdk` fixture hides
-  the JDK from Vlie alone, so a position that another diagnostic holds
-  is not compared with an unresolved name. Candidate keys are narrowed
-  using the compiler's recorded fragments.
+  (`tests/crates/vlie-testsuite/tests/it/counterparts.rs`):** Verifies
+  against committed Java verdicts that every targeted Java code's
+  descriptor names the javac key javac reports on that line, reports on
+  the same line (using a matching gold row's explicit `reported`
+  position when available), contains javac's reported position inside
+  its range or records it explicitly, and matches the theme
+  specification's `javac ref:` entries. A `workspace-classpath: no-jdk`
+  fixture hides the JDK from Vlie alone, so a position that another
+  diagnostic holds is not compared with an unresolved name. Candidate
+  keys are narrowed using the compiler's recorded fragments.
 - **Requirement coverage
-  (`crates/vlie-testsuite/tests/it/requirements.rs`):** Verifies every
-  emitted Java error code is named by a requirement in force.
-- **Work-count regression (`crates/vlie-testsuite/tests/counts.rs`):**
-  Pins per-phase work counts and per-code check executions on
-  `tests/counting/` against `counts.txt`.
+  (`tests/crates/vlie-testsuite/tests/it/requirements.rs`):** Verifies
+  every emitted Java error code is named by a requirement in force.
+- **Work-count regression
+  (`tests/crates/vlie-testsuite/tests/counts.rs`):** Pins per-phase work
+  counts and per-code check executions on `tests/counting/` against
+  `counts.txt`.
 - **Property tests on CI (`REQ-9441`):**
 - Java and Kotlin lexer lossless property tests
   (`prop_lossless_with_error_any_ascii` in
-  `crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs`
+  `tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs`
   and `prop_kt_lossless_with_error_any_ascii` in
-  `crates/vlie-parser/tests/it/kotlin_lexer_errors.rs`).
+  `tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs`).
 - Java and Kotlin parser lossless/no-panic property tests over arbitrary
   ASCII and token soup
-  (`crates/vlie-parser/tests/it/parser_properties.rs`).
+  (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`).
 - Class-file reader panic-freedom property tests over arbitrary and
   mutated bytes
-  (`crates/vlie-stubs/tests/it/class_reader_properties.rs`).
+  (`tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs`).
 - Seeded property tests that damaged input is read or refused without a
   panic: Kotlin library metadata and archives
-  (`crates/vlie-stubs/tests/it/kotlin_reader_properties.rs`), runtime
-  images (`crates/vlie-stubs/tests/it/jimage.rs`), the configuration,
-  EditorConfig files and the project model
-  (`crates/vlie-project/tests/it/readers.rs`), baselines
-  (`crates/vlie-workspace/src/baseline.rs`), WebAssembly components
-  (`crates/vlie-wasm/src/tests.rs`), daemon messages
-  (`crates/vlie-ipc/src/wire.rs`), MCP lines
-  (`crates/vlie-mcp/tests/it/conformance.rs`), and source encodings
-  (`crates/vlie-vfs/src/encoding.rs`).
+  (`tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs`),
+  runtime images
+  (`tests/crates/vlie-binary-library-tests/tests/it/jimage.rs`), the
+  configuration, EditorConfig files and the project model
+  (`tests/crates/vlie-project-tests/tests/it/readers.rs`), baselines
+  (`crates/workspace/vlie-workspace/src/baseline.rs`), WebAssembly
+  components
+  (`tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`),
+  daemon messages (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
+  (`tests/crates/vlie-mcp-tests/tests/it/conformance.rs`), and source
+  encodings (`crates/workspace/vlie-vfs/src/encoding.rs`).
 - Exhaustive single-character edit incremental-reparse equivalence tests
   on fixed Java and Kotlin files in `Full` and `Diet` modes
-  (`crates/vlie-parser/src/parser/reparse.rs`).
+  (`crates/syntax/vlie-syntax/src/parser/reparse.rs`).
 - Java and Kotlin incremental-reparse property tests in `Full` and
   `Diet` modes: one generated edit of a source seeded from the CST gold
   fixtures under `tests/layers/cst/`, at times mixed with token soup,
   must decline or equal a full parse in green tree and errors, and a
   fixed sample of the edits must reparse incrementally
-  (`crates/vlie-parser/tests/it/parser_properties.rs`).
+  (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`).
 - Standalone `TokenCache` arbitrary Unicode character-boundary edit
   equivalence property tests
   (`prop_arbitrary_unicode_edits_match_fresh_lex` and
   `prop_checkpoint_spanning_unicode_edits_match_fresh_lex` in
-  `crates/vlie-parser/src/token_cache/tests.rs`) comparing tokens,
-  offsets, and lexer diagnostics against a fresh lex for Java and
-  Kotlin.
+  `tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs`)
+  comparing tokens, offsets, and lexer diagnostics against a fresh lex
+  for Java and Kotlin.
 - **Fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate
   `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`,
   `kotlin_parser`, `class_reader`, `kotlin_library` (module files,
@@ -1207,7 +1128,7 @@ The edit sequence covers:
   job, `mise run ci:fuzz-seeds` also collects seed inputs from the
   checkout: the Java or Kotlin files and scripts under
   `tests/diagnostics/` for the parsers, all of them with the selector
-  byte for `full_pipeline`, the `vlie-stubs` test archives for
+  byte for `full_pipeline`, the `vlie-library-index` test archives for
   `archive_reader`, their classes for `class_reader` and their Kotlin
   metadata for `kotlin_library`, the bundled plugins for
   `starlark_source`, `fuzz/seeds/project_files/`, and
@@ -1220,13 +1141,14 @@ The edit sequence covers:
   the job and saves nothing, so the next night starts from the corpus
   before. A crash, hang, or out-of-memory input fails the job and is
   uploaded as the `fuzz-crash-<target>` artifact.
-  `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
-  and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
-  and minimization commands with a stub `cargo fuzz`, checks the time
-  limits and the artifact uploads, requires that `mise.toml` alone pins
-  the toolchain, and checks that no workflow but `fuzz.yml` and
-  `nightly.yml` fuzzes. A change to a workflow or to `fuzz/Cargo.toml`
-  selects the `vlie-xtask` tests in `cargo xtask verify`.
+  `tests/crates/vlie-xtask-tests/tests/it/fuzz_workflow.rs` requires a
+  matrix job and seed inputs for every target in `fuzz/Cargo.toml`, runs
+  the seed and minimization commands with a stub `cargo fuzz`, checks
+  the time limits and the artifact uploads, requires that `mise.toml`
+  alone pins the toolchain, and checks that no workflow but `fuzz.yml`
+  and `nightly.yml` fuzzes. A change to a workflow or to
+  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
+  `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding

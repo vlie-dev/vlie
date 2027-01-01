@@ -34,10 +34,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — batch, streaming, and resuming entry points, standalone and shared Rayon pools, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                                |
-| Owning crate         | `crates/vlie-analysis/src/driver.rs`, `crates/vlie-analysis/src/driver/{schedule,unit,costs,longest_first,pool}.rs` and `crates/vlie-analysis/src/driver/longest_first/plan.rs` (with `crates/vlie-xtask/src/check_jobs.rs` and `crates/vlie-analysis/tests/it/jobs_invariance.rs`) |
+| Dimension            | Current state                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — batch, streaming, and resuming entry points, standalone and shared Rayon pools, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                                                                                    |
+| Owning crate         | `crates/analysis/vlie-analysis/src/driver.rs`, `crates/analysis/vlie-analysis/src/driver/{schedule,unit,costs,longest_first,pool}.rs` and `crates/analysis/vlie-analysis/src/driver/longest_first/plan.rs` (with `crates/tools/vlie-xtask-verify/src/check_jobs.rs` and `tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs`) |
 
 ## Scope
 
@@ -178,11 +178,11 @@ omit capped files.
 `Schedule` controls computation order without ever altering output order
 (`REQ-1075`, `REQ-1077`):
 
-| `Schedule` variant        | Computation order                                                                                                                                                                                            | Output order |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| `Schedule::Given`         | Caller order (`0..units.len`)                                                                                                                                                                                | Caller order |
-| `Schedule::PriorityFirst` | Listed units first (deduplicated, unknown units ignored), remaining units in caller order                                                                                                                    | Caller order |
-| `Schedule::LongestFirst`  | Forces `vlie_infer::inference` for every body in descending cost (a recalled measured time when a ledger knows the body, else HIR expression count), collecting each file as soon as its last body is forced | Caller order |
+| `Schedule` variant        | Computation order                                                                                                                                                                                                       | Output order |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `Schedule::Given`         | Caller order (`0..units.len`)                                                                                                                                                                                           | Caller order |
+| `Schedule::PriorityFirst` | Listed units first (deduplicated, unknown units ignored), remaining units in caller order                                                                                                                               | Caller order |
+| `Schedule::LongestFirst`  | Forces `vlie_inference_bodies::inference` for every body in descending cost (a recalled measured time when a ledger knows the body, else HIR expression count), collecting each file as soon as its last body is forced | Caller order |
 
 The returned vector always follows caller order. `diagnostics_for` calls
 `diagnostics_for_streaming` with an empty callback. Streaming delivers
@@ -200,23 +200,23 @@ finish in any order. The caller delivers reports in caller order on both
 paths.
 
 `Schedule::LongestFirst`
-(`crates/vlie-analysis/src/driver/longest_first.rs`) forces bodies and
-collects files on one work list and one analysis pool, with no barrier
-between forcing and collection:
+(`crates/analysis/vlie-analysis/src/driver/longest_first.rs`) forces
+bodies and collects files on one work list and one analysis pool, with
+no barrier between forcing and collection:
 
 - **Body granularity and LPT ordering**: Heavy-tailed file costs (where
   the top 10% of files hold 54–72% of analysis cost) make naive chunking
   poor for makespan, and a single pathological file (such as `pmd`'s
   78,148-line generated parser) serializes the whole run under
-  file-granular scheduling. Because `vlie_infer::inference` is keyed on
-  `FunctionLoc`, per-body longest-processing-time (LPT) forcing is the
-  granularity that parallelizes a single dominant file.
+  file-granular scheduling. Because `vlie_inference_bodies::inference`
+  is keyed on `FunctionLoc`, per-body longest-processing-time (LPT)
+  forcing is the granularity that parallelizes a single dominant file.
 - **Cost-estimate plan and determinism**: A serial estimate pass builds
   the plan before any work runs. It maps each distinct `SourceFile` of
   the batch to one slot holding every caller index that names it, so a
   file named twice is costed and collected once and its report is
   returned at each of its indices. For each slot it enumerates
-  `vlie_hir::file_functions` and sizes each body by its lowered
+  `vlie_hir_queries::file_functions` and sizes each body by its lowered
   expression count (`function_body(...).body.exprs.len`). It prices
   every body (see _Measured cost_ below) and stably sorts all bodies in
   descending price, keeping enumeration order on ties. The work list is
@@ -260,7 +260,7 @@ between forcing and collection:
   load-balance gains on benchmark corpora, or if body-level forcing
   caused `--jobs N` vs `--jobs 1` divergence requiring file-level
   ordering.
-- **Measured cost (`crates/vlie-analysis/src/driver/costs.rs`,
+- **Measured cost (`crates/analysis/vlie-analysis/src/driver/costs.rs`,
   `REQ-7418`, `REQ-8973`)**: A `CostLedger` recalls what an earlier run
   measured and takes what this one measures; the driver depends on the
   trait only, so the LSP and MCP schedule without a ledger and
@@ -275,14 +275,14 @@ between forcing and collection:
   recalled nanoseconds over recalled expressions, at least one) the
   recalled bodies imply, so measured and unmeasured bodies sort on one
   scale; with nothing recalled the price is the expression count itself.
-  Each body's `vlie_infer::inference` wall time is measured around its
-  forcing on the worker that ran it, and each file's cost is its bodies'
-  forcing time plus its collection (`UnitReport::elapsed`). Costs are
-  recorded after the batch ends without cancellation. A file whose
-  costing, forcing or collection panicked records no file cost, because
-  what it took is the time to the panic; the bodies of it that were
-  forced still record theirs. `diagnostics_for_costed` first forces the
-  shared queries (`warm_shared_queries`: `module_graph`,
+  Each body's `vlie_inference_bodies::inference` wall time is measured
+  around its forcing on the worker that ran it, and each file's cost is
+  its bodies' forcing time plus its collection (`UnitReport::elapsed`).
+  Costs are recorded after the batch ends without cancellation. A file
+  whose costing, forcing or collection panicked records no file cost,
+  because what it took is the time to the panic; the bodies of it that
+  were forced still record theirs. `diagnostics_for_costed` first forces
+  the shared queries (`warm_shared_queries`: `module_graph`,
   `workspace_type_index`, `classpath_module_names`; a memo hit when
   already warm), so the three warmed queries are never charged to the
   body that happened to force one first. A write during that warm-up
@@ -300,9 +300,10 @@ between forcing and collection:
   behind the last wave's barrier. Diagnostics and timings are
   reassembled in caller order, so the report does not depend on the cost
   order.
-- **Shared warm-up and wave batching (`crates/vlied/src/waves.rs`)**.
-  During startup, `vlie check` loads item trees in groups of 512 files
-  and sweeps transient syntax after each full group. The shared queries
+- **Shared warm-up and wave batching
+  (`crates/app/vlied-check/src/waves.rs`)**. During startup,
+  `vlie check` loads item trees in groups of 512 files and sweeps
+  transient syntax after each full group. The shared queries
   (`module_graph`, `workspace_type_index`, `classpath_module_names`)
   reuse those declarations and finish indexing the final partial group
   before the driver runs. Because Salsa charges a shared query to
@@ -360,7 +361,7 @@ between forcing and collection:
   an owned Rayon pool for standalone commands of
   `min(jobs.threads(), items.len())` workers named `vlie-analysis-{i}`
   with the analysis stack size and the caller's context
-  (`vlie_common::context`), which decides whose log their events go to
+  (`vlie_core::context`), which decides whose log their events go to
   (`REQ-7385`, `REQ-7396`, `REQ-3208`). If pool construction fails the
   driver logs a warning and runs serially. Work in a shared scheduler
   (`SPC-0755`, `SPC-0260`) uses its fixed workers. A batch coordinator
@@ -392,28 +393,30 @@ between forcing and collection:
 - **LRU memo-capacity scaling**: Salsa LRU memo capacities scale with
   pool worker count
   (`vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)`
-  in `crates/vlied/src/load.rs`, `SPC-0120`) so concurrent workers do
-  not evict each other's hot entries and turn memo hits into re-parses.
+  in `crates/app/vlied-check/src/load.rs`, `SPC-0120`) so concurrent
+  workers do not evict each other's hot entries and turn memo hits into
+  re-parses.
 - **Bounded prefetch and worker ceiling (`REQ-7385`, `REQ-3121`)**:
   Classpath archive prefetch (`vlie_stubs::prefetch_archives` in
-  `crates/vlied/src/load.rs` for `vlie check`, and `Prefetch::replace`
-  in `crates/vlie-lsp/src/server/indexing.rs` for the language server)
-  runs on the shared scheduler's background lane when one is active.
-  Each worker requires a background permit, up to `min(4, jobs)`. A
-  standalone CLI check uses a private bounded I/O pool
+  `crates/app/vlied-check/src/load.rs` for `vlie check`, and
+  `Prefetch::replace` in
+  `crates/app/vlie-lsp-session/src/server/indexing.rs` for the language
+  server) runs on the shared scheduler's background lane when one is
+  active. Each worker requires a background permit, up to
+  `min(4, jobs)`. A standalone CLI check uses a private bounded I/O pool
   (`vlie-prefetch-{i}`) and at most `jobs` CPU-bound analysis workers. A
   new archive list is handed to the workers already alive, so reloads
   never add threads beyond the cap (`SPC-0740`).
-- **Worker stack size and depth budget**: `vlie_common::depth::enter`
+- **Worker stack size and depth budget**: `vlie_runtime::depth::enter`
   maintains one shared thread-local `DepthGuard` counter
   (`MAX_DEPTH = 2_000`) for parser nesting on explicit heap-backed task
   stacks (`SPC-0430`). HIR lowering and downstream semantic passes run
   iteratively without a per-pass recursion cap; `DepthGuard::drop`
   restores depth on both normal return and unwind so caught panics never
   shrink the thread's budget. Every thread running analysis
-  (`crates/vlied/src/main.rs`, `vlie-analysis/src/driver.rs`,
+  (`crates/app/vlied/src/main.rs`, `vlie-analysis/src/driver.rs`,
   `vlie-lsp/src/executor.rs::analysis_runtime`, `vlie-corpus`) reserves
-  `vlie_common::depth::stack_size` (default `256 MiB` lazily committed
+  `vlie_runtime::depth::stack_size` (default `256 MiB` lazily committed
   virtual address space — for example, 4 GiB reserved across 16 workers
   — configurable via `VLIE_STACK_SIZE` in `64..=4096 MiB`) as generous
   headroom for deeply nested Salsa query stacks, independent of parser
@@ -480,14 +483,14 @@ The driver supports cancellation of in-flight batches in two modes
   which diagnostics exist. Determinism is preserved at three boundaries:
 
 1. `Workspace.files` preserves discovery order
-   (`crates/vlie-workspace/src/bootstrap/apply.rs`) and
+   (`crates/workspace/vlie-workspace/src/bootstrap/apply.rs`) and
    `workspace_type_index` resolves FQN collisions deterministically
-   (`crates/vlie-def/src/decl_queries/source_index.rs`).
+   (`crates/frontend/vlie-declaration-index/src/decl_queries/source_index.rs`).
 2. `all_diagnostics` stably sorts per-file diagnostics by
    `(range.start, range.end)` after fixed-order stage concatenation
-   (`crates/vlie-analysis/src/composition.rs`).
+   (`crates/analysis/vlie-analysis/src/composition.rs`).
 3. CLI formatters sort by file and position
-   (`crates/vlied/src/output.rs`).
+   (`crates/app/vlied-output/src/output.rs`).
 
 - **Hash containers (`REQ-8541`)**: Analysis code uses `FxHashMap` and
   `FxHashSet`, and `BTreeMap` or a `Vec` wherever iteration order
@@ -500,8 +503,8 @@ The driver supports cancellation of in-flight batches in two modes
   by key and are never iterated.
 - **Jobs invariance (`REQ-1078`, `REQ-7370`, `REQ-7401`, `REQ-7402`,
   `REQ-8540`)**:
-- `crates/vlie-analysis/tests/it/jobs_invariance.rs` analyzes every file
-  of the diagnostics gold suite's recursion fixtures
+- `tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs`
+  analyzes every file of the diagnostics gold suite's recursion fixtures
   (`tests/diagnostics/{java,kotlin}/10-type-inference/`: self-recursion
   including explicit type arguments, overload probes in both declaration
   orders, and direct two-member and indirect `a -> b -> c -> a` cycles
@@ -514,14 +517,15 @@ The driver supports cancellation of in-flight batches in two modes
   states: `K10001` on every member of each Kotlin cycle and at each call
   that reaches one, and the one `J08001` each Java fixture states in its
   last cycle member.
-- `cargo xtask check-jobs` (`crates/vlie-xtask/src/check_jobs.rs`) runs
-  `vlie check` on a real corpus project at `--jobs 1` twice (determinism
-  control, `REQ-8540`), `--jobs 2`, and `--jobs 0` (all cores),
-  alongside `cargo xtask check-corpus --verify-determinism`
-  (`crates/vlie-corpus/src/check_corpus/check.rs`). It compares both the
-  exit status and the diagnostics on stdout, and fails when a run exits
-  with a status other than `0` or `1`, because such a run analyzed
-  nothing.
+- `cargo xtask check-jobs`
+  (`crates/tools/vlie-xtask-verify/src/check_jobs.rs`) runs `vlie check`
+  on a real corpus project at `--jobs 1` twice (determinism control,
+  `REQ-8540`), `--jobs 2`, and `--jobs 0` (all cores), alongside
+  `cargo xtask check-corpus --verify-determinism`
+  (`crates/tools/vlie-real-project-corpus/src/check_corpus/check.rs`).
+  It compares both the exit status and the diagnostics on stdout, and
+  fails when a run exits with a status other than `0` or `1`, because
+  such a run analyzed nothing.
 - On merge groups, manual verification, and eligible nightly runs,
   `.github/workflows/build-and-test.yml` runs `jobs-invariance` with the
   downloaded `xtask` and `vlie` binaries. It invokes
@@ -579,7 +583,7 @@ The driver supports cancellation of in-flight batches in two modes
   `Err(DriverError::Cancelled)`: the worker raises a shared stop flag so
   no worker claims further work, and the coordinator also raises it when
   it leaves for any reason.
-- **Flow isolation by construction**: Within `vlie-cfg`, failures in one
-  function's, variable's, or pass's flow analysis return
+- **Flow isolation by construction**: Within `vlie-cfg-queries`,
+  failures in one function's, variable's, or pass's flow analysis return
   partial/poisoned results without stopping flow diagnostics for other
   functions or variables (`REQ-8591`, `SPC-0620`).

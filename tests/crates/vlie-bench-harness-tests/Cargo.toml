@@ -1,0 +1,37 @@
+[package]
+name = "vlie-bench-harness-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public benchmark harness facts, answer judging, protocol client, process lifecycle, and comparison contract tests."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+vlie-bench-harness = { path = "../../../crates/tools/vlie-bench-harness" }
+
+[dev-dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+tempfile = "3"
+toml = "1"
+vlie-bench-servers = { path = "../../../crates/tools/vlie-bench-servers" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+walkdir = "2"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }

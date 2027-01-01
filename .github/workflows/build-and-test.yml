@@ -1,16 +1,8 @@
 # Tests `vlie`, `vlied` and the rest of the Rust workspace. `ci.yml` and
 # `nightly.yml` call it.
 #
-# `cargo xtask test-jobs` lists the jobs: all of them for a `full` run, and
-# otherwise, as on a pull request, those that the change can break most
-# directly. A crate whose tests start a tool has a job of its own, or several
-# when its manifest splits its tests, the other
-# crates share jobs of about the same size, and so do the gold fixtures. No list
-# of crates is kept here.
-#
-# Every job runs what `binaries.yml` built, and compiles nothing. What several
-# jobs read is prepared once, by `test-environment.yml`, and a job restores only
-# the layers its tests read.
+# Subject jobs build their own instrumented tests and produce their verdict
+# and coverage in a single run. Parallel determinism checks actual binaries.
 name: "Test: Crates and gold fixtures"
 
 on:
@@ -21,7 +13,7 @@ on:
         required: true
         type: boolean
       standalone:
-        description: "Build the binaries and fill the test environment first"
+        description: "Fill the test environment and build debug binaries for full runs"
         type: boolean
         default: false
   workflow_dispatch:
@@ -31,7 +23,7 @@ on:
         type: boolean
         default: true
       standalone:
-        description: "Build the binaries and fill the test environment first"
+        description: "Fill the test environment and build debug binaries for full runs"
         type: boolean
         default: true
 
@@ -52,7 +44,7 @@ jobs:
   # run.
   binaries:
     name: Build
-    if: inputs.standalone
+    if: inputs.standalone && inputs.full
     uses: ./.github/workflows/binaries.yml
     with:
       tests: true
@@ -64,322 +56,20 @@ jobs:
     if: inputs.standalone
     uses: ./.github/workflows/test-environment.yml
 
-  # Reads the list of test jobs.
-  prepare:
-    name: Prepare
-    needs: [binaries, test-environment]
+  # The same instrumented executable run determines the required verdict and
+  # writes the coverage parts. The separate report workflow only combines them.
+  instrumented:
+    name: Instrumented
+    needs: [test-environment]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      archives-run: ${{ steps.jobs.outputs.archives-run }}
-      crates: ${{ steps.jobs.outputs.crates }}
-      gold: ${{ steps.jobs.outputs.gold }}
-      layers: ${{ steps.jobs.outputs.layers }}
-      edits: ${{ steps.jobs.outputs.edits }}
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - &debug-binaries
-        name: Download the debug binaries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: debug-binaries
-          path: ${{ runner.temp }}/debug-binaries
-      # The archives are in the run that built this commit first.
-      - name: Read the test jobs
-        id: jobs
-        run: |
-          cat "$RUNNER_TEMP/debug-binaries/test-jobs/outputs" >> "$GITHUB_OUTPUT"
-          echo "archives-run=$(jq .run "$RUNNER_TEMP/debug-binaries/build.json")" >> "$GITHUB_OUTPUT"
+    uses: ./.github/workflows/coverage.yml
+    with:
+      mode: ${{ inputs.full && 'full' || 'changed' }}
+      measure-only: true
 
-  # The tests of the crates. Each step up to the tests gives the job what its
-  # crates name under `[package.metadata.vlie]` in their manifests. The sync
-  # tests run real Gradle, Maven, and Bazel builds and fail when any is missing.
-  test:
-    name: ${{ matrix.name }}
-    needs: prepare
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.crates != '[]' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.prepare.outputs.crates) }}
-    steps:
-      - *checkout
-      - name: Install the tools of the crates
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: ${{ matrix.mise }}
-      - &xtask
-        uses: ./.github/actions/setup-xtask
-      - name: Set up the test environment
-        uses: ./.github/actions/setup-test-environment
-        with:
-          runner: true
-          jdk: ${{ contains(matrix.tools, 'jdk') }}
-          gold: ${{ contains(matrix.tools, 'gold') }}
-      - name: List the archives of the crates
-        id: archives
-        run: |
-          read -ra crates <<< "$CRATES"
-          names=$(IFS=,; echo "${crates[*]}")
-          if [ "${#crates[@]}" -gt 1 ]; then names="{$names}"; fi
-          echo "pattern=nextest-$names" >> "$GITHUB_OUTPUT"
-        env:
-          CRATES: ${{ matrix.crates }}
-      - name: Download the tests of the crates
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: ${{ steps.archives.outputs.pattern }}
-          merge-multiple: true
-          run-id: ${{ needs.prepare.outputs.archives-run }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/archives
-      # Populate one read-only store of what every Gradle start derives anew
-      # (unpacked native libraries and compiled init-script classes). Each test
-      # copies it into its own writable GRADLE_USER_HOME.
-      - name: Prepare the Gradle test store
-        if: contains(matrix.tools, 'gradle')
-        run: |
-          store="$RUNNER_TEMP/gradle-test-store"
-          mise run gradle-test-store "$store"
-          echo "VLIE_TEST_GRADLE_STORE=$store" >> "$GITHUB_ENV"
-      # In the repository, rustup downloads the Rust `rust-toolchain.toml` pins
-      # when a tool of it starts, and tests that start one at the same time
-      # break each other's download.
-      - name: Install Rust
-        if: contains(matrix.tools, 'rust')
-        run: tools/attempt.sh "Rust toolchain" rustup toolchain install
-      # The API-change scenario compiles its result with javac and kotlinc
-      # (REQ-1416).
-      - name: Use kotlinc
-        if: contains(matrix.tools, 'kotlinc')
-        run: echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
-      # Gradle 5 needs an older JVM to compile the bundled model init script.
-      - name: Install the oldest supported build tools
-        if: matrix.sync != ''
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: ${{ matrix.sync }}
-          directory: tests/toolchains/sync
-      - name: Use JDK 11
-        if: contains(matrix.tools, 'jdk-11')
-        run: echo "VLIE_TEST_JDK_11=$(mise -C tests/toolchains/sync where java)" >> "$GITHUB_ENV"
-      - name: Use Gradle 5
-        if: contains(matrix.tools, 'gradle-5')
-        run: echo "VLIE_TEST_GRADLE_5=$(mise -C tests/toolchains/sync which gradle)" >> "$GITHUB_ENV"
-      # The Maven sync tests build offline. Their plugins are downloaded here,
-      # outside any test's time limit, so neither a stale cache nor a slow
-      # Maven Central fails a test.
-      - name: Restore the Maven repository of the sync tests
-        if: contains(matrix.tools, 'maven')
-        id: maven-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: maven-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/fixtures/maven-processor/pom.xml', 'mise.lock') }}
-          restore-keys: maven-sync-tests-v1-
-      - name: Fill the Maven repository of the sync tests
-        if: contains(matrix.tools, 'maven')
-        run: tools/attempt.sh "Maven plugins" mise run maven-test-repository
-      # Saved before the tests run, and only once the fill step has proved that
-      # the repository serves them. Several jobs use it, and one saves it.
-      - name: Save the Maven repository of the sync tests
-        if: matrix.name == 'vlie' && github.ref == 'refs/heads/main' && steps.maven-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
-      - name: Use Bazel
-        if: contains(matrix.tools, 'bazel')
-        run: |
-          # Bazel runs from temporary workspaces outside mise.toml's scope.
-          # Select the installed version even there, ahead of runner Bazelisk.
-          bazel_path=$(mise which bazel)
-          dirname "$bazel_path" >> "$GITHUB_PATH"
-          echo "VLIE_TEST_BAZEL_REPO_CACHE=$HOME/.cache/bazel-repo-cache" >> "$GITHUB_ENV"
-          # Both fixture preparation and the sync tests invoke Bazel in
-          # temporary workspaces, so use the runner's shared home rc file.
-          printf 'common --downloader_config="%s"\n' \
-            "$GITHUB_WORKSPACE/.github/bazel/central-mirror.cfg" >> "$HOME/.bazelrc"
-      - name: Restore the Bazel repository cache of the sync tests
-        if: contains(matrix.tools, 'bazel')
-        id: bazel-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: bazel-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/it/bazel_sync.rs', 'crates/vlie-project/tests/it/bazel_kotlin_sync.rs', 'crates/vlie-project/tests/fixtures/bazel-android/**', 'crates/vlie-workspace/tests/it/bazel_bootstrap.rs', 'mise.lock') }}
-          restore-keys: bazel-sync-tests-v1-
-      - name: Restore the Android Bazel disk cache
-        if: contains(matrix.tools, 'android')
-        id: bazel-android-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-android-disk-cache
-          key: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/vlie-project/tests/fixtures/bazel-android/**', 'mise.lock') }}
-          # Bazel looks each output up by a hash of what it was made from, so
-          # an older cache saves all but what changed.
-          restore-keys: bazel-android-disk-cache-v1-${{ runner.os }}-${{ runner.arch }}-
-      # Android's SDK and toolchain repositories are expensive to resolve on
-      # a cold runner, and rules_android compiles its build tools from source.
-      # Do both before the test deadline, in the workspace the integration test
-      # will use for its actual aspect build and aquery. The libraries need the
-      # same tools as the application, without its packaging. The disk cache
-      # keeps those compiled tool outputs between runs so an unchanged fixture
-      # compiles no Android rules on a cache hit.
-      - name: Prepare the Android Bazel fixture dependencies
-        if: contains(matrix.tools, 'android')
-        run: |
-          fixture="$RUNNER_TEMP/bazel-android-fixture"
-          disk_cache="$HOME/.cache/bazel-android-disk-cache"
-          mkdir -p "$disk_cache"
-          cp -R crates/vlie-project/tests/fixtures/bazel-android "$fixture"
-          cd "$fixture"
-          ATTEMPT_LIMIT=600 "$GITHUB_WORKSPACE/tools/attempt.sh" "Android build tools" \
-            bazel fetch --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" //...
-          bazel build \
-            --repository_cache="$VLIE_TEST_BAZEL_REPO_CACHE" \
-            --disk_cache="$disk_cache" \
-            -- //... -//:app
-          {
-            echo "VLIE_TEST_BAZEL_ANDROID_WORKSPACE=$fixture"
-            echo "VLIE_TEST_BAZEL_DISK_CACHE=$disk_cache"
-          } >> "$GITHUB_ENV"
-      - name: Save the Android Bazel disk cache
-        if: contains(matrix.tools, 'android') && github.ref == 'refs/heads/main' && steps.bazel-android-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-android-disk-cache
-          key: ${{ steps.bazel-android-cache.outputs.cache-primary-key }}
-      # The `ci` profile runs every test, so one failure doesn't hide the rest
-      # (AGENTS.md, the gate).
-      - name: Test the crates
-        run: mise run ci:test-crates
-        env:
-          CRATES: ${{ matrix.crates }}
-          FILTER: ${{ matrix.filter }}
-          PARTITION: ${{ matrix.partition }}
-          ARCHIVES: ${{ runner.temp }}/archives
-          XDG_CONFIG_HOME: ${{ runner.temp }}/nextest-config
-      # The crate that prepares Android fills the whole cache.
-      - name: Find the downloaded Bazel repository cache
-        id: bazel-repository
-        if: contains(matrix.tools, 'android') && github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'
-        run: |
-          if [ -d ~/.cache/bazel-repo-cache/content_addressable ]; then
-            echo "filled=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save the Bazel repository cache of the sync tests
-        if: steps.bazel-repository.outputs.filled == 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
-
-  # The gold tests. `VLIE_GOLD_ONLY` names the fixtures of the job, and each
-  # fixture is in one job. A Java fixture's trial also checks that the two
-  # judgments of reachability agree.
-  gold:
-    name: Gold fixtures ${{ matrix.share }}
-    needs: prepare
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.gold != '[]' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        share: ${{ fromJSON(needs.prepare.outputs.gold) }}
-    steps:
-      - *checkout
-      - &mise
-        uses: ./.github/actions/setup-mise
-      - *xtask
-      - name: Set up the test environment
-        uses: ./.github/actions/setup-test-environment
-        with:
-          jdk: true
-          gold: true
-      - *debug-binaries
-      - name: Run the gold tests of the job
-        run: |
-          chmod +x "$RUNNER_TEMP/debug-binaries/diagnostics"
-          VLIE_GOLD_ONLY="$RUNNER_TEMP/debug-binaries/test-jobs/gold/$SHARE.txt" \
-            "$RUNNER_TEMP/debug-binaries/diagnostics"
-        env:
-          SHARE: ${{ matrix.share }}
-          VLIE_GOLD_EDITS: ${{ needs.prepare.outputs.edits }}
-          XDG_CONFIG_HOME: ${{ runner.temp }}/diagnostic-test-config
-
-  # The layer golds of `tests/layers/`.
-  layers:
-    name: Gold layers
-    needs: prepare
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.layers == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - *checkout
-      - *mise
-      - *xtask
-      - name: Set up the test environment
-        uses: ./.github/actions/setup-test-environment
-        with:
-          jdk: true
-          gold: true
-      - *debug-binaries
-      - name: Run the layer gold tree
-        run: |
-          chmod +x "$RUNNER_TEMP/debug-binaries/layers"
-          "$RUNNER_TEMP/debug-binaries/layers"
-        env:
-          XDG_CONFIG_HOME: ${{ runner.temp }}/layer-test-config
-
-  # REQ-7402: one real project, checked at one, two and every worker, must
-  # give identical output. A cache keeps the prepared `hikaricp` project.
+  # For a full run by hand, the same determinism check as CI.
   jobs-invariance:
     name: Parallel determinism
-    needs: prepare
-    if: ${{ !failure() && !cancelled() && inputs.full }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *debug-binaries
-      - *mise
-      - *xtask
-      - name: Set up the test environment
-        uses: ./.github/actions/setup-test-environment
-        with:
-          jdk: true
-      - run: chmod +x "$RUNNER_TEMP"/debug-binaries/{vlie,vlied,vlie-corpus}
-      - name: Restore the HikariCP project
-        id: hikaricp-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            tests/.cache/check-corpus/hikaricp
-            ~/.m2/repository
-          key: hikaricp-corpus-v1-${{ hashFiles('crates/vlie-corpus/src/check_corpus/projects/java.rs', 'mise.lock') }}
-      - name: Install Maven
-        if: steps.hikaricp-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: maven
-      - name: Prepare the HikariCP project
-        run: mise run ci:prepare-hikaricp
-        env:
-          VLIE_CORPUS: ${{ runner.temp }}/debug-binaries/vlie-corpus
-      - name: Save the HikariCP project
-        if: github.ref == 'refs/heads/main' && steps.hikaricp-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            tests/.cache/check-corpus/hikaricp
-            ~/.m2/repository
-          key: ${{ steps.hikaricp-cache.outputs.cache-primary-key }}
-      - name: Check jobs invariance
-        run: '"$VLIE_XTASK" check-jobs --project hikaricp --binary "$RUNNER_TEMP/debug-binaries/vlie"'
+    needs: [binaries, test-environment]
+    if: ${{ !failure() && !cancelled() && inputs.standalone && inputs.full }}
+    uses: ./.github/workflows/parallel-determinism.yml

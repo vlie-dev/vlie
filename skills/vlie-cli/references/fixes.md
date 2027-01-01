@@ -22,10 +22,11 @@ Bad.java:1:15:1:15: error: J01004: A closing brace '}' is required to close this
 
 The range uses one-based lines and UTF-16 columns. Codes start with J
 for Java and K for Kotlin. Fix the first syntax error before later
-errors and rerun the check. JSON includes validated quick fixes with
-stable identifiers and can report skipped extensions as a workspace
-notice separate from diagnostics. A missing file selected with `--file`
-can succeed without diagnostics; verify the file is in the workspace.
+errors and rerun the check. JSON includes validated `quickfix` code
+actions with stable identifiers and can report skipped extensions as a
+workspace notice separate from diagnostics. A missing file selected with
+`--file` can succeed without diagnostics; verify the file is in the
+workspace.
 
 ## Batch fixes
 

@@ -1,0 +1,23 @@
+[package]
+name = "vlie-sync-inputs-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public build input discovery, content snapshot, and model freshness tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+xxhash-rust = { workspace = true }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-sync-inputs = { path = "../../../crates/workspace/vlie-sync-inputs" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes"] }

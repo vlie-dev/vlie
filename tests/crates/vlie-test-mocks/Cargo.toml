@@ -1,0 +1,56 @@
+[package]
+name = "vlie-test-mocks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Shared in-memory test substitutes and contract tests for Vlie outside-system ports."
+
+# Tools for tests, which the coverage of the product doesn't count.
+[package.metadata.vlie]
+test-crate = true
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["analysis", "ide", "mcp"]
+analysis = ["dep:vlie-analysis"]
+ide = ["dep:vlie-ide-declaration-rendering"]
+mcp = ["dep:vlie-mcp", "dep:serde_json"]
+
+[dependencies]
+vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering", optional = true }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+semver = "1"
+serde_json = { workspace = true, optional = true }
+smol_str = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis", optional = true }
+vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-mcp = { path = "../../../crates/app/vlie-mcp", optional = true }
+vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+
+[dev-dependencies]
+vlied-check = { path = "../../../crates/app/vlied-check" }
+vlied-script-commands = { path = "../../../crates/app/vlied-script-commands" }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-script = { path = "../../../crates/ext/vlie-script" }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlied = { path = "../../../crates/app/vlied" }
+zip = { workspace = true }

@@ -32,19 +32,18 @@ permissions:
   actions: read
   pull-requests: read
 
-# The merge queue shares one group: a newer entry holds every change ahead of
-# it, so its run replaces theirs, and the queue merges them together. A push to
-# `main` has a group of its own, as nothing may cancel it. The empty run of a
-# text edit must not cancel the run of the commit.
+# Each merge-queue entry checks its own commit, independently of entries
+# ahead of it. Neither another entry nor a push to main cancels it. The
+# empty run of a text edit must not cancel the run of the commit.
 concurrency:
   group: >-
     ci-${{ github.event_name }}-${{
-      github.event_name == 'merge_group' && 'queue' ||
+      github.event_name == 'merge_group' && github.sha ||
       github.event_name == 'push' && github.sha ||
       github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base && github.run_id ||
       github.ref
     }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -71,11 +70,11 @@ jobs:
       deny: ${{ steps.select.outputs.deny }}
       grammars: ${{ steps.select.outputs.grammars }}
       editors: ${{ steps.select.outputs.editors }}
+      server-editors: ${{ steps.select.outputs.server-editors }}
       guide: ${{ steps.select.outputs.guide }}
       debug: ${{ steps.select.outputs.debug }}
       binaries: ${{ steps.select.outputs.binaries }}
-      warm: ${{ steps.select.outputs.warm }}
-      coverage-cache: ${{ steps.select.outputs.coverage-cache }}
+      determinism: ${{ steps.select.outputs.determinism }}
       expected: ${{ steps.select.outputs.expected }}
       pr-base: ${{ steps.select.outputs.pr-base }}
     steps:
@@ -90,7 +89,7 @@ jobs:
         run: mise run ci:select
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.merge_group.base_sha || github.event.before }}
 
   policies:
     name: Policies
@@ -108,8 +107,10 @@ jobs:
     uses: ./.github/workflows/code-checks.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
+      required-debug-build: ${{ needs.changes.outputs.binaries == 'true' }}
 
-  # Everything below that runs `vlie` runs the binaries built here.
+  # Only parallel determinism and the server-backed editor checks need the
+  # normal debug build. Instrumented tests build their own executables.
   binaries:
     name: Build
     needs: changes
@@ -117,51 +118,8 @@ jobs:
     uses: ./.github/workflows/binaries.yml
     with:
       debug: ${{ needs.changes.outputs.debug == 'true' }}
-      tests: ${{ needs.changes.outputs.tests == 'true' }}
+      tests: ${{ needs.changes.outputs.determinism == 'true' }}
       full: ${{ needs.changes.outputs.full == 'true' }}
-
-  # No pull request can read a cache that a merge group saved. So a push that
-  # changes Rust fills the compiler cache of `main`, without its tests.
-  warm-compiler-cache:
-    name: Fill the compiler cache
-    needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.warm == 'true'
-    uses: ./.github/workflows/binaries.yml
-    with:
-      tests: true
-      cache-only: true
-
-  # Cache keys are immutable. Once `main` has a new cache, the ones it replaces
-  # only use up the quota. So this waits for every job that saves one, which can
-  # take hours, and goes by the newest `main`: a push in the meantime would
-  # otherwise stop it.
-  retire-caches:
-    name: Delete old caches
-    needs:
-      - code-checks
-      - binaries
-      - warm-compiler-cache
-      - test-environment
-      - build-and-test
-      - coverage
-      - grammars
-      - editors
-    if: ${{ !cancelled() && github.event_name == 'push' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-      - uses: ./.github/actions/setup-xtask
-      - run: mise run ci:retire-caches --commit "$(git rev-parse HEAD)"
-        env:
-          GH_TOKEN: ${{ github.token }}
 
   # The layers that the tests and the coverage read, filled once for both.
   test-environment:
@@ -174,28 +132,32 @@ jobs:
 
   build-and-test:
     name: Tests
-    needs: [changes, binaries, test-environment]
+    needs: [changes, test-environment]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.tests == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
 
-  # Beside the tests: the required check doesn't wait for it. A pull request
-  # measures the unit tests of the changed crates, the merge queue everything,
-  # and a push to `main` takes the reports of its merge group, or makes them
-  # when that has none.
+  determinism:
+    name: Parallel determinism
+    needs: [changes, binaries, test-environment]
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.determinism == 'true' }}
+    uses: ./.github/workflows/parallel-determinism.yml
+
+  # The report only combines the required test run's coverage parts. A push
+  # to main takes its merge group's reports.
   coverage:
     name: Coverage
-    needs: [changes, test-environment]
+    needs: [changes, build-and-test]
     if: >-
-      !failure() && !cancelled() &&
-      (github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true')
+      always() && !cancelled() && needs.changes.result == 'success'
     uses: ./.github/workflows/coverage.yml
     with:
-      mode: ${{ github.event_name == 'pull_request' && 'changed' || 'full' }}
+      mode: ${{ (github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.changes.outputs.full != 'true')) && 'changed' || 'full' }}
+      collect-only: ${{ needs.changes.outputs.tests == 'true' }}
+      standalone: ${{ github.event_name == 'push' && needs.changes.outputs.tests != 'true' }}
       reuse: ${{ github.event_name == 'push' }}
       keep: ${{ github.event_name == 'push' && 'coverage-main' || '' }}
-      fill-cache: ${{ needs.changes.outputs.coverage-cache == 'true' }}
 
   grammars:
     name: Grammars
@@ -205,11 +167,19 @@ jobs:
 
   editors:
     name: Editors
-    needs: [changes, binaries]
+    needs: changes
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.editors != '' }}
     uses: ./.github/workflows/editors.yml
     with:
       editors: ${{ needs.changes.outputs.editors }}
+
+  server-editors:
+    name: Editors with a server
+    needs: [changes, binaries]
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.server-editors != '' }}
+    uses: ./.github/workflows/editors.yml
+    with:
+      editors: ${{ needs.changes.outputs.server-editors }}
 
   guide:
     name: User guide
@@ -228,8 +198,10 @@ jobs:
       - code-checks
       - binaries
       - build-and-test
+      - determinism
       - grammars
       - editors
+      - server-editors
       - guide
     if: ${{ always() && !(github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base) }}
     runs-on: ubuntu-24.04
@@ -278,8 +250,10 @@ jobs:
       - binaries
       - test-environment
       - build-and-test
+      - determinism
       - grammars
       - editors
+      - server-editors
       - guide
       - coverage
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
@@ -293,10 +267,17 @@ jobs:
       - uses: ./.github/actions/setup-xtask
       # A run that built nothing has neither, which is no error.
       - name: Download the binaries and the use of the cache
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "{debug-binaries,cache-use-*}"
           path: ${{ runner.temp }}/artifacts
+      - name: Download the compiling subjects
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-plan
+          path: ${{ runner.temp }}/artifacts/coverage-plan
       # By name: a pattern that matches one artifact alone unpacks it without
       # its folder.
       - name: Download the coverage reports
@@ -306,6 +287,12 @@ jobs:
         with:
           name: coverage-report
           path: ${{ runner.temp }}/artifacts/coverage-report
+      - name: Summarize jobs longer than ten minutes
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mise run ci:job-durations
       - run: mkdir -p "$RUNNER_TEMP/artifacts"
       - run: mise run ci:report --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
         env:

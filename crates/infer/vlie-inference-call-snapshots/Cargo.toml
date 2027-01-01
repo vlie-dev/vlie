@@ -1,0 +1,27 @@
+[package]
+name = "vlie-inference-call-snapshots"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Speculative call inference state snapshots, rollback, and clearing recorded call results."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = ["vlie-inference-context/test-utils"]
+
+[dependencies]
+vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+la-arena = "0.3"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }

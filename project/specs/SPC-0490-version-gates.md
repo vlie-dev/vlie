@@ -31,7 +31,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 10 Kotlin version-gate codes (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`, of which flow analysis reports `K27013`) |
-| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/analysis/java/version_gates.rs`, `restricted.rs`, `modifier.rs`, `analysis/kotlin/version_gates.rs`, `feature_gates.rs`), `vlie-cfg` (`kotlin_jumps.rs`), `vlie-common` (`crates/vlie-common/src/version.rs`)                                                                           |
+| Owning crates  | `vlie-syntax-check-java` (`version_gates.rs`, `restricted.rs`), `vlie-syntax-check-kotlin` (`modifier.rs`, `version_gates.rs`, `feature_gates.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`), `vlie-core` (`version.rs`)                                                                                                         |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0480` (CST validator), `SPC-0180` (target language versions)                                                                                                                                                                                                                               |
 
 ## Scope
@@ -46,7 +46,7 @@ to `SPC-0180`.
 
 ## Boundary
 
-`vlie_common::TargetVersions` (`crates/vlie-common/src/version.rs`)
+`vlie_core::TargetVersions` (`crates/base/vlie-core/src/version.rs`)
 carries the resolved compilation settings per file:
 
 | Field                | Type            | Meaning                                                                                    |
@@ -87,20 +87,20 @@ carries the resolved compilation settings per file:
   below. A method whose result type is named `record` is read as a
   record at every release (`SPC-0430`).
 - **Script routing and Kotlin flags**: `builtin_syntax_checks`
-  (`crates/vlie-parser/src/analysis/mod.rs`) returns the Kotlin checks
-  for `Language::KotlinScript` as for `Language::Kotlin`, so `.kts`
-  files run every CST version gate. `TargetVersions` models
+  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) returns the Kotlin
+  checks for `Language::KotlinScript` as for `Language::Kotlin`, so
+  `.kts` files run every CST version gate. `TargetVersions` models
   `--enable-preview` and `-XDforcePreview` for Java, and in
   `kotlin_features` the language features that `-XXLanguage:+Feature`,
   `-XXLanguage:-Feature`, `-progressive` and opt-in flags such as
   `-Xwhen-guards` turn on or off
-  (`crates/vlie-common/src/kotlin_features.rs`).
+  (`crates/base/vlie-core/src/kotlin_features.rs`).
 
 ## Behaviour
 
 ### Java feature table and preview gating
 
-`JAVA_FEATURES` (`crates/vlie-common/src/version.rs`) is the single
+`JAVA_FEATURES` (`crates/base/vlie-core/src/version.rs`) is the single
 table defining every gated `JavaFeature`'s finalizing `release`,
 `preview` release window, diagnostic `code`, display `name`, and
 `every_use` flag:
@@ -124,7 +124,7 @@ table defining every gated `JavaFeature`'s finalizing `release`,
 ### Java version gates (`REQ-8170`, `REQ-9414`)
 
 Dedicated `J27NNN` checks in
-`crates/vlie-parser/src/analysis/java/version_gates.rs`. The sealed
+`crates/syntax/vlie-syntax-check-java/src/version_gates.rs`. The sealed
 class check also reports `J01021` for a `permits` clause where
 `JavaFeature::parsed_in` says the release reads none:
 
@@ -158,7 +158,7 @@ additional semantic entries (`ReifiableTypesInstanceof` 16,
 stages.
 
 Java restricted-identifier release warnings
-(`crates/vlie-parser/src/analysis/java/restricted.rs`):
+(`crates/syntax/vlie-syntax-check-java/src/restricted.rs`):
 
 - `J27015` (`RestrictedTypeNameBelowRelease`): `var` as type name below
   Java 10, `yield` below Java 14.
@@ -196,7 +196,7 @@ at `LATEST` are re-checked for newly eligible features.
 | K27006 | `KContextReceiverBelowMinVersion`             | `KT_CONTEXT_RECEIVER_LIST`                                               | Kotlin < 2.4, no matching opt-in                | `REQ-6856` |
 | K27009 | `KNestedTypeAliasBelowMinVersion`             | `KT_TYPEALIAS_DECL` under `KT_CLASS_BODY`                                | Kotlin < 2.3, no `-Xnested-type-aliases`        | `REQ-6859` |
 | K27011 | `KMultiDollarInterpolationBelowMinVersion`    | `INTERPOLATION_PREFIX` under `KT_STRING_TEMPLATE_EXPR`                   | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `REQ-6863` |
-| K27013 | `KBreakContinueInInlineLambdaBelowMinVersion` | A jump that crosses only inline lambdas (`vlie-cfg`)                     | Kotlin < 2.2, no `-Xnon-local-break-continue`   | `REQ-6850` |
+| K27013 | `KBreakContinueInInlineLambdaBelowMinVersion` | A jump that crosses only inline lambdas (`vlie-cfg-queries`)             | Kotlin < 2.2, no `-Xnon-local-break-continue`   | `REQ-6850` |
 | K27014 | `KExplicitBackingFieldBelowMinVersion`        | `KT_BACKING_FIELD`                                                       | Kotlin < 2.4, no `-Xexplicit-backing-fields`    | `REQ-6957` |
 | K27015 | `KLocalTypeAliasNotEnabled`                   | `KT_TYPEALIAS_DECL` in a body                                            | No `-Xlocal-type-aliases`                       | `REQ-6879` |
 | K27016 | `KCollectionLiteralNotEnabled`                | `KT_COLLECTION_LITERAL_EXPR` outside an annotation                       | No `-Xcollection-literals`                      | `REQ-6881` |
@@ -226,13 +226,13 @@ and accepts companion objects inside interfaces at every Kotlin target
 - **Java**: Java version gates (`J27001`–`J27014`) carry gold fixtures
   under `tests/diagnostics/java/27-version-gates/` at both rejecting and
   accepting target levels.
-- **Kotlin**: Kotlin version gates carry boundary unit tests using
-  `check_kotlin_with_version` (`crates/vlie-parser/src/analysis/mod.rs`)
-  in `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and
-  `feature_gates.rs`, and gold fixtures under
-  `tests/diagnostics/kotlin/27-version-gates/`, a rejecting and an
-  accepting one for each of `K27005`, `K27006`, `K27009`, `K27011`,
-  `K27013`, `K27014`, and `K27018` (`SPC-1780`).
+- **Kotlin**: Kotlin version gates carry boundary integration tests
+  using `check_kotlin_with_version`
+  (`tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/mod.rs`)
+  in `version_gates.rs` and `feature_gates.rs` of the same test module,
+  and gold fixtures under `tests/diagnostics/kotlin/27-version-gates/`,
+  a rejecting and an accepting one for each of `K27005`, `K27006`,
+  `K27009`, `K27011`, `K27013`, `K27014`, and `K27018` (`SPC-1780`).
 - **Default-target fixture rule**: Default-target fixtures run at the
   recorded javac’s feature version when a javac verdict is present,
   otherwise `JavaVersion::LATEST`, and `KotlinVersion::LATEST`.

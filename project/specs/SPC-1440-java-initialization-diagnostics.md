@@ -34,11 +34,12 @@ states:
   (`J24010` lint `missing-explicit-ctor`, `J24011` lint `this-escape`,
   `J24012` and `J24015` lint `-XDuseBeforeDeclarationWarning`).
 - **Emitting crates**:
-- `vlie-analysis` (`semantic/java/construction.rs`): `J24002`,
+- `vlie-analysis-declarations-java` (`construction.rs`): `J24002`,
   `J24003`–`J24009`, `J24012`–`J24015`.
-- `vlie-analysis` (`module_graph/warnings.rs`): `J24010`.
-- `vlie-analysis` (`hir/java/this_escape/`): `J24011`.
-- `vlie-analysis` (`hir/java/construction.rs`): `J24001` and `J24002`.
+- `vlie-analysis-modules` (`module_graph/warnings.rs`): `J24010`.
+- `vlie-analysis-hir-java` (`java/this_escape/`): `J24011`.
+- `vlie-analysis-hir-java` (`java/construction.rs`): `J24001` and
+  `J24002`.
 
 ## Scope
 
@@ -58,7 +59,7 @@ instance-initialization reads of static fields (`J24013`).
 - **Stage split (all in `vlie-analysis`)**: Theme `24`'s initialization
   and construction checks run as semantic visitors, or as HIR file
   checks where they read a resolution (`J24001`, `J24002`, `J24011`), in
-  `vlie-analysis` rather than in `vlie-cfg` because they inspect
+  `vlie-analysis` rather than in `vlie-cfg-queries` because they inspect
   class-wide facts (field declaration order, constructor prologue
   structure, constructor `this(...)` delegation graphs, and enum
   constructor rules) that span a class body rather than a single
@@ -299,12 +300,12 @@ and `new`), instance field initializers and instance initializer blocks,
 member/local/anonymous class creations (using the explicit outer
 qualifier's type for `outer.new Inner()`, the constructed type for
 implicit outer capture, concrete override dispatch via
-`vlie_infer::overridden_methods` for single-type in-scope receivers, and
-non-public outer filtering), deferred lambdas and method references
-(producing `INDIRECT` references when their body or target would leak or
-return a tracked reference), return values of followed methods, arrays
-(`ArrayInit`, `ArrayNew`, indexing, enhanced `for`, and array
-`clone()`), `throw` expressions, and `super` calls and references
+`vlie_inference_bodies::overridden_methods` for single-type in-scope
+receivers, and non-public outer filtering), deferred lambdas and method
+references (producing `INDIRECT` references when their body or target
+would leak or return a tracked reference), return values of followed
+methods, arrays (`ArrayInit`, `ArrayNew`, indexing, enhanced `for`, and
+array `clone()`), `throw` expressions, and `super` calls and references
 (`super.m()`, `I.super.m()`, `C.super.m()` on the current class, and
 `super::m`); `super(...)` runs the class's own instance initializers
 without entering the superclass constructor, and an inner class's
@@ -492,7 +493,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code                        | Recovery                                                                                     | Quick-fix                       |
+| Code                        | Recovery                                                                                     | `quickfix` code action          |
 | --------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------- |
 | `J24001`                    | resolve the field and continue with the rest of the initializer                              | reorder the declarations        |
 | `J24002`                    | resolve the member and flag the early read                                                   | reorder after the chaining call |

@@ -15,9 +15,11 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
   `tests/diagnostics/kotlin/07-context-and-receivers/`.
 - **Reserved cards:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`semantic/kotlin/receivers.rs`): `K07001`–`K07003`.
-- `vlie-analysis` (`hir/kotlin/outer_receivers.rs`): `K07004`.
-- `vlie-infer` (`walk/call.rs`, `walk/expr.rs`): `K07005`.
+- `vlie-analysis-declarations-kotlin` (`semantic/receivers.rs`):
+  `K07001`–`K07003`.
+- `vlie-analysis-hir-kotlin` (`hir/outer_receivers.rs`): `K07004`.
+- `vlie-inference-member-attribution` (`call.rs`),
+  `vlie-inference-bodies` (`expr.rs`): `K07005`.
   (`vlie-analysis/src/semantic/kotlin/inheritance.rs` references
   `K07005` only in comments to document that `K13012` defers abstract
   `super` calls to it.)
@@ -34,20 +36,20 @@ reserved cards.
 ## Boundary
 
 - `K07001` through `K07003` run as semantic-analysis checks in
-  `vlie-analysis` (`semantic/kotlin/receivers.rs`). `K07001` and
-  `K07002` inspect receiver-scope ancestry over the CST; `K07003`
-  resolves types via `SemanticContext::resolve_type_ref_at` and inspects
-  `vlie_infer::kotlin_super_candidates`, the rule inference also types
-  an unqualified `super` by.
+  `vlie-analysis-declarations-kotlin` (`semantic/receivers.rs`).
+  `K07001` and `K07002` inspect receiver-scope ancestry over the CST;
+  `K07003` resolves types via `SemanticContext::resolve_type_ref_at` and
+  inspects `vlie_inference_bodies::kotlin_super_candidates`, the rule
+  inference also types an unqualified `super` by.
 - `K07004` runs as a file-level HIR check (`HirFileCheck`) in
-  `vlie-analysis` (`hir/kotlin/outer_receivers.rs`). It resolves the
+  `vlie-analysis-hir-kotlin` (`hir/outer_receivers.rs`). It resolves the
   names of each lowered body and reads inference results for the
   receivers of the lambdas around them, which a semantic-analysis check
   doesn't read (`SPC-0640`).
-- `K07005` is a model by-product of `vlie-infer`'s selected member
-  access walk (`walk/call.rs`, `walk/expr.rs`), which selects `K07005`
-  for Kotlin or `J07005` for Java based on the source file's language.
-  `K13012` defers abstract `super` calls entirely to `K07005`.
+- `K07005` is a model by-product of `vlie-inference-bodies`'s selected
+  member access walk (`walk/call.rs`, `walk/expr.rs`), which selects
+  `K07005` for Kotlin or `J07005` for Java based on the source file's
+  language. `K13012` defers abstract `super` calls entirely to `K07005`.
 - Following `SPC-1500`'s sound-subset policy, each check prefers
   under-reporting over false positives on compiling Kotlin code and
   skips on uncertainty: a labeled `this@`, an enclosing lambda whose
@@ -57,7 +59,8 @@ reserved cards.
 ## Behaviour
 
 Every descriptor in this theme has severity `Error` and carries
-`Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+`Counterpart::Kotlinc` in
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor                        | Level | Counterpart                                    | Stage             | Status  |
 | -------- | --------------------------------- | ----- | ---------------------------------------------- | ----------------- | ------- |
@@ -79,8 +82,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/receivers.rs`); FIR
-  `NO_THIS`.
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/receivers.rs`);
+  FIR `NO_THIS`.
 
 ### K07002 SuperNotAvailable
 
@@ -95,8 +98,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/receivers.rs`); FIR
-  `SUPER_NOT_AVAILABLE`.
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/receivers.rs`);
+  FIR `SUPER_NOT_AVAILABLE`.
 
 ### K07003 AmbiguousSuper
 
@@ -109,9 +112,9 @@ Every descriptor in this theme has severity `Error` and carries
   Type annotations on direct supertypes preserve their candidacy.
   Qualified `super<Type>.m` and unresolved supertypes are skipped.
   (REQ-5903)
-- Candidates: `vlie_infer::kotlin_super_candidates`, which follows FIR's
-  `findTypesForSuperCandidates` and selects by name, not by argument
-  types:
+- Candidates: `vlie_inference_bodies::kotlin_super_candidates`, which
+  follows FIR's `findTypesForSuperCandidates` and selects by name, not
+  by argument types:
   - A lone supertype is the candidate, except for a call of `equals`,
     `hashCode` or `toString` with `Any`'s arity.
   - Of several supertypes holding the name, one that another of them
@@ -138,8 +141,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"Multiple supertypes define '{0}'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.{0}'."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/receivers.rs`); FIR
-  `AMBIGUOUS_SUPER`.
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/receivers.rs`);
+  FIR `AMBIGUOUS_SUPER`.
 
 ### K07004 InaccessibleOuterClassReceiver
 
@@ -171,8 +174,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"The outer class '{0}' of a non-inner class cannot be used as a receiver. Mark '{1}' as 'inner', or pass the outer instance explicitly."`
 - Emission: HIR analysis
-  (`crates/vlie-analysis/src/hir/kotlin/outer_receivers.rs`); FIR
-  `INACCESSIBLE_OUTER_CLASS_RECEIVER`.
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/outer_receivers.rs`);
+  FIR `INACCESSIBLE_OUTER_CLASS_RECEIVER`.
 
 ### K07005 AbstractMemberAccessedDirectly
 
@@ -184,8 +187,9 @@ Every descriptor in this theme has severity `Error` and carries
   (REQ-5905)
 - Message:
   `"Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs` and
-  `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
+- Emission: inference
+  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`
+  and `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
 
 ### Conditions
 

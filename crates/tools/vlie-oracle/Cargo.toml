@@ -1,0 +1,40 @@
+[package]
+name = "vlie-oracle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "javac and kotlinc conformance oracle (oracle) and recorded fixture verdict runner (verdict)."
+
+[[bin]]
+name = "vlie-oracle"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-fixtures = { path = "../vlie-fixtures" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+flate2 = "1"
+parking_lot = { workspace = true }
+rayon = "1"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+ureq = "3"
+walkdir = "2"
+zip = { workspace = true }

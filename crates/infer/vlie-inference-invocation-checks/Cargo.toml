@@ -1,0 +1,35 @@
+[package]
+name = "vlie-inference-invocation-checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Invocation applicability and argument diagnostics, constructor selection, and receiver nullability checks."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+rowan = "0.17"
+smol_str = { workspace = true }
+vlie-inference-functional = { path = "../vlie-inference-functional" }
+vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../vlie-inference-type-attribution" }
+vlie-inference-type-lookup = { path = "../vlie-inference-type-lookup" }
+vlie-inference-operand-attribution = { path = "../vlie-inference-operand-attribution" }
+vlie-inference-receiver-constraints = { path = "../vlie-inference-receiver-constraints" }
+vlie-inference-member-attribution = { path = "../vlie-inference-member-attribution" }

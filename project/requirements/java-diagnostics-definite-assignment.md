@@ -17,7 +17,7 @@ revised: 2026-12-30
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_after_a_switch_that_completes.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_read_in_unreachable_code.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_pattern_after_exhaustive_switch_negative.java,
-  crates/vlie-cfg/tests/it/cfg.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java]
 
 When a local variable in a file without syntax errors is read at a point

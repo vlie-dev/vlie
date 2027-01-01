@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Render diagnostic message templates as Markdown code spans.
+
+use vlie_diagnostics::Diagnostic;
+
+/// The message with each argument, the code it quotes, as a Markdown code
+/// span, and the template's own text escaped (REQ-9877).
+///
+/// A template that wraps a placeholder in quotes, `'{0}'`, loses the quotes,
+/// because the code span already marks the code.
+pub fn markdown_message(diagnostic: &Diagnostic) -> String {
+    let template = diagnostic.kind.message();
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            break;
+        };
+        let Ok(index) = after[..close].parse::<usize>() else {
+            out.push_str(&escape_markdown(&rest[..=open]));
+            rest = after;
+            continue;
+        };
+        let mut before = &rest[..open];
+        let mut tail = &after[close + 1..];
+        if before.ends_with('\'') && tail.starts_with('\'') {
+            before = &before[..before.len() - 1];
+            tail = &tail[1..];
+        }
+        out.push_str(&escape_markdown(before));
+        match diagnostic.args.get(index) {
+            Some(arg) => out.push_str(&code_span(arg)),
+            None => out.push_str(&escape_markdown(&rest[open..open + close + 2])),
+        }
+        rest = tail;
+    }
+    out.push_str(&escape_markdown(rest));
+    out
+}
+
+/// `text` as a Markdown code span, with a fence longer than any backtick run
+/// inside it.
+/// Enclose source text in a Markdown code span, preserving literal backticks.
+pub fn code_span(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}

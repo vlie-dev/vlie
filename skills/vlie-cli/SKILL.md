@@ -86,7 +86,7 @@ default. Read the omission notice, narrow the scope, or increase the
 limit. Use `--format json` to discover available fix IDs. `check --fix`
 applies safe automatic fixes; preview with `--dry-run`. Use `vlie fix`
 to preview a particular diagnostic or file-level action, then apply it
-after reviewing the diff. See [Fixes](references/fixes.md).
+after reviewing the diff. See [Code actions](references/fixes.md).
 
 ## Navigation and symbols
 

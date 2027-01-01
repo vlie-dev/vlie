@@ -1,0 +1,33 @@
+[package]
+name = "vlie-type-overrides"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Override tables, abstract inherited member closures, super-member lookup, and Kotlin interface delegation."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-inference-interface = { path = "../vlie-inference-interface" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+salsa = "0.28"

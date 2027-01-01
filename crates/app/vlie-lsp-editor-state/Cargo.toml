@@ -1,0 +1,40 @@
+[package]
+name = "vlie-lsp-editor-state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP document identity, connection-owned buffers, read selection, and versioned editor edits."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+parking_lot = { workspace = true }
+tracing = { workspace = true }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-sync-inputs = { path = "../../workspace/vlie-sync-inputs" }
+vlie-project-model = { path = "../../workspace/vlie-project-model" }
+vlie-ide-source-generation = { path = "../../ide/vlie-ide-source-generation" }
+async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
+gen-lsp-types = "0.11.0"
+salsa = "0.28"
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+rustc-hash = { workspace = true }
+thiserror = "2"
+tempfile = "3"
+xxhash-rust = { workspace = true }
+tokio = { version = "1", features = ["time"] }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }

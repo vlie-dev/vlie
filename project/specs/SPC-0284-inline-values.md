@@ -10,10 +10,10 @@ states: [REQ-9853, REQ-9854, REQ-1358]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                       |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/inline_values.rs`, `crates/vlie-lsp/src/inline_values.rs`, `crates/vlie-lsp/src/refresh.rs`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/inlineValue` (`REQ-9853`, `REQ-1358`), `workspace/inlineValue/refresh` (`REQ-9854`)                                                           |
+| Aspect            | State                                                                                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates     | `crates/ide/vlie-ide-decorations/src/inline_values.rs`, `crates/app/vlie-lsp/src/inline_values.rs`, `crates/app/vlie-lsp-delivery/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs` |
+| Provided requests | `textDocument/inlineValue` (`REQ-9853`, `REQ-1358`), `workspace/inlineValue/refresh` (`REQ-9854`)                                                                                                     |
 
 ## Scope
 
@@ -38,7 +38,8 @@ position encoding, and latency budgets are specified by `SPC-0260`.
 
 ## Boundary
 
-`vlie_service::inline_values` exposes the protocol-agnostic lookup API:
+`vlie_ide_decorations::inline_values` exposes the protocol-agnostic
+lookup API:
 
 ```rust
 pub struct InlineLookup {
@@ -54,7 +55,7 @@ pub fn inline_values(
 ) -> Vec<InlineLookup>
 ```
 
-In `crates/vlie-lsp`:
+In `crates/app/vlie-lsp`:
 
 - `registration.rs` registers `textDocument/inlineValue`
   (`inlineValueProvider: true`) at `AvailabilityLevel::FullSemantic`,
@@ -75,8 +76,8 @@ In `crates/vlie-lsp`:
 
 ### Stop-line anchoring and variable lookup
 
-`vlie_service::inline_values::inline_values` computes lookups in four
-steps (`REQ-9853`, `REQ-1358`):
+`vlie_ide_decorations::inline_values::inline_values` computes lookups in
+four steps (`REQ-9853`, `REQ-1358`):
 
 1. **Anchor on the stop line (`stop_line`)**: Computes the byte range of
    the single line where `stopped.end` falls (clamped to file length,
@@ -106,9 +107,9 @@ steps (`REQ-9853`, `REQ-1358`):
 
 ### Refresh dispatch
 
-`crates/vlie-lsp/src/refresh.rs` coalesces invalidation causes over a 50
-ms window and sends `workspace/inlineValue/refresh` to clients that
-declared `workspace.inlineValue.refreshSupport`
+`crates/app/vlie-lsp-delivery/src/refresh.rs` coalesces invalidation
+causes over a 50 ms window and sends `workspace/inlineValue/refresh` to
+clients that declared `workspace.inlineValue.refreshSupport`
 (`Negotiated::inline_value_refresh`, `REQ-9854`).
 `Feature::InlineValues` is marked stale by:
 

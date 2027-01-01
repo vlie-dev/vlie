@@ -1,0 +1,46 @@
+[package]
+name = "vlie-inference-context"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Per-body inference state, type and resolution tables, worklist, walker interface, and postponed lambda constraint store."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
+vlie-type-display = { path = "../vlie-type-display" }
+vlie-inference-interface = { path = "../vlie-inference-interface" }
+vlie-type-nullability-java = { path = "../vlie-type-nullability-java" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-type-overrides = { path = "../vlie-type-overrides" }
+vlie-inference-constraints = { path = "../vlie-inference-constraints" }
+vlie-inference-constraints-kotlin = { path = "../vlie-inference-constraints-kotlin" }
+la-arena = "0.3"
+inventory = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+salsa = "0.28"
+
+[features]
+default = []
+test-utils = ["vlie-inference-flow-facts/test-utils"]

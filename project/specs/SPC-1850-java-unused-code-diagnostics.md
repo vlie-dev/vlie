@@ -10,11 +10,11 @@ states: [REQ-6594, REQ-6595, REQ-9918]
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                             |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                                    |
-| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                                                     |
-| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/unused_imports.rs`) for `J50001`; `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`) for `J50002` and `J50003`; quick-fix and source-action consumers in `vlie-service` (`crates/vlie-service/src/fixes.rs`) |
+| Field                         | Value                                                                                                                                                                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                           |
+| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                                      |
+| Emitting crates               | `vlie-analysis-annotations-java` (`unused_imports.rs`) for `J50001`; `vlie-cfg-model` (`liveness.rs`) and `vlie-cfg-queries` (`unused_locals.rs`) for `J50002` and `J50003`; `quickfix` code action and source-action consumers in `vlie-ide-extract` (`fixes.rs`) |
 
 ## Scope
 
@@ -34,7 +34,7 @@ contract lives in `SPC-1000`, and configurable lint mechanics live in
 - `Category::UnusedCode` maps to theme number `50`, kebab-case slug
   `unused-code`, directory name `50-unused-code`, and
   `ThemeKind::Advisory` in
-  `crates/vlie-common/src/diagnostics/category.rs`.
+  `crates/base/vlie-diagnostics/src/diagnostics/category.rs`.
 - A user disables or re-levels the whole theme in `.vlie.toml` under
   `[lint.categories]` using its kebab-case slug `unused-code`
   (`SPC-0770`).
@@ -86,7 +86,7 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
   `J03001 UnresolvedImport` already reports them and removing them would
   hide the error.
 - **Emission**: Semantic analysis check `UnusedImportCheck`
-  (`crates/vlie-analysis/src/semantic/java/unused_imports.rs`),
+  (`crates/analysis/vlie-analysis-declarations-java/src/unused_imports.rs`),
   registered in `vlie_analysis::semantic_diagnostics`, runs at
   `SOURCE_FILE` when enabled. One token walk removes used names from the
   resolved candidates. Only unused declarations need formatted paths and
@@ -100,12 +100,13 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
 - **Message**: `"Import '{0}' is never used. Remove it."` (for example,
   `"Import 'a.b.C' is never used. Remove it."`), where `{0}` is the
   import's dotted identifier path.
-- The preferred Java quick fix `Remove unused import '<path>'` deletes
-  the declaration through `ImportBlock`, including the entire line when
-  nothing shares it (`SPC-0370`, `REQ-8771`). Organize imports and Fix
-  All also remove imports reported by shown J50001 UnusedImport
-  diagnostics. Fix All combines these removals with import additions in
-  one block edit before merging non-overlapping use-site edits.
+- The preferred Java `quickfix` code action
+  `Remove unused import '<path>'` deletes the declaration through
+  `ImportBlock`, including the entire line when nothing shares it
+  (`SPC-0370`, `REQ-8771`). Organize imports and Fix All also remove
+  imports reported by shown J50001 UnusedImport diagnostics. Fix All
+  combines these removals with import additions in one block edit before
+  merging non-overlapping use-site edits.
 - **Recovery**: Report `J50001` and keep the import declaration
   unchanged; analysis of sibling imports, declarations, and bodies
   proceeds normally.
@@ -113,9 +114,10 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
 ### Liveness candidates
 
 `J50002` and `J50003` read the backward liveness analysis over a body's
-CFG (`vlie_cfg::liveness`, `SPC-0620`), run by `flow_diagnostics` only
-when at least one of them is enabled for the file and the body parses
-cleanly. A local is a candidate when all of these hold:
+CFG (`vlie_cfg_queries::liveness`, `SPC-0620`), run by
+`flow_diagnostics` only when at least one of them is enabled for the
+file and the body parses cleanly. A local is a candidate when all of
+these hold:
 
 - A `Stmt::Let` binding a plain name with no subpattern declares it,
   from a `LOCAL_VAR_DECL` or a `DECLARATOR` in one, in a block reachable
@@ -140,7 +142,7 @@ cleanly. A local is a candidate when all of these hold:
   iterator is a synthetic binding no name resolves to, so a source local
   named `$iter` is a local like any other.
 - **Emission**: `unused_locals::collect` in
-  `crates/vlie-cfg/src/unused_locals.rs`, called from
+  `crates/analysis/vlie-cfg-queries/src/unused_locals.rs`, called from
   `flow_diagnostics`, gated on
   `vlie_salsa::check_enabled(DiagnosticKind::UnusedLocalVariable)`.
 - **Level and metadata**: `Warning`
@@ -168,7 +170,7 @@ cleanly. A local is a candidate when all of these hold:
   `finally` block lowered once per exit reports its write only when
   every copy leaves it unread.
 - **Emission**: `unused_locals::collect` in
-  `crates/vlie-cfg/src/unused_locals.rs`, called from
+  `crates/analysis/vlie-cfg-queries/src/unused_locals.rs`, called from
   `flow_diagnostics`, gated on
   `vlie_salsa::check_enabled(DiagnosticKind::DeadStore)`.
 - **Level and metadata**: `Warning`, off by default, configurable,

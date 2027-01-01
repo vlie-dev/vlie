@@ -1,0 +1,23 @@
+[package]
+name = "vlie-workspace-type-index"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Raw workspace type lookup, Kotlin file facades, and source callable tables."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-declaration-types = { path = "../vlie-declaration-types" }
+vlie-declaration-visibility = { path = "../vlie-declaration-visibility" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+smol_str = { workspace = true }
+rustc-hash = { workspace = true }
+smallvec = "1"
+salsa = "0.28"

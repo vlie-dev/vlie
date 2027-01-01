@@ -23,18 +23,18 @@ fn read(data: &[u8]) {
     match selector % 3 {
         0 => {
             if let Ok(text) = std::str::from_utf8(bytes) {
-                let _ = vlie_project::parse(text, Path::new(".vlie.toml"));
+                let _ = vlie_sync_dispatch::parse(text, Path::new(".vlie.toml"));
             }
         }
         1 => {
             write(".editorconfig", bytes);
             for source in ["src/main/A.java", "src/test/b.kt"] {
-                let _ = vlie_project::editorconfig_properties(&root().join(source));
+                let _ = vlie_sync_dispatch::editorconfig_properties(&root().join(source));
             }
         }
         _ => {
             write(".vlie/project.json", bytes);
-            let _ = vlie_project::load_project_config(root());
+            let _ = vlie_sync_dispatch::load_project_config(root());
         }
     }
 }

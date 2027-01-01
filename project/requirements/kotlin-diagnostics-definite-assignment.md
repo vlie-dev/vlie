@@ -45,7 +45,7 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_dead_code_after_jump.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_diverging_initializer.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExplicitLambdaLabelHidesImplicitOne.kt,
-  crates/vlie-cfg/tests/it/cfg.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_extension-receiver.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NestedInPlaceLambdaNeverCompletes.kt,
@@ -70,7 +70,7 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/diagnostics/kotlin/06-resolution/ImplicitReadLocalFunctionsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_init-block-property-parameter-means-the-property.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_dead_code_after_finally.kt,

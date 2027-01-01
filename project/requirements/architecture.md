@@ -23,7 +23,7 @@ boundaries intact.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/crate_graph.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/crate_graph.rs]
 
 A crate in one architecture layer MUST NOT depend on a crate in a layer
 above it.
@@ -34,7 +34,7 @@ above it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 HIR code MUST NOT depend on service-layer APIs.
 
@@ -44,7 +44,7 @@ HIR code MUST NOT depend on service-layer APIs.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 Parser code MUST NOT depend on the LSP layer.
 
@@ -64,7 +64,7 @@ symbol indexes, MUST NOT store a `SyntaxNode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 Phase 0 diagnostics, the lexer, parser, and syntax-analysis errors, MUST
 NOT depend on `DiagnosticsConfig`, so a user can neither disable nor
@@ -76,7 +76,7 @@ re-severity them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 A change to diagnostic configuration MUST NOT invalidate any analysis
 query upstream of configuration filtering.
@@ -97,11 +97,12 @@ only the already-materialized `SyntaxNode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/usages/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-resolve/src/subtype_edges.rs,
-  crates/vlie-service/src/usages/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
+  tests/crates/vlie-ide-tests/tests/core/usages_tests.rs]
 
 Background indexing of files that are not open MUST NOT trigger a full
 parse.
@@ -112,7 +113,7 @@ parse.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/crate_graph.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/crate_graph.rs]
 
 Code above the VFS layer MUST NOT read file content from the filesystem
 directly.
@@ -123,7 +124,7 @@ directly.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/daemon_e2e.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
 For the same analysis state, the LSP, MCP, and CLI interfaces MUST
 report diagnostics and navigation results with the same meaning.
@@ -145,11 +146,12 @@ and responses only.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs,
-  crates/vlie-project/tests/it/trust_gate.rs,
-  crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs, tests/it/trust_cli.rs,
-  tests/it/smoke.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs,
+  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Normal analysis MUST NOT start a JVM. Vlie MAY start a JVM only to
 synchronize a trusted workspace's build through `vlie sync`, automatic
@@ -162,7 +164,7 @@ files have changed, or language server sync.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The server MUST serve lexical features, formatting, syntax highlighting,
 and folding, before semantic analysis of the workspace completes.
@@ -200,12 +202,14 @@ engine hosted by `vlied`.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/memory.rs,
-  crates/vlie-bench/src/lsp_client/process.rs,
-  crates/vlie-def/tests/it/warm_top_levels.rs,
-  crates/vlie-def/tests/it/warm_types.rs, crates/vlie-lsp/src/idle.rs,
-  crates/vlie-lsp/src/idle/mapped_pages.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
+  tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
+  tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
+  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_mapped_pages.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The language server SHOULD use under 2 GB of resident memory, and a
 batch check SHOULD peak under 4 GB. On the 50,000-file reference
@@ -219,7 +223,7 @@ and the batch threshold on a cold check.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 Vlie SHOULD start cold in under one second.
 
@@ -229,9 +233,8 @@ Vlie SHOULD start cold in under one second.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs,
-  crates/vlie-bench/src/bench/lsp/report.rs,
-  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
+- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Warm interactive responses SHOULD complete in under 50 ms.
@@ -242,7 +245,7 @@ Warm interactive responses SHOULD complete in under 50 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 CLI output MUST be deterministic for the same inputs.
 
@@ -272,7 +275,7 @@ Vlie MUST NOT execute annotation processors during analysis.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 `vlie check` MUST be able to emit its diagnostics as SARIF for
 code-scanning systems.
@@ -294,7 +297,7 @@ builds and Vlie consumes their output.
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/workspace_lints.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/workspace_lints.rs]
 
 The workspace Cargo manifest and `clippy.toml` MUST enforce
 workspace-inherited Clippy lints (`allow_attributes`,
@@ -334,17 +337,17 @@ persistent stub caches by toolchain identity with bounded eviction.
 - status: approved
 - revised: 2026-12-27
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/crate_graph.rs,
-  crates/vlie-resolve/tests/it/hierarchy.rs,
-  crates/vlie-resolve/tests/it/body_hierarchy.rs,
-  crates/vlie-resolve/tests/it/supertypes.rs,
-  crates/vlie-resolve/tests/it/implicit_supertypes.rs,
-  crates/vlie-resolve/tests/it/classpath_supertypes.rs,
-  crates/vlie-resolve/tests/it/patched_classes.rs,
-  crates/vlie-resolve/tests/it/override_visibility.rs,
-  crates/vlie-resolve/tests/it/internal_names.rs,
-  crates/vlie-resolve/tests/it/value_class_abi.rs,
-  crates/vlie-resolve/src/import_map.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/body_hierarchy.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/supertypes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/implicit_supertypes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/classpath_supertypes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/override_visibility.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/internal_names.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/value_class_abi.rs,
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict
 acyclic crate boundaries with cross-language Kotlin-to-Java projection
@@ -357,33 +360,53 @@ duplicate import resolution or cyclic optional features.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/it/lsp_process/scheduling.rs,
-  crates/vlie-common/src/path.rs, crates/vlie-common/src/scheduler.rs,
-  crates/vlie-analysis/src/driver/pool.rs,
-  crates/vlied/src/daemon/host.rs, crates/vlied/src/daemon/listen.rs,
-  crates/vlied/src/daemon/reclaim.rs, crates/vlie-lsp/src/host_link.rs,
-  tests/it/daemon/ends.rs,
-  crates/vlie-testsuite/tests/it/crate_graph.rs,
-  tests/it/daemon/address.rs, tests/it/daemon/address/mapped.rs,
-  tests/it/daemon/address/mcp.rs, tests/it/ipc_protocol.rs,
-  crates/vlie-ipc/tests/it/remote.rs, crates/vlie-config/src/lib.rs,
-  crates/vlie-ipc/src/address.rs, crates/vlie-ipc/src/wire.rs,
-  crates/vlie-project/src/path_map.rs,
-  crates/vlie-project/tests/confined_discovery.rs,
-  crates/vlie-project/tests/it/path_map.rs,
-  crates/vlie-store/tests/confined_store.rs,
-  crates/vlie-project/src/sync/model_file.rs,
-  crates/vlie-project/tests/confined_configuration.rs,
-  crates/vlie-vfs/tests/confined_reader.rs,
-  crates/vlie-workspace/src/config.rs,
-  crates/vlie-workspace/src/freshness.rs,
-  crates/vlie-workspace/tests/confined_writer.rs,
-  crates/vlie-lsp/src/uri.rs, crates/vlied/src/daemon/path_stream.rs,
-  crates/vlied/src/output/path_translation.rs,
-  crates/vlied/src/workspace_session/script/tests.rs,
-  crates/vlied/src/workspace_session/script/tests/sharing.rs,
-  crates/vlied/src/workspace_session/tests.rs, tests/it/daemon/mcp.rs,
-  tests/it/daemon_e2e.rs]
+- tests: [tests/crates/vlie-tests/tests/it/lsp_process/scheduling.rs,
+  crates/base/vlie-core/src/path.rs,
+  crates/base/vlie-runtime/src/scheduler.rs,
+  tests/crates/vlie-runtime-tests/tests/it/scheduler.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
+  tests/crates/vlied-tests/tests/it/transport_listening.rs,
+  tests/crates/vlied-tests/tests/it/daemon_reclaim_contract.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_host_relief.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs,
+  tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  tests/crates/vlie-tests/tests/it/ipc_protocol.rs,
+  tests/crates/vlie-ipc-tests/tests/it/remote.rs,
+  tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
+  tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
+  tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs,
+  crates/base/vlie-ipc/src/wire.rs,
+  tests/crates/vlie-project-tests/tests/it/project_path_mapping_grammar.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/path_map.rs,
+  tests/crates/vlie-project-tests/tests/confined_discovery.rs,
+  tests/crates/vlie-project-tests/tests/it/path_map.rs,
+  tests/crates/vlie-store-tests/tests/confined_store.rs,
+  tests/crates/vlie-project-tests/tests/it/project_mapped_model.rs,
+  tests/crates/vlie-project-tests/tests/confined_configuration.rs,
+  tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
+  tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
+  tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
+  crates/app/vlied-output/src/output/path_translation.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract.rs,
+  tests/crates/vlied-tests/tests/it/editor_script.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
+  tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
+  tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
 Vlie MUST ship a thin client executable (`vlie`) and a multiplexed
 per-user daemon executable (`vlied`) as a matching sibling pair. The
@@ -402,7 +425,8 @@ work without creating additional analysis threads.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/resolve.rs]
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs]
 
 `vlie sync` MUST resolve dependency coordinates to JAR paths and content
 hashes from `~/.gradle/caches` and `~/.m2/repository`.
@@ -413,22 +437,32 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/edit/tests.rs,
-  crates/vlie-project/src/resolve.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
-  crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
-  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
-  crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
-  crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_generation_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  crates/vlie-project/src/sync/nested/wire/tests.rs,
-  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
-  crates/vlie-workspace/src/bootstrap/model/tests.rs,
-  crates/vlied/src/load/tests.rs, crates/vlied/src/watch/tests.rs,
-  tests/it/lsp_process.rs, tests/it/smoke.rs, tests/it/sync_cli.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_integration_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_generation_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/wire.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_model_discovery.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
+  tests/crates/vlied-tests/tests/it/load_error_contract.rs,
+  tests/crates/vlied-tests/tests/it/load_engine.rs,
+  tests/crates/vlied-tests/tests/it/watch_engine.rs,
+  tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When a dependency is missing or cannot be resolved, `vlie sync` and
 every command that reads the synced model, such as `vlie check`, MUST
@@ -440,7 +474,8 @@ report it where its user reads warnings rather than silently drop it.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/class_parser.rs]
+- tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs]
 
 The class file parser MUST tolerate unknown attributes without failing.
 Before decoding, the reader MUST bound expanded pool references and
@@ -453,8 +488,9 @@ slot.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/class_parser.rs,
-  crates/vlie-stubs/src/signature.rs]
+- tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
+  crates/frontend/vlie-class-file/src/signature.rs]
 
 The class file parser MUST extract generic type information from the JVM
 `Signature` attribute and round-trip real JDK class files. It MUST
@@ -469,9 +505,12 @@ replacing descriptor facts.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-stubs/src/kotlin_proto.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/metadata_reconciliation.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_proto_limits.rs]
 
 The stub layer MUST decode the `@kotlin.Metadata` annotation of a Kotlin
 library class and attach its nullability, suspend markers, extension
@@ -484,8 +523,9 @@ pass.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/tests.rs,
-  crates/vlie-def/src/decl_queries/tests/classpath.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs]
 
 Every JAR listed in `.vlie/project.json` MUST be on the classpath when
 `vlie check` starts, with its types resolving lazily through
@@ -498,7 +538,7 @@ Every JAR listed in `.vlie/project.json` MUST be on the classpath when
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-testsuite/tests/it/fixpoint_queries_never_evict.rs]
+  [tests/crates/vlie-testsuite/tests/it/fixpoint_queries_never_evict.rs]
 
 A bytecode type MUST report its kind, declared members, resolved
 superclass and interfaces, and visibility from its class stub, for Java
@@ -510,6 +550,6 @@ and Kotlin classes.
 - status: approved
 - revised: 2026-12-28
 - verification: static
-- tests: [crates/vlie-common/src/token.rs]
+- tests: [crates/syntax/vlie-syntax-kind/src/token.rs]
 
 A lexer token MUST occupy 8 bytes: a 16-bit kind and a 32-bit length.

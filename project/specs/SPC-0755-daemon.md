@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                |
-| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project` (`path_map.rs`, `config.rs`) |
+| Field         | Value                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                              |
+| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/app/vlied/src/daemon.rs`, `crates/app/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project-model` (`path_map.rs`, `config.rs`) |
 
 ## Scope
 
@@ -412,7 +412,7 @@ workspace boundary. The CLI keeps workspace-relative paths relative to
 the attached root, and translates absolute daemon paths in diagnostic,
 navigation, edit and log output, including colored messages and paths
 adjacent to sentence punctuation. A path of a Windows daemon is
-translated in each spelling (`vlie_common::RootSpelling`): with either
+translated in each spelling (`vlie_core::RootSpelling`): with either
 separator between any two parts, with or without its verbatim prefix, in
 any letter case, and with backslashes doubled as in a JSON string. A
 mapped directory may be a whole drive or share. The client's root and
@@ -634,7 +634,7 @@ the root-removal watcher (`RootWatcher`). A finite `check`,
 daemon takes a session for its canonical root. When a trusted workspace
 has a build descriptor and no model, or a stale model and a selectable
 build tool, `vlied` first tries in-process build-fingerprint template
-reuse (`vlie_project::sync::try_reuse_template`); a template hit
+reuse (`vlie_sync_dispatch::sync::try_reuse_template`); a template hit
 materializes `.vlie/project.json` without running Maven or Gradle and
 proceeds in-process, while a miss delegates to a worker sync process for
 that worktree alone (`REQ-6223`). `needs_automatic_sync` uses the
@@ -713,44 +713,44 @@ A command searches for the configuration upward from the root as its
 caller names it, on a disk session too. `vlie check --fix` always
 analyzes and modifies saved disk files on a disk session, reports
 `text_source=disk` provenance for unsaved editor buffers under the
-workspace root, and restores any in-memory overlays and content hashes
-on `--dry-run`, error, cancellation, or unwind. Navigation fallback
-loads are temporary and do not retain a duplicate workspace while the
-editor is attached. A stale bootstrap is reloaded before a shared
-revision becomes available. The analysis worker releases the writer
-between turns and checks snapshots in waves. The writer sweeps between
-waves after outstanding snapshots finish. That sweep changes no input
-and keeps the revision, so a background usage collection that holds no
-snapshot meanwhile goes on (`SPC-0260`). A changed revision causes the
-command to retry. A script's semantic gate cancels the snapshots of the
-commands beside it without changing the revision (`SPC-0350`). A command
-starts again after one gate. A second gate that cancels it ends it with
-exit `2` and an error that names the gate. A script's read of its staged
-edits takes a turn of the same kind, and the error then names the staged
-read. A gate between two waves cancels nothing, and the command goes on.
-Disk or severity overrides use an independent revision and restore
-editor inputs before the next turn. The agent hook uses a finite disk
-check in the retained session or a daemon-launched worker and a private
-earlier-buffer check for dependent diagnostic comparison. It requires a
-trusted workspace with a saved model and skips automatic sync
-(`SPC-0750`). A check that needs a build invocation, a watch, a CST
-dump, a process-wide instrumentation run, and commands requiring a
-separate process use worker processes. Matching `run` and `eval` calls
-first explore the script on the interactive lane. A script that needs a
-semantic workspace acquires a batch permit. A `commit` uses a compatible
-attached editor workspace when available, otherwise it loads its own
-workspace with the attached buffers. Other modes load their own
-workspace. The host consumes a returned transform's validated physical
-transaction within that workspace's write turn, publishing the diff or
-applying the edits with the shared atomic writer as `vlie run` requests
-(`SPC-0750`, `SPC-0350`). A relative diff destination belongs to the
-caller's directory. Scripts that need automatic external build
-synchronization use the worker process path. A launch mismatch also uses
-a worker with the client's engine, environment, directory and umask
-(`REQ-0768`). Resource limits and scheduling priority are the daemon's.
-A sync passes its build tools the allowed part of the environment of the
-process that runs it (`SPC-0160`): the client's on the local transport,
-and the daemon's for a call that arrives at an address.
+workspace root, and runs its fixpoint on an independent `AnalysisDraft`.
+The retained database and content hashes remain at the saved revision
+until committed disk edits are observed. Dry-run, error, cancellation,
+and unwind discard the draft. Navigation fallback loads are temporary
+and do not retain a duplicate workspace while the editor is attached. A
+stale bootstrap is reloaded before a shared revision becomes available.
+The analysis worker releases the writer between turns and checks
+snapshots in waves. The writer sweeps between waves after outstanding
+snapshots finish. That sweep changes no input and keeps the revision, so
+a background usage collection that holds no snapshot meanwhile goes on
+(`SPC-0260`). A changed revision causes the command to retry. A semantic
+gate or staged read validates the revision and analyzes a private
+`AnalysisDraft` (`SPC-0350`). Commands that read the same workspace keep
+their snapshots and run once unless the actual workspace revision
+changes. Disk or severity overrides also use independent Salsa storage,
+leaving the editor's inputs, memos, and revision unchanged (`SPC-0110`).
+The agent hook uses a finite disk check in the retained session or a
+daemon-launched worker and a private earlier-buffer check for dependent
+diagnostic comparison. It requires a trusted workspace with a saved
+model and skips automatic sync (`SPC-0750`). A check that needs a build
+invocation, a watch, a CST dump, a process-wide instrumentation run, and
+commands requiring a separate process use worker processes. Matching
+`run` and `eval` calls first explore the script on the interactive lane.
+A script that needs a semantic workspace acquires a batch permit. A
+`commit` uses a compatible attached editor workspace when available,
+otherwise it loads its own workspace with the attached buffers. Other
+modes load their own workspace. The host validates a returned transform
+against a draft of that workspace revision, then publishes the diff or
+applies the physical transaction with the shared atomic writer as
+`vlie run` requests (`SPC-0750`, `SPC-0350`). A relative diff
+destination belongs to the caller's directory. Scripts that need
+automatic external build synchronization use the worker process path. A
+launch mismatch also uses a worker with the client's engine,
+environment, directory and umask (`REQ-0768`). Resource limits and
+scheduling priority are the daemon's. A sync passes its build tools the
+allowed part of the environment of the process that runs it
+(`SPC-0160`): the client's on the local transport, and the daemon's for
+a call that arrives at an address.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -800,8 +800,9 @@ boundary discards the interrupted session before releasing its lock and
 reports the interrupt to the client. The next call to a discarded root
 bootstraps it afresh. Other sessions continue using their own inputs and
 revision counters. A finite call attached to the editor cancels its own
-snapshot handles. The workspace turn restores temporary disk and
-severity inputs even when the command fails.
+snapshot handles. Temporary disk and severity inputs belong to
+independent storage, which the call releases on success, failure,
+cancellation, or unwind.
 
 The daemon passes a worker the client's umask (`--client-umask`),
 whether its standard output is a terminal (`--client-terminal`), whether
@@ -895,9 +896,9 @@ The daemon serves a compatible unconfined session itself with
 `vlie_lsp::serve_scoped`: a connection-local protocol state on the
 daemon's shared transport runtime. Attached connections on a canonical
 root submit handler turns to one workspace actor on an analysis-sized
-stack (`vlie_common::depth::stack_size`). Each turn carries the caller's
-scheduler, background admission, logging context, and session task
-lifetime. A folder has one writer. A connection whose folders, with
+stack (`vlie_runtime::depth::stack_size`). Each turn carries the
+caller's scheduler, background admission, logging context, and session
+task lifetime. A folder has one writer. A connection whose folders, with
 those it already has, are served by two writers is refused them, because
 two workspaces can't be merged while they serve: `initialize` fails with
 `RequestFailed` and names the folders, and a
@@ -976,13 +977,13 @@ after it has ended its workers. A worker that can't register logs a
 warning and serves its editor unregistered.
 
 A finite check uses selected overlays by default. With `--disk`, the
-writer prepares a private revision containing saved text for diverging
-buffers, including all compilation views, and restores the editor inputs
-before processing the next message. The answer records text provenance
-even when the check finds no diagnostics in a diverging file
-(`SPC-0760`, `REQ-0767`). Worker-run checks and watch batches query the
-parent daemon for divergent paths and report disk provenance. A worker
-that cannot obtain this provenance reports an error.
+editor's workspace owner prepares an independent revision containing
+saved text for diverging buffers, including all compilation views. Its
+own inputs remain unchanged. The answer records text provenance even
+when the check finds no diagnostics in a diverging file (`SPC-0760`,
+`REQ-0767`). Worker-run checks and watch batches query the parent daemon
+for divergent paths and report disk provenance. A worker that cannot
+obtain this provenance reports an error.
 
 A finite check with `--overlay` loads a private disk-based workspace
 snapshot and applies the proposed text to that snapshot. Calls using
@@ -1018,24 +1019,24 @@ operating system. Other sessions go on.
 ### MCP sessions
 
 The daemon serves an `mcp` session in its own process under the same
-launch rules (`crates/vlied/src/daemon/mcp.rs`). A session whose launch
-doesn't match the daemon's, one that asks for verbose or JSON logs, and
-one whose root isn't a directory run in a worker. The worker asks the
-daemon for the unsaved editor buffers below the root and loads the
-workspace for each call. A confined attachment also runs in a private
-worker. The root is translated and authorized at attachment. The session
-serves discovery, API resources, built-in scripts and inline `vlie_eval`
-in `read_only` and `dry_run` modes. Calls use the saved files and
-existing project model with no build sync or editor buffers. The host
-resolves source paths, path-qualified declaration targets, staged edits
-and proposed overlay paths in client coordinates, checking that they
-stay within its workspace. Declaration targets in `tx.rename_symbol`,
-`tx.change_signature`, and `tx.add_parameter` use the same path policy
-as `workspace.find` and `arg.target`. Workspace globs use relative
-paths. Results, diagnostic messages and script print output carry the
-client's paths. `base` and `commit` receive individual tool errors;
-untrusted workspace extensions are unavailable. The session remains open
-after a refused call.
+launch rules (`crates/app/vlied/src/daemon/mcp.rs`). A session whose
+launch doesn't match the daemon's, one that asks for verbose or JSON
+logs, and one whose root isn't a directory run in a worker. The worker
+asks the daemon for the unsaved editor buffers below the root and loads
+the workspace for each call. A confined attachment also runs in a
+private worker. The root is translated and authorized at attachment. The
+session serves discovery, API resources, built-in scripts and inline
+`vlie_eval` in `read_only` and `dry_run` modes. Calls use the saved
+files and existing project model with no build sync or editor buffers.
+The host resolves source paths, path-qualified declaration targets,
+staged edits and proposed overlay paths in client coordinates, checking
+that they stay within its workspace. Declaration targets in
+`tx.rename_symbol`, `tx.change_signature`, and `tx.add_parameter` use
+the same path policy as `workspace.find` and `arg.target`. Workspace
+globs use relative paths. Results, diagnostic messages and script print
+output carry the client's paths. `base` and `commit` receive individual
+tool errors; untrusted workspace extensions are unavailable. The session
+remains open after a refused call.
 
 Each in-process session has a thread that reads its input and one that
 evaluates its calls, so a script occupies none of the shared analysis
@@ -1055,22 +1056,21 @@ anew and reads one of these states:
   new revision, which later edits don't cancel. A staging run (`dry_run`
   or `commit`) ends with status `conflict`. A query of the run that
   waited for another thread's query, which the edit cancelled, counts as
-  cancelled by the edit too. Each read of staged edits, and the semantic
-  gate of an edit set, takes one turn of the workspace writer, or runs
-  on the copy the script read (`SPC-0350`). A change of the workspace
-  before that turn restarts a run without a staging mode on a copy as
-  well, and ends a staging run, a transform's too, with `conflict`. A
-  script that another script's turn cancels starts again on a copy, a
-  staging run too.
+  cancelled by the edit too. Each staged read and semantic gate
+  validates the workspace revision and reads a private draft of the
+  proposed source state, or reads a draft built from the copy the script
+  read (`SPC-0350`). A change of the workspace before validation
+  restarts a read-only run or returned transform on a copy. A staging
+  run ends with `conflict`. Draft analysis by another script leaves this
+  script's read handles and revision valid.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so
   sessions and commands on one root take turns and share one warm
   database (`REQ-0760`). The script reads the state the call began with,
   and the next call sees what changed on disk meanwhile (`REQ-0766`).
-  Reads of staged edits and the semantic gate run on the session's
-  database before the call gives it up, and leave it warm with the texts
-  it had.
+  Staged reads and the semantic gate reuse isolated drafts of matching
+  proposed inputs, leaving the session's warm database and texts intact.
 - **A state loaded apart**, when the editor's workspace can't serve the
   call: it is still indexing, its indexing failed, its configuration or
   trust decision differs, or it has other folders, whose files the
@@ -1090,16 +1090,16 @@ daemon can hold the stream open.
 A cancelled wait for the admission lock leaves the queue. A cancelled
 load discards the root's session, and a cancelled script or gate leaves
 it warm (`REQ-0788`). A script cancelled while its gate waits for the
-editor's writer ends without waiting for the turn. A panic discards the
-session it happened in, and the call answers with an error; the MCP
-session goes on. An interrupt or a stopping daemon ends the session's
-streams, which cancels its calls. The daemon logs at `debug` which state
-a script reads when it starts, on a copy after an edit too, and whether
-a retained session was warm.
+editor's revision admission leaves the queue without waiting for the
+turn. A panic discards the session it happened in, and the call answers
+with an error; the MCP session goes on. An interrupt or a stopping
+daemon ends the session's streams, which cancels its calls. The daemon
+logs at `debug` which state a script reads when it starts, on a copy
+after an edit too, and whether a retained session was warm.
 
 ### Shared analysis scheduler
 
-`DaemonHost` owns one `vlie_common::scheduler::Scheduler` for the
+`DaemonHost` owns one `vlie_runtime::scheduler::Scheduler` for the
 process. At startup it reads the machine's available parallelism `J` and
 creates `max(4, 2 * J)` Rayon analysis workers with the analysis stack
 size. The worker count is independent of every session's configuration
@@ -1114,8 +1114,8 @@ tasks. The scheduler carries the caller's context onto shared workers.
   can run until its deadline. A diagnostics sweep it asks for takes the
   additional batch permits that are free, as a check's driver pass does,
   and otherwise runs on that thread. Its semantic gate does the same,
-  with the workspace writer's thread as the coordinator during a turn on
-  an editor's workspace.
+  with the workspace owner's thread as the coordinator when admitting a
+  draft of an editor's workspace.
 - Batch work (finite checks and scripts of `run` and `eval`) acquires
   one of `J` batch permits before dispatch. A check's coordinator counts
   toward the call's jobs limit. Parallel driver passes take available
@@ -1160,24 +1160,24 @@ also reports the unsaved editor buffers below an absolute root, each a
 path and the text of the buffer the shared workspace selects, or an
 error when they are over 7 MiB in all. A root without an attached editor
 has none. Workers obtain buffer contents and provenance through
-`crates/vlied/src/worker_client.rs`. Each retained command session
-reports its canonical root, kind, whether the session lock is held or
-the session is hibernated, its last measured file count, its lower bound
-of retained memo bytes, its canonical repository group identifier
-(`repo_group`), the count of interned entries shared across sibling
-sessions in that group (`shared_entries`), and its per-worktree attach
-delta size (`delta_files`, present when attached to a warm sibling). A
-hibernated session has no file count or memo bytes. A failed cold reload
-retires its previous watcher and settings and is not reported as
-hibernated. An attached editor root reports kind LSP, an active state,
-its indexed file count when known, its workspace actor's last measured
-memo bytes, its `repo_group`, `shared_entries`, and `delta_files`.
-Editors sharing an actor share its memory link and receive one relief
-request per budget-pressure episode. Each canonical root appears once,
-including when a finite command uses its editor endpoint. Unmeasured
-metrics are unavailable. Inspection prunes sessions whose roots have
-disappeared using `try_lock` and does not wait for an active session
-lock.
+`crates/app/vlied-check/src/worker_client.rs`. Each retained command
+session reports its canonical root, kind, whether the session lock is
+held or the session is hibernated, its last measured file count, its
+lower bound of retained memo bytes, its canonical repository group
+identifier (`repo_group`), the count of interned entries shared across
+sibling sessions in that group (`shared_entries`), and its per-worktree
+attach delta size (`delta_files`, present when attached to a warm
+sibling). A hibernated session has no file count or memo bytes. A failed
+cold reload retires its previous watcher and settings and is not
+reported as hibernated. An attached editor root reports kind LSP, an
+active state, its indexed file count when known, its workspace actor's
+last measured memo bytes, its `repo_group`, `shared_entries`, and
+`delta_files`. Editors sharing an actor share its memory link and
+receive one relief request per budget-pressure episode. Each canonical
+root appears once, including when a finite command uses its editor
+endpoint. Unmeasured metrics are unavailable. Inspection prunes sessions
+whose roots have disappeared using `try_lock` and does not wait for an
+active session lock.
 
 Eviction and GC take each root's admission lock before acquiring a
 background permit. Eviction clears the retained command state under its
@@ -1354,10 +1354,11 @@ speaks version 9 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 
-Every change of a message type takes a new version.
-`tests/it/ipc_protocol.rs` reads the types that travel out of the
-sources and fails when they differ from those recorded for the current
-version.
+Every change of a wire message type takes a new version.
+`tests/crates/vlie-tests/tests/it/ipc_protocol.rs` reads the types that
+travel out of the sources and fails when their wire declarations differ
+from those recorded for the current version. Source moves, documentation
+and Rust visibility do not affect that fingerprint.
 
 The caller owns launch-option compatibility. The client has five seconds
 to connect and finish the handshake, and the server gives each accepted

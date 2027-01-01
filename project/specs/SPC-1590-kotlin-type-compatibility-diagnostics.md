@@ -15,7 +15,7 @@ states: [REQ-5951]
   `tests/diagnostics/kotlin/08-type-compatibility/`, 52 of which fire
   `K08001`.
 - **Reserved cards:** 0.
-- **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in
+- **Emitting crate:** `vlie-inference-bodies` (`walk/flow.rs`, in
   `let_binding_type`).
 
 ## Scope
@@ -27,10 +27,10 @@ type.
 
 ## Boundary
 
-- `K08001` is a model by-product of the `inference` walk (`vlie-infer`,
-  `walk/flow.rs`). Its range is relative to the declaring body, and
-  `type_diagnostics` adds the current declaration base before publishing
-  file diagnostics.
+- `K08001` is a model by-product of the `inference` walk
+  (`vlie-inference-bodies`, `walk/flow.rs`). Its range is relative to
+  the declaring body, and `type_diagnostics` adds the current
+  declaration base before publishing file diagnostics.
 - It relies on the classpath-independent Kotlin builtin type provider
   (`Int`, `String`, `Boolean`, `Any`, `Number`, `CharSequence`,
   `Comparable`, and their subtype chains), so it stays sound without a
@@ -42,22 +42,24 @@ type.
   `K08001` mismatch and no coercion. `K08001` skips mismatches whose
   non-null forms are assignable — rather than reporting all
   assignability failures under one code like `kotlinc`'s `TYPE_MISMATCH`
-  family — so nullability quick fixes (`?.`, `!!`, null guards) attach
-  to the dedicated theme-12 nullability diagnostics without
-  double-reporting `K08001` on the same root cause. As a consequence,
-  `K08001` performs a second assignability check on the non-null forms
-  before emitting, and Vlie does not map 1:1 onto `kotlinc`'s
-  `TYPE_MISMATCH` (nullability-only mismatches produce a theme-12
-  diagnostic on that line instead of `K08001`). This split holds unless
-  nullability quick fixes move to key on `K08001` with a nullability
-  flag instead of a separate theme-12 code, or a mismatch whose non-null
-  forms are assignable differs in more than nullability (such as generic
-  type-argument variance), causing the skip to hide a real `K08001`.
+  family — so nullability `quickfix` code actions (`?.`, `!!`, null
+  guards) attach to the dedicated theme-12 nullability diagnostics
+  without double-reporting `K08001` on the same root cause. As a
+  consequence, `K08001` performs a second assignability check on the
+  non-null forms before emitting, and Vlie does not map 1:1 onto
+  `kotlinc`'s `TYPE_MISMATCH` (nullability-only mismatches produce a
+  theme-12 diagnostic on that line instead of `K08001`). This split
+  holds unless nullability `quickfix` code actions move to key on
+  `K08001` with a nullability flag instead of a separate theme-12 code,
+  or a mismatch whose non-null forms are assignable differs in more than
+  nullability (such as generic type-argument variance), causing the skip
+  to hide a real `K08001`.
 
 ## Behaviour
 
 Every descriptor in this theme has severity `Error` and carries
-`Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+`Counterpart::Kotlinc` in
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor      | Level | Counterpart                                             | Stage     | Status  |
 | -------- | --------------- | ----- | ------------------------------------------------------- | --------- | ------- |
@@ -65,7 +67,8 @@ Every descriptor in this theme has severity `Error` and carries
 
 ### K08001 TypeMismatch
 
-- Trigger: in `let_binding_type` (`crates/vlie-infer/src/walk/flow.rs`)
+- Trigger: in `let_binding_type`
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`)
   at a Kotlin `val`/`var` initializer,
   `ctx.table.unify(init_ty, declared_ty)` fails, both `actual` and
   `expected` are `InferTy::Resolved`, and
@@ -127,8 +130,9 @@ Every descriptor in this theme has severity `Error` and carries
   signature as the actual type (SPC-0560).
 - Message:
   `"Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type."`
-- Emission: inference (`crates/vlie-infer/src/walk/flow.rs`); FIR
-  `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with
+- Emission: inference
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`);
+  FIR `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with
   `isMismatchDueToNullability = false`).
 
 Kotlin collection literals construct `kotlin.Array<T>` with the inferred

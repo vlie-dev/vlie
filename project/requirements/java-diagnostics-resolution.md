@@ -339,8 +339,10 @@ attributes the value.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-analysis/src/composition/javac.rs,
-  crates/vlie-analysis/src/composition.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/source_path_diagnostics.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java,
@@ -477,7 +479,7 @@ where it completes the class.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a simple name in a Java body names no field the innermost class
 declares, and a supertype of that class declares a field of the name the

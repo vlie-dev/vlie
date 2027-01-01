@@ -12,8 +12,8 @@ revised: 2026-12-28
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 A lint MUST be emitted from the existing stage query that already has
 the facts it needs, never from a dedicated lint pass or query.
@@ -24,8 +24,9 @@ the facts it needs, never from a dedicated lint pass or query.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  crates/vlie-workspace/src/config.rs]
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 Diagnostic configuration MUST resolve a code's severity from the
 `[[lint.overrides]]` entries that match the file, then from
@@ -42,7 +43,7 @@ its code before any `[lint.categories]` or `[lint.groups]` entry.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-testsuite/tests/it/single_emitter.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/single_emitter.rs]
 
 A built-in lint MUST NOT detect a condition that a compiler-parity
 diagnostic already detects.
@@ -53,9 +54,10 @@ diagnostic already detects.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config/rules.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 `[lint.rules]` entries MUST accept either a level string (`"error"`,
 `"warning"`, `"information"`, `"hint"`, or `"off"`) or a table with an
@@ -68,8 +70,8 @@ optional `level` key (same five values) and typed per-rule parameters
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 Release v0.0.1 MUST NOT ship a `--fix` option on `vlie check`.
 
@@ -82,11 +84,12 @@ This v0.0.1 restriction no longer applies to later releases, which ship
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
-A quick-fix implementation MUST live in the code-action layer keyed by
-diagnostic code, not on the check that detects the condition.
+A `quickfix` code action implementation MUST live in the code-action
+layer keyed by diagnostic code, not on the check that detects the
+condition.
 
 ## REQ-1289
 
@@ -95,7 +98,8 @@ diagnostic code, not on the check that detects the condition.
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/vlie-salsa/src/javac_options.rs]
+- tests:
+  [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs]
 
 Where `.vlie.toml` neither names a javac warning's code under
 `[lint.rules]`, turns its category off under `[lint.categories]`, nor
@@ -118,8 +122,8 @@ their build does, and javac builds its root `Lint` that way
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When `.vlie.toml` sets a javac warning's code to a level or `"off"`
 under `[lint.rules]`, sets its category `"off"` under
@@ -137,10 +141,10 @@ the build they share.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-1289]
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_nowarn_negative.java,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Where `.vlie.toml` names neither a javac warning's code nor turns it or
 its category off, and the javac arguments of a file's compilation pass
@@ -188,14 +192,17 @@ every declaration's comment whatever its access.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  crates/vlie-lsp/src/server/project_config.rs,
-  crates/vlie-project/src/config/lint.rs,
-  crates/vlie-project/src/config.rs,
-  crates/vlie-salsa/src/lint_scope.rs,
-  crates/vlie-service/src/diagnostics.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlied/src/check/tests.rs, tests/it/list_groups.rs]
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-salsa-tests/tests/it/lint_scope.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
+  tests/crates/vlie-tests/tests/it/list_groups.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
 and setting severities for diagnostics by named groups (including broad
@@ -211,8 +218,8 @@ work performed.
 - status: approved
 - revised: 2026-12-28
 - verification: evaluation
-- tests: [crates/vlied/tests/it/body_edit.rs,
-  crates/vlie-bench/src/bench/edit.rs]
+- tests: [tests/crates/vlied-tests/tests/it/body_edit.rs,
+  crates/tools/vlie-bench/src/bench/edit.rs]
 
 When a file changes, the engine MUST recompute the changed file's engine
 diagnostics incrementally in under 50 ms.
@@ -244,10 +251,11 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - revised: 2026-12-28
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  crates/vlie-analysis/src/suppression.rs,
-  crates/vlie-analysis/src/suppression/comments.rs,
-  crates/vlie-analysis/src/suppression/xml.rs,
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+  tests/crates/vlie-analysis-tests/tests/split_regression.rs,
+  tests/crates/vlie-analysis-tests/tests/it/source_comment_suppressions.rs,
+  crates/analysis/vlie-analysis-suppression/src/suppression/xml.rs,
   tests/diagnostics/java/50-unused-code/LineMarkers.java,
   tests/diagnostics/kotlin/50-unused-code/LineMarkers.kt]
 
@@ -281,8 +289,8 @@ table stakes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 A user SHOULD be able to map any configurable diagnostic rule to any
 severity level so a project can match the configuration of its existing
@@ -351,9 +359,9 @@ a JLS section or the library's documentation, for user education.
 - revised: 2026-09-27
 - verification: behavioural
 
-Library inspections SHOULD offer quick-fixes that add an annotation,
-change visibility, or fix a placeholder count wherever the inspection's
-finding admits one.
+Library inspections SHOULD offer `quickfix` code actions that add an
+annotation, change visibility, or fix a placeholder count wherever the
+inspection's finding admits one.
 
 ## REQ-7256
 

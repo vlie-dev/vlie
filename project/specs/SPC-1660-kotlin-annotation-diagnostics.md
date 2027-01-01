@@ -10,13 +10,13 @@ states: [REQ-6301]
 
 ## Status
 
-| Metric            | Value                                                            |
-| ----------------- | ---------------------------------------------------------------- |
-| Theme             | `15` (`annotations`, compiler rule)                              |
-| Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                |
-| Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                 |
-| Gold fixtures     | `35`                                                             |
-| Emitting crate    | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) |
+| Metric            | Value                                                                         |
+| ----------------- | ----------------------------------------------------------------------------- |
+| Theme             | `15` (`annotations`, compiler rule)                                           |
+| Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                             |
+| Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                              |
+| Gold fixtures     | `35`                                                                          |
+| Emitting crate    | `vlie-analysis` (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin.rs`) |
 
 ## Scope
 
@@ -28,9 +28,9 @@ opting in.
 ## Boundary
 
 - `K15001` runs as a HIR analysis check (`KotlinOptInUsageCheck` in
-  `crates/vlie-analysis/src/hir/kotlin/optin.rs`) over function bodies
-  in `vlie-hir`, reading the call, constructor, path, and field
-  resolutions from `InferenceResult`.
+  `crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin.rs`) over
+  function bodies in `vlie-hir-queries`, reading the call, constructor,
+  path, and field resolutions from `InferenceResult`.
 - Annotation-class declaration shape rules (for example, forbidding
   members, explicit supertypes, and local annotation classes) belong to
   theme `14` (`SPC-1650`).
@@ -106,10 +106,10 @@ opting in.
   this diagnostic within its annotated scope (`SPC-0240`).
 - **Severity and stage**: `Error` (default level, no lint category);
   emitted in HIR analysis
-  (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) on the use-site
-  expression's source range.
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin.rs`) on the
+  use-site expression's source range.
 - **Counterpart**: `kotlinc["OPT_IN_USAGE_ERROR"]` in
-  `crates/vlie-common/src/diagnostics/kind.rs`.
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 - **Message template**:
   `"'{0}' is experimental and requires opt-in. Add '@OptIn({1}::class)' to the use site, or propagate '@{1}' to the caller."`
   (where `{0}` is the callee simple name and `{1}` is the marker simple
@@ -166,8 +166,8 @@ opting in.
 | `K15001` | `level-of-another-enum`            | fires      | The marker's level is an `ERROR` entry of another enum; its `WARNING` entry isn't reported.                      |
 
 Choosing local opt-in or propagation changes the caller's experimental
-API obligations. No automatic quick fix is offered because that choice
-requires the caller's intent.
+API obligations. No automatic `quickfix` code action is offered because
+that choice requires the caller's intent.
 
 ## Failure paths
 

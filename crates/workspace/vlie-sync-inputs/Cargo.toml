@@ -1,0 +1,22 @@
+[package]
+name = "vlie-sync-inputs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Build input discovery, content snapshots, and model freshness checks."
+
+[lints]
+workspace = true
+
+[dependencies]
+regex-lite = "0.1"
+roxmltree = "0.21.1"
+rustc-hash = { workspace = true }
+serde_json = { workspace = true }
+vlie-project-model = { path = "../vlie-project-model" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+walkdir = "2"
+xxhash-rust = { workspace = true }

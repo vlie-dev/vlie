@@ -1,0 +1,32 @@
+[package]
+name = "vlie-parse-queries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Tracked full/diet parse and incremental reparse queries."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+vlie-ast-java = { path = "../vlie-ast-java" }
+vlie-ast-kotlin = { path = "../vlie-ast-kotlin" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-documentation-comment = { path = "../vlie-documentation-comment" }
+vlie-parser-java = { path = "../vlie-parser-java" }
+vlie-parser-kotlin = { path = "../vlie-parser-kotlin" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-syntax = { path = "../vlie-syntax" }
+vlie-syntax-check-java = { path = "../vlie-syntax-check-java" }
+vlie-syntax-check-kotlin = { path = "../vlie-syntax-check-kotlin" }
+vlie-syntax-kind = { path = "../vlie-syntax-kind" }

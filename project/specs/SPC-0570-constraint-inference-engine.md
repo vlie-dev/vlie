@@ -48,10 +48,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/constraints/resolve.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/bounds_check.rs`, `infer/kotlin/capture/mod.rs`, `infer/kotlin/capture/step.rs`, `infer/kotlin/capture/contradiction.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Owning crate and modules | `vlie-inference-bodies`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/constraints/resolve.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/bounds_check.rs`, `infer/kotlin/capture/mod.rs`, `infer/kotlin/capture/step.rs`, `infer/kotlin/capture/contradiction.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
@@ -73,20 +73,21 @@ relation.
 
 ## Boundary
 
-The core engine lives in `crates/vlie-infer/src/infer/` (`mod.rs`,
-`bounds.rs`, `constraints/mod.rs`, `constraints/resolve.rs`, `forks.rs`,
-`java.rs`, `kotlin.rs`, `kotlin/bounds_check.rs`,
+The core engine lives in `crates/infer/vlie-inference-constraints/src/`
+(`mod.rs`, `bounds.rs`, `constraints/mod.rs`, `constraints/resolve.rs`,
+`forks.rs`, `java.rs`, `kotlin.rs`, `kotlin/bounds_check.rs`,
 `kotlin/capture/mod.rs`, `kotlin/capture/step.rs`,
 `kotlin/capture/contradiction.rs`, `kotlin/readiness.rs`,
 `kotlin/direction.rs`, `kotlin/glb.rs`, `kotlin/literal.rs`,
 `kotlin/completion.rs`, `substitution.rs`) and is entered from body
-inference exclusively through `crates/vlie-infer/src/walk/solve.rs`
-(with Java's multi-round check phase orchestrated by
-`walk/java_call.rs`). Vlie uses a custom bound-set engine rather than an
-external unification solver (such as Chalk) because JLS §18 requires
-bound sets with capture conversion and three applicability phases rather
-than trait or goal unification, and a custom engine avoids pulling a
-large solver dependency into the hottest analysis path.
+inference exclusively through
+`crates/infer/vlie-inference-type-attribution/src/lib.rs` (with Java's
+multi-round check phase orchestrated by `walk/java_call.rs`). Vlie uses
+a custom bound-set engine rather than an external unification solver
+(such as Chalk) because JLS §18 requires bound sets with capture
+conversion and three applicability phases rather than trait or goal
+unification, and a custom engine avoids pulling a large solver
+dependency into the hottest analysis path.
 
 ### Consumers
 
@@ -213,8 +214,8 @@ TypeKind::InferVar {
 }
 ```
 
-`InferVarId` is a crate-local opaque identifier in `vlie-types`,
-avoiding a `vlie-types` to `vlie-hir` dependency cycle.
+`InferVarId` is a crate-local opaque identifier in `vlie-type-model`,
+avoiding a `vlie-type-model` to `vlie-hir-queries` dependency cycle.
 `InferVarFlavour::Invocation` represents ordinary call inference
 variables; `InferVarFlavour::BuilderReceiver` represents Kotlin
 postponed builder variables. `InferenceResult` fixup maps each remaining
@@ -446,9 +447,9 @@ flowchart LR
   `ReductionOptions::declaration_site_variance` is enabled
   (`KotlinPolicy`) and `Rel::Subtype` holds, a bare argument first takes
   its parameter's declaration-site variance from
-  `vlie_hir::class_type_params` through `promote_by_declared_variance`,
-  the promotion the subtype checker's nominal comparison applies
-  (`SPC-0510`): for `class Producer<out T>`,
+  `vlie_hir_queries::class_type_params` through
+  `promote_by_declared_variance`, the promotion the subtype checker's
+  nominal comparison applies (`SPC-0510`): for `class Producer<out T>`,
   `Producer<Cat> <: Producer<α>` records `Cat <: α`, so `Producer<Cat>`
   and `Producer<Dog>` for one `Producer<α>` resolve `α` to their least
   upper bound `Animal`; for `class Consumer<in T>`,
@@ -590,8 +591,8 @@ nested in either side unchanged.
   types at every depth); Java reduction (`reduce_ground`),
   `upper_bounds_compatible`, and Java conversion and subtyping strip
   nullness at comparison time via `Type::with_nullability_stripped`
-  (`crates/vlie-types/src/kind/nullability.rs`, `REQ-5850`).
-  `with_nullability_stripped` resets nullness to
+  (`crates/frontend/vlie-type-model/src/kind/nullability.rs`,
+  `REQ-5850`). `with_nullability_stripped` resets nullness to
   `Nullability::Unknown`—never `NotNull`, which would manufacture false
   mismatches such as `String(Unknown)[] <: String(NotNull)[]` on exact
   method references—recursively at every depth (top level, `Applied`

@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/completion/`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/usages/`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Owning crates     | `crates/ide/vlie-ide-completion/src/completion.rs`, `crates/ide/vlie-ide-completion/src/completion/`, `crates/ide/vlie-ide-source-generation/src/member_stub.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-symbol-search/src/importable.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-symbol-queries/src/usages.rs`, `crates/app/vlie-lsp/src/completion.rs`, `crates/app/vlie-lsp/src/completion/`, `crates/app/vlie-lsp-protocol/src/recency.rs`, `crates/app/vlie-lsp-scheduling/src/superseding.rs`, `crates/app/vlie-lsp-session/src/usages.rs`, `crates/app/vlie-lsp-usage-collection/src/`, `crates/app/vlie-lsp-protocol/src/registration.rs` |
+| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Scope
 
@@ -65,19 +65,20 @@ completion, and the LSP handlers for `textDocument/completion`,
 `completionItem/resolve`, and `textDocument/inlineCompletion`.
 
 LSP framing and client-capability downgrading belong to `SPC-0260` and
-`SPC-0262`, documentation rendering belongs to `vlie_service::hover`,
-declaration type spelling uses the shared renderer (`SPC-0310`), with
-platform markers omitted from snippet placeholders and nullability
-ignored when comparing unresolved written override parameter types,
-shared usage extraction belongs to `SPC-0290`, and plugin- or
-script-contributed completions belong to `SPC-0330`.
+`SPC-0262`, documentation rendering belongs to
+`vlie_ide_declaration_rendering::hover`, declaration type spelling uses
+the shared renderer (`SPC-0310`), with platform markers omitted from
+snippet placeholders and nullability ignored when comparing unresolved
+written override parameter types, shared usage extraction belongs to
+`SPC-0290`, and plugin- or script-contributed completions belong to
+`SPC-0330`.
 
 ## Boundary
 
 ```mermaid
 flowchart TD
- LSP["vlie-lsp: textDocument/completion"] --> SVC["vlie_service::completion (untracked)"]
- SVC --> CST["vlie_parser::queries::full_cst (tracked)"]
+ LSP["vlie-lsp: textDocument/completion"] --> SVC["vlie_ide_completion::completion (untracked)"]
+ SVC --> CST["vlie_parse_queries::queries::full_cst (tracked)"]
  SVC --> HIR["item_tree / owner_ranges / function_body / workspace_types (tracked)"]
  SVC --> CP["classpath_types / classpath_member_types (tracked)"]
  SVC --> STATS["CompletionStats input (from background usages::Collector)"]
@@ -86,7 +87,8 @@ flowchart TD
  ENC -. "lazy resolve" .-> RES["vlie-lsp: completionItem/resolve (docs + import_transaction)"]
 ```
 
-`vlie_service::completion` exposes three plain (non-Salsa) entry points:
+`vlie_ide_completion::completion` exposes three plain (non-Salsa) entry
+points:
 
 - `completion(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions`
 - `inline_suggestion(found: Completions) -> Option<InlineSuggestion>`
@@ -95,13 +97,13 @@ flowchart TD
 Its public data types are `Completions`, `CompletionItem`,
 `CompletionKind`, `InlineSuggestion`, `OverrideInsertion`, and
 `MemberStub`. Context filtering, candidate gathering, and ranking live
-in protocol-agnostic `vlie-service` rather than `vlie-lsp` (`REQ-8751`),
-so CLI and agent callers receive the same service ranking; the language
-server adds session recency on top (see Session recency). Salsa
-memoization happens at the underlying inputs and indexes (`full_cst`,
-`item_tree`, `owner_ranges`, `function_body`, `visible_names_in_scope`,
-`workspace_types`, `classpath_types`, `classpath_member_types`, and
-`CompletionStats`).
+in protocol-agnostic `vlie-ide-completion` rather than `vlie-lsp`
+(`REQ-8751`), so CLI and agent callers receive the same service ranking;
+the language server adds session recency on top (see Session recency).
+Salsa memoization happens at the underlying inputs and indexes
+(`full_cst`, `item_tree`, `owner_ranges`, `function_body`,
+`visible_names_in_scope`, `workspace_types`, `classpath_types`,
+`classpath_member_types`, and `CompletionStats`).
 
 ## Behaviour
 
@@ -266,48 +268,48 @@ authoritative.
     `super` or a simple name, read by the rules above. Each further name
     after a value is the field, property or enum constant that the
     value's class or one of its supertypes declares, read with
-    `vlie_infer::member_field_type` as a member of the value's type, so
-    the receiver's type arguments replace the type variables of the
-    declared type: `box.value.` on a `Box<Timer>` offers the members of
-    `Timer`. After a type, a name is a static field or else a member
-    type (`named_type`); after a package, it is a type or a subpackage.
-    An access on a value that names no such member, or any other
-    receiver expression, yields `None`.
+    `vlie_inference_bodies::member_field_type` as a member of the
+    value's type, so the receiver's type arguments replace the type
+    variables of the declared type: `box.value.` on a `Box<Timer>`
+    offers the members of `Timer`. After a type, a name is a static
+    field or else a member type (`named_type`); after a package, it is a
+    type or a subpackage. An access on a value that names no such
+    member, or any other receiver expression, yields `None`.
 
 ### Candidate gathering
 
 Each `Context` gathers candidates from the database:
 
 - **`Members`**: collects members of `owner` (base score `+40`) and its
-  supertypes (`+35`), reading `vlie_hir::local_or_anon_members` for
-  local classes, Java anonymous classes and Kotlin object expressions,
-  and `type_decl` for declared and classpath types, telling a method's
-  overloads apart by parameter types, skipping static initializers
-  (`REQ-9324`). Two methods with one name are one candidate when their
-  parameter types are equal as `vlie_infer::member_parameters` reads
-  them on `owner`, which substitutes the supertype arguments `owner`
-  gives, so an override of `A<T>.put(T)` in `B<S> extends A<S>` as
-  `put(S)` is one candidate while `put(N)` beside the inherited `put(S)`
-  is two; a method's own type variables at the same index are equal.
-  Where either side's parameter types don't resolve, the written types
-  decide, a type variable matching any type. A `Visibility::Private`
-  member is offered only where its language lets the cursor reach it: in
-  Java inside the top-level class that encloses its declaring class (JLS
-  6.6.1), and in Kotlin inside its declaring class, or for a companion
-  object's member inside the companion's containing class. The declaring
-  class of a local class, an anonymous class or a Kotlin object
-  expression is found by the declaration site its creating body records,
-  so `o.hidden` on `val o = object { private fun hidden() {} }` is
-  offered at `this.` inside the object and not at `o.` outside it.
-  `statics` keeps the static members after a type name and the instance
-  ones after a value, in Java and in Kotlin; the name of a Kotlin
-  `object` is a value. After a type name (`statics == Some(true)`),
-  accessible member types of `owner` join the list (`REQ-9322`). The
-  detail of a method, here and in every other context, writes a
-  parameter that takes any number of arguments as the language declares
-  it, `int... xs` or `vararg xs: Int` (`items::parameter_texts`). A
-  member of a local or an anonymous class gains the expected-type points
-  as any other.
+  supertypes (`+35`), reading `vlie_hir_queries::local_or_anon_members`
+  for local classes, Java anonymous classes and Kotlin object
+  expressions, and `type_decl` for declared and classpath types, telling
+  a method's overloads apart by parameter types, skipping static
+  initializers (`REQ-9324`). Two methods with one name are one candidate
+  when their parameter types are equal as
+  `vlie_inference_bodies::member_parameters` reads them on `owner`,
+  which substitutes the supertype arguments `owner` gives, so an
+  override of `A<T>.put(T)` in `B<S> extends A<S>` as `put(S)` is one
+  candidate while `put(N)` beside the inherited `put(S)` is two; a
+  method's own type variables at the same index are equal. Where either
+  side's parameter types don't resolve, the written types decide, a type
+  variable matching any type. A `Visibility::Private` member is offered
+  only where its language lets the cursor reach it: in Java inside the
+  top-level class that encloses its declaring class (JLS 6.6.1), and in
+  Kotlin inside its declaring class, or for a companion object's member
+  inside the companion's containing class. The declaring class of a
+  local class, an anonymous class or a Kotlin object expression is found
+  by the declaration site its creating body records, so `o.hidden` on
+  `val o = object { private fun hidden() {} }` is offered at `this.`
+  inside the object and not at `o.` outside it. `statics` keeps the
+  static members after a type name and the instance ones after a value,
+  in Java and in Kotlin; the name of a Kotlin `object` is a value. After
+  a type name (`statics == Some(true)`), accessible member types of
+  `owner` join the list (`REQ-9322`). The detail of a method, here and
+  in every other context, writes a parameter that takes any number of
+  arguments as the language declares it, `int... xs` or `vararg xs: Int`
+  (`items::parameter_texts`). A member of a local or an anonymous class
+  gains the expected-type points as any other.
 - **`MemberTypes`**: collects accessible member types of `owner` and its
   supertypes (`REQ-9322`), enforcing private (same top-level class) and
   package-private (same package) visibility and discovering classpath
@@ -378,9 +380,10 @@ Each `Context` gathers candidates from the database:
    (`cursor_scope::unclosed_around`). The body in force is found without
    lowering unrelated bodies: `cursor_scope::bodies_at` reads the file's
    declaration ranges from the tracked `owner_ranges(db, file)`
-   (`lru = 128`, sized by `vlie_service::set_memo_capacity`), whose
-   entries are the top-level functions, members, Kotlin class
-   initialization steps (each initializer and `init` block, addressed by
+   (`lru = 128`, sized by
+   `vlie_ide_workspace_indexes::set_memo_capacity`), whose entries are
+   the top-level functions, members, Kotlin class initialization steps
+   (each initializer and `init` block, addressed by
    `FunctionLoc::class_init`), annotation bodies of the file, and the
    file-scope executable statement body of a Kotlin script, sorted by
    start. It takes the innermost syntax ancestor of the cursor whose
@@ -389,9 +392,9 @@ Each `Context` gathers candidates from the database:
    class initialization body answers only within a property initializer
    or `init` block, or right after an `=`.
    `vlie_resolve::visible_names_at` enumerates that scope's value names
-   using `vlie_infer::InferredFacts`, including the locals a local or
-   anonymous class captures. Value-namespace scopes outside local or
-   anonymous classes with no enclosing conditional Java pattern
+   using `vlie_inference_bodies::InferredFacts`, including the locals a
+   local or anonymous class captures. Value-namespace scopes outside
+   local or anonymous classes with no enclosing conditional Java pattern
    introduction read the per-scope `visible_names_in_scope` Salsa memo;
    scopes inside a local or anonymous class or under a conditional Java
    pattern introduction evaluate directly with `InferredFacts` so
@@ -434,11 +437,11 @@ Each `Context` gathers candidates from the database:
    offered for the implicit lambda receivers only, under their own name
    or an import alias: those on the receiver's class, a supertype or
    `Any` that also take the receiver by its type arguments, bounds and
-   nullability (`vlie_infer::extensions_accepting`, the check member
-   completion uses). Every receiver in force is asked, so an outer one
-   can take an extension that an inner one of the same class can't. A
-   typealias has its own `CompletionKind::TypeAlias`, which the LSP
-   sends as a class: the classpath's nameability check and the
+   nullability (`vlie_inference_bodies::extensions_accepting`, the check
+   member completion uses). Every receiver in force is asked, so an
+   outer one can take an extension that an inner one of the same class
+   can't. A typealias has its own `CompletionKind::TypeAlias`, which the
+   LSP sends as a class: the classpath's nameability check and the
    deduplication never take it for a class of the same qualified name.
 6. `JAVA_KEYWORDS` or `KOTLIN_KEYWORDS` (base score `0`).
 
@@ -530,14 +533,15 @@ takes none. A Java file is offered none.
   (`SPC-0270`), which reads the receiver's class, its supertypes and
   `Any`, from the workspace and the classpath. Only names the typed
   prefix matches go on.
-- **Applicability**: `vlie_infer::extensions_accepting` solves each
-  declared receiver against the receiver type, with type parameters,
-  bounds, type arguments and nullability, as a call does. The selector
-  after `?.` sees the receiver's non-null type, so applicable extensions
-  taking non-null and nullable receivers are offered. After an ordinary
-  dot, a nullable receiver takes only an extension whose receiver admits
-  `null`: a nullable type or a type parameter whose bounds allow it
-  (`REQ-1352`). Members of the receiver's class are offered either way.
+- **Applicability**: `vlie_inference_bodies::extensions_accepting`
+  solves each declared receiver against the receiver type, with type
+  parameters, bounds, type arguments and nullability, as a call does.
+  The selector after `?.` sees the receiver's non-null type, so
+  applicable extensions taking non-null and nullable receivers are
+  offered. After an ordinary dot, a nullable receiver takes only an
+  extension whose receiver admits `null`: a nullable type or a type
+  parameter whose bounds allow it (`REQ-1352`). Members of the
+  receiver's class are offered either way.
 - **Names and imports**: an extension of the file's package, of a named
   or star import or of an implicit package needs no import, and an
   import alias is offered under the alias. Any other carries the import
@@ -574,18 +578,19 @@ such as the value in `val x = actual`, are part of the member before.
   its constants. The stubs join the other candidates in the `Member`
   locality group and stand in for a method candidate of the same name.
 
-Methods come from `vlie_infer::inherited_method_closure`, so private
-members, static interface methods and package-private members of another
-package are absent, and Kotlin properties from the closure's types. Two
-methods are one when their names and parameter erasures as members of
-the class agree, with a Kotlin class and the JVM class it is taken as
-one; the most derived declaration wins. A `final` or `static` member is
-left out, and so are `equals`, `hashCode` and `toString` in an interface
-of either language, which may not implement them. A Kotlin declaration
-also needs `open`, `abstract`, `override` or an interface owner when a
-Kotlin file reads it, and of `java.lang.Object` a Kotlin file takes only
-`equals`, `hashCode` and `toString`. It takes no accessor of a compiled
-Kotlin property, which it overrides as the property.
+Methods come from `vlie_inference_bodies::inherited_method_closure`, so
+private members, static interface methods and package-private members of
+another package are absent, and Kotlin properties from the closure's
+types. Two methods are one when their names and parameter erasures as
+members of the class agree, with a Kotlin class and the JVM class it is
+taken as one; the most derived declaration wins. A `final` or `static`
+member is left out, and so are `equals`, `hashCode` and `toString` in an
+interface of either language, which may not implement them. A Kotlin
+declaration also needs `open`, `abstract`, `override` or an interface
+owner when a Kotlin file reads it, and of `java.lang.Object` a Kotlin
+file takes only `equals`, `hashCode` and `toString`. It takes no
+accessor of a compiled Kotlin property, which it overrides as the
+property.
 
 A Kotlin file overrides the methods of a Java class that a Kotlin type
 stands for, and of its subclasses, as that type declares them:
@@ -622,10 +627,10 @@ scores `+45`, any other `+40`.
   `String?` for `@Nullable String`, and otherwise non-null, except that
   the wrapper class of a primitive is nullable unless it is known to be
   non-null: `Int?` for `Integer` and `Int` for `@NotNull Integer`. In a
-  `@NullMarked` scope (`vlie_infer::java_null_marked`) every unannotated
-  type is known to be, type arguments included, and a type parameter
-  bounded by `Object` is written `<T : Any>`. A class file's annotation
-  on a type argument or a bound is not read.
+  `@NullMarked` scope (`vlie_inference_bodies::java_null_marked`) every
+  unannotated type is known to be, type arguments included, and a type
+  parameter bounded by `Object` is written `<T : Any>`. A class file's
+  annotation on a type argument or a bound is not read.
 - An override of a compiled Kotlin member reads the metadata in Kotlin
   and the JVM signature in Java. Java writes a `vararg` parameter that
   isn't the last as an array, and gives a parameter whose name it
@@ -676,7 +681,8 @@ inserting `name = `, or the name alone before an existing `=`. The
 overloads are those signature help lists (`SPC-0310`); a Java method
 qualifies with the names of the Kotlin function it overrides, since no
 other parameter of Java can be named.
-`vlie_infer::kotlin_nameable_parameters` decides for each overload:
+`vlie_inference_bodies::kotlin_nameable_parameters` decides for each
+overload:
 
 - The other arguments, those after the cursor and a trailing lambda
   included, bind to parameters as `vlie_def::map_kotlin_call_args` binds
@@ -704,15 +710,15 @@ lines the receiver spans. The receiver's text is the expression written
 before the dot, ending on the dot's line. `super` is no expression, so
 it gets no template.
 
-| Label    | Offered for                                                                                     | Snippet                                        |
-| -------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `let`    | any expression                                                                                  | `expr.let { $0 }`                              |
-| `also`   | any expression                                                                                  | `expr.also { $0 }`                             |
-| `apply`  | any expression                                                                                  | `expr.apply { $0 }`                            |
-| `if`     | a `kotlin.Boolean` that is not nullable                                                         | `if (expr) {` newline, `$0`, `}`               |
-| `for`    | a non-nullable value that Kotlin's `for` can loop over, as `vlie_infer::for_loop_takes` decides | `for (${1:item} in expr) {` newline, `$0`, `}` |
-| `val`    | any expression                                                                                  | `val ${1:name} = expr$0`                       |
-| `return` | any expression                                                                                  | `return expr$0`                                |
+| Label    | Offered for                                                                                                | Snippet                                        |
+| -------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `let`    | any expression                                                                                             | `expr.let { $0 }`                              |
+| `also`   | any expression                                                                                             | `expr.also { $0 }`                             |
+| `apply`  | any expression                                                                                             | `expr.apply { $0 }`                            |
+| `if`     | a `kotlin.Boolean` that is not nullable                                                                    | `if (expr) {` newline, `$0`, `}`               |
+| `for`    | a non-nullable value that Kotlin's `for` can loop over, as `vlie_inference_bodies::for_loop_takes` decides | `for (${1:item} in expr) {` newline, `$0`, `}` |
+| `val`    | any expression                                                                                             | `val ${1:name} = expr$0`                       |
+| `return` | any expression                                                                                             | `return expr$0`                                |
 
 `for_loop_takes` looks up the functions of the loop as the convention
 diagnostics do (`SPC-1690`): `iterator()` on each class that the type at
@@ -827,10 +833,10 @@ collecting external telemetry:
   `usage` table under its path in the worktree, compilation identity if
   present, and content hash. Each archived `FileUsages` carries the
   stamp of the declarations it was resolved under (`SPC-0270`).
-- `vlie_service::usages::usage_counts_for` reads matching archives in
-  place and calls `file_usages` for missing or stale lists only for
-  files admitted by its caller. Background collection admits open
-  document views; counts from unopened files with missing or stale
+- `vlie_ide_symbol_queries::usages::usage_counts_for` reads matching
+  archives in place and calls `file_usages` for missing or stale lists
+  only for files admitted by its caller. Background collection admits
+  open document views; counts from unopened files with missing or stale
   archives are omitted. It counts each logical path once, leaves out the
   operators that call a function without writing its name, and builds
   three maps keyed by `SymbolId::index_key` (`SPC-0270`), sharing
@@ -865,7 +871,7 @@ collecting external telemetry:
 
 ### Import on accept, LSP encoding, and `completionItem/resolve`
 
-- **Registration (`crates/vlie-lsp/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-protocol/src/registration.rs`)**:
   `textDocument/completion` registers at
   `AvailabilityLevel::FullSemantic` with
   `triggerCharacters: [".", ":", "@"]` and `resolveProvider: true`.
@@ -876,7 +882,7 @@ collecting external telemetry:
   universally supported by LSP clients and adds significant complexity;
   the 50 ms p95 budget (`REQ-1345`) applies to the full response.
 - **Import placement and clashes (`Imports::offer`,
-  `vlie_service::imports::ImportBlock`)**:
+  `vlie_ide_edit::imports::ImportBlock`)**:
 - If another named import already binds the same simple name,
   `Imports::offer` emits no import and sets `insert` to the fully
   qualified name at the call site (`REQ-1349`). Kotlin writes a segment
@@ -947,40 +953,40 @@ collecting external telemetry:
 ### Session recency
 
 `ServerState` holds a session-scoped list of the symbols the user
-accepted (`crates/vlie-lsp/src/recency.rs`), most recent first, keyed by
-the owned `SymbolId` and bounded to 200 entries; accepting a symbol
-already listed moves it to the front, and the oldest entry beyond 200 is
-evicted. It is not a Salsa input: accepting writes nothing to
-`VlieDatabase`, so no revision passes and no memoized query is
-invalidated (`REQ-1348`). The list is not persisted across server
+accepted (`crates/app/vlie-lsp-protocol/src/recency.rs`), most recent
+first, keyed by the owned `SymbolId` and bounded to 200 entries;
+accepting a symbol already listed moves it to the front, and the oldest
+entry beyond 200 is evicted. It is not a Salsa input: accepting writes
+nothing to `VlieDatabase`, so no revision passes and no memoized query
+is invalidated (`REQ-1348`). The list is not persisted across server
 restarts.
 
 Each `textDocument/completion` request copies the list's boosts before
-it runs. After `vlie_service::completion` has scored and capped its
-list, the handler adds `ceil(25 * (200 - rank) / 200)` (rank 0 the most
-recent, so every listed symbol gains at least 1) to the score of each
-item whose `symbol` is listed, and sorts the items again by score, then
-label, before it assigns `sortText`. An item with a `symbol` carries the
-command `vlie.completion.accepted` with that `SymbolId` as its one
-argument; the client runs it through `workspace/executeCommand` when the
-user accepts the item, and the server records the symbol. A missing or
-malformed argument is refused with `InvalidParams`. Items without a
-`symbol`, such as locals and keywords, carry no command and get no
-boost.
+it runs. After `vlie_ide_completion::completion` has scored and capped
+its list, the handler adds `ceil(25 * (200 - rank) / 200)` (rank 0 the
+most recent, so every listed symbol gains at least 1) to the score of
+each item whose `symbol` is listed, and sorts the items again by score,
+then label, before it assigns `sortText`. An item with a `symbol`
+carries the command `vlie.completion.accepted` with that `SymbolId` as
+its one argument; the client runs it through `workspace/executeCommand`
+when the user accepts the item, and the server records the symbol. A
+missing or malformed argument is refused with `InvalidParams`. Items
+without a `symbol`, such as locals and keywords, carry no command and
+get no boost.
 
 ### Inline completion
 
 `textDocument/inlineCompletion` registers at
 `AvailabilityLevel::FullSemantic`. The handler re-ranks
-`vlie_service::completion` with the session recency boosts and picks its
-suggestion through `vlie_service::inline_suggestion`, so after an accept
-it suggests the candidate `textDocument/completion` ranks first
-(`REQ-9836`). Inline completion reuses completion's top-ranked candidate
-rather than a statistical multi-token model because guessed suggestions
-would violate Vlie's zero-false-positive guarantee. It returns the
-first-ranked candidate from `completion`, skipping postfix templates
-because inline text replaces only the typed prefix, as inline text over
-`replace`, and returns `None` when:
+`vlie_ide_completion::completion` with the session recency boosts and
+picks its suggestion through `vlie_ide_completion::inline_suggestion`,
+so after an accept it suggests the candidate `textDocument/completion`
+ranks first (`REQ-9836`). Inline completion reuses completion's
+top-ranked candidate rather than a statistical multi-token model because
+guessed suggestions would violate Vlie's zero-false-positive guarantee.
+It returns the first-ranked candidate from `completion`, skipping
+postfix templates because inline text replaces only the typed prefix, as
+inline text over `replace`, and returns `None` when:
 
 - no prefix has been typed (`replace` is empty),
 - only postfix templates match,

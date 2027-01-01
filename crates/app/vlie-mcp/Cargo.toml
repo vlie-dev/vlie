@@ -1,0 +1,24 @@
+[package]
+name = "vlie-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Stream-based Model Context Protocol adapter behind EvalHost with no direct analysis dependency (SPC-0750)."
+
+[lints]
+workspace = true
+
+[features]
+## Expose result encoding work counters and the test admission clock.
+test-utils = []
+
+[dependencies]
+parking_lot = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+

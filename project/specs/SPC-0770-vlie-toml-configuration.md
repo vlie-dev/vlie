@@ -41,10 +41,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `exclude`, `severity`, `baseline`, `groups`, `categories`, `rules`, `overrides`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`, `memory_limit`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                                                                                                                         |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` with `editorconfig/parser.rs` and `editorconfig/glob.rs` (`.editorconfig` core), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules) and `path_lints.rs` (path globs), `crates/vlie-salsa/src/lint_scope.rs` (configuration per file and per compilation), `crates/vlied/src/load/config.rs` and `crates/vlied/src/check.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `exclude`, `severity`, `baseline`, `groups`, `categories`, `rules`, `overrides`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`, `memory_limit`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                                                                                                                                                                                                                                            |
+| Owning modules | `crates/base/vlie-config/src/lib.rs` (user configuration) and `crates/base/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/workspace/vlie-project-model/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/workspace/vlie-project-model/src/format.rs` (`[format]` schema and per-file resolver) and `crates/workspace/vlie-project-model/src/format/editorconfig.rs` with `editorconfig/parser.rs` and `editorconfig/glob.rs` (`.editorconfig` core), `crates/workspace/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/base/vlie-diagnostics/src/diagnostics/severity.rs` (resolution rules) and `path_lints.rs` (path globs), `crates/base/vlie-salsa/src/lint_scope.rs` (configuration per file and per compilation), `crates/app/vlied-check/src/load/config.rs` and `crates/app/vlied-check/src/check.rs` (CLI consumer), and `crates/app/vlie-lsp-session/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -65,9 +65,9 @@ configuration roots count as unset; if no absolute root is available,
 the user file is absent. It also holds personal defaults using the
 workspace configuration schema. The shared Salsa-free `vlie-config`
 crate reads daemon settings independently of the workspace tables;
-`vlie_project::config` validates the workspace tables when selected. The
-file is optional, and unknown top-level keys or daemon keys are errors
-in the daemon configuration reader.
+`vlie_sync_dispatch::config` validates the workspace tables when
+selected. The file is optional, and unknown top-level keys or daemon
+keys are errors in the daemon configuration reader.
 
 | Key in `[daemon]`   | Type                                 | Default                | Environment override            |
 | ------------------- | ------------------------------------ | ---------------------- | ------------------------------- |
@@ -119,13 +119,14 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 Configuration loading follows a strict two-layer split (`REQ-3310`):
 
-1. **Salsa-free parsing (`crates/vlie-project/src/config.rs`)**:
+1. **Salsa-free parsing
+   (`crates/workspace/vlie-project-model/src/config.rs`)**:
    `find_config_file` makes the starting directory absolute and walks
    upward to the filesystem root, returning the nearest `.vlie.toml`
    (`REQ-3300`). Relative directory names therefore search ancestors
@@ -139,8 +140,8 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
    plain `Config` struct, or returns `Config::default` (fully
    permissive, no overrides) when no file is found (`REQ-3301`).
    `vlie check --config <PATH>` calls `load(path)` directly.
-2. **Salsa application (`crates/vlie-workspace/src/config.rs` &
-   `extensions.rs`)**:
+2. **Salsa application (`crates/workspace/vlie-workspace/src/config.rs`
+   & `extensions.rs`)**:
 
 - `apply_language_versions` updates `LanguageVersions::default` from
   `[project]` while preserving per-module overrides recorded from Gradle
@@ -169,24 +170,24 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   installed composite extension host and structural `ActiveExtensions`
   input (`REQ-1446`, `REQ-1457`).
 
-`vlie-project` stays Salsa-free and independent of the root `vlie`
+`vlie-sync-dispatch` stays Salsa-free and independent of the root `vlie`
 binary crate so `.vlie.toml` parsing remains unit-testable in isolation
 and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol
 consumers without depending on the binary crate or duplicating the
 parser. Each applied `.vlie.toml` key therefore crosses two crates (a
-typed field in `vlie_project::Config` plus separate Salsa application in
-`vlie-workspace` and consumer wiring), and validation against Salsa-side
-types happens at the apply step. Each new key also lands in
-`crates/vlied/src/init_template.toml`, commented out at its default, and
-a default shared with its consumer lives in
-`vlie_common::config_defaults`; the template test in
-`crates/vlied/src/init.rs` fails until both agree. The workspace
-template omits the user-only `[daemon]` table, and the test checks that
-its parsing reports no ignored daemon settings.
+typed field in `vlie_sync_dispatch::Config` plus separate Salsa
+application in `vlie-workspace` and consumer wiring), and validation
+against Salsa-side types happens at the apply step. Each new key also
+lands in `crates/app/vlied-output/src/init_template.toml`, commented out
+at its default, and a default shared with its consumer lives in
+`vlie_core::config_defaults`; the template test in
+`crates/app/vlied-output/src/init.rs` fails until both agree. The
+workspace template omits the user-only `[daemon]` table, and the test
+checks that its parsing reports no ignored daemon settings.
 
 ### Consumers (`vlie check` vs. `vlie lsp`)
 
-| Aspect                 | `vlie check` (`crates/vlied/src/load/config.rs`, `crates/vlied/src/check.rs`)                                        | `vlie lsp` (`crates/vlie-lsp/src/server.rs`, `workspace.rs`)                                                                                                                                                                                       |
+| Aspect                 | `vlie check` (`crates/app/vlied-check/src/load/config.rs`, `crates/app/vlied-check/src/check.rs`)                    | `vlie lsp` (`crates/app/vlie-lsp-session/src/server.rs`, `workspace.rs`)                                                                                                                                                                           |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lookup                 | `--config <PATH>`, else upward from `--project <DIR>`, then user configuration                                       | Upward from each workspace folder for diagnostics; from the first for language versions, extensions, rename and analysis settings; user configuration is the fallback                                                                              |
 | Live reload            | Single-pass (or initial load in `--watch`)                                                                           | Reloaded automatically for affected folders on watched configuration changes (including ancestor and selected user files) and configured `[lint].baseline` file changes                                                                            |
@@ -204,8 +205,8 @@ reads only the configuration: it sets a `DiagnosticsConfig` on a
 database with no workspace, resolves each code through the resolver
 checks use (SPC-0250), and applies no `[analysis]` tuning or extension.
 
-`vlie fmt` (`crates/vlied/src/fmt.rs`) is a third consumer of the
-`[format]` tables only and reads no `PROJECT_DIR`. `--config <PATH>`
+`vlie fmt` (`crates/app/vlied-format/src/lib.rs`) is a third consumer of
+the `[format]` tables only and reads no `PROJECT_DIR`. `--config <PATH>`
 selects one file for the entire run, including standard input. Otherwise
 each source file takes the nearest `.vlie.toml` found upward from its
 own directory, then the user configuration if no ancestor file exists.
@@ -224,12 +225,14 @@ workspace report without applying analysis settings.
 
 All keys use snake\_case (`serde` field names). The deserialization
 structs for top-level tables and fixed-schema sections in
-`crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`,
-`RawAnalysisSection`, `RawExtensionsSection`),
-`crates/vlie-project/src/config/lint.rs` (`RawLintSection`), and
-`crates/vlie-project/src/config/starlark.rs` (`RawStarlarkSection`)
-intentionally omit `#[serde(deny_unknown_fields)]`, and `[format]`
-parsing in `crates/vlie-project/src/format.rs` (`parse_section`)
+`crates/workspace/vlie-project-model/src/config.rs` (`RawConfig`,
+`RawProjectSection`, `RawAnalysisSection`, `RawExtensionsSection`),
+`crates/workspace/vlie-project-model/src/config/lint.rs`
+(`RawLintSection`), and
+`crates/workspace/vlie-project-model/src/config/starlark.rs`
+(`RawStarlarkSection`) intentionally omit
+`#[serde(deny_unknown_fields)]`, and `[format]` parsing in
+`crates/workspace/vlie-project-model/src/format.rs` (`parse_section`)
 likewise ignores unrecognized keys so unrecognized top-level tables and
 unrecognized structural fields (including hyphenated spellings such as
 `memo-scale`) load without error (`REQ-3303`). Unrecognized keys inside
@@ -398,11 +401,11 @@ invalid entry fails configuration loading naming the rejected pattern.
   pattern = "^[A-Z][a-zA-Z0-9]*$"
   ```
 
-  Parameter values have the closed `vlie_common::RuleParamValue` types:
+  Parameter values have the closed `vlie_core::RuleParamValue` types:
   boolean (`Bool`), 64-bit signed integer (`Int`), string (`String`),
   and list of strings (`List`). For built-in rules
-  (`DiagnosticKind::from_code`), `vlie_project::config::parse` validates
-  every parameter key and value type against the descriptor's
+  (`DiagnosticKind::from_code`), `vlie_sync_dispatch::config::parse`
+  validates every parameter key and value type against the descriptor's
   `DiagnosticKind::params` schema and rejects unknown keys or mismatched
   types with `InvalidSetting::InvalidRuleParam`. For extension rules
   (codes not in `DiagnosticKind::from_code`), parameter names and types
@@ -449,12 +452,12 @@ The four severity words match LSP's `DiagnosticSeverity` levels
 
 #### `[analysis]`
 
-| Key            | Type    | Default | Behavior                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------- | ------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `jobs`         | `usize` | `0`     | Analysis worker count (`0` auto-detects); overridden by `--jobs` and `VLIE_JOBS` (`SPC-0750`).                                                                                                                                                                                                                                                                                           |
-| `memo_scale`   | `usize` | `1`     | Multiplier on query LRU memo capacities (`vlie_common::memo_capacity`, `REQ-3309`). `0` is clamped to `1` (`scale.max(1)`, unlike `diet_trees = 0`, which disables eviction). At `memo_scale = 1` up to 16 workers, skipping `set_lru_capacity` avoids ~9.8M Salsa allocations from re-asserting declared caps; above 16 workers, the pool-derived term raises capacities automatically. |
-| `diet_trees`   | `usize` | `1024`  | LRU cap on retained diet CSTs for closed files (`0` keeps all); overrides the pool-derived diet-tree capacity (`REQ-9897`).                                                                                                                                                                                                                                                              |
-| `memory_limit` | `usize` | `1907`  | Resident memory limit in MiB. The server releases idle index pages at three quarters of the limit with documents open. With documents closed, it can also rebuild above the limit. Zero disables both RSS checks (`SPC-0260`).                                                                                                                                                           |
+| Key            | Type    | Default | Behavior                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------- | ------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jobs`         | `usize` | `0`     | Analysis worker count (`0` auto-detects); overridden by `--jobs` and `VLIE_JOBS` (`SPC-0750`).                                                                                                                                                                                                                                                                                            |
+| `memo_scale`   | `usize` | `1`     | Multiplier on query LRU memo capacities (`vlie_runtime::memo_capacity`, `REQ-3309`). `0` is clamped to `1` (`scale.max(1)`, unlike `diet_trees = 0`, which disables eviction). At `memo_scale = 1` up to 16 workers, skipping `set_lru_capacity` avoids ~9.8M Salsa allocations from re-asserting declared caps; above 16 workers, the pool-derived term raises capacities automatically. |
+| `diet_trees`   | `usize` | `1024`  | LRU cap on retained diet CSTs for closed files (`0` keeps all); overrides the pool-derived diet-tree capacity (`REQ-9897`).                                                                                                                                                                                                                                                               |
+| `memory_limit` | `usize` | `1907`  | Resident memory limit in MiB. The server releases idle index pages at three quarters of the limit with documents open. With documents closed, it can also rebuild above the limit. Zero disables both RSS checks (`SPC-0260`).                                                                                                                                                            |
 
 #### `[extensions]`
 
@@ -556,7 +559,7 @@ import edits (`SPC-0370`), which follow `static_imports` and
 `alias_imports`; the formatter never reorders imports, and it has no
 trailing-comma rule.
 
-**Resolution (`vlie_project::FormatConfigs::resolve`, `REQ-3313`,
+**Resolution (`vlie_sync_dispatch::FormatConfigs::resolve`, `REQ-3313`,
 `REQ-3308`, `REQ-8872`).** The effective settings of a file come from
 these layers, each property taken from the highest layer that sets it:
 
@@ -606,16 +609,16 @@ applies to the next request without a restart. Where a project sets no
 property, `vlie fmt` uses the default and an editor request uses its own
 `tabSize`, `insertSpaces`, and optional whitespace fields;
 format-on-save carries no editor options. Text that code actions and
-completion imports generate, and the quick fixes in the `fixes` of
-`vlie check --format json`, is normalized with the resolved settings of
-the file it edits, from the selected configuration and `.editorconfig`
-with no editor options. `vlie check --config`, including `--fix` and
-JSON quick fixes, `vlie fix --config`, and `vlie refactor --config` use
-the named file for every edit in the run. A malformed selected
-configuration stops `vlie fmt` or a `vlie check` that reads it for
-analysis (exit `2`). A malformed per-file configuration for a check fix
-or LSP formatting request logs a warning and uses the remaining format
-settings.
+completion imports generate, and the `quickfix` code actions in the
+`codeActions` of `vlie check --format json`, is normalized with the
+resolved settings of the file it edits, from the selected configuration
+and `.editorconfig` with no editor options. `vlie check --config`,
+including `--fix` and JSON `quickfix` code actions, `vlie fix --config`,
+and `vlie refactor --config` use the named file for every edit in the
+run. A malformed selected configuration stops `vlie fmt` or a
+`vlie check` that reads it for analysis (exit `2`). A malformed per-file
+configuration for a check fix or LSP formatting request logs a warning
+and uses the remaining format settings.
 
 When the selected configuration has no format tables or no configuration
 exists, the format defaults and `.editorconfig` apply.
@@ -635,7 +638,7 @@ indent_width = 4
 
 ### EditorConfig
 
-`vlie_project::editorconfig_properties(path)` is an
+`vlie_sync_dispatch::editorconfig_properties(path)` is an
 [EditorConfig 0.17.2](https://spec.editorconfig.org/) core. It returns
 `EditorConfigProperties`, every property that applies to the file, keyed
 by lowercase name and ordered by it. `editorconfig_overrides` is the
@@ -695,7 +698,8 @@ elsewhere it is part of a name.
 (`editorconfig/editorconfig-core-test`, pinned to commit
 `895b3a65d0d823dbd0acf2bc402376381995d1b1`) runs in the `EditorConfig`
 job of `code-checks.yml`. It drives the `editorconfig` example of
-`vlie-project` (`crates/vlie-project/examples/editorconfig.rs`), which
+`vlie-sync-dispatch`
+(`crates/workspace/vlie-sync-dispatch/examples/editorconfig.rs`), which
 implements the core command line: `-f <name>`, `-b <version>` (before
 0.9.0, `indent_style = tab` implies no `indent_size`), `-v` and
 `--version`, and several file arguments, each reported under a
@@ -704,9 +708,9 @@ the adapter changes. The adapter is not part of a release.
 
 ### Severity resolution
 
-`vlie_common::SeverityOverrides::resolve_in(kind, base, origin)`
-(`crates/vlie-common/src/diagnostics/severity.rs`; `resolve` is the
-written-file case), invoked through
+`vlie_diagnostics::SeverityOverrides::resolve_in(kind, base, origin)`
+(`crates/base/vlie-diagnostics/src/diagnostics/severity.rs`; `resolve`
+is the written-file case), invoked through
 `vlie_salsa::FileDiagnosticsConfig::resolve(db, kind, base, origin)`
 with the file's configuration from
 `vlie_salsa::diagnostics_config_for_file`, `base` from
@@ -766,8 +770,8 @@ sync.
 
 ## Failure paths
 
-`vlie_project::config::parse` rejects the following with a `ConfigError`
-that names the file (`REQ-3302`). `ConfigError::Io` and
+`vlie_sync_dispatch::config::parse` rejects the following with a
+`ConfigError` that names the file (`REQ-3302`). `ConfigError::Io` and
 `ConfigError::Toml` report a file that can't be read or parsed. The
 latter gives the line, the column and what is wrong there, and never
 quotes the line or the value of a build property, which may be a secret.

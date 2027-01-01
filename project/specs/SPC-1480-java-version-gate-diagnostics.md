@@ -48,14 +48,15 @@ states:
   (`J27001`–`J27014`, `J27019`–`J27021`) and 7 `Warning` codes
   (`J27015`–`J27018`, `J27023` in lint `always`; `J27022`, `J27024` in
   lint `preview`).
-- **Emitting crates**: `vlie-parser`
+- **Emitting crates**: `vlie-parse-queries`
   (`parser/java/declarations/08_helpers.rs` for `J27020`–`J27021`;
   `analysis/java/version_gates.rs` for `J27001`–`J27014`;
   `analysis/java/restricted.rs` for `J27015`–`J27018`, `J27023`),
   `vlie-analysis` (`hir/java/version_gates.rs` for `J27006`, `J27011`,
   `J27013`, `J27014`, `J27022`; `hir/java/preview_use.rs` for `J27022`;
   `semantic/java/deprecation.rs` for `J27019`, `J27024`), and
-  `vlie-infer` (`walk/deprecation.rs` for `J27019`, `J27024`).
+  `vlie-inference-bodies` (`walk/deprecation.rs` for `J27019`,
+  `J27024`).
 
 ## Scope
 
@@ -69,7 +70,7 @@ and `enum` written as names, preview language feature uses (`J27011`,
 `J27013`, `J27022`), and preview API uses (`J27019`, `J27024`). It
 defines 24 implemented codes (`J27001` through `J27024`), with `J27014`
 reporting whichever feature of the table carries no code of its own.
-Every gate reads one feature table, `JAVA_FEATURES` in `vlie-common`,
+Every gate reads one feature table, `JAVA_FEATURES` in `vlie-core`,
 which holds each feature's final release, its preview releases, and its
 code. Because javac enables preview features only at its own latest
 release, a release inside an older preview window reports the feature's
@@ -110,12 +111,13 @@ target is the compiling JDK’s release in Java 23–27 and preview is off.
 - With preview off or at a release below the compiling JDK’s release,
   `PatternMatchingVersionCheck` gates syntactic primitive `TYPE_PATTERN`
   nodes while `JavaPrimitivePatternsGateCheck`
-  (`crates/vlie-analysis/src/hir/java/version_gates.rs`, a HIR-analysis
-  file check) reuses `preview_use::primitive_pattern_uses` to gate
-  type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double` switch
-  selectors and compatible constant case labels, primitive `instanceof`
-  operands, and primitive-converting record pattern components);
-  `keep_first_use_of_each_feature` keeps at most one report per file.
+  (`crates/analysis/vlie-analysis-hir-java/src/java/version_gates.rs`, a
+  HIR-analysis file check) reuses `preview_use::primitive_pattern_uses`
+  to gate type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double`
+  switch selectors and compatible constant case labels, primitive
+  `instanceof` operands, and primitive-converting record pattern
+  components); `keep_first_use_of_each_feature` keeps at most one report
+  per file.
 - A module compiled with `-XDforcePreview` makes every feature of the
   table its release has a preview, as javac's `Preview.isPreview` does
   for every feature `checkSourceLevel` checks (REQ-6810): with preview
@@ -130,8 +132,8 @@ target is the compiling JDK’s release in Java 23–27 and preview is off.
   `Attr.visitTypeTest` checks both through `Feature.allowedInSource`,
   which the option doesn't change.
 - A row whose message reads "see Messages" uses the message declared in
-  `crates/vlie-common/src/diagnostics/kind.rs`; `J27015` and `J27016`
-  interpolate the restricted identifier name.
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`; `J27015` and
+  `J27016` interpolate the restricted identifier name.
 
 ## Behaviour
 
@@ -209,7 +211,7 @@ type name `var`. Inference, which reads the module's release from the
 initializer and resolving the name, and the syntax checks that gate a
 `var` rule read the release from their traversal context. The restricted
 type identifiers and the release that restricted each are one table in
-`vlie-common` beside `JavaVersion`, which
+`vlie-core` beside `JavaVersion`, which
 `JavaVersion::restricts_type_name` reads for every stage.
 
 ### The feature table and preview
@@ -217,14 +219,14 @@ type identifiers and the release that restricted each are one table in
 When Java source uses a language feature that its module's release
 doesn't have, it is reported as an Error, and as a disabled preview
 feature where the release has the feature only as a preview and preview
-isn't enabled (REQ-9742). One feature table, static data in
-`vlie-common` beside `JavaVersion`, lists every Java language feature
-that changes what source is legal, with the release that finalized it
-and the releases in which it was a preview; it is the only place a
-release number for a gate is written. Every gate reads it: the CST
-validator's gates in this theme, the `_` rules of JLS 3.9 and 6.1, and
-later stages that gate a construct, such as module imports. A gate's
-minimum is the release that finalized the construct.
+isn't enabled (REQ-9742). One feature table, static data in `vlie-core`
+beside `JavaVersion`, lists every Java language feature that changes
+what source is legal, with the release that finalized it and the
+releases in which it was a preview; it is the only place a release
+number for a gate is written. Every gate reads it: the CST validator's
+gates in this theme, the `_` rules of JLS 3.9 and 6.1, and later stages
+that gate a construct, such as module imports. A gate's minimum is the
+release that finalized the construct.
 
 A use has three outcomes:
 

@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 /// Start the detached worker after the command has completed.
 pub fn launch_terminal_worker(root: &Path, config: Option<&Path>) {
-    if !std::io::stderr().is_terminal() || !vlie_config::release::environment_enabled() {
+    if !std::io::stderr().is_terminal() || !vlie_release_check::environment_enabled() {
         return;
     }
     let Ok(executable) = std::env::current_exe() else {
@@ -20,7 +20,7 @@ pub fn launch_terminal_worker(root: &Path, config: Option<&Path>) {
     #[cfg(windows)]
     crate::handoff::console::withhold_streams();
     let _ = Command::new(engine)
-        .arg(vlie_config::release::WORKER_ARG)
+        .arg(vlie_release_check::WORKER_ARG)
         .arg(root)
         .args(config)
         .stdin(Stdio::null())

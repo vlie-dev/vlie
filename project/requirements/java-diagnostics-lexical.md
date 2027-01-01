@@ -369,7 +369,7 @@ in its type, the syntax analysis MUST report J00030 FloatUnderflow.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Java lexer MUST deliver a complete token stream to the parser for
 every input, advancing on every character and never panicking.

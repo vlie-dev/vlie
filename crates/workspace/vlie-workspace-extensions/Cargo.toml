@@ -1,0 +1,39 @@
+[package]
+name = "vlie-workspace-extensions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Composite Starlark/WebAssembly extension host wiring, rule file discovery, and script discovery."
+
+[lints]
+workspace = true
+
+[dependencies]
+salsa = "0.28"
+smol_str = { workspace = true }
+tracing = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
+vlie-extension-starlark = { path = "../../ext/vlie-extension-starlark" }
+vlie-extension-wasm = { path = "../../ext/vlie-extension-wasm" }
+vlie-project-model = { path = "../vlie-project-model" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-vfs = { path = "../vlie-vfs" }
+walkdir = "2"
+
+[dev-dependencies]
+semver = "1"
+sha2 = "0.10"
+tempfile = "3"
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+wat = "1"
+zip = { workspace = true }

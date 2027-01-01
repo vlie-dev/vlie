@@ -12,9 +12,12 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check` MUST use the first `.vlie.toml` found walking upward from
 the checked project directory. Unless an explicit configuration is
@@ -29,9 +32,11 @@ observer callbacks.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/config/compiler.rs, tests/it/smoke.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When neither an ancestor `.vlie.toml` nor a user configuration file is
 found, `vlie check` MUST run with permissive built-in defaults (nothing
@@ -43,13 +48,17 @@ disabled, no overrides, latest language versions) and report no error.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-config/src/lib.rs, crates/vlie-lsp/tests/it/window.rs,
-  crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/config/compiler.rs,
-  crates/vlie-project/src/config/lint.rs,
-  crates/vlie-project/src/config/rules.rs,
-  crates/vlie-project/src/config/sync.rs, tests/it/smoke.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-lsp-tests/tests/it/window.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
+  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
 `[lint.categories]` value other than `"error"`, `"warning"`,
@@ -69,9 +78,10 @@ with a partial configuration.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config/compiler.rs,
-  crates/vlie-project/src/config/rules.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
+  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/rules.rs]
 
 When `.vlie.toml` contains an unrecognized top-level table or an
 unrecognized structural field inside a fixed-schema section,
@@ -91,12 +101,12 @@ values map to `RuleParamValue` while rejecting unsupported value types
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
   tests/diagnostics/kotlin/50-unused-code/PathOverridesSetGroupAndRule.kt,
   tests/diagnostics/kotlin/50-unused-code/ExcludedPathKeepsErrorsDropsLints.kt,
   tests/diagnostics/java/50-unused-code/PathOverridesSetGroupAndRule.java,
   tests/diagnostics/java/50-unused-code/ExcludedPathKeepsErrorsDropsLints.java,
-  crates/vlie-workspace/src/config.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 A configurable diagnostic MUST be off in a file `[lint].exclude`
 selects, whatever any other setting says. In any other file, severity
@@ -130,7 +140,7 @@ winning on same-tier overlap and `"off"` losing to any level), else
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 `[lint.categories]` MUST key each override by the kebab-case form of a
 category name from the diagnostics category table, such as `nullability`
@@ -142,7 +152,10 @@ or `smart-casts`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `.vlie.toml` and `.editorconfig` both set a formatting property,
 the `.vlie.toml` value MUST win.
@@ -153,7 +166,7 @@ the `.vlie.toml` value MUST win.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 At the default `[analysis] memo_scale = 1`, analysis MUST leave every
 query's declared memoization capacity as compiled and set no capacity.
@@ -164,9 +177,10 @@ query's declared memoization capacity as compiled and set no capacity.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/config/compiler.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs]
 
 The `.vlie.toml` parser MUST NOT depend on Salsa or on the `vlie` binary
 crate, so the LSP server can reuse it.
@@ -177,8 +191,10 @@ crate, so the LSP server can reuse it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
-  crates/vlie-workspace/src/config.rs]
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 When `[project]` sets `java_version` or `kotlin_version`, that value
 MUST become the default language version while per-module versions
@@ -190,7 +206,7 @@ detected from Gradle or Maven keep precedence.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 A diagnostic that configuration disables MUST NOT reach an output
 formatter, and a diagnostic whose severity configuration overrides is
@@ -202,15 +218,18 @@ displayed at its resolved severity.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/formatting.rs,
-  crates/vlie-service/src/imports/tests.rs,
-  crates/vlie-service/src/file_moves/tests.rs,
-  crates/vlie-service/src/fixes/layout_tests.rs,
-  crates/vlie-formatter/src/imports.rs,
-  crates/vlie-service/src/imports/rewrite_tests.rs,
-  crates/vlied/src/script/analysis.rs]
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
+  tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs,
+  tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs,
+  tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs]
 
 `.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`
 and `[format.kotlin]` language tables with `indent_style`,
@@ -224,16 +243,16 @@ MUST resolve each file's settings, per property, from the built-in
 defaults, the editor's request options, `.editorconfig`, `[format]`, and
 the file's language table, each layer overriding the previous one, with
 `.kts` scripts using `[format.kotlin]`. A project without the tables
-MUST keep the default layout. Text that code actions generate (quick
-fixes, add-import, organize imports, Fix all, and completion imports)
-MUST be laid out with the same resolved settings of the file it edits,
-and organize imports, add-import, Fix all, completion imports, and
-file-move import rewrites MUST order a file's imports by its resolved
-import-ordering keys, so that organizing a block after any of them
-changes no order. With no on-demand threshold set, organizing after any
-of them MUST change nothing; a configured threshold MAY collapse or
-expand imports when organize imports runs, and running it again MUST
-change nothing.
+MUST keep the default layout. Text that code actions generate
+(`quickfix` code actions, add-import, organize imports, Fix All, and
+completion imports) MUST be laid out with the same resolved settings of
+the file it edits, and organize imports, add-import, Fix all, completion
+imports, and file-move import rewrites MUST order a file's imports by
+its resolved import-ordering keys, so that organizing a block after any
+of them changes no order. With no on-demand threshold set, organizing
+after any of them MUST change nothing; a configured threshold MAY
+collapse or expand imports when organize imports runs, and running it
+again MUST change nothing.
 
 ## REQ-3314
 
@@ -241,8 +260,11 @@ change nothing.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 A `[format]` value that is not of the documented type or range, and
 `use_editorconfig` inside a language table, MUST be a configuration
@@ -256,7 +278,10 @@ language server MUST log a warning and format that file as if
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/config.rs, tests/it/smoke.rs]
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `.vlie.toml` sets a top-level `schema_version` greater than the
 highest version Vlie supports, configuration loading MUST fail with an
@@ -270,12 +295,20 @@ on a newer version.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
-  crates/vlie-lsp/src/formatting.rs, crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/format/tests.rs, tests/it/daemon.rs,
-  tests/it/daemon/management.rs, tests/it/doctor_cli.rs,
-  tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-workspace/src/freshness.rs]
+- tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  crates/base/vlie-core/src/user_config_path.rs,
+  crates/app/vlie-lsp/src/formatting.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  tests/crates/vlie-tests/tests/it/doctor_cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs]
 
 The user configuration file MUST provide a single daemon table with
 enabled, idle_timeout_secs, max_memory_mb, address, and log_level keys.

@@ -36,16 +36,17 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crates / modules | `vlie-diagnostics::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-sync-dispatch::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`), `vlie-compiler-options` (`javac_options.rs`), `vlie-syntax` (`analysis/mod.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`), `vlie-analysis-annotations-java` (`unused_imports.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie_ide_code_actions::code_actions`, `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`diagnostics.rs`) |
 
 Core lint configurability, `.vlie.toml` `[lint]` severity resolution,
 structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn`
 / `-Werror` / `-Xdoclint` / `-XD*` warning parity (`REQ-8910`), inline
-suppression (`SPC-0240`), and code-keyed quick fixes
-(`vlie-service::fixes`) are implemented across the crates listed above.
+suppression (`SPC-0240`), and code-keyed `quickfix` code actions
+(`vlie_ide_code_actions::code_actions`) are implemented across the
+crates listed above.
 
 ## Scope
 
@@ -54,10 +55,10 @@ This specification defines what makes a diagnostic configurable
 build-tool compiler options govern check execution and effective
 severity, how configurable checks run inside existing analysis stages
 without a separate lint pass, and how lints connect to suppression,
-quick fixes, and extensions. The core `Diagnostic` and `DiagnosticKind`
-descriptor model lives in `SPC-0230`, stage composition and suppression
-mechanics live in `SPC-0240`, `.vlie.toml` loading lives in `SPC-0770`,
-and code-action transactions live in `SPC-0370`.
+`quickfix` code actions, and extensions. The core `Diagnostic` and
+`DiagnosticKind` descriptor model lives in `SPC-0230`, stage composition
+and suppression mechanics live in `SPC-0240`, `.vlie.toml` loading lives
+in `SPC-0770`, and code-action transactions live in `SPC-0370`.
 
 ## Boundary
 
@@ -65,38 +66,38 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 ```mermaid
 flowchart TD
- TOML[".vlie.toml [lint] (vlie-project)"] --> DC["DiagnosticsConfig (Salsa input)"]
+ TOML[".vlie.toml [lint] (vlie-sync-dispatch)"] --> DC["DiagnosticsConfig (Salsa input)"]
  CLI["CLI --min-severity (vlie check)"] --> DC
  BUILD["Build javac args (vlie-salsa::JavacOptions)"] --> GATE["vlie_salsa::check_enabled(db, file, kind)"]
  DC --> GATE
  GATE -->|"false: check skipped (0 executions)"| SKIP["No work / no diagnostic"]
  GATE -->|"true"| STAGE["Existing stage queries (parser, resolve, infer, cfg, analysis)"]
  STAGE --> SUPP["Suppression & composition (vlie-analysis::all_diagnostics)"]
- SUPP --> SEV["SeverityOverrides::resolve at diagnostic_level (vlie-common, vlie-salsa)"]
+ SUPP --> SEV["SeverityOverrides::resolve at diagnostic_level (vlie-diagnostics, vlie-salsa)"]
  DC --> SEV
- SEV --> OUT["CLI / LSP output & code-keyed fixes (vlie-service::fixes)"]
+ SEV --> OUT["CLI / LSP output & code-keyed fixes (vlie_ide_code_actions::code_actions)"]
 ```
 
 ### Configurable diagnostics vs. compiler errors
 
 Vlie represents compiler errors, compiler-mirror warnings, and built-in
 advisories through the single `DiagnosticKind` descriptor table
-(`crates/vlie-common/src/diagnostics/kind.rs`). Codes use the
+(`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`). Codes use the
 language-prefixed format `J<MM><NNN>` or `K<MM><NNN>` with no severity
 letter; `DiagnosticKind::name` returns the Rust PascalCase variant
 identifier (such as `"UnusedImport"` or `"KPlatformTypeCoercion"`), not
 a kebab-case slug.
 
 `DiagnosticKind::configurable_at(base)`
-(`crates/vlie-common/src/diagnostics/meta/mod.rs`) determines whether
-`.vlie.toml` can disable or re-level a diagnostic in a file where its
-level before configuration is `base`, the level
+(`crates/base/vlie-diagnostics/src/diagnostics/meta/mod.rs`) determines
+whether `.vlie.toml` can disable or re-level a diagnostic in a file
+where its level before configuration is `base`, the level
 `vlie_salsa::diagnostic_level` resolves from the descriptor's level rule
 and the file's Kotlin language features (`REQ-3418`); `configurable` is
 `configurable_at(default_severity)`:
@@ -124,10 +125,10 @@ policy if users enable most off-by-default advisories in reported
 
 ### Configuration and precedence (`.vlie.toml`)
 
-`vlie-project::config::parse` (`crates/vlie-project/src/config.rs`)
-parses the `[lint]` section and
-`vlie-workspace::config::diagnostics_config` translates it into the
-`DiagnosticsConfig` Salsa input:
+`vlie-sync-dispatch::config::parse`
+(`crates/workspace/vlie-project-model/src/config.rs`) parses the
+`[lint]` section and `vlie-workspace::config::diagnostics_config`
+translates it into the `DiagnosticsConfig` Salsa input:
 
 ```toml
 [lint]
@@ -161,9 +162,10 @@ javadoc = "off"
   accepted parameter names and types in `diagnostics!`
   (`DiagnosticKind::params`), and a built-in rule accepts only the
   parameters its descriptor declares (no built-in descriptor declares
-  any parameters). `vlie_project::config::parse` validates built-in rule
-  parameters against that schema (`InvalidSetting::InvalidRuleParam`)
-  while passing extension-rule parameters through unchecked.
+  any parameters). `vlie_sync_dispatch::config::parse` validates
+  built-in rule parameters against that schema
+  (`InvalidSetting::InvalidRuleParam`) while passing extension-rule
+  parameters through unchecked.
   `vlie-workspace::config::diagnostics_config` copies rule parameters
   into `DiagnosticsConfig::rule_params`
   (`BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>`). On live
@@ -218,7 +220,7 @@ javadoc = "off"
 - `[lint].severity` sets the fallback severity for configurable
   diagnostics not matched by a rule, category, or group override, and
   accepts `"error"`, `"warning"`, `"information"`, or `"hint"`.
-- `vlie_common::SeverityOverrides::resolve_in` (and `resolve` for
+- `vlie_diagnostics::SeverityOverrides::resolve_in` (and `resolve` for
   written files) and `vlie_salsa::check_enabled` evaluate rules in
   order: the generated-source rule (a configurable diagnostic in a
   generated file is off unless `[lint].generated` is on), the
@@ -239,12 +241,12 @@ javadoc = "off"
 
 ### Built-in diagnostic groups
 
-`vlie_common::DiagnosticGroup`
-(`crates/vlie-common/src/diagnostics/groups.rs`) is the closed set of
-named groups. `members()` derives each group's codes from descriptor
-metadata alone: the theme (`DiagnosticKind::category`), the theme's
-kind, the code's language letter, the default severity, `javac_lint` and
-configurability. No descriptor names a group.
+`vlie_diagnostics::DiagnosticGroup`
+(`crates/base/vlie-diagnostics/src/diagnostics/groups.rs`) is the closed
+set of named groups. `members()` derives each group's codes from
+descriptor metadata alone: the theme (`DiagnosticKind::category`), the
+theme's kind, the code's language letter, the default severity,
+`javac_lint` and configurability. No descriptor names a group.
 
 | Group                                         | Members                                                               |
 | --------------------------------------------- | --------------------------------------------------------------------- |
@@ -317,7 +319,7 @@ also that of a file no path glob selects, so `[lint].exclude` and
 entry) and a member is `{"code", "level", "setting"}`. Other formats,
 scope options, and options that shape or fix a report are refused, and a
 failed run exits `2`; a listing exits `0`. Unknown group names are
-warned about on stderr. `vlie_common::SeverityOverrides::decide_in`
+warned about on stderr. `vlie_diagnostics::SeverityOverrides::decide_in`
 gives the level and its tier, `vlie_salsa::configured_state` adds
 default enablement through `FileDiagnosticsConfig::runs`, and
 `vlie_workspace::lint_listing` builds the listing that `vlied` renders.
@@ -368,10 +370,10 @@ purity and collection roles stay in the domain tables that own them.
 
 | Facts required                           | Owning stage query                                                 | Examples                                                                                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CST only                                 | `vlie_parser::syntax_check_diagnostics`                            | `J29001 EmptyIfBody`, `J15016 JMissingDeprecatedAnnotation`, `J15017`, `J15018`, `J24009`–`J24010`, `J28001`–`J28022`, `K01066`, `K09018`, `K19008`                        |
+| CST only                                 | `vlie_parse_queries::syntax_check_diagnostics`                     | `J29001 EmptyIfBody`, `J15016 JMissingDeprecatedAnnotation`, `J15017`, `J15018`, `J24009`–`J24010`, `J28001`–`J28022`, `K01066`, `K09018`, `K19008`                        |
 | Import map / resolution                  | `vlie_resolve::file_import_map`                                    | `K03006 KOperatorRenamedOnImport`                                                                                                                                          |
-| Types and expressions                    | `vlie_infer::infer_body`                                           | `J09011`–`J09017` (`unchecked`/`rawtypes`), `J29002 RedundantCast`, `J29003`–`J29006`, `K12012`, `K46001 KPlatformTypeCoercion`                                            |
-| Control and dataflow                     | `vlie_cfg::flow_diagnostics`                                       | `J19007 CaseFallThrough`, `J20008 FinallyCannotComplete`, `K11010 KTailRecursionInTry`, `K20003 KUnreachableCode`, `J50002`, `J50003`, `K29001`–`K29004`                   |
+| Types and expressions                    | `vlie_inference_bodies::infer_body`                                | `J09011`–`J09017` (`unchecked`/`rawtypes`), `J29002 RedundantCast`, `J29003`–`J29006`, `K12012`, `K46001 KPlatformTypeCoercion`                                            |
+| Control and dataflow                     | `vlie_cfg_queries::flow_diagnostics`                               | `J19007 CaseFallThrough`, `J20008 FinallyCannotComplete`, `K11010 KTailRecursionInTry`, `K20003 KUnreachableCode`, `J50002`, `J50003`, `K29001`–`K29004`                   |
 | Cross-declaration / whole-file semantics | `vlie_analysis::semantic_diagnostics`                              | `J50001 UnusedImport`, `J24002`–`J24011` (`serial`, `this-escape`, `exports`), `J30001`–`J30006` (`deprecation`/`removal`/`preview`), `J33058`–`J33060`, `J28023`–`J28033` |
 | Resolved initialization references       | `vlie_analysis::hir_diagnostics`                                   | `J24001 IllegalFieldReference`                                                                                                                                             |
 | Compilation options / class files        | `vlie_analysis::compilation_diagnostics`, `class_file_diagnostics` | `J33002` (`-Werror`), `J33006`–`J33040` (`options`/`path`/`processing`), `J33041`–`J33046` (`classfile`), `J33061`–`J33062` (configuration advisories, on by default)      |
@@ -434,30 +436,31 @@ Disabled checks are skipped structurally before running (`REQ-7420`,
   `lexer_diagnostics`, and `item_tree` independent of lint configuration
   (matching the accepted tradeoff with `REQ-1005` in `SPC-0100`).
 - Because hard compiler errors are unconfigurable, stages whose
-  intermediate representation feeds compiler errors (such as `vlie-cfg`
-  building CFGs for non-configurable flow errors alongside configurable
-  warnings `J19007`, `J20008`, `J50002`, `J50003`, `K20003`, and
-  `K29001`–`K29004`) skip only the disabled configurable checks rather
-  than skipping CFG construction wholesale.
-- In `vlie-parser`, `syntax_check_diagnostics` skips any `SyntaxCheck`
-  whose `codes` are all disabled before entering the CST walk; a
-  configurable check raises its own execution counter in `visit` (such
-  as `K01066`'s `WrappedLhsInAssignment`).
-- In `vlie-resolve`, `vlie-infer`, `vlie-cfg`, and `vlie-analysis`,
-  configurable checks gate themselves on `check_enabled` and increment
-  their execution counter only when enabled (`K03006` once per named
-  Kotlin import, `K11010` and `K20003` once per Kotlin body, and each
-  enabled liveness code `J50002`, `J50003` and `K29001`–`K29004` once
-  per body that parses cleanly; `semantic_diagnostics` runs its
-  `SemanticCheck` walk and filters disabled codes in `all_diagnostics`'s
-  `finish` pass). `vlie_common::counters::record_stage` counts only the
-  stage codes that are not configurable at their default level.
-- `crates/vlie-testsuite/tests/disabled_checks.rs` iterates over every
-  configurable `DiagnosticKind` in `DiagnosticKind::ALL` and verifies
-  that off-by-default codes, `[lint.rules] "<code>" = "off"`, and
-  `--min-severity error` record `0` check executions and `0` reported
-  diagnostics, and verifies that enabling `all-advisories` runs every
-  member of `unused` (including default-off codes) while setting
+  intermediate representation feeds compiler errors (such as
+  `vlie-cfg-queries` building CFGs for non-configurable flow errors
+  alongside configurable warnings `J19007`, `J20008`, `J50002`,
+  `J50003`, `K20003`, and `K29001`–`K29004`) skip only the disabled
+  configurable checks rather than skipping CFG construction wholesale.
+- In `vlie-parse-queries`, `syntax_check_diagnostics` skips any
+  `SyntaxCheck` whose `codes` are all disabled before entering the CST
+  walk; a configurable check raises its own execution counter in `visit`
+  (such as `K01066`'s `WrappedLhsInAssignment`).
+- In `vlie-name-resolution`, `vlie-inference-bodies`,
+  `vlie-cfg-queries`, and `vlie-analysis`, configurable checks gate
+  themselves on `check_enabled` and increment their execution counter
+  only when enabled (`K03006` once per named Kotlin import, `K11010` and
+  `K20003` once per Kotlin body, and each enabled liveness code
+  `J50002`, `J50003` and `K29001`–`K29004` once per body that parses
+  cleanly; `semantic_diagnostics` runs its `SemanticCheck` walk and
+  filters disabled codes in `all_diagnostics`'s `finish` pass).
+  `vlie_runtime::counters::record_stage` counts only the stage codes
+  that are not configurable at their default level.
+- `tests/crates/vlie-testsuite/tests/disabled_checks.rs` iterates over
+  every configurable `DiagnosticKind` in `DiagnosticKind::ALL` and
+  verifies that off-by-default codes, `[lint.rules] "<code>" = "off"`,
+  and `--min-severity error` record `0` check executions and `0`
+  reported diagnostics, and verifies that enabling `all-advisories` runs
+  every member of `unused` (including default-off codes) while setting
   `unused = "off"` drives their executions and reports to `0`. The test
   turns the first Java and the first Kotlin code of every group off
   through a `[[lint.overrides]]` entry, and requires the same zeros. The
@@ -534,14 +537,15 @@ precedence:
 2. **`-Xlint` (`REQ-1289`)**: Without a `[lint.rules]` or
    `[lint.groups]` override, a javac warning runs when javac 25's root
    `Lint` enables its category for that compilation's release and
-   preview setting (`vlie_common::javac_default_lint`, including
+   preview setting (`vlie_diagnostics::javac_default_lint`, including
    release-gated defaults such as `dep-ann` from release 9 and
    `strictfp` from release 17, `preview` when `--enable-preview` is off,
    and `options` unless disabled by `-Xlint:none` or `-Xlint:-options`).
    `path` follows `javac`'s `Options.isLintSet("path")`, staying off by
    default and enabling only on `-Xlint:path` or `-Xlint` / `-Xlint:all`
-   without `-Xlint:-path` (`crates/vlie-salsa/src/javac_options.rs`).
-   Multiple `-Xlint:` flags accumulate order-independently as a set
+   without `-Xlint:-path`
+   (`crates/base/vlie-compiler-options/src/javac_options.rs`). Multiple
+   `-Xlint:` flags accumulate order-independently as a set
    (`-Xlint:all -Xlint:-serial` equals `-Xlint:-serial,all`; an explicit
    `<category>` overrides `-<category>`), and `synchronization` is
    accepted as an alias for `identity` (`LINT_ALIASES`).
@@ -572,9 +576,9 @@ precedence:
    `reference` group (`J28023`–`J28033`) only where the compilation's
    `-Xdoclint` options enable that group for all access levels
    (`SPC-1828`). In `DoclintOptions::enables_everywhere`
-   (`crates/vlie-salsa/src/javac_options.rs`), entries are evaluated in
-   order matching `javac`'s `Arguments.getDocLintOpts` /
-   `Messages.Options.isEnabled`, where a later entry for the same name
+   (`crates/base/vlie-compiler-options/src/javac_options.rs`), entries
+   are evaluated in order matching `javac`'s `Arguments.getDocLintOpts`
+   / `Messages.Options.isEnabled`, where a later entry for the same name
    replaces an earlier one, and bare `-Xdoclint` alongside
    `-Xdoclint:none` enables doclint. Groups enabled only for a subset of
    access levels stay off because doclint checks inspect every
@@ -639,7 +643,7 @@ precedence:
   which kotlinc reports only under `-Wextra` and so are off by default
   and run for a file whose module's `kotlin_compiler_args` carry
   `-Wextra` (`DiagnosticKind::kotlinc_extra_warning`,
-  `vlie_common::kotlinc_extra_warnings`,
+  `vlie_diagnostics::kotlinc_extra_warnings`,
   `KotlincOptions::extra_warnings`), and `K32002 KEmptyRange`
   (`SPC-1932`), which kotlinc reports only through its experimental
   checkers and so is off by default and runs for a file whose module's
@@ -654,35 +658,36 @@ precedence:
   `40`–`83`)**: Seventeen advisory codes are implemented:
 - `J50001 UnusedImport` (`50-unused-code`, `Information`, tagged
   `Unnecessary`, in
-  `crates/vlie-analysis/src/semantic/java/unused_imports.rs`,
+  `crates/analysis/vlie-analysis-declarations-java/src/unused_imports.rs`,
   `REQ-9918`), enabled by default.
 - `K50001 KUnusedImport` (`50-unused-code`, `Information`, tagged
   `Unnecessary`, in
-  `crates/vlie-analysis/src/hir/kotlin/unused_imports.rs`, `REQ-9966`),
-  enabled by default (`SPC-1950`).
+  `crates/analysis/vlie-analysis-hir-kotlin/src/hir/unused_imports.rs`,
+  `REQ-9966`), enabled by default (`SPC-1950`).
 - `J50002 UnusedLocalVariable` and `J50003 DeadStore` (`50-unused-code`,
   `Warning`, tagged `Unnecessary`, in
-  `crates/vlie-cfg/src/unused_locals.rs`, `REQ-6594`, `REQ-6595`), off
-  by default (`SPC-1850`).
+  `crates/analysis/vlie-cfg-queries/src/unused_locals.rs`, `REQ-6594`,
+  `REQ-6595`), off by default (`SPC-1850`).
 - `J43001 OptionalAsFieldOrParameterType`,
   `J43002 ReturnsNullInsteadOfEmpty`, `J43003 OptionalOfCollection`,
   `J43004 NestedOptionalType`, `J43005 OptionalAsCollectionElement`
   (`Warning`) and `J43006 MutableStaticFinalCollection` (`Hint`)
   (`43-collections-arrays-and-optionals`, in
-  `crates/vlie-analysis/src/semantic/java/declared_types.rs`, `REQ-8962`
-  to `REQ-8967`), all off by default (`SPC-1843`).
+  `crates/analysis/vlie-analysis-types-java/src/declared_types.rs`,
+  `REQ-8962` to `REQ-8967`), all off by default (`SPC-1843`).
 - `J54001 TemporaryObjectOnStringParse`,
   `J54002 TemporaryObjectOnToString`, `J54003 ManualPrimitiveHashCode`,
   `J54004 HashOfHashCode`, `J54005 DoubleDateComparison` (`Warning`) and
   `J54006 ManualHashCombination` (`Hint`)
   (`54-simplifiable-library-calls`, in
-  `crates/vlie-analysis/src/hir/java/library_calls/mod.rs`, `REQ-8975`
-  to `REQ-8980`), all off by default, each with a quick fix that applies
-  the rewrite the diagnostic carries (`SPC-1854`).
+  `crates/analysis/vlie-analysis-hir-java/src/java/library_calls/mod.rs`,
+  `REQ-8975` to `REQ-8980`), all off by default, each with a `quickfix`
+  code action that applies the rewrite the diagnostic carries
+  (`SPC-1854`).
 - `K46001 KPlatformTypeCoercion` (`46-nullness`, `Warning`, in
-  `vlie-infer`), enabled by default.
+  `vlie-inference-bodies`), enabled by default.
 
-### Suppression, quick fixes, and generated sources
+### Suppression, `quickfix` code actions, and generated sources
 
 - **Suppression** uses the file's base level before overrides
   (`SPC-0240`). Java `@SuppressWarnings` accepts Vlie codes, javac lint
@@ -703,11 +708,11 @@ precedence:
   Vlie-only diagnostics, with foreign markers restricted to the declared
   names of their respective tools (`SPC-0240`).
 - Detection stages emit only diagnostics. The service registry in
-  `vlie_service::fixes` offers import or qualification actions and
-  unused-import removal by diagnostic kind, plus organize imports and
-  Fix All for the file. The Java `AddOverride` rewrite uses the
-  selection independently of lint settings (`REQ-1287`, `SPC-0370`). The
-  CLI has no `--fix` option (`REQ-1286`).
+  `vlie_ide_code_actions::code_actions` offers import or qualification
+  actions and unused-import removal by diagnostic kind, plus organize
+  imports and Fix All for the file. The Java `AddOverride` rewrite uses
+  the selection independently of lint settings (`REQ-1287`, `SPC-0370`).
+  The CLI has no `--fix` option (`REQ-1286`).
 - **Generated sources**: Generated source files are indexed and analyzed
   like ordinary source files, so compilation errors in them are always
   reported regardless of configuration (`REQ-7422`). A configurable
@@ -715,11 +720,11 @@ precedence:
   (`vlie_salsa::is_generated`, `SPC-0150`) unless `.vlie.toml` sets
   `[lint].generated = true` (`REQ-7423`, `SPC-0770`).
   `SeverityOverrides::resolve_in` applies the rule, `check_enabled`
-  through it, and `vlie_common::SourceOrigin::unconfigured_level`
-  applies it where no configuration is installed; both come before the
-  per-code, per-category and compiler-option tiers, so the check does
-  not execute and nothing is emitted; with the setting on, a generated
-  file resolves as a written one does. Configurability is decided from
+  through it, and `vlie_core::SourceOrigin::unconfigured_level` applies
+  it where no configuration is installed; both come before the per-code,
+  per-category and compiler-option tiers, so the check does not execute
+  and nothing is emitted; with the setting on, a generated file resolves
+  as a written one does. Configurability is decided from
   `kind.configurable_at(base)` with the file's own feature-dependent
   level, so a diagnostic that is an error in a Kotlin file stays
   reported there. The setting is off when no configuration is installed.

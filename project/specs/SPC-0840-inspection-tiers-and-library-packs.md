@@ -33,10 +33,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                     |
-| Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-def::extensions`, `vlie-analysis` (`class_files.rs`), `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied::Session` (`session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates / modules | `vlie-extension-abi` (data model and `API_VERSION`), `vlie-extension-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-extension-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-declaration-index::extensions`, `vlie-analysis-modules` (`class_files.rs`), `vlie-lsp-protocol` (`diagnostics.rs`), `vlie-lsp-session` (`delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied::Session` (`session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
 
@@ -55,15 +55,15 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 ```mermaid
 flowchart TD
- SRC["Source files (Java / Kotlin)"] --> CORE["Rust core Salsa queries (vlie-parser, vlie-def, vlie-infer, vlie-cfg, vlie-analysis)"]
- LOMBOK["Bundled / project Starlark plugin (vlie-starlark, kinds = ['plugin'])"] -->|"Java synthetic members + diagnostics"| DEF["vlie-def::extensions"]
- WASM["Admitted WebAssembly component (vlie-wasm)"] -->|"call failure"| DEF
+ SRC["Source files (Java / Kotlin)"] --> CORE["Rust core Salsa queries (vlie-parse-queries, vlie-declaration-index, vlie-inference-bodies, vlie-cfg-queries, vlie-analysis)"]
+ LOMBOK["Bundled / project Starlark plugin (vlie-extension-starlark, kinds = ['plugin'])"] -->|"Java synthetic members + diagnostics"| DEF["vlie-declaration-index::extensions"]
+ WASM["Admitted WebAssembly component (vlie-extension-wasm)"] -->|"call failure"| DEF
  DEF --> CORE
  CORE --> DIAG["Incremental diagnostics via all_diagnostics (vlie check, vlie lsp)"]
 ```
@@ -91,56 +91,59 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
 
 - **Incremental source-based execution (`REQ-7205`)**: Every implemented
   diagnostic runs directly on source inside Salsa tracked stage queries
-  (`vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`,
-  `vlie-analysis`) with no bytecode compilation step and no
-  whole-project batch prerequisite. Both `vlie check` and `vlie lsp`
-  read the reports of the untracked diagnostic composer through the
-  analysis driver. In editor sessions, `vlie lsp`
-  (`crates/vlie-lsp/src/diagnostics.rs` and
-  `crates/vlie-lsp/src/delivery.rs`) refreshes diagnostics incrementally
-  on `textDocument/didChange` in both push mode (200 ms debounce) and
-  pull mode (`textDocument/diagnostic` with a content-hashed
-  `resultId`).
+  (`vlie-parse-queries`, `vlie-name-resolution`,
+  `vlie-inference-bodies`, `vlie-cfg-queries`, `vlie-analysis`) with no
+  bytecode compilation step and no whole-project batch prerequisite.
+  Both `vlie check` and `vlie lsp` read the reports of the untracked
+  diagnostic composer through the analysis driver. In editor sessions,
+  `vlie lsp` (`crates/app/vlie-lsp-protocol/src/diagnostics.rs` and
+  `crates/app/vlie-lsp-session/src/delivery.rs`) refreshes diagnostics
+  incrementally on `textDocument/didChange` in both push mode (200 ms
+  debounce) and pull mode (`textDocument/diagnostic` with a
+  content-hashed `resultId`).
 - **Built-in language and JDK/stdlib diagnostics (`REQ-1423`,
   `REQ-7140`)**: All implemented Java and Kotlin compiler-parity checks
   and all seventeen implemented built-in advisories (`J43001`–`J43006`,
   `J50001`–`J50003`, `J54001`–`J54006`, `K46001`, `K50001`) run in Rust
   inside the core analysis crates. Each built-in advisory declares a
   preferred `Vlie` suppression name alongside its foreign-tool aliases
-  in `vlie-common`'s descriptor table (`SPC-0780`), never in a pack
-  manifest, verified by `crates/vlie-common/src/diagnostics/tests.rs`,
-  `crates/vlie-analysis/src/suppression.rs`, and the suppression gold
-  fixtures under `tests/diagnostics/`.
+  in `vlie-diagnostics`'s descriptor table (`SPC-0780`), never in a pack
+  manifest, verified by
+  `tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs`,
+  `crates/analysis/vlie-analysis-suppression/src/suppression.rs`, and
+  the suppression gold fixtures under `tests/diagnostics/`.
 - **Repository Starlark rule discovery and loading libraries
-  (`REQ-1433`, `REQ-8894`)**: `crates/vlie-workspace/src/rules.rs` walks
+  (`REQ-1433`, `REQ-8894`)**:
+  `crates/workspace/vlie-workspace-extensions/src/rules.rs` walks
   `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`) in order,
   collects `*.star` files sorted by path with their text,
-  `vlie_common::ContentHash`, and origin (`Bundled` or `User`), and
-  `crates/vlie-starlark/src/rules.rs` evaluates each file in the
-  sandboxed plugin globals with no manifest or build step. Neither
-  `vlie check` nor `vlie lsp` invokes these library functions, so
-  repository rule files produce no diagnostics.
+  `vlie_core::ContentHash`, and origin (`Bundled` or `User`), and
+  `crates/ext/vlie-extension-starlark/src/rules.rs` evaluates each file
+  in the sandboxed plugin globals with no manifest or build step.
+  Neither `vlie check` nor `vlie lsp` invokes these library functions,
+  so repository rule files produce no diagnostics.
 - **Bundled and project Starlark processor plugins**:
-- `crates/vlie-starlark` parses and validates `vlie-extension.toml`
-  manifests (API versions `2.0.0` and `1.5.0`, rejecting unknown fields
-  and unsupported kinds) and evaluates `members(cls)` under
-  deterministic tick and heap budgets (`Budget`).
+- `crates/ext/vlie-extension-starlark` parses and validates
+  `vlie-extension.toml` manifests (API versions `2.0.0` and `1.5.0`,
+  rejecting unknown fields and unsupported kinds) and evaluates
+  `members(cls)` under deterministic tick and heap budgets (`Budget`).
 - `extensions/lombok/` (`vlie-extension.toml` and `lombok.star`) is
   compiled into the binary and models Lombok 1.18 synthetic members,
   modifier and annotation changes, `val`/`var`, `@SneakyThrows`,
   `@ExtensionMethod`, `@Delegate`, `@FieldNameConstants`,
   `lombok.config`, and plugin-emitted diagnostics (`J33059`, `J33060`).
-- `crates/vlie-workspace/src/extensions.rs` loads trusted project
-  extensions under `.vlie/extensions/<dir>/` (rejecting symlinks,
-  oversized files, and duplicate IDs) and applies `.vlie.toml`
+- `crates/workspace/vlie-workspace-extensions/src/extensions.rs` loads
+  trusted project extensions under `.vlie/extensions/<dir>/` (rejecting
+  symlinks, oversized files, and duplicate IDs) and applies `.vlie.toml`
   `[extensions].enable` and `[extensions].disable`.
-- `crates/vlie-def/src/extensions.rs` activates plugins per Java
-  compilation via `[enable].processor` (matching
-  `META-INF/services/javax.annotation.processing.Processor`) or
-  `[enable].always`. `vlie-def` calls the database’s `ExtensionHost`
-  through `vlie-ext-abi`. `vlie-workspace` installs the Starlark and
-  Wasmtime implementations together. The Wasmtime runtime admits pinned
-  binary components to the import-only WIT world (`SPC-0333`).
+- `crates/frontend/vlie-extension-declarations/src/extensions.rs`
+  activates plugins per Java compilation via `[enable].processor`
+  (matching `META-INF/services/javax.annotation.processing.Processor`)
+  or `[enable].always`. `vlie-declaration-index` calls the database’s
+  `ExtensionHost` through `vlie-extension-abi`. `vlie-workspace`
+  installs the Starlark and Wasmtime implementations together. The
+  Wasmtime runtime admits pinned binary components to the import-only
+  WIT world (`SPC-0333`).
 - `Manifest::parse` validates the optional
   `[enable].library = "group:artifact"` and `library_versions` metadata.
   Activation reads only `[enable].processor` and `[enable].always`.
@@ -166,22 +169,23 @@ the work each phase re-ran between the single-file refresh
 (`<edit>:project:rerun:<phase>:<counter>`).
 
 - `vlied::Session`, `vlied` watch mode, and `vlie-lsp` workspace pulls
-  share `vlie_service::diagnostics::DiagnosticCache`, which retains
+  share `vlie_ide_diagnostic_reports::DiagnosticCache`, which retains
   complete (`!report.partial`) per-file reports and each file's
-  `CrossFileSurface` (`vlie_service::file_declaration_hash` plus Kotlin
-  `function_contract` effects), cross-file `related` file targets, and
-  pre-deduplication `J06010` source-path miss status. `vlied::Session`
-  also retains `CompletedClassFiles` per analyzed file. A body-only edit
-  that leaves the edited file's cross-file surface equal invalidates
-  only the edited file, any cached file whose diagnostics carry a
-  `related` location into it, and any cached file with a
-  pre-deduplication `J06010` source-path miss; untouched files reuse
-  their retained reports and completed class files without re-parsing,
-  re-lowering, re-inferring, or re-checking evicted Salsa memos. Partial
-  reports are never retained, so transient failures retry on the next
-  pass. Declaration edits, Kotlin expression-body or contract edits,
-  membership changes, availability changes, and configuration updates
-  clear the retained cache so dependent files recompute.
+  `CrossFileSurface` (`vlie_ide_invalidation::file_declaration_hash`
+  plus Kotlin `function_contract` effects), cross-file `related` file
+  targets, and pre-deduplication `J06010` source-path miss status.
+  `vlied::Session` also retains `CompletedClassFiles` per analyzed file.
+  A body-only edit that leaves the edited file's cross-file surface
+  equal invalidates only the edited file, any cached file whose
+  diagnostics carry a `related` location into it, and any cached file
+  with a pre-deduplication `J06010` source-path miss; untouched files
+  reuse their retained reports and completed class files without
+  re-parsing, re-lowering, re-inferring, or re-checking evicted Salsa
+  memos. Partial reports are never retained, so transient failures retry
+  on the next pass. Declaration edits, Kotlin expression-body or
+  contract edits, membership changes, availability changes, and
+  configuration updates clear the retained cache so dependent files
+  recompute.
 - `Session::diagnostics` scopes class-file diagnostics to the requested
   file set through `CompletedClassFiles::subset`, so a single-file
   refresh never scans untouched workspace files.

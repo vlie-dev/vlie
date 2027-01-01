@@ -26,7 +26,7 @@ states:
   seven emitted and two reserved legacy identities, all with
   `Counterpart::Kotlinc`. The emitted codes have gold fixtures under
   `tests/diagnostics/kotlin/10-type-inference/`.
-- **Emitting crate:** `vlie-infer`:
+- **Emitting crate:** `vlie-inference-bodies`:
 - `lib.rs` (`implicit_return_type_diagnostics`): `K10001`, `K10002`.
 - `walk/call.rs` (consuming `walk/solve.rs` and `infer/kotlin.rs`):
   `K10003`–`K10005`.
@@ -47,8 +47,8 @@ constraint solver for these builder shapes.
 
 ## Boundary
 
-- Every code is a model by-product of `vlie-infer`; the poison is
-  `TypeKind::Error` on the unfixed variable so the rest of the
+- Every code is a model by-product of `vlie-inference-bodies`; the
+  poison is `TypeKind::Error` on the unfixed variable so the rest of the
   constraint system keeps solving.
 - A Kotlin function's resolved declared return type other than `Unit`
   supplies an expected type to its expression body and to values
@@ -100,17 +100,19 @@ constraint solver for these builder shapes.
   receiver or compound value parameter, the walk mints an inference
   variable `TypeKind::InferVar` with flavor
   `InferVarFlavour::BuilderReceiver`, decided by the structural
-  predicate `builder_lambda_args_for` in `vlie_infer::walk::call`.
+  predicate `builder_lambda_args_for` in
+  `vlie_inference_bodies::walk::call`.
 - Receiver binding: `InferenceContext::lambda_receiver_scopes` maps a
   lambda body's scope to its extension-function-type receiver, populated
   once per lambda by `walk::func::bind_lambda_implicit_scope` (shared by
   `schedule_lambda` and `infer_lambda_deferred`) from the lambda's
   expected or unified type (receivers are not stored on
-  `vlie_hir::Expr::Lambda` because the expected type is known only
-  during inference after HIR lowering); `Expr::This`, `this@label`, bare
-  property paths (`infer_path`), and bare calls (`walk/bare_call.rs`) in
-  that body ask the receivers of the literals around them, innermost
-  first, before the members of the enclosing classes.
+  `vlie_hir_queries::Expr::Lambda` because the expected type is known
+  only during inference after HIR lowering); `Expr::This`, `this@label`,
+  bare property paths (`infer_path`), and bare calls
+  (`walk/bare_call.rs`) in that body ask the receivers of the literals
+  around them, innermost first, before the members of the enclosing
+  classes.
 - Ordering and resolution scope: `resolve_call_targets` detects a
   builder-shaped lambda parameter from the call's syntax before
   arguments are inferred and substitutes the `BuilderReceiver` variable
@@ -171,8 +173,8 @@ constraint solver for these builder shapes.
 ## Behaviour
 
 Every descriptor in this theme has severity `Error`, is emitted by
-`vlie-infer`, and carries `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`vlie-inference-bodies`, and carries `Counterpart::Kotlinc` in
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor                                | Level | Counterpart                                                                                                                     | Stage     | Status   |
 | -------- | ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------- | --------- | -------- |
@@ -196,13 +198,13 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 ### K10001 RecursionInImplicitTypes
 
 - Trigger: `implicit_return_type_diagnostics`
-  (`crates/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied
-  function with an omitted return type whose `fn_inferred_return_type`
-  is `None`, because the function reaches its own implicit return type,
-  by calling itself or through a cycle of other implicit-return
-  functions. It reports at the declaration's body range, once for each
-  function of the cycle. An explicit return type breaks the dependency.
-  (REQ-6051)
+  (`crates/infer/vlie-inference-bodies/src/lib.rs`) finds a Kotlin
+  expression-bodied function with an omitted return type whose
+  `fn_inferred_return_type` is `None`, because the function reaches its
+  own implicit return type, by calling itself or through a cycle of
+  other implicit-return functions. It reports at the declaration's body
+  range, once for each function of the cycle. An explicit return type
+  breaks the dependency. (REQ-6051)
 - Call sites: `K10001` also reports at each expression typed by a
   function whose omitted return type depends on a cycle, naming the
   function: a call, an operator, a callable reference, or a use of a
@@ -271,8 +273,8 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
     initializer in a local or anonymous class can report K21001.
 - Message:
   `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
-- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR
-  `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM`
+- Emission: inference (`crates/infer/vlie-inference-bodies/src/lib.rs`);
+  FIR `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM`
   (`FirRecursiveProblemChecker`) for functions, and
   `RECURSION_IN_IMPLICIT_TYPES` for delegated properties.
 
@@ -293,17 +295,17 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   (SPC-0710). (REQ-6052)
 - Message:
   `"Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear."`
-- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR
-  `IMPLICIT_NOTHING_RETURN_TYPE`.
+- Emission: inference (`crates/infer/vlie-inference-bodies/src/lib.rs`);
+  FIR `IMPLICIT_NOTHING_RETURN_TYPE`.
 
 ### K10003 NoInformationForTypeParameter
 
 - Trigger: `resolve_generic_method`
-  (`crates/vlie-infer/src/walk/call.rs`) finds a type parameter with
-  `sol.informed[i] == false` (no information from call arguments or the
-  expected return type) and no expected-type frame
-  (`ctx.current_expected.is_none`). When a nested call completes in
-  `KotlinCompletionMode::Partial` or suspends for postponed-atom
+  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`)
+  finds a type parameter with `sol.informed[i] == false` (no information
+  from call arguments or the expected return type) and no expected-type
+  frame (`ctx.current_expected.is_none`). When a nested call completes
+  in `KotlinCompletionMode::Partial` or suspends for postponed-atom
   completion, `K10003` is deferred until the enclosing candidate has
   completed their joint system. A call that is the result of a branching
   expression waits for the join of the branches, and reports nothing
@@ -326,10 +328,12 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   check `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message:
   `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); deferred
-  diagnostics emit in expression-ID order from `InferenceContext::fixup`
-  (`crates/vlie-infer/src/context.rs`) after recording partial nested
-  instantiations. FIR `CANNOT_INFER_PARAMETER_TYPE`.
+- Emission: inference
+  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`);
+  deferred diagnostics emit in expression-ID order from
+  `InferenceContext::fixup`
+  (`crates/infer/vlie-inference-context/src/lib.rs`) after recording
+  partial nested instantiations. FIR `CANNOT_INFER_PARAMETER_TYPE`.
 
 ### K10004 IncompatibleInferenceBounds
 
@@ -337,26 +341,27 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   `sol.inconsistent == true` with `sol.violates_declared_bound == false`
   (conflicting constraints from the call's arguments or target, or an
   occurs-check failure), and `report_inference_failure`
-  (`crates/vlie-infer/src/walk/call.rs`) emits `K10004` at the call
-  range, which for a safe call holds its receiver. Skipped when an
-  argument that is not joined into the enclosing solve is itself a
-  generic call without written type arguments, as `list("a")` in
-  `same(1, list("a"))`: kotlinc solves it with the call around it, which
-  can widen what it was given. Arguments joined into the enclosing solve
-  participate directly in the joint constraint system and do not
-  suppress `K10004`. Skipped too when no candidate takes the call's
-  arguments, which SPC-1620 reports, and when an argument is an
-  annotated lambda, which is typed before the type arguments are known.
-  A nullable argument to a platform generic parameter does not
-  contradict a compatible invariant argument's type, because the
-  variable's platform occurrence retains flexible bounds (SPC-0570).
-  (REQ-6054)
+  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`)
+  emits `K10004` at the call range, which for a safe call holds its
+  receiver. Skipped when an argument that is not joined into the
+  enclosing solve is itself a generic call without written type
+  arguments, as `list("a")` in `same(1, list("a"))`: kotlinc solves it
+  with the call around it, which can widen what it was given. Arguments
+  joined into the enclosing solve participate directly in the joint
+  constraint system and do not suppress `K10004`. Skipped too when no
+  candidate takes the call's arguments, which SPC-1620 reports, and when
+  an argument is an annotated lambda, which is typed before the type
+  arguments are known. A nullable argument to a platform generic
+  parameter does not contradict a compatible invariant argument's type,
+  because the variable's platform occurrence retains flexible bounds
+  (SPC-0570). (REQ-6054)
 - Message:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in
-  `crates/vlie-infer/src/walk/solve.rs` and
-  `crates/vlie-infer/src/infer/kotlin.rs`); FIR `INFERENCE_ERROR`,
-  `NEW_INFERENCE_ERROR`.
+- Emission: inference
+  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`,
+  solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs`
+  and `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`); FIR
+  `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 
 ### K10005 InferredTypeViolatesBounds
 
@@ -377,31 +382,34 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   satisfy the bound (SPC-0530, SPC-0570).
 - Message:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in
-  `crates/vlie-infer/src/walk/solve.rs`,
-  `crates/vlie-infer/src/infer/kotlin.rs`,
-  `crates/vlie-infer/src/infer/kotlin/bounds_check.rs`, and
-  `crates/vlie-infer/src/infer/kotlin/capture/mod.rs`); FIR
-  `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
+- Emission: inference
+  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`,
+  solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs`,
+  `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`,
+  `crates/infer/vlie-inference-constraints-kotlin/src/bounds_check.rs`,
+  and
+  `crates/infer/vlie-inference-constraints-kotlin/src/capture/mod.rs`);
+  FIR `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 
 ### K10006 CannotInferParameterType
 
 - Trigger: `report_unresolved_deferred_params`
-  (`crates/vlie-infer/src/walk/entry.rs`) inspects each parameter of a
-  Kotlin deferred lambda (case C of `schedule_lambda`: no declared
-  parameter type and no expected function or SAM type) after Phase 2
-  passes and reports when `ctx.table.is_wholly_unconstrained` holds for
-  the parameter's inference variable. An unconstrained deferred lambda
-  parameter reports `K10006` and types as `TypeKind::Error` rather than
-  falling back to `Object` or `Any`, avoiding spurious member or type
-  cascades inside the lambda body. A lambda takes its parameter types
-  from an agreed functional overload target even when another overload
-  has a known non-functional descriptor (`SPC-0550`). A call with only
-  an `Object` parameter can still leave the lambda's explicit parameter
-  unconstrained. Skipped when the lambda, annotated or not, is a direct
-  argument of a call whose callee failed to resolve or whose receiver's
-  type has an unknown part, when a call the lambda is nested in as an
-  argument has an expected type
+  (`crates/infer/vlie-inference-bodies/src/entry.rs`) inspects each
+  parameter of a Kotlin deferred lambda (case C of `schedule_lambda`: no
+  declared parameter type and no expected function or SAM type) after
+  Phase 2 passes and reports when `ctx.table.is_wholly_unconstrained`
+  holds for the parameter's inference variable. An unconstrained
+  deferred lambda parameter reports `K10006` and types as
+  `TypeKind::Error` rather than falling back to `Object` or `Any`,
+  avoiding spurious member or type cascades inside the lambda body. A
+  lambda takes its parameter types from an agreed functional overload
+  target even when another overload has a known non-functional
+  descriptor (`SPC-0550`). A call with only an `Object` parameter can
+  still leave the lambda's explicit parameter unconstrained. Skipped
+  when the lambda, annotated or not, is a direct argument of a call
+  whose callee failed to resolve or whose receiver's type has an unknown
+  part, when a call the lambda is nested in as an argument has an
+  expected type
   (`val m: Map<String, (Int) -> Unit> = mapOf("" to { a -> })`), which
   kotlinc infers the nested calls with, and for synthetic
   `$destructuredN` bindings. This check inspects explicit deferred
@@ -412,7 +420,8 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   `lower_kt_lambda_param`/`lower_kt_lambda_expr`. (REQ-6056)
 - Message:
   `"Cannot infer a type for parameter '{0}'. Declare it explicitly."`
-- Emission: inference (`crates/vlie-infer/src/walk/entry.rs`); FIR
+- Emission: inference
+  (`crates/infer/vlie-inference-bodies/src/entry.rs`); FIR
   `CANNOT_INFER_PARAMETER_TYPE`, `CANNOT_INFER_VALUE_PARAMETER_TYPE`.
 
 ### Builder inference legacy identities
@@ -444,8 +453,8 @@ value position contributes constraints through the regular solver
 
 - Emission: `walk/pcla.rs` (`report_stub_receiver`), on the receiver's
   source range, with one diagnostic per range.
-- Quick fix: no evident repair. The enclosing constraints and the
-  intended receiver type determine the type argument or prior
+- `quickfix` code action: no evident repair. The enclosing constraints
+  and the intended receiver type determine the type argument or prior
   constraint.
 
 ### Conditions

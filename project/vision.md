@@ -49,10 +49,10 @@ extension host and cross-language bindings.
    to land first and get tighter with later optimization.
 4. **Full capability parity for extensions and scripts**: WASI Rust
    compiler plugins, repository-local Starlark rules, and `vlie_eval`
-   agent scripts reach the same analysis, search, navigation, quick-fix,
-   refactoring, and transactional edit APIs as native Rust code.
-5. **Atomic, verified transformations**: multi-file quick fixes,
-   refactorings, bidirectional Java-Kotlin conversion, and agent edits
+   agent scripts reach the same analysis, search, navigation, code
+   action, rename, and transactional edit APIs as native Rust code.
+5. **Atomic, verified transformations**: multi-file code actions, symbol
+   renames, bidirectional Java-Kotlin conversion, and agent edits
    validate against an in-memory Salsa overlay and commit all-or-nothing
    with conflict detection and rollback.
 6. **Deterministic, CI-native output**: identical inputs yield identical
@@ -72,7 +72,7 @@ extension host and cross-language bindings.
   inside the analysis daemon; framework semantics run inside sandboxed
   WASI or Starlark extensions.
 - Direct JVM bytecode compilation is intentionally deferred until core
-  Java and Kotlin analysis, diagnostics, quick fixes, refactorings,
+  Java and Kotlin analysis, diagnostics, code actions, symbol rename,
   plugins, and the multiplexed daemon reach maturity.
 
 ## Risks

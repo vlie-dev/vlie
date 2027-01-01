@@ -4,7 +4,7 @@
 #
 # `ci.yml` and `nightly.yml` call it once for the tests and the coverage of a
 # run. `build-and-test.yml` and `coverage.yml` call it when they run on their
-# own. A layer is a cache of its own: the program that runs the archived tests,
+# own. A layer is a cache of its own: the program that runs the unit tests,
 # the default JDK with the Kotlin libraries, and the JDKs of the gold tests.
 name: "Test: Environment"
 
@@ -33,7 +33,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-environment/runner
-          key: test-env-v1-runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+          key: test-env-v1-runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
           lookup-only: true
       - name: Install nextest
         if: steps.runner.outputs.cache-hit != 'true'
@@ -54,7 +54,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-environment/jdk
-          key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+          key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
           lookup-only: true
       - name: Install the JDK
         if: steps.jdk.outputs.cache-hit != 'true'
@@ -79,7 +79,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-environment/gold
-          key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+          key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/tools/vlie-xtask/src/ci/prepare_env.rs') }}
           lookup-only: true
       - name: Install the JDKs of the gold tests
         if: steps.gold.outputs.cache-hit != 'true'

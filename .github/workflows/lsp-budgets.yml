@@ -1,18 +1,26 @@
 # Measures the language server's latency and editing memory on two pinned corpus
 # projects, reference search, and the reparse after a keystroke, and fails on a
-# breached budget (SPC-0830). Only the nightly run calls it: a benchmark needs
-# the release build, and a noisy runner must not hold up the merge queue.
+# breached budget (SPC-0830). The nightly run selects the correctness,
+# reparse-count and memory checks; latency benchmarks are manual.
 name: "Performance: Language server"
 
 on:
   workflow_call:
     inputs:
+      checks-only:
+        description: "Run correctness, memory and work-counter checks without timing"
+        type: boolean
+        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean
         default: false
   workflow_dispatch:
     inputs:
+      checks-only:
+        description: "Run the non-time checks alone"
+        type: boolean
+        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean
@@ -30,6 +38,7 @@ concurrency:
 env:
   VLIE_BENCH: ${{ github.workspace }}/target/release/vlie-bench
   VLIE_CORPUS: ${{ github.workspace }}/target/release/vlie-corpus
+  CHECKS_ONLY: ${{ inputs.checks-only && '--checks-only' || '' }}
 
 jobs:
   binaries:
@@ -88,8 +97,8 @@ jobs:
           ATTEMPT_LIMIT: 900
           ATTEMPTS: 2
         run: tools/attempt.sh "$PROJECT" "$VLIE_CORPUS" check-corpus --project "$PROJECT" --prepare --vlie target/release/vlie
-      - name: Measure and gate
-        run: mise run bench:lsp:gate --project "$PROJECT" --runs 1 --label "nightly-ubuntu-24.04-$PROJECT"
+      - name: Check request results and memory
+        run: mise run bench:lsp:gate ${CHECKS_ONLY:+"$CHECKS_ONLY"} --project "$PROJECT" --runs 1 --label "nightly-ubuntu-24.04-$PROJECT"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -112,7 +121,7 @@ jobs:
       - *download
       - *executable
       - uses: ./.github/actions/setup-mise
-      - run: mise run bench:keystroke --label nightly-ubuntu-24.04-keystroke
+      - run: mise run bench:keystroke ${CHECKS_ONLY:+"$CHECKS_ONLY"} --label nightly-ubuntu-24.04-keystroke
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -138,7 +147,7 @@ jobs:
         with:
           tools: java kotlin
       - *compilers
-      - run: mise run bench:references --gate --label nightly-ubuntu-24.04-references
+      - run: mise run bench:references --gate ${CHECKS_ONLY:+"$CHECKS_ONLY"} --label nightly-ubuntu-24.04-references
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

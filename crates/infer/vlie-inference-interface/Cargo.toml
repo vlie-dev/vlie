@@ -1,0 +1,22 @@
+[package]
+name = "vlie-inference-interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Cold-path body-inference provider registration and shared inference work accounting."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+inventory = "0.3"

@@ -84,17 +84,18 @@ states:
 
 ## Status
 
-| Field              | Value                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| Implementation     | Implemented                                                                              |
-| Owning crate       | `crates/vlie-lsp`, served by `vlie lsp` (`crates/vlied/src/command.rs`)                  |
-| Related boundaries | `crates/vlie-service` (IDE services), `crates/vlie-analysis` (diagnostics), `vlie-store` |
+| Field              | Value                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation     | Implemented                                                                                                                                                                                                                                                                                                                                                           |
+| Owning crate       | `crates/app/vlie-lsp`, `vlie-lsp-session`, `vlie-lsp-protocol`, `vlie-lsp-scheduling`, `vlie-lsp-execution`, `vlie-lsp-editor-state`, `vlie-lsp-build-state`, `vlie-lsp-watch`, `vlie-lsp-disk-changes`, `vlie-lsp-usage-collection`, `vlie-lsp-delivery`, `vlie-lsp-memory`, `vlie-lsp-workspace-indexing`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`) |
+| Related boundaries | `crates/ide/` (IDE owner crates), `crates/analysis/vlie-analysis` (diagnostics), `vlie-store`                                                                                                                                                                                                                                                                         |
 
-`crates/vlie-lsp` implements the LSP 3.18.0 stdio server, its
+`crates/app/vlie-lsp` implements the LSP 3.18.0 stdio server, its
 eight-layer Tower middleware stack, typed router, capability filter,
 position codec, document synchronization, request executor, background
 job runner, refresh dispatcher, debug requests, and handlers for every
-incoming LSP 3.18.0 message (`crates/vlie-lsp/tests/it/conformance.rs`).
+incoming LSP 3.18.0 message
+(`tests/crates/vlie-lsp-tests/tests/it/conformance.rs`).
 
 ## Scope
 
@@ -162,29 +163,31 @@ exit code 1.
   compilation views, and restore them before another message can run.
   `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0 metaModel) with
   `async-lsp`'s main loop and untyped Tower layers through a Vlie-owned
-  typed `Router<ServerState>` (`crates/vlie-lsp/src/router.rs`), the
-  typed `bridge::Client` (`crates/vlie-lsp/src/bridge.rs`) and a
+  typed `Router<ServerState>`
+  (`crates/app/vlie-lsp-protocol/src/router.rs`), the typed
+  `bridge::Client` (`crates/app/vlie-lsp-protocol/src/bridge.rs`) and a
   Vlie-owned transport (see Transport). This keeps the `lsp-types` of
   `async-lsp` out of the server without maintaining a fork of it or
   giving up per-request Tower futures (`tower-lsp-server`) or the Tower
   middleware stack (`lsp-server`). Vlie owns `LifecycleLayer` and
   `ConcurrencyLayer` to avoid upstream lifecycle and main-loop
   `poll_ready` deadlock defects. The conformance suite
-  (`crates/vlie-lsp/tests/it/conformance.rs`) verifies against
-  `tests/data/lsp-3.18-messages.json` that every incoming 3.18.0 message
-  has a registered handler and every advertised capability has handlers
-  for the messages it gates (`REQ-9813`). The router looks up the method
-  first and returns `MethodNotFound` for unknown or `$/` requests. It
-  validates and decodes the registered method's parameter shape before
-  checking document refusal on the URI field that the method reads. A
-  number past 2147483647 in a field that LSP types as `uinteger` makes
-  the parameters invalid, and a position up to there that lies outside
-  the document is clamped as the position codec describes. Unknown
-  notification methods are ignored, and malformed known notification
-  parameters are logged and dropped. LSP batches are prohibited by the
-  protocol. Standing LSP version-tracking policy (`REQ-9811`): when the
-  LSP specification publishes a newer release beyond 3.18.0, record an
-  adoption or deferral decision within the next Vlie minor release.
+  (`tests/crates/vlie-lsp-tests/tests/it/conformance.rs`) verifies
+  against `tests/data/lsp-3.18-messages.json` that every incoming 3.18.0
+  message has a registered handler and every advertised capability has
+  handlers for the messages it gates (`REQ-9813`). The router looks up
+  the method first and returns `MethodNotFound` for unknown or `$/`
+  requests. It validates and decodes the registered method's parameter
+  shape before checking document refusal on the URI field that the
+  method reads. A number past 2147483647 in a field that LSP types as
+  `uinteger` makes the parameters invalid, and a position up to there
+  that lies outside the document is clamped as the position codec
+  describes. Unknown notification methods are ignored, and malformed
+  known notification parameters are logged and dropped. LSP batches are
+  prohibited by the protocol. Standing LSP version-tracking policy
+  (`REQ-9811`): when the LSP specification publishes a newer release
+  beyond 3.18.0, record an adoption or deferral decision within the next
+  Vlie minor release.
 - **Daemon recovery:** The daemon bridge mirrors the editor session and
   restores it on daemon loss, including unsaved document text and
   negotiated position encoding (SPC-0755).
@@ -229,14 +232,15 @@ exit code 1.
 
 ### Transport
 
-`vlie_lsp::transport::Session` (`crates/vlie-lsp/src/transport.rs`)
-serves a client's two byte streams, for a direct session and for one in
-the daemon alike. It owns the read loop: it frames, validates and admits
-what the client sends, and it queues and writes what the server sends.
-`async-lsp`'s `MainLoop` stays as the dispatcher. It polls the request
-futures, calls the Tower stack, and delivers the server's own events.
-Its reader gets only messages the transport has admitted, and its writer
-appends to the transport's queue, so it touches no client stream.
+`vlie_lsp::transport::Session`
+(`crates/app/vlie-lsp-protocol/src/transport.rs`) serves a client's two
+byte streams, for a direct session and for one in the daemon alike. It
+owns the read loop: it frames, validates and admits what the client
+sends, and it queues and writes what the server sends. `async-lsp`'s
+`MainLoop` stays as the dispatcher. It polls the request futures, calls
+the Tower stack, and delivers the server's own events. Its reader gets
+only messages the transport has admitted, and its writer appends to the
+transport's queue, so it touches no client stream.
 
 `MainLoop` can't own the client's streams. It allocates what a header
 declares, ends the session at the first body it can't decode, takes
@@ -312,7 +316,7 @@ ends gives its client two seconds to take the rest.
 ### Middleware pipeline
 
 Requests pass eight Tower middleware layers before reaching
-`Router<ServerState>` (`crates/vlie-lsp/src/lib.rs`):
+`Router<ServerState>` (`crates/app/vlie-lsp/src/lib.rs`):
 
 ```mermaid
 flowchart LR
@@ -428,30 +432,30 @@ flowchart LR
    Snapshot jobs such as diagnostic pushes, warm-up, usage collection,
    and library refresh share that budget through
    `ServerState::background` (a `priority::Budget`). A diagnostics batch
-   (`delivery/batch.rs::Batch::diagnostics`) runs on the permit of the
-   request or job that calls it and asks `Budget::workers` for up to
-   `min(jobs, units) - 1` additional workers, where `jobs` is the
-   client's `jobs` initialization option, `VLIE_JOBS`, `[analysis] jobs`
-   or the machine's parallelism. `Budget::workers` takes each permit
-   with `try_acquire_owned` and never waits, because a batch waiting for
-   permits while holding one could wait on another batch doing the same.
-   It never takes the last `REQUEST_RESERVE` (2) free permits: after
-   taking one it checks what is left, and a permit that leaves fewer
-   than two free goes straight back, so two batches admitting at once
-   never both take the reserve. A document pull and a code lens request
-   (`REQ-9882`), or an open's warm-up (`REQ-8797`), can start beside a
-   running batch while its reserved permits are free. A request or job
-   already waiting for a permit has the semaphore's queue, which the
-   permits a batch returns go to first. The coordinator participates in
-   analysis. With no additional workers the batch runs serially; a
-   budget of four permits can admit one additional worker beside the
-   coordinator. The batch holds its worker permits until it returns or
-   unwinds, so the coordinator's snapshot and every worker clone each
-   hold one permit. A state without a budget runs every batch serially.
-   Completion, hover, and definition bypass it. Disk jobs such as
-   indexing scans hold a background permit without a snapshot. External
-   build sync waits run outside the analysis lanes. Prefetch and
-   maintenance also use that budget. The executor acquires a permit
+   (`vlie-lsp-delivery/src/batch.rs::Batch::diagnostics`) runs on the
+   permit of the request or job that calls it and asks `Budget::workers`
+   for up to `min(jobs, units) - 1` additional workers, where `jobs` is
+   the client's `jobs` initialization option, `VLIE_JOBS`,
+   `[analysis] jobs` or the machine's parallelism. `Budget::workers`
+   takes each permit with `try_acquire_owned` and never waits, because a
+   batch waiting for permits while holding one could wait on another
+   batch doing the same. It never takes the last `REQUEST_RESERVE` (2)
+   free permits: after taking one it checks what is left, and a permit
+   that leaves fewer than two free goes straight back, so two batches
+   admitting at once never both take the reserve. A document pull and a
+   code lens request (`REQ-9882`), or an open's warm-up (`REQ-8797`),
+   can start beside a running batch while its reserved permits are free.
+   A request or job already waiting for a permit has the semaphore's
+   queue, which the permits a batch returns go to first. The coordinator
+   participates in analysis. With no additional workers the batch runs
+   serially; a budget of four permits can admit one additional worker
+   beside the coordinator. The batch holds its worker permits until it
+   returns or unwinds, so the coordinator's snapshot and every worker
+   clone each hold one permit. A state without a budget runs every batch
+   serially. Completion, hover, and definition bypass it. Disk jobs such
+   as indexing scans hold a background permit without a snapshot.
+   External build sync waits run outside the analysis lanes. Prefetch
+   and maintenance also use that budget. The executor acquires a permit
    before cloning a snapshot or dispatching work to `vlie-analysis`. For
    background methods that skip the executor, the layer acquires the
    permit before polling the response future. All daemon sessions share
@@ -497,13 +501,14 @@ While a document is poisoned:
 
 ### Server state and protocol caches
 
-`ServerState` (`crates/vlie-lsp/src/server.rs`) holds connection-local
-protocol state and borrows the writer's mutable `WorkspaceData` for each
-serialized turn. `WorkspaceData` contains `db: VlieDatabase`,
-`vfs: Vfs`, workspace `roots` and `source_roots`, `watch: watch::Watch`,
-`project_configs: Vec<(PathBuf, vlie_project::Config)>`,
+`ServerState` (`crates/app/vlie-lsp-session/src/server.rs`) holds
+connection-local protocol state and borrows the writer's mutable
+`WorkspaceData` for each serialized turn. `WorkspaceData` contains
+`db: VlieDatabase`, `vfs: Vfs`, workspace `roots` and `source_roots`,
+`watch: watch::Watch`,
+`project_configs: Vec<(PathBuf, vlie_sync_dispatch::Config)>`,
 `usages: usages::Collector`,
-`diagnostics: Arc<Mutex<vlie_service::diagnostics::DiagnosticCache>>`,
+`diagnostics: Arc<Mutex<vlie_ide_diagnostic_reports::DiagnosticCache>>`,
 `internal_changes: u64`, `db_mutations: u64`, `jobs: executor::Jobs`,
 `snapshots: guard::SnapshotGuard`, `rebuilds: executor::Rebuilds`,
 `indexing: Option<Progress>`, and `idle: idle::Idle`. The shared watch
@@ -515,31 +520,31 @@ Each `ServerState` owns `client: Client`, `connection_roots`, the view
 of workspace `roots`, `settings: EditorSettings`,
 `recency: recency::Recency` (the symbols accepted from completion lists,
 kept for the connection and across document closes; see `SPC-0300`),
-`client_trust: vlie_project::TrustPolicy`,
+`client_trust: vlie_sync_dispatch::TrustPolicy`,
 `trust_config_dir: Option<PathBuf>`, `encoding: Encoding`,
 `open: FxHashMap<PathBuf, OpenDocument>`, `delivery: Delivery`,
 `registrations: Registrations`, `window: Window`,
-`semantic: SemanticCache`, `completions: executor::Superseding`,
-`library: library::Served`, `library_root: PathBuf`,
+`semantic: SemanticCache`, `completions: Superseding`,
+`library: Served`, `library_root: PathBuf`,
 `background: Option<priority::Budget>`, `syncs: sync::Syncs`, and
 `refresh: refresh::Refresh`.
 
 Protocol caches hold only wire identifiers, versions, hashes, and delta
 encodings — never semantic facts (`REQ-1304`). Retained per-file
 diagnostic reports for workspace pulls live in the shared
-`vlie_service::diagnostics::DiagnosticCache` store held on
+`vlie_ide_diagnostic_reports::DiagnosticCache` store held on
 `WorkspaceData` and owned below the LSP layer:
 
-| Cache                                          | Owning module                                         | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
-| ---------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `semantic: SemanticCache`                      | `semantic.rs`                                         | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
-| `completions: executor::Superseding`           | `executor/superseding.rs`                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
-| `delivery.published` / `published_descriptors` | `delivery.rs`                                         | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
-| `open` (`OpenDocument::version`)               | `server.rs`                                           | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
-| `library: library::Served`                     | `library.rs`                                          | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
-| `refresh.declarations`                         | `refresh.rs`                                          | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
-| `refresh.pending_declarations`                 | `refresh.rs`                                          | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
-| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-service` (`guard.rs`, `document.rs`, `idle.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
+| Cache                                          | Owning module                                                                        | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `semantic: SemanticCache`                      | `semantic.rs`                                                                        | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
+| `completions: Superseding`                     | `vlie-lsp-scheduling/src/superseding.rs`                                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
+| `delivery.published` / `published_descriptors` | `vlie-lsp-delivery/src/lib.rs`                                                       | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
+| `open` (`OpenDocument::version`)               | `server.rs`                                                                          | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
+| `library: Served`                              | `vlie-lsp-editor-state/src/library_documents.rs`                                     | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
+| `refresh.declarations`                         | `vlie-lsp-delivery/src/refresh.rs`                                                   | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
+| `refresh.pending_declarations`                 | `vlie-lsp-delivery/src/refresh.rs`                                                   | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
+| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-session` (`guard.rs`, `idle.rs`), `vlie-lsp-delivery` (`document_edit.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
 lenses, and inlay hints is stateless via `ResolveData` (`resolve.rs`)
@@ -560,7 +565,7 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 13`, `requests`,
+The `experimental.vlie` object declares `protocol: 14`, `requests`,
 `serverRequests` (`vlie/inputRequest`, which the server sends to a
 client that declares `experimental.vlieInputRequest`) and
 `notifications` by method name, `commands` from the execute-command
@@ -647,8 +652,9 @@ is the only caller of `registration::level_reached`. It registers the
 features the level unlocks and requests `Cause::LevelReached` refreshes,
 so a client holding answers from a lower level asks again (`REQ-1383`).
 
-Capability registration follows `crates/vlie-lsp/src/registration.rs`
-and the feature table in `registration/features.rs`. The negotiated
+Capability registration follows
+`crates/app/vlie-lsp-protocol/src/registration.rs` and the feature table
+in `vlie-lsp-protocol/src/registration_features.rs`. The negotiated
 client capability data is constructed in `capabilities/negotiated.rs`.
 Each `Feature` states its options once (`options: fn -> Value`),
 deriving both `advertised` (for `initialize`) and `register_options`
@@ -696,7 +702,7 @@ accepts notebook sync notifications as no-ops. Formatting
 (`textDocument/formatting`, `textDocument/rangeFormatting`,
 `textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and
 `textDocument/willSaveWaitUntil` gated by `vlie.formatOnSave`) delegates
-to `vlie-service` and `vlie-formatter` (`SPC-0340`).
+to the IDE owner crates and `vlie-formatter` (`SPC-0340`).
 
 ### Position encoding and document synchronization
 
@@ -715,9 +721,10 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
 - **Empty-file, EOF, and empty-result safety (`REQ-8801`)**: Every LSP
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
-  out-of-bounds and EOF positions (`crates/vlie-lsp/src/position.rs`)
-  and `on_document` empty fallbacks
-  (`crates/vlie-lsp/src/executor/requests.rs`).
+  out-of-bounds and EOF positions
+  (`crates/app/vlie-lsp-protocol/src/position.rs`) and `on_document`
+  empty fallbacks
+  (`crates/app/vlie-lsp-session/src/executor/requests.rs`).
 - **Document lifecycle (`document.rs`, `REQ-8797`–`REQ-8802`)**:
 - `didOpen` interns the file, sets its VFS overlay, writes it to Salsa
   at `Durability::LOW`, records its version, and calls
@@ -741,17 +748,17 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   `document/edits.rs` (`REQ-8019`), from the first changed byte to the
   last: characters that the replaced range and its replacement share at
   either end are left out. The server passes that edit to
-  `vlie_parser::queries::edit_open_document` once per notification, and
-  that call writes the file's `reparse_base`, content hash and content,
-  each a separate Salsa input write. The parser reparses one body when
-  the edit passes its boundary checks and guards, and parses the whole
-  file otherwise, such as for an edit that spans two bodies. A batch
-  that holds a whole-document change, leaves the text unchanged or is
-  empty replaces the text instead, and an unchanged text writes no
-  input. Each accepted notification records its document version. A
-  notification with a non-increasing version is ignored and reported
-  through `window/logMessage` at Error, directing the editor to close
-  and reopen the document.
+  `vlie_parse_queries::queries::edit_open_document` once per
+  notification, and that call writes the file's `reparse_base`, content
+  hash and content, each a separate Salsa input write. The parser
+  reparses one body when the edit passes its boundary checks and guards,
+  and parses the whole file otherwise, such as for an edit that spans
+  two bodies. A batch that holds a whole-document change, leaves the
+  text unchanged or is empty replaces the text instead, and an unchanged
+  text writes no input. Each accepted notification records its document
+  version. A notification with a non-increasing version is ignored and
+  reported through `window/logMessage` at Error, directing the editor to
+  close and reopen the document.
 - `didClose` drops cached semantic tokens and served library state,
   removes the VFS overlay (`Vfs::remove_overlay`, which reloads current
   on-disk content through `Vfs::load_file`), and then acts on its
@@ -848,8 +855,8 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
 - Document highlights (`structure.rs`) highlight resolved references
   plus declaration, falling back to same-text identifiers when
   unresolved (`REQ-8802`). CST folding ranges
-  (`crates/vlie-service/src/structure/folding.rs`,
-  `crates/vlie-lsp/src/structure.rs`) fold multi-line blocks, class
+  (`crates/ide/vlie-ide-symbol-queries/src/structure/folding.rs`,
+  `crates/app/vlie-lsp/src/structure.rs`) fold multi-line blocks, class
   bodies, switches, `when` expressions, and lambdas keeping the closing
   brace visible via `end_line - 1`, plus multi-import groups and
   multi-line or consecutive-line comments (`REQ-8802`). One green-tree
@@ -942,37 +949,26 @@ standalone server owns a private scheduler and transport runtime:
   fails is logged and the last verdict stands.
 - **Cancellation and reruns (`REQ-1299`, `REQ-1355`, `REQ-8309`,
   `REQ-8311`, `REQ-9816`–`REQ-9818`, `REQ-9922`)**. `SnapshotVersion`
-  records internal changes, reloads, database writes, and semantic gates
-  when work arrives and when each run starts.
+  records internal changes, reloads, storage rebuilds and database
+  writes when work arrives and when each run starts.
 - **Semantic gate turns (`session/gate.rs`, `REQ-0643`)**.
-  `ServerState::gate_turn` lends the writable database, file table, and
-  source layout to a transform's semantic gate (`SPC-0350`) for one turn
-  of the workspace writer, if the workspace stands at the revision the
-  caller names. The gate installs its proposed texts and removes them
-  within the turn. The writer handles no other message meanwhile and
-  hands out no snapshot, so the server publishes no diagnostics computed
-  on those texts. A gate that unwinds restores its inputs too, and the
-  call fails. `GateTurns` counts gates apart from internal changes and
-  database writes, because a gate leaves every input as it was. The
-  snapshots taken between two writes share a `GateMark`, which the
-  writer hands out with each snapshot, a check's later waves included.
-  The write that cancels them settles whether it was a gate, and later
-  edits and gates don't change it. Work that a gate alone cancelled runs
-  again under every `Reruns` policy except `Reruns::NEVER`, and a job
-  waiting for its first snapshot keeps its place. The
-  `-32802 ServerCancelled` answer of a `Reruns::NEVER` request names the
-  gate as the cause when a gate cancelled its run. A request refused
-  before its first run, or refused a rerun because of another change,
-  doesn't name one.
+  `ServerState::gate_turn` lends the immutable database, file table and
+  source layout to a transform's semantic gate (`SPC-0350`), if the
+  workspace stands at the revision the caller names. The gate constructs
+  an independent `AnalysisDraft` and applies its proposed texts there.
+  Discarding the draft on success, error or unwind leaves the editor
+  revision and all snapshots intact. Requests already running answer
+  once, under their original rerun policy. A real document or internal
+  write still cancels work and advances the revision under the usual
+  rules.
 - **Staged read turns (`session/gate.rs`, `REQ-0668`, `REQ-6221`)**.
-  `ServerState::staged_read_turn` is the same turn for one read of a
-  script's staged texts (`SPC-0350`). It suppresses publication and
-  cancels and restarts other work as a gate's turn does, and counts with
-  the gates. The `GateMark` names which kind cancelled, so a
-  `Reruns::NEVER` request and a command that fails name the staged read
-  as the cause. The script reads on its own thread while the writer
-  waits: `SessionEndpoint::lend` hands the writer's staged state to the
-  call and holds the turn until the call has dropped it.
+  `ServerState::staged_read_turn` validates the same revision and
+  supplies immutable input state for one read of a script's staged
+  texts. The script reads its own draft while the writer reserves
+  admission, and retains that draft for later reads of the same proposed
+  texts. A staged read never cancels editor snapshots or starts other
+  work again. The script's turn finishes when it drops the loan; later
+  writer turns see the original inputs.
 - Client `$/cancelRequest` drops the request future and answers
   `-32800 RequestCancelled`. Each executor run shares a cancellation
   handle with the future. Dropping the future releases its unclaimed
@@ -1061,25 +1057,25 @@ standalone server owns a private scheduler and transport runtime:
   a `Lazy` input to `Loaded` (including `didOpen` over a lazy file)
   always writes so overlay text and cleared `undecodable` metadata reach
   Salsa without forcing a disk read. A `didChange` of ranged changes
-  calls `vlie_parser::queries::edit_open_document` only when they change
-  the text; changes that leave it as it was take the whole-text path,
-  which writes nothing and records no `ReparseBase`. Each call names the
-  write it guards with a `guard::Update`: a document change (`didOpen`,
-  `didChange`, `didClose` and the open documents put back after an index
-  install or a reload), a disk change (watcher reports, the scanner,
-  rescans, membership changes and `workspace::replay::sync_sources`), an
-  index install, a classpath install, a configuration change, a reload,
-  a usage count update, a memo sweep, or a semantic gate, whose check
-  doesn't count as a database write. The guard logs each breach at
-  `Warning` through `window/logMessage`, naming the live snapshot count,
-  the update, the background permits taken of the budget's total (read
-  before the breach releases anything), the snapshots it released and
-  the claimed ones the write cancels, and shows a `window/showMessage`
-  warning once at least three breaches fall in a sliding 60-second
-  window, at most once every 60 seconds.
-- **Resuming work (`executor/resuming.rs`, `REQ-9887`)**: Work that runs
-  through `spawn_resuming_job` or `on_snapshot_resuming`
-  (`executor::Work` for `Resuming`) takes its snapshots from a
+  calls `vlie_parse_queries::queries::edit_open_document` only when they
+  change the text; changes that leave it as it was take the whole-text
+  path, which writes nothing and records no `ReparseBase`. Each call
+  names the write it guards with a `guard::Update`: a document change
+  (`didOpen`, `didChange`, `didClose` and the open documents put back
+  after an index install or a reload), a disk change (watcher reports,
+  the scanner, rescans, membership changes and
+  `workspace::replay::sync_sources`), an index install, a classpath
+  install, a configuration change, a reload, a usage count update, a or
+  a memo sweep. The guard logs each breach at `Warning` through
+  `window/logMessage`, naming the live snapshot count, the update, the
+  background permits taken of the budget's total (read before the breach
+  releases anything), the snapshots it released and the claimed ones the
+  write cancels, and shows a `window/showMessage` warning once at least
+  three breaches fall in a sliding 60-second window, at most once every
+  60 seconds.
+- **Resuming work (`vlie-lsp-execution/src/resuming.rs`, `REQ-9887`)**:
+  Work that runs through `spawn_resuming_job` or `on_snapshot_resuming`
+  (`vlie_lsp_execution::Work` for `Resuming`) takes its snapshots from a
   `Snapshots` source rather than holding the one its run started on. The
   source hands that snapshot out first. After that, the work asks for a
   newer snapshot holding none: a `SnapshotWanted` event blocks the
@@ -1106,16 +1102,16 @@ standalone server owns a private scheduler and transport runtime:
   `db.unwind_if_revision_cancelled`. Resuming work that unwound after
   taking a newer snapshot holds none, so its source asks the main loop
   instead whether the revision moved since the last snapshot it handed
-  out: every write, a semantic gate's included, counts itself in
-  `SnapshotVersion` before it cancels the revision. If a write is
-  waiting on the revision or a stale lazy load marked the revision, the
-  propagated unwind was caused by cancellation of the waited-on query
-  and becomes `Run::Cancelled`; otherwise it becomes `Run::Propagated`,
-  skips all reruns (because the same revision would fail again), and
-  answers `-32603 InternalError` naming the propagation rather than a
-  retryable cancellation (`-32802`), except inside
-  `vlie_service::completion`, which answers an empty list itself
-  (`SPC-0300`), while `logging::log_panics` logs the first panic once.
+  out: every writer mutation counts itself in `SnapshotVersion` before
+  it cancels the revision. If a write is waiting on the revision or a
+  stale lazy load marked the revision, the propagated unwind was caused
+  by cancellation of the waited-on query and becomes `Run::Cancelled`;
+  otherwise it becomes `Run::Propagated`, skips all reruns (because the
+  same revision would fail again), and answers `-32603 InternalError`
+  naming the propagation rather than a retryable cancellation
+  (`-32802`), except inside `vlie_ide_completion::completion`, which
+  answers an empty list itself (`SPC-0300`), while `logging::log_panics`
+  logs the first panic once.
 - **Background jobs (`executor::spawn_job`, `spawn_resuming_job`,
   `spawn_disk_job`, `spawn_external_job`,
   `REQ-6049, REQ-6050, REQ-6060`, `REQ-3988`)**: Each job kind carries a
@@ -1158,31 +1154,33 @@ standalone server owns a private scheduler and transport runtime:
   on one worktree collect in turn, and sibling worktrees, which share
   its store (`SPC-0175`), don't wait for each other (`REQ-0773`). A run
   takes them before its first query and holds them to its end
-  (`usages/permits.rs`). Its wait for them ends once a change cancels
-  its snapshot. The job holds a snapshot only while it reads the
-  database. It drops the snapshot before it reads a saved file or probes
-  or writes a store, where it reaches no cancellation point, so an edit
-  never waits for the disk or for another writer of the store
-  (`REQ-6049`). It asks for the same revision again (`Snapshots::again`)
-  to encode each batch of missing values. Prepared batches retain file
-  IDs and owned entries; encoding resolves the source handles on that
-  read. Any input change or storage rebuild in between ends the run as
-  cancelled, and its rerun rules apply. A semantic gate in between
-  changes no input, so the run and its result stand.
-- **Turns at the stores (`usages/turns.rs`, `REQ-6049`, `REQ-9909`)**:
-  Collections and the shutdown flush take turns at a session's workspace
-  stores. A turn covers one record of the files held, one probe or one
-  write and never a query, and `Access` waits for it only where its run
-  holds no snapshot. For each folder, a run first records which text
-  each saved file holds (`CheckoutStore::hold`), then writes missing
-  values, then runs the store's daily reclaim, which needs no turn. It
-  records and writes only if its revision still stands when its turn
-  comes (`Snapshots::current`). A write that already waits on the store
-  can still finish after an edit, and it records a text the editor has
-  left. Every later run therefore records the current texts in a turn
-  after that write, so a reclaim keeps their values. The shutdown flush
-  also checks its revision after its last write and runs again when a
-  change came during it.
+  (`vlie-lsp-usage-collection/src/permits.rs`). Its wait for them ends
+  once a change cancels its snapshot. The job holds a snapshot only
+  while it reads the database. It drops the snapshot before it reads a
+  saved file or probes or writes a store, where it reaches no
+  cancellation point, so an edit never waits for the disk or for another
+  writer of the store (`REQ-6049`). It asks for the same revision again
+  (`Snapshots::again`) to encode each batch of missing values. Prepared
+  batches retain file IDs and owned entries; encoding resolves the
+  source handles on that read. Any input change or storage rebuild in
+  between ends the run as cancelled, and its rerun rules apply. A
+  semantic gate in between changes no input, so the run and its result
+  stand.
+- **Turns at the stores (`vlie-lsp-usage-collection/src/turns.rs`,
+  `REQ-6049`, `REQ-9909`)**: Collections and the shutdown flush take
+  turns at a session's workspace stores. A turn covers one record of the
+  files held, one probe or one write and never a query, and `Access`
+  waits for it only where its run holds no snapshot. For each folder, a
+  run first records which text each saved file holds
+  (`CheckoutStore::hold`), then writes missing values, then runs the
+  store's daily reclaim, which needs no turn. It records and writes only
+  if its revision still stands when its turn comes
+  (`Snapshots::current`). A write that already waits on the store can
+  still finish after an edit, and it records a text the editor has left.
+  Every later run therefore records the current texts in a turn after
+  that write, so a reclaim keeps their values. The shutdown flush also
+  checks its revision after its last write and runs again when a change
+  came during it.
 - Requests that need the complete workspace, including file moves, wait
   for the full indexing result before taking their next snapshot.
 - **Determinism and isolation (`REQ-9880`, `REQ-9893`)**: Server-facing
@@ -1191,8 +1189,8 @@ standalone server owns a private scheduler and transport runtime:
   order in `all_diagnostics`; references and locations sort by
   `(file, range.start)`; workspace symbols sort by score, name length,
   name, and `(file, range.start)`.
-  `crates/vlie-lsp/tests/it/invalidation.rs` verifies that editing one
-  document does not recompute unaffected documents.
+  `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs` verifies that
+  editing one document does not recompute unaffected documents.
 
 ### Diagnostic delivery and partial results
 
@@ -1238,17 +1236,17 @@ standalone server owns a private scheduler and transport runtime:
 ### Shared mechanisms
 
 - Completion items, code actions, hierarchy items, code lenses and inlay
-  hints carry `ResolveData` version 2 with the document URI, content
+  hints carry `ResolveData` version 3 with the document URI, content
   hash and a typed `ResolveItem` (`REQ-9921`). Only `resolve.rs` encodes
   and decodes these payloads. An incompatible version returns `None`.
   Locals and anonymous classes require unchanged text. Symbols resolve
-  by `SymbolId` across revisions. On changed text, quick fixes follow
-  the occurrence of a shown diagnostic, source actions match by kind and
-  title, and Java method rewrites revalidate their symbols. A lost
-  action target produces `ContentModified` (`SPC-0370`). On changed
-  text, a code lens also requires its declaration at the listed range,
-  and `codeLens/resolve` returns `-32801 ContentModified` if that check
-  fails (`REQ-9942`, `SPC-0268`).
+  by `SymbolId` across revisions. On changed text, `quickfix` code
+  actions follow the occurrence of a shown diagnostic, source actions
+  match by kind and title, and Java method rewrites revalidate their
+  symbols. A lost action target produces `ContentModified` (`SPC-0370`).
+  On changed text, a code lens also requires its declaration at the
+  listed range, and `codeLens/resolve` returns `-32801 ContentModified`
+  if that check fails (`REQ-9942`, `SPC-0268`).
 - **Unified document resolution (`document.rs`)**: Every document
   handler resolves workspace files, `vlie-lib:` URIs, and extracted
   library copies through `document::locate` and `Document::resolve`.
@@ -1315,9 +1313,9 @@ standalone server owns a private scheduler and transport runtime:
   spaces, control characters, backslashes, invalid escapes, non-UTF-8
   paths, and NUL bytes cannot name documents. An encoded delimiter
   remains part of the path. Location conversion lives in `vlie-lsp`
-  rather than `vlie-service` because `vlie-service` is unaware of URIs
-  and the negotiated position encoding. Semantic token positions encode
-  relative deltas and bypass `Converter`.
+  rather than the IDE owner crates because the IDE owner crates is
+  unaware of URIs and the negotiated position encoding. Semantic token
+  positions encode relative deltas and bypass `Converter`.
 
 ### Debug requests
 
@@ -1377,10 +1375,10 @@ The server advertises
 This table is the single authoritative home for LSP latency budgets
 (other specifications cite it rather than duplicating values). Each
 request class has a p95 target for documents up to 5,000 lines (1,000
-for semantic tokens and formatting), measured by
-`cargo xtask bench lsp`; the nightly gate in SPC-0830 checks the
-measured budgets and editing-session memory growth; missing a budget is
-treated as a defect to fix rather than a reason to raise the budget:
+for semantic tokens and formatting), measured by `cargo xtask bench lsp`
+when run manually. The nightly checks in SPC-0830 exercise request
+correctness and editing-session memory growth. These latency figures are
+goals for the benchmark runs tracked in #4142:
 
 | Class                      | Requests                                                                                                                                                          | Budget                                                                                                  |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -1422,7 +1420,7 @@ The server loads per-folder persisted handles before reapplying open
 documents. Each folder’s store tracks files under its canonical VFS
 root, including files added by disk notifications and rename
 destinations. The initial scan, editor overlays, and disk events use
-`vlie_common::logical_path` on the canonical VFS path for the same store
+`vlie_core::logical_path` on the canonical VFS path for the same store
 key. Client URIs retain the editor’s folder spelling.
 
 Background usage collection and `shutdown` both flush missing content
@@ -1500,9 +1498,9 @@ servers, CI and user opt-outs suppress the check.
 | Project reload or configuration change mid-request                     | `-32801 ContentModified` (`REQ-9817`); references, available code lenses, and `workspace/willRenameFiles` re-prepare against the rebuilt workspace once a usable index is installed, and fail explicitly (`-32803 RequestFailed` / `-32603 InternalError`) if indexing is canceled or fails |
 | Document edit mid-request, for any other request                       | Rerun on the new revision; returns fresh result (`REQ-9818`)                                                                                                                                                                                                                                |
 | >16 outstanding snapshots at a database mutation                       | Unclaimed queued snapshots dropped and running work cancelled by the write; each run then follows the cancellation rows above, logged via `window/logMessage`; `window/showMessage` warning at 3+ breaches in 60 s (`REQ-8796`)                                                             |
-| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_service::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                              |
+| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_ide_completion::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                       |
 | Notification or loopback event handler panic                           | Reported through `window/logMessage` and `window/showMessage`; server continues serving; a document whose change didn't finish answers `-32801 ContentModified` until a `didOpen` of it returns (`REQ-9942`)                                                                                |
-| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_service::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                         |
+| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_ide_completion::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                  |
 | Malformed body, invalid envelope, batch or invalid response            | Answered with `-32700` or `-32600`; session continues (`REQ-9810`)                                                                                                                                                                                                                          |
 | Broken framing, a length past 64 MiB, or a stream ending mid-message   | Reason on standard error; exit `1` (`REQ-9810`)                                                                                                                                                                                                                                             |
 | Client sends but doesn't read                                          | Reading stops at the limits of the transport; every request is answered once the client reads                                                                                                                                                                                               |

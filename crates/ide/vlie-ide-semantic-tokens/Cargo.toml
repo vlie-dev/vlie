@@ -1,0 +1,30 @@
+[package]
+name = "vlie-ide-semantic-tokens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Semantic token classification, ranges, and protocol-neutral token legend."
+
+[lints]
+workspace = true
+
+[dependencies]
+rowan = "0.17"
+rustc-hash = { workspace = true }
+vlie-cfg-queries = { path = "../../analysis/vlie-cfg-queries" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

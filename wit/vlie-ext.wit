@@ -3,7 +3,7 @@
 
 /// The WebAssembly binding of Vlie's extension interface (SPC-0333).
 ///
-/// The records and variants of `types` mirror the `vlie-ext-abi` Rust model
+/// The records and variants of `types` mirror the `vlie-extension-abi` Rust model
 /// one to one, and a test fails when they differ.
 package vlie:ext@2.0.0;
 

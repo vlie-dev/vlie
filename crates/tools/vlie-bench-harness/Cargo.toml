@@ -1,0 +1,30 @@
+[package]
+name = "vlie-bench-harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Shared LSP client, javac facts oracle, server installer, and benchmark recording harness."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = "0.10"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+toml = "1"
+walkdir = "2"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }

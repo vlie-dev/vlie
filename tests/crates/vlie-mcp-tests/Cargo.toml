@@ -1,0 +1,26 @@
+[package]
+name = "vlie-mcp-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Model Context Protocol message and request isolation contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-mcp = { path = "../../../crates/app/vlie-mcp", features = ["test-utils"] }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "conformance"
+path = "tests/it/conformance.rs"

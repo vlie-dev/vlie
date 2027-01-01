@@ -53,26 +53,28 @@ states:
 
 Theme `06` defines **10 implemented codes** (`J06001`–`J06010`). Every
 code has `Error` severity and no lint category, matching
-`crates/vlie-common/src/diagnostics/kind.rs`. Fixture counts include
-Java sources across `tests/diagnostics/java/` that name the code,
-including negative cases.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. Fixture counts
+include Java sources across `tests/diagnostics/java/` that name the
+code, including negative cases.
 
-| Code     | Variant                            | Level | Fixtures | Emitting crates                               |
-| -------- | ---------------------------------- | ----- | -------- | --------------------------------------------- |
-| `J06001` | `UnresolvedQualifierSegment`       | Error | 17       | `vlie-infer`, `vlie-analysis`                 |
-| `J06002` | `JUndefinedLabel`                  | Error | 6        | `vlie-parser`                                 |
-| `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-infer`, `vlie-analysis`                 |
-| `J06004` | `UnresolvedName`                   | Error | 75       | `vlie-infer`, `vlie-analysis`                 |
-| `J06005` | `UnresolvedMethod`                 | Error | 100      | `vlie-infer` (aggregated in `vlie-analysis`)  |
-| `J06006` | `UnresolvedField`                  | Error | 12       | `vlie-infer`, `vlie-analysis`                 |
-| `J06007` | `UnresolvedTypeRef`                | Error | 151      | `vlie-infer`, `vlie-analysis`                 |
-| `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
-| `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
-| `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-infer`                 |
+| Code     | Variant                            | Level | Fixtures | Emitting crates                                                  |
+| -------- | ---------------------------------- | ----- | -------- | ---------------------------------------------------------------- |
+| `J06001` | `UnresolvedQualifierSegment`       | Error | 17       | `vlie-inference-bodies`, `vlie-analysis`                         |
+| `J06002` | `JUndefinedLabel`                  | Error | 6        | `vlie-parse-queries`                                             |
+| `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-inference-bodies`, `vlie-analysis`                         |
+| `J06004` | `UnresolvedName`                   | Error | 75       | `vlie-inference-bodies`, `vlie-analysis`                         |
+| `J06005` | `UnresolvedMethod`                 | Error | 100      | `vlie-inference-bodies` (aggregated in `vlie-analysis`)          |
+| `J06006` | `UnresolvedField`                  | Error | 12       | `vlie-inference-bodies`, `vlie-analysis`                         |
+| `J06007` | `UnresolvedTypeRef`                | Error | 151      | `vlie-inference-bodies`, `vlie-analysis`                         |
+| `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                                                  |
+| `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-name-resolution`, `vlie-analysis`, `vlie-inference-bodies` |
+| `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-inference-bodies`                         |
 
-- **Emitting stages**: `vlie-parser` (`analysis/java/label.rs`),
-  `vlie-resolve` (`import_map.rs`), `vlie-infer` (`walk/resolve.rs`,
-  `walk/call.rs`, `walk/deprecation.rs`), and `vlie-analysis`
+- **Emitting stages**: `vlie-syntax-check-java` (`label.rs`),
+  `vlie-name-resolution` (`import_map.rs`),
+  `vlie-inference-receiver-lookup` (`lib.rs`),
+  `vlie-inference-member-attribution` (`call.rs`),
+  `vlie-inference-diagnostics` (`deprecation.rs`), and `vlie-analysis`
   (`semantic/java/resolution.rs`, `semantic/java/annotations.rs`,
   `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
   `module_graph/services.rs`, and `lib.rs` aggregation).
@@ -90,13 +92,13 @@ files that fail to declare a referenced class (`J06010`).
 ## Boundary
 
 - Emission spans four stages:
-- `vlie-parser` (`UndefinedLabel` in `analysis/java/label.rs`) emits
-  `J06002`.
-- `vlie-resolve` (`import_map.rs`) emits `J06009` when a single-type
-  import loads an unreadable class file.
-- `vlie-infer` (`inference`, surfaced via `type_diagnostics`) emits
-  `J06001`, `J06003`, `J06004`, `J06005`, `J06006`, `J06007`, `J06009`,
-  and `J06010` during expression typing and post-pass checks.
+- `vlie-parse-queries` (`UndefinedLabel` in `analysis/java/label.rs`)
+  emits `J06002`.
+- `vlie-name-resolution` (`import_map.rs`) emits `J06009` when a
+  single-type import loads an unreadable class file.
+- `vlie-inference-bodies` (`inference`, surfaced via `type_diagnostics`)
+  emits `J06001`, `J06003`, `J06004`, `J06005`, `J06006`, `J06007`,
+  `J06009`, and `J06010` during expression typing and post-pass checks.
 - `vlie-analysis` emits `J06001`, `J06003`, `J06004`, `J06006`,
   `J06007`, `J06008`, `J06009`, and `J06010` from semantic checks
   (`resolution.rs`, `annotations.rs`, `annotation_values.rs`,
@@ -126,18 +128,19 @@ files that fail to declare a referenced class (`J06010`).
   `"Cannot resolve the qualifier '{0}'. Check the package or type name, add the dependency, or import the type."`,
   where `{0}` is the unresolved segment or package qualifier.
 
-In the inference walk (`vlie-infer`), an unresolved single-segment base
-heading a field-access chain (`classify_qualifier`) is classified as a
-qualifier. Its segments are rebuilt from the CST and resolved left to
-right: the leading segment must name a type through the file's imports
-(such as `System` or `Math`) or an in-scope type parameter; otherwise
-each segment naming an existing package (`vlie_def::package_exists`,
-source or classpath) extends the prefix, and the first segment that is
-neither type nor package is reported (REQ-4400). A leading segment that
-forms the entire qualifier of a field access or call (`LOG.debug`) and
-names an inaccessible field reports `J04001` instead, because javac does
-not read that qualifier as a package; at the head of a longer qualifier
-(`LOG.value.length`), it reports `J06001` (REQ-6880).
+In the inference walk (`vlie-inference-bodies`), an unresolved
+single-segment base heading a field-access chain (`classify_qualifier`)
+is classified as a qualifier. Its segments are rebuilt from the CST and
+resolved left to right: the leading segment must name a type through the
+file's imports (such as `System` or `Math`) or an in-scope type
+parameter; otherwise each segment naming an existing package
+(`vlie_def::package_exists`, source or classpath) extends the prefix,
+and the first segment that is neither type nor package is reported
+(REQ-4400). A leading segment that forms the entire qualifier of a field
+access or call (`LOG.debug`) and names an inaccessible field reports
+`J04001` instead, because javac does not read that qualifier as a
+package; at the head of a longer qualifier (`LOG.value.length`), it
+reports `J06001` (REQ-6880).
 
 In module analysis (`vlie-analysis/src/module_graph/services.rs`), each
 type named by a module declaration's `uses` and `provides ... with`
@@ -165,8 +168,8 @@ names in annotation element values (REQ-6821).
   `"Undefined label. Use a label attached to an enclosing statement, or remove it."`
 
 Emitted by syntax analysis (`UndefinedLabel` in
-`vlie-parser/src/analysis/java/label.rs`). When a labeled `break` or
-`continue` targets an identifier that matches no enclosing labeled
+`vlie-parse-queries/src/analysis/java/label.rs`). When a labeled `break`
+or `continue` targets an identifier that matches no enclosing labeled
 statement before the nearest method, constructor, lambda, or class body
 boundary, as read from the traversal context, `J06002` fires at the jump
 statement (REQ-4401).
@@ -178,14 +181,15 @@ statement (REQ-4401).
 - **Message**:
   `"Reference is ambiguous — it matches members from multiple sources. Qualify the reference to disambiguate."`
 
-In `infer_path` (`vlie-infer/src/walk/resolve.rs`), a simple value name
-resolves through the enclosing type's members across the supertype
-chain: a member declared in the class shadows inherited ones, and a
-diamond resolves to a single declaration, whereas field-like members
-inherited from two unrelated supertypes yield candidates with distinct
-owners and trigger `J06003` (REQ-4402). A field hides declarations
-farther along its own inheritance path (JLS 8.3). An unrelated path
-still contributes its accessible fields, even at a greater depth.
+In `infer_path` (`vlie-inference-bodies/src/walk/resolve.rs`), a simple
+value name resolves through the enclosing type's members across the
+supertype chain: a member declared in the class shadows inherited ones,
+and a diamond resolves to a single declaration, whereas field-like
+members inherited from two unrelated supertypes yield candidates with
+distinct owners and trigger `J06003` (REQ-4402). A field hides
+declarations farther along its own inheritance path (JLS 8.3). An
+unrelated path still contributes its accessible fields, even at a
+greater depth.
 
 `J06003` also fires at each use of a simple type name made visible as
 two distinct types by the on-demand tier of the Java type chain
@@ -204,10 +208,10 @@ names. Two distinct unhidden inherited types report `J06003` on the
 ambiguous segment including the preceding `.` (JLS 8.5).
 
 Both `vlie-analysis/src/semantic/java/resolution.rs` (declaration
-signatures and type positions) and `vlie-infer/src/walk/resolve.rs`
-(casts, `new`, `instanceof`, class literals, and leading qualifiers such
-as `List.of`) emit `J06003` rather than `J06001` or `J06007`, typing the
-use as `TypeKind::Error`.
+signatures and type positions) and
+`vlie-inference-bodies/src/walk/resolve.rs` (casts, `new`, `instanceof`,
+class literals, and leading qualifiers such as `List.of`) emit `J06003`
+rather than `J06001` or `J06007`, typing the use as `TypeKind::Error`.
 
 ### J06004 UnresolvedName
 
@@ -219,24 +223,25 @@ use as `TypeKind::Error`.
   `"Cannot find symbol '{0}'. Check the spelling, import the type, or declare the variable."`,
   where `{0}` is the unresolved name.
 
-In `infer_path` (`vlie-infer/src/walk/resolve.rs`), a single-segment
-value name resolves against the scope chain (locals, parameters, fields,
-enclosing types, and imports); an empty candidate set fires `J06004`
-(REQ-4403). In a member class's body, fields and methods are searched in
-the innermost enclosing class that owns or inherits a member of that
-name, then outward (JLS 6.5.6.1, 15.12.1). Guards require every
-enclosing type's supertype chain to be fully resolved and skip names
-that resolve as a type (static-access receiver), an in-scope type
-parameter, a type declared in the file, an enum constant, or an
-inaccessible symbol (which reports `J04001` or `J04006` instead). Only
-single-segment value names report `J06004`; an unresolved member on a
-known receiver reports `J06006`, and an unresolved leading qualifier
-reports `J06001`. In a method invocation such as `missing.g(1, 2)`, a
-simple receiver that resolves to neither a type nor a package is a value
-name (JLS 15.12.1). The simple-name checks report `J06004` on `missing`,
-and the erroneous receiver suppresses method lookup and argument
-diagnostics. A longer qualifier such as `missing.field` in
-`missing.field.g()` follows the segment checks for `J06001`.
+In `infer_path` (`vlie-inference-bodies/src/walk/resolve.rs`), a
+single-segment value name resolves against the scope chain (locals,
+parameters, fields, enclosing types, and imports); an empty candidate
+set fires `J06004` (REQ-4403). In a member class's body, fields and
+methods are searched in the innermost enclosing class that owns or
+inherits a member of that name, then outward (JLS 6.5.6.1, 15.12.1).
+Guards require every enclosing type's supertype chain to be fully
+resolved and skip names that resolve as a type (static-access receiver),
+an in-scope type parameter, a type declared in the file, an enum
+constant, or an inaccessible symbol (which reports `J04001` or `J04006`
+instead). Only single-segment value names report `J06004`; an unresolved
+member on a known receiver reports `J06006`, and an unresolved leading
+qualifier reports `J06001`. In a method invocation such as
+`missing.g(1, 2)`, a simple receiver that resolves to neither a type nor
+a package is a value name (JLS 15.12.1). The simple-name checks report
+`J06004` on `missing`, and the erroneous receiver suppresses method
+lookup and argument diagnostics. A longer qualifier such as
+`missing.field` in `missing.field.g()` follows the segment checks for
+`J06001`.
 
 In annotation element values (`AnnotationValueNameCheck` in
 `vlie-analysis/src/semantic/java/annotation_values.rs`), names outside a
@@ -247,12 +252,12 @@ for annotations on a method or its parameters. A simple name or the
 first segment of a two-segment name that resolves to neither a variable
 nor a type fires `J06004` (REQ-5547). An annotation on a local variable
 or local class in a method, initializer, lambda, or nested class inside
-a body resolves through `vlie_infer::resolve_name_in_body` at the
-declaring statement, checking its locals and parameters first as javac's
-`Attr` does (REQ-6820). For an annotation on a member of a local class,
-the statement is outside the class. Lookup first checks fields declared
-or inherited by each intervening class, innermost first, then the
-statement's scope. A name of three or more segments with no prefix
+a body resolves through `vlie_inference_bodies::resolve_name_in_body` at
+the declaring statement, checking its locals and parameters first as
+javac's `Attr` does (REQ-6820). For an annotation on a member of a local
+class, the statement is outside the class. Lookup first checks fields
+declared or inherited by each intervening class, innermost first, then
+the statement's scope. A name of three or more segments with no prefix
 naming a variable or type counts as a package-qualified type and reports
 `J06001` or `J06007` (REQ-6821). Names inside annotations on a type use
 inside a body (where no lowered statement maps the annotation in
@@ -275,14 +280,14 @@ type parameter, or type use outside an `ERROR` recovery node — using
   `"Cannot find method '{0}'. Check the name, the argument types, or the receiver's type."`,
   where `{0}` is the method name.
 
-In `infer_call` (`vlie-infer/src/walk/call.rs`), `J06005` fires when
-member lookup on the receiver type finds no match and, for receiverless
-calls, scope resolution's candidate set is also empty across every
-overload phase (REQ-4404). In Java, a call with an explicit receiver
-searches only the receiver's type and never falls back to enclosing
-scope resolution (JLS 15.12.1): letting a resolved explicit receiver
-fall back to the scope tower silently binds unrelated enclosing or
-statically imported methods (such as `type.isPrimitive` binding a
+In `infer_call` (`vlie-inference-bodies/src/walk/call.rs`), `J06005`
+fires when member lookup on the receiver type finds no match and, for
+receiverless calls, scope resolution's candidate set is also empty
+across every overload phase (REQ-4404). In Java, a call with an explicit
+receiver searches only the receiver's type and never falls back to
+enclosing scope resolution (JLS 15.12.1): letting a resolved explicit
+receiver fall back to the scope tower silently binds unrelated enclosing
+or statically imported methods (such as `type.isPrimitive` binding a
 statically imported `isPrimitive(JCTree)`), which corrupts hover,
 go-to-definition, and result type and turns `J06005` into misattributed
 diagnostics like `J11001` (by contrast, Kotlin keeps the scope-tower
@@ -321,26 +326,26 @@ misses and breaks the invariant.
 
 Method search covers the receiver type's own methods and those it
 inherits (JLS 15.12.2.1). `CallMembers`
-(`crates/vlie-infer/src/walk/call.rs`) gates `lookup_method_in_type` per
-declaring class (`contributes`) rather than by membership in
-`members_over_type_closure`'s deduplicated set, because the deduplicated
-set keeps one method per signature and a shallower interface
-redeclaration would otherwise hide a deeper interface's method with a
-more specific return type; in `members_over_type_closure_keyed`, a
-method declared by a subtype reached deeper in the BFS replaces an
-overridden method claimed earlier on a shorter path (JLS 8.4.8, 9.4.1).
-Neither a class nor a subinterface inherits an interface's `static`
-method (JLS 8.4.8, 9.4.1), so `Square.unit`, `square.unit`,
-`Polygon.unit`, and a bare `unit` inside `Square` fire `J06005` when
-only the superinterface `Shape` declares `static unit` (REQ-2326).
-Per-class gating applies only to Java calls (Kotlin calls ask every
-class in the chain). A class's simple type name reads an inherited
-member type only when the class can access it: an inaccessible supertype
-member type (`private` or cross-package package-private) is not
-inherited and still hides whatever member type that supertype would
-otherwise pass on under the same name (for example, `LinkedHashMap`'s
-package-private `Entry` hides `Map.Entry`), leaving the name to imports
-or outer scopes (JLS 8.5, REQ-2327).
+(`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`)
+gates `lookup_method_in_type` per declaring class (`contributes`) rather
+than by membership in `members_over_type_closure`'s deduplicated set,
+because the deduplicated set keeps one method per signature and a
+shallower interface redeclaration would otherwise hide a deeper
+interface's method with a more specific return type; in
+`members_over_type_closure_keyed`, a method declared by a subtype
+reached deeper in the BFS replaces an overridden method claimed earlier
+on a shorter path (JLS 8.4.8, 9.4.1). Neither a class nor a subinterface
+inherits an interface's `static` method (JLS 8.4.8, 9.4.1), so
+`Square.unit`, `square.unit`, `Polygon.unit`, and a bare `unit` inside
+`Square` fire `J06005` when only the superinterface `Shape` declares
+`static unit` (REQ-2326). Per-class gating applies only to Java calls
+(Kotlin calls ask every class in the chain). A class's simple type name
+reads an inherited member type only when the class can access it: an
+inaccessible supertype member type (`private` or cross-package
+package-private) is not inherited and still hides whatever member type
+that supertype would otherwise pass on under the same name (for example,
+`LinkedHashMap`'s package-private `Entry` hides `Map.Entry`), leaving
+the name to imports or outer scopes (JLS 8.5, REQ-2327).
 
 javac reports `cant.resolve.location.args` for a named receiver or
 enclosing class, `cant.resolve.args` in an anonymous class body (which
@@ -356,19 +361,19 @@ supplies explicit type arguments.
   `"Cannot resolve field '{0}' on type '{1}'. Check the spelling or the receiver's type."`,
   where `{0}` is the field name and `{1}` is the receiver type.
 
-In `infer_field_access` (`vlie-infer/src/walk/resolve.rs`), when the
-receiver infers to an `Applied` class type and lookup across the type
-and its full supertype chain finds no field of that name, `J06006` fires
-provided the owner is a source or class-file type whose supertype chain
-is fully resolved (`supertypes_fully_resolved`) (REQ-4405). Even when
-that guard suppresses reporting, the field access types as
-`TypeKind::Error`. It must not fall back to `Object` or the receiver's
-own type: `TypeKind::Error` is absorbing, so downstream checks stay
-silent and the actual root cause (the unresolved supertype or missing
-classpath type) is reported rather than a spurious downstream type
-mismatch such as `J08001` naming `Object`. The trade-off is that real
-type errors further along an expression reading a held-back field remain
-silent while the guard suppresses `J06006`.
+In `infer_field_access` (`vlie-inference-bodies/src/walk/resolve.rs`),
+when the receiver infers to an `Applied` class type and lookup across
+the type and its full supertype chain finds no field of that name,
+`J06006` fires provided the owner is a source or class-file type whose
+supertype chain is fully resolved (`supertypes_fully_resolved`)
+(REQ-4405). Even when that guard suppresses reporting, the field access
+types as `TypeKind::Error`. It must not fall back to `Object` or the
+receiver's own type: `TypeKind::Error` is absorbing, so downstream
+checks stay silent and the actual root cause (the unresolved supertype
+or missing classpath type) is reported rather than a spurious downstream
+type mismatch such as `J08001` naming `Object`. The trade-off is that
+real type errors further along an expression reading a held-back field
+remain silent while the guard suppresses `J06006`.
 
 A Kotlin binary enum's generated `entries` property has no JVM field and
 reports `J06006` when read as one. Java calls its real static
@@ -432,11 +437,11 @@ expressions, and module directives:
   `@Bar }` or `int x @A = 5`) are not attributed by javac and fire
   nothing.
 - **Expression-position type references**
-  (`vlie-infer/src/walk/resolve.rs`): reports an unresolved `Named` type
-  reference in a cast, `new`, `instanceof`, or class-literal position
-  that resolves to no source or classpath type visible to the file's
-  build module (REQ-4406), skipping in-scope type parameters and
-  resolved source, nested, local, or classpath types.
+  (`vlie-inference-bodies/src/walk/resolve.rs`): reports an unresolved
+  `Named` type reference in a cast, `new`, `instanceof`, or
+  class-literal position that resolves to no source or classpath type
+  visible to the file's build module (REQ-4406), skipping in-scope type
+  parameters and resolved source, nested, local, or classpath types.
 - **Module directives** (`vlie-analysis/src/module_graph/services.rs`):
   a type named by `uses` or `provides ... with` that resolves to no type
   reports `J06007` at its last segment (with `reported_at` on the
@@ -477,13 +482,13 @@ reader validates (SPC-0740). Other entries in the same JAR have no
 effect on that use. Parse failures report `J04005` through the
 class-load check (SPC-1100).
 
-- At a single-type import in `vlie-resolve/src/import_map.rs` (with
-  `reported_at` on the `.` selecting the class name).
+- At a single-type import in `vlie-name-resolution/src/import_map.rs`
+  (with `reported_at` on the `.` selecting the class name).
 - At a class type in a declaration signature or any type position via
   `DeprecatedTypeUseCheck`
   (`vlie-analysis/src/semantic/java/deprecation.rs`).
 - At a static qualifier or class creation in a body via inference's use
-  post-pass (`vlie-infer/src/walk/deprecation.rs`).
+  post-pass (`vlie-inference-bodies/src/walk/deprecation.rs`).
 
 The class-file reader records why javac rejects the class
 (`vlie_def::class_file_unreadable`), covering:
@@ -526,7 +531,7 @@ the file's own package and then in each type-import-on-demand package.
 `JavaUnresolvedDeclarationTypeCheck`
 (`vlie-analysis/src/semantic/java/resolution.rs`) reports names in
 declaration signatures, and the inference walk
-(`vlie-infer/src/walk/resolve.rs`) reports names in bodies.
+(`vlie-inference-bodies/src/walk/resolve.rs`) reports names in bodies.
 
 Because javac's `JavaCompiler.complete` reads the file and reports
 `cant.access` only once, `keep_first_source_path_miss` in
@@ -827,8 +832,8 @@ reports `J06007` at the first segment that isn't a member type of it,
 unless a supertype of that type doesn't resolve.
 
 For Java local and anonymous classes,
-`vlie_hir::java_body_class_signatures` extracts all signature type
-references (header bounds/`extends`/`implements` and member
+`vlie_hir_queries::java_body_class_signatures` extracts all signature
+type references (header bounds/`extends`/`implements` and member
 signatures/record components) and the inference pass validates them via
 `java_body_class_signature` and `supertypes::body_class_signature_name`
 in javac's enclosing-scope order (JLS §6.3, §6.4.1, §8.1.4). Qualified
@@ -839,15 +844,15 @@ recorded for qualified names.
 
 ## Failure paths
 
-| Code     | Recovery                                                                                                                                                                                                                                                                                  |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `J06001` | the reference types to `TypeKind::Error`; siblings are unaffected                                                                                                                                                                                                                         |
-| `J06002` | the label resolves to `ResolvedName::Error` and the jump is a plain unlabeled CFG edge so flow analysis continues                                                                                                                                                                         |
-| `J06003` | the first candidate in source order is picked for values, and `TypeKind::Error` for ambiguous types, so type-checking proceeds                                                                                                                                                            |
-| `J06004` | the path binds to `ResolvedName::Error` and the node types to `TypeKind::Error`                                                                                                                                                                                                           |
-| `J06005` | the call types to `TypeKind::Error` and records no `call_resolutions` entry on an `Error` receiver (hover and go-to-definition yield nothing on the method name); each argument and the statement keep typing; similarly named receiver methods are recorded for a did-you-mean quick-fix |
-| `J06006` | the access types to `TypeKind::Error` so a bogus field cannot pose as a real type                                                                                                                                                                                                         |
-| `J06007` | the reference binds to `TypeKind::Error`; an auto-import quick-fix is offered                                                                                                                                                                                                             |
-| `J06008` | the restricted type binds to `TypeKind::Error`; the enclosing declaration or body continues checking                                                                                                                                                                                      |
-| `J06009` | the class stays indexed so references bind to `TypeKind::Error` without cascading into `J06007` or missing-member errors                                                                                                                                                                  |
-| `J06010` | the reference binds to `TypeKind::Error`, as for `J06007`                                                                                                                                                                                                                                 |
+| Code     | Recovery                                                                                                                                                                                                                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `J06001` | the reference types to `TypeKind::Error`; siblings are unaffected                                                                                                                                                                                                                                      |
+| `J06002` | the label resolves to `ResolvedName::Error` and the jump is a plain unlabeled CFG edge so flow analysis continues                                                                                                                                                                                      |
+| `J06003` | the first candidate in source order is picked for values, and `TypeKind::Error` for ambiguous types, so type-checking proceeds                                                                                                                                                                         |
+| `J06004` | the path binds to `ResolvedName::Error` and the node types to `TypeKind::Error`                                                                                                                                                                                                                        |
+| `J06005` | the call types to `TypeKind::Error` and records no `call_resolutions` entry on an `Error` receiver (hover and go-to-definition yield nothing on the method name); each argument and the statement keep typing; similarly named receiver methods are recorded for a did-you-mean `quickfix` code action |
+| `J06006` | the access types to `TypeKind::Error` so a bogus field cannot pose as a real type                                                                                                                                                                                                                      |
+| `J06007` | the reference binds to `TypeKind::Error`; an auto-import `quickfix` code action is offered                                                                                                                                                                                                             |
+| `J06008` | the restricted type binds to `TypeKind::Error`; the enclosing declaration or body continues checking                                                                                                                                                                                                   |
+| `J06009` | the class stays indexed so references bind to `TypeKind::Error` without cascading into `J06007` or missing-member errors                                                                                                                                                                               |
+| `J06010` | the reference binds to `TypeKind::Error`, as for `J06007`                                                                                                                                                                                                                                              |

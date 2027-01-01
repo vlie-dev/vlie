@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                                                                 |
-| Owning modules | `crates/vlie-lsp/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/vlie-lsp/src/disk_sync.rs` (`disk_sync/{command,membership,rescan}.rs`), `crates/vlie-lsp/src/watch.rs` (`watch/registration.rs`), `crates/vlie-service/src/file_moves.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Owning modules | `crates/app/vlie-lsp-session/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/app/vlie-lsp-session/src/disk_sync.rs` (`disk_sync/{command,membership,rescan}.rs`), `crates/app/vlie-lsp-session/src/watch.rs`, `crates/app/vlie-lsp-watch/src/session_watch.rs` and `session_watch/registration.rs`, `crates/app/vlie-lsp-disk-changes/src/`, `crates/ide/vlie-ide-rename/src/file_moves.rs` |
 
 Workspace folder updates, editor settings (`workspace/configuration` +
 `vlie lsp --settings-schema`), dynamic and native fallback file
@@ -66,7 +66,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -90,31 +90,32 @@ configuration across a daemon restart (SPC-0755).
 - Outgoing URIs are mapped back under the client's workspace folder
   paths via `UriMapper` (`server.rs`), which converts stored
   `/`-separated logical paths back into native OS paths
-  (`vlie_common::path_from_logical`) before stripping the deepest
-  matching canonical workspace root (`Vfs::canonical_path`, keeping this
+  (`vlie_core::path_from_logical`) before stripping the deepest matching
+  canonical workspace root (`Vfs::canonical_path`, keeping this
   connection's spelling on ties) for existing files, diagnostic
   `relatedInformation` locations, and newly created paths
   (`UriMapper::path_uri`). Workspace-folder ownership lookups use
-  `vlie_project::folder_holding`, which resolves the longest existing
-  ancestor of the path and each candidate folder. It normalizes parent
-  segments below a missing directory and selects the deepest match. VFS
-  comparisons use `Vfs::canonical_path`. Both handle symlinks (such as
-  `/var` vs. `/private/var`), Windows verbatim or 8.3 short-path
-  aliases, and differing drive-letter cases, including overlapping roots
-  and missing target files.
+  `vlie_sync_dispatch::folder_holding`, which resolves the longest
+  existing ancestor of the path and each candidate folder. It normalizes
+  parent segments below a missing directory and selects the deepest
+  match. VFS comparisons use `Vfs::canonical_path`. Both handle symlinks
+  (such as `/var` vs. `/private/var`), Windows verbatim or 8.3
+  short-path aliases, and differing drive-letter cases, including
+  overlapping roots and missing target files.
 
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 
 - **Settings schema
-  (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**:
-  All ten editor settings live in one static `SETTINGS` table read by
-  `EditorSettings::from_sections` and exported as a JSON Schema (draft
-  2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). The same table
-  supplies the dotted key list in `experimental.vlie.settings`
-  (SPC-0260). `settings_schema` emits flat dotted keys because editor
-  declarations such as VS Code's `contributes.configuration` use dotted
-  keys, letting plugins compare key by key without flattening, while
-  `Setting::value` splits on `.` when reading `workspace/configuration`.
+  (`crates/app/vlie-lsp-protocol/src/settings.rs::SETTINGS`,
+  `REQ-9951`)**: All ten editor settings live in one static `SETTINGS`
+  table read by `EditorSettings::from_sections` and exported as a JSON
+  Schema (draft 2020-12) via `vlie lsp --settings-schema` (`REQ-9952`).
+  The same table supplies the dotted key list in
+  `experimental.vlie.settings` (SPC-0260). `settings_schema` emits flat
+  dotted keys because editor declarations such as VS Code's
+  `contributes.configuration` use dotted keys, letting plugins compare
+  key by key without flattening, while `Setting::value` splits on `.`
+  when reading `workspace/configuration`.
   `EditorSettings::from_sections` reads fields exclusively through
   `Setting::flag`, `Setting::choice` and `Setting::text` to prevent
   drift between the schema and server parsing, enforced by the unit test
@@ -487,10 +488,10 @@ dialogs or re-entrant `CreateFile` loops on file creation:
 - **`workspace/willRenameFiles` (`REQ-9865`, `REQ-9866`)**: Runs via
   `executor::on_snapshot_to_completion` (`Reruns::TO_COMPLETION`) after
   `FullSemantic` is reached, over
-  `vlie_service::file_moves::moved_files`: each run resolves the moved
-  paths and the edit context against the server state when it starts,
-  reruns after any change, a reload included, and waits while the
-  workspace indexes, running only once a usable workspace index is
+  `vlie_ide_rename::file_moves::moved_files`: each run resolves the
+  moved paths and the edit context against the server state when it
+  starts, reruns after any change, a reload included, and waits while
+  the workspace indexes, running only once a usable workspace index is
   installed and failing explicitly if indexing is cancelled or fails. A
   physical move plan resolves canonical source and destination paths
   against that run's snapshot using the VFS's ordered live-path index.
@@ -565,8 +566,9 @@ dialogs or re-entrant `CreateFile` loops on file creation:
 
 - Renaming a `.java` or `.kt` file whose top-level type matches the old
   file stem renames that type and all references via
-  `vlie_service::rename`. Renaming a `.kt` file without `@file:JvmName`
-  also updates Java references to its `*Kt` facade class.
+  `vlie_ide_rename::rename`. Renaming a `.kt` file without
+  `@file:JvmName` also updates Java references to its `*Kt` facade
+  class.
 - Moving a file or directory across packages updates each moved file's
   `package` declaration (preserving file annotations/headers), rewrites
   imports across the workspace (re-placing each rewritten import,
@@ -576,22 +578,23 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   between its imports in place), adds imports when same-package or
   package-wildcard access no longer brings a declaration into scope, and
   rewrites old-package qualifiers at references to moved declarations
-  (`vlie_service::file_moves`). A wildcard import of a package that the
-  move leaves without a file in it or below it, in the workspace and on
-  the classpath, is removed. A Kotlin use qualified by the old package
-  gains an import when its declaration moves to the default package. The
-  edit covers top-level types and Kotlin top-level functions, properties
-  and type aliases. The package declaration and the imports that it adds
-  end their lines as the file does. Each function overload contributes
-  its own references, and a single import brings the moved overloads of
-  that name into scope. A moved file also gains imports for declarations
-  it used from its original package that stay there. A short Kotlin
-  string-template reference counts as unqualified access, and so does an
-  operator that calls a moved extension function. The qualifier matcher
-  reads package name tokens across trivia and accepts backticks around
-  Kotlin identifiers. When a new package declaration and an import edit
-  share a starting offset, one edit writes the package declaration
-  before the imports. The editor performs the move.
+  (`vlie_ide_rename::file_moves`). A wildcard import of a package that
+  the move leaves without a file in it or below it, in the workspace and
+  on the classpath, is removed. A Kotlin use qualified by the old
+  package gains an import when its declaration moves to the default
+  package. The edit covers top-level types and Kotlin top-level
+  functions, properties and type aliases. The package declaration and
+  the imports that it adds end their lines as the file does. Each
+  function overload contributes its own references, and a single import
+  brings the moved overloads of that name into scope. A moved file also
+  gains imports for declarations it used from its original package that
+  stay there. A short Kotlin string-template reference counts as
+  unqualified access, and so does an operator that calls a moved
+  extension function. The qualifier matcher reads package name tokens
+  across trivia and accepts backticks around Kotlin identifiers. When a
+  new package declaration and an import edit share a starting offset,
+  one edit writes the package declaration before the imports. The editor
+  performs the move.
 - In a `module-info.java` the types that `uses` and `provides` name take
   their new package. The `exports` and `opens` of a package that the
   move leaves without a file in the module go to the packages its files

@@ -19,21 +19,17 @@ path = '(^|/)build\.rs$'
 reason = "build scripts run in the compiler, not in the product"
 
 [[exclude]]
-path = '^crates/vlie-parser/src/ast/(java|kotlin)/generated\.rs$'
+path = '^crates/syntax/vlie-ast-(java|kotlin)/src/generated\.rs$'
 reason = "generated code: `cargo xtask codegen` writes it from the grammars"
 
 [[exclude]]
-path = '^crates/vlie-common/src/java_charsets_table\.rs$'
+path = '^crates/base/vlie-core/src/java_charsets_table\.rs$'
 reason = "generated code: a table generated from a JDK"
 
 [[exclude]]
-path = '^crates/vlie-salsa/src/test_db\.rs$'
+path = '^crates/base/vlie-salsa/src/test_db\.rs$'
 reason = "mock: the database that tests analyze in"
 
 [[exclude]]
-path = '^crates/vlie-common/src/testing\.rs$'
-reason = "test code: helpers that tests across the workspace share"
-
-[[exclude]]
-path = '^crates/vlie-xtask/src/bin/xtask_test_stub\.rs$'
+path = '^tests/crates/vlie-xtask-tests/src/bin/xtask_test_stub\.rs$'
 reason = "mock: a program that stands for other programs in the tests"

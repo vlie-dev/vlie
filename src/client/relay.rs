@@ -11,15 +11,14 @@
 use std::io::{self, Read as _};
 use std::time::Duration;
 
+use crate::daemon::{self, CALL_ID, CHUNK, Call, INPUT_WINDOW, Outcome};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
-use vlie::daemon::{self, CALL_ID, CHUNK, Call, INPUT_WINDOW, Outcome};
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 
 use super::Forwarding;
 
 mod lsp;
-mod mirror;
 pub(super) use lsp::relay as relay_lsp;
 
 /// How many chunks wait for a slow standard output. A full queue stops the
@@ -37,7 +36,7 @@ const INPUT_END: Message = Message::StreamEnd {
 };
 
 /// How the client's part in a call ended.
-pub(super) enum End {
+pub enum End {
     /// The call, or an interrupt, ended with this exit code.
     Exited(i32),
     /// This signal ended the call, or ends the client in its place.
@@ -57,12 +56,7 @@ type Written = Result<(), (StreamKind, io::Error)>;
 
 /// Sends `call` and carries its streams until it ends. `lost` says where to
 /// look should the daemon be lost.
-pub(super) async fn relay(
-    channel: Channel,
-    call: &Call,
-    forwarding: Forwarding,
-    lost: &str,
-) -> End {
+pub async fn relay(channel: Channel, call: &Call, forwarding: Forwarding, lost: &str) -> End {
     match exchange(channel, call, forwarding).await {
         Ok(end) => end,
         Err(e) => End::Failed(format!(
@@ -105,7 +99,10 @@ async fn exchange(
 }
 
 /// Carries a requested call's streams, interrupts and outcome.
-async fn converse(
+///
+/// # Errors
+/// Returns transport and protocol failures after a call has started.
+pub async fn converse(
     mut to_daemon: Sender,
     mut from_daemon: Receiver,
     forwarding: Forwarding,
@@ -212,7 +209,7 @@ async fn converse(
 
 /// The end of a call that the daemon says never started. One that had started,
 /// or that the user has interrupted since, isn't run another way.
-fn unstarted(reason: String, started: bool, interrupted: bool) -> End {
+pub fn unstarted(reason: String, started: bool, interrupted: bool) -> End {
     if started {
         End::Failed(format!("vlie: the daemon lost the command: {reason}"))
     } else if interrupted {
@@ -223,7 +220,7 @@ fn unstarted(reason: String, started: bool, interrupted: bool) -> End {
 }
 
 /// What `outcome` means for this process.
-fn end_of(outcome: Outcome, forwarding: Forwarding) -> End {
+pub fn end_of(outcome: Outcome, forwarding: Forwarding) -> End {
     match outcome {
         // A watch interrupted before it could catch the interrupt ended as
         // asked all the same (REQ-8265).
@@ -252,7 +249,7 @@ fn end_of(outcome: Outcome, forwarding: Forwarding) -> End {
 
 /// What a run without a daemon does when its output has nowhere to go: a
 /// closed pipe normally ends it by `SIGPIPE`. MCP reports it as an error.
-fn lost_output(stream: StreamKind, error: &io::Error, forwarding: Forwarding) -> End {
+pub fn lost_output(stream: StreamKind, error: &io::Error, forwarding: Forwarding) -> End {
     #[cfg(unix)]
     if ends_by_signal(error, forwarding) {
         return End::Signaled(signal_hook::consts::SIGPIPE);
@@ -355,20 +352,26 @@ fn write(stream: &mut dyn io::Write, bytes: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-mod interrupts {
+/// Unix process interrupt adapter.
+pub mod interrupts {
     use tokio::signal::unix::{Signal, SignalKind, signal};
 
     use super::End;
 
     /// `SIGINT`, caught from here on for the rest of the process.
-    pub(super) struct Interrupts(Signal);
+    pub struct Interrupts(Signal);
 
     impl Interrupts {
-        pub(super) fn listen() -> std::io::Result<Self> {
+        /// Install the process interrupt listener.
+        ///
+        /// # Errors
+        /// Returns an error when the signal listener cannot be installed.
+        pub fn listen() -> std::io::Result<Self> {
             signal(SignalKind::interrupt()).map(Self)
         }
 
-        pub(super) async fn next(&mut self) {
+        /// Wait for the next process interrupt.
+        pub async fn next(&mut self) {
             if self.0.recv().await.is_none() {
                 std::future::pending::<()>().await;
             }
@@ -388,22 +391,28 @@ mod interrupts {
 }
 
 #[cfg(windows)]
-mod interrupts {
+/// Windows console interrupt adapter.
+pub mod interrupts {
+    use crate::handoff::console::INTERRUPTED_EXIT;
     use tokio::signal::windows::{CtrlBreak, CtrlC, ctrl_break, ctrl_c};
-    use vlie::handoff::console::INTERRUPTED_EXIT;
 
     use super::End;
 
     /// The console's Ctrl+C and Ctrl+Break, caught from here on for the rest
     /// of the process.
-    pub(super) struct Interrupts(CtrlC, CtrlBreak);
+    pub struct Interrupts(CtrlC, CtrlBreak);
 
     impl Interrupts {
-        pub(super) fn listen() -> std::io::Result<Self> {
+        /// Install the console interrupt listener.
+        ///
+        /// # Errors
+        /// Returns an error when the console listener cannot be installed.
+        pub fn listen() -> std::io::Result<Self> {
             Ok(Self(ctrl_c()?, ctrl_break()?))
         }
 
-        pub(super) async fn next(&mut self) {
+        /// Wait for the next console interrupt.
+        pub async fn next(&mut self) {
             let pressed = tokio::select! {
                 pressed = self.0.recv() => pressed,
                 pressed = self.1.recv() => pressed,
@@ -422,165 +431,5 @@ mod interrupts {
     /// The end of a client that waits no longer for an interrupted call.
     pub(super) fn end() -> End {
         End::Exited(INTERRUPTED_EXIT)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie::daemon::Method;
-
-    use super::*;
-
-    /// REQ-0722: a command can be done, and the daemon's side of the connection
-    /// closed, before the client has said that it sends no input. Its answer
-    /// counts all the same.
-    #[tokio::test]
-    async fn an_answer_counts_when_the_connection_closed_behind_it() {
-        let directory = tempfile::tempdir().unwrap();
-        // Under a lax umask the directory would be open to others.
-        #[cfg(unix)]
-        std::fs::set_permissions(
-            directory.path(),
-            std::os::unix::fs::PermissionsExt::from_mode(0o700),
-        )
-        .unwrap();
-        let endpoint = vlie_ipc::Endpoint::in_directory("relay", directory.path()).unwrap();
-        endpoint.create_run_dir().unwrap();
-        let listener = endpoint.bind().unwrap();
-        let serve = async {
-            let incoming = listener.accept().await.unwrap();
-            let (mut to_client, _from_client) = incoming.handshake().await.unwrap().split();
-            let response = Message::Response {
-                id: CALL_ID,
-                payload: daemon::to_payload(&Outcome::Exited(7)).unwrap(),
-            };
-            to_client.send(&response).await.unwrap();
-        };
-        let (channel, ()) = tokio::join!(endpoint.connect(), serve);
-        let (to_daemon, from_daemon) = channel.unwrap().split();
-
-        let forwarding = Forwarding {
-            method: Method::Command,
-            reads_input: false,
-            ends_on_interrupt: false,
-            reports_broken_pipe: false,
-        };
-        let interrupts = interrupts::Interrupts::listen().unwrap();
-        let end = converse(to_daemon, from_daemon, forwarding, interrupts).await;
-        assert!(matches!(end, Ok(End::Exited(7))), "{:?}", end.err());
-    }
-
-    #[tokio::test]
-    async fn a_closed_connection_is_unstarted_only_before_progress() {
-        for started in [false, true] {
-            let directory = tempfile::tempdir().unwrap();
-            #[cfg(unix)]
-            std::fs::set_permissions(
-                directory.path(),
-                std::os::unix::fs::PermissionsExt::from_mode(0o700),
-            )
-            .unwrap();
-            let endpoint =
-                vlie_ipc::Endpoint::in_directory("relay-close", directory.path()).unwrap();
-            endpoint.create_run_dir().unwrap();
-            let listener = endpoint.bind().unwrap();
-            let serve = async {
-                let (mut to_client, _from_client) = listener
-                    .accept()
-                    .await
-                    .unwrap()
-                    .handshake()
-                    .await
-                    .unwrap()
-                    .split();
-                if started {
-                    to_client
-                        .send(&daemon::input_credit(INPUT_WINDOW).unwrap())
-                        .await
-                        .unwrap();
-                }
-            };
-            let (channel, ()) = tokio::join!(endpoint.connect(), serve);
-            let (to_daemon, from_daemon) = channel.unwrap().split();
-            let forwarding = Forwarding {
-                method: Method::Command,
-                reads_input: false,
-                ends_on_interrupt: false,
-                reports_broken_pipe: false,
-            };
-            let interrupts = interrupts::Interrupts::listen().unwrap();
-            let end = converse(to_daemon, from_daemon, forwarding, interrupts).await;
-            if started {
-                assert!(end.is_err());
-            } else {
-                assert!(matches!(end, Ok(End::Unstarted(_))));
-            }
-        }
-    }
-
-    #[test]
-    fn unstarted_outcome_and_lost_output_classify_every_branch() {
-        let started_lost = unstarted("worker crashed".into(), true, false);
-        assert!(
-            matches!(started_lost, End::Failed(ref msg) if msg.contains("the daemon lost the command: worker crashed"))
-        );
-
-        let interrupted_before_start = unstarted("ignored".into(), false, true);
-        #[cfg(unix)]
-        assert!(matches!(
-            interrupted_before_start,
-            End::Signaled(sig) if sig == signal_hook::consts::SIGINT
-        ));
-        #[cfg(windows)]
-        assert!(matches!(
-            interrupted_before_start,
-            End::Exited(code) if code == vlie::handoff::console::INTERRUPTED_EXIT
-        ));
-
-        let plain_unstarted = unstarted("busy".into(), false, false);
-        assert!(matches!(plain_unstarted, End::Unstarted(ref r) if r == "busy"));
-
-        let cmd = Forwarding {
-            method: Method::Command,
-            reads_input: false,
-            ends_on_interrupt: false,
-            reports_broken_pipe: false,
-        };
-        assert!(matches!(
-            end_of(Outcome::ReconnectLsp, cmd),
-            End::Failed(ref m) if m.contains("stopped the language server session")
-        ));
-        assert!(matches!(
-            end_of(Outcome::Refused("outside root".into()), cmd),
-            End::Failed(ref m) if m.contains("refused the command: outside root")
-        ));
-        assert!(matches!(
-            end_of(Outcome::Unstarted("early".into()), cmd),
-            End::Failed(ref m) if m == "early"
-        ));
-
-        let broken = io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed");
-        #[cfg(unix)]
-        assert!(matches!(
-            lost_output(StreamKind::Stdout, &broken, cmd),
-            End::Signaled(sig) if sig == signal_hook::consts::SIGPIPE
-        ));
-        let mcp = Forwarding {
-            reports_broken_pipe: true,
-            ..cmd
-        };
-        assert!(matches!(
-            lost_output(StreamKind::Stdout, &broken, mcp),
-            End::Failed(ref m) if m.contains("could not write to stdout")
-        ));
-        let watch = Forwarding {
-            ends_on_interrupt: true,
-            reports_broken_pipe: true,
-            ..cmd
-        };
-        assert!(matches!(
-            lost_output(StreamKind::Stderr, &broken, watch),
-            End::Failed(ref m) if m.contains("failed to write the check's output")
-        ));
     }
 }

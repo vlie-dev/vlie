@@ -66,10 +66,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-xtask/src/pgo.rs`, `crates/vlie-xtask/src/pgo/`, `crates/vlie-xtask/src/release/pgo_train.rs`, `crates/vlie-xtask/src/release/pgo_train/`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `crates/vlie-xtask/src/release/first_use.rs`, `crates/vlie-xtask/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly,memory}.yml` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Owning crates / modules | `crates/base/vlie-runtime/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/analysis/vlie-analysis-symbols/src/counters.rs`, `crates/analysis/vlie-analysis/src/driver.rs`, `crates/base/vlie-salsa/src/lib.rs`, `crates/app/vlied/src/{main,lib,bench}.rs`, `crates/app/vlied-logging/src/logging.rs`, `crates/tools/vlie-bench/src/bench/`, `crates/tools/vlie-xtask/src/main.rs`, `crates/tools/vlie-xtask-verify/src/check_jobs.rs`, `crates/tools/vlie-xtask-release/src/pgo.rs`, `crates/tools/vlie-xtask-release/src/pgo/`, `crates/tools/vlie-xtask-release/src/release/pgo_train.rs`, `crates/tools/vlie-xtask-release/src/release/pgo_train/`, `crates/tools/vlie-real-project-corpus/src/rusage.rs`, `tests/crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/analysis/vlie-cfg-model/src/{bitset,counters}.rs`, `crates/frontend/vlie-hir-model/src/scope_index.rs`, `crates/app/vlie-lsp-protocol/src/logging.rs`, `Cargo.toml`, `crates/tools/vlie-xtask-release/src/release/first_use.rs`, `crates/tools/vlie-xtask-release/src/release/server.rs`, `.github/workflows/{ci,release,release-prepare,release-build,release-package,first-use,release-verify,lsp-budgets,kotlin-probes,nightly,memory}.yml` |
 
 ## Scope
 
@@ -96,39 +96,39 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 ### Measurement surfaces
 
-| Surface                                                | Owning location                                                                                 | What it reports                                                                                                                                                                                                                        |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vlie check` timing lines                              | `crates/vlied/src/command.rs`, `crates/vlied/src/check.rs`, `crates/vlied/src/check/metrics.rs` | Whole-run wall time split by startup step, stub decode, file analysis, and worker count/source                                                                                                                                         |
-| `VLIE_PHASES=1`                                        | `vlie-common::phase_spans`, `crates/vlied/src/timings.rs`, `vlie-analysis::driver`              | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
-| `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/vlied/src/command.rs`                                         | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
-| `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/timings.rs`, `crates/vlied/src/check.rs`, `crates/vlied/src/check/metrics.rs` | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
-| `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/allocator.rs`                                     | Process allocation totals and per-thread attributed spans (11 `Phase` variants) when built with `--features alloc-stats`                                                                                                               |
-| `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs`                 | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
-| `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                                | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
-| `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                                 | Repeated `vlie check` runs on the multilingual probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
-| `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on `disruptor`, `hikaricp`, `vavr`, `jackson-databind`, and `pmd` (`REQ-0774`)                  |
-| `cargo xtask bench delta`                              | `vlie-bench/src/bench/delta.rs`                                                                 | Warm in-process worktree delta of a generated 10,000-file pair with 10 changes, against the 20 ms budget                                                                                                                               |
-| `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                                  | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
-| `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                                 | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
-| `cargo xtask bench flow`                               | `vlie-bench/src/bench/flow.rs`                                                                  | In-process per-body latency of CFG construction, definite assignment, liveness and reachability (p50/p95/p99/max vs. budget)                                                                                                           |
-| `cargo xtask bench infer`                              | `vlie-bench/src/bench/infer.rs`                                                                 | In-process per-body cold type inference latency (p50/p95/p99/max vs. 1 ms target)                                                                                                                                                      |
-| `cargo xtask bench format`                             | `vlie-bench/src/bench/format.rs`                                                                | In-process formatting latency of one file, parse through print, against the 100 ms budget for 1,000 lines                                                                                                                              |
-| `cargo xtask bench keystroke`                          | `vlie-bench/src/bench/keystroke.rs`                                                             | In-process incremental reparse latency (`Full` and `Diet` trees, minimum/p50/p95 vs. whole parse, declined count)                                                                                                                      |
-| `cargo xtask bench workspace` + `vlie bench workspace` | `vlie-bench/src/bench/workspace.rs`, `crates/vlied/src/bench.rs`                                | Workspace startup against the 50,000-file targets, peak/closed RSS, edit re-analysis time, and per-file retained bytes for never-evicted queries                                                                                       |
-| `cargo xtask bench lsp`                                | `vlie-bench/src/bench/lsp.rs`                                                                   | End-to-end `vlie lsp` stdio session latencies: cold start, index time, keystroke p95, warm-up, and p50/p95 for 23 LSP requests                                                                                                         |
-| `vlie-bench bench references`                          | `vlie-bench/src/bench/references.rs`                                                            | Exact-answer Java, Kotlin, and mixed references, index wait, time to first partial result, complete answer, repeat p50/p95, and edit latency                                                                                           |
-| `vlie-bench bench memory --binary <vlie>`              | `vlie-bench/src/bench/memory.rs`, `vlie-lsp/src/debug.rs`                                       | Three LSP RSS checkpoints with ranked query memos and cold batch peak RSS on 50,000 sources                                                                                                                                            |
-| `cargo xtask bench compare <base> <change>`            | `vlie-bench/src/bench/compare.rs`                                                               | Markdown regression table, changed work counters, condition mismatch warnings, and `cargo flamegraph` commands                                                                                                                         |
-| `cargo xtask bench servers`                            | `vlie-bench/src/bench/servers/`                                                                 | Cross-server Java LSP comparison (delegated to `SPC-0831`)                                                                                                                                                                             |
-| `tests/counting/counts.txt`                            | `crates/vlie-testsuite/tests/counts.rs`                                                         | Exact CI expectation for phase work counters and check executions on `tests/counting/`                                                                                                                                                 |
-| `disabled_checks` test                                 | `crates/vlie-testsuite/tests/disabled_checks.rs`                                                | Exact CI gate proving every configurable diagnostic executes zero times when turned off                                                                                                                                                |
-| `release` and `dist` profiles                          | `Cargo.toml`, `.github/workflows/release-build.yml`                                             | Thin LTO for development (`release`), fat LTO + single codegen unit for shipped binaries and quoted benchmarks (`dist`)                                                                                                                |
+| Surface                                                | Owning location                                                                                                         | What it reports                                                                                                                                                                                                                        |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie check` timing lines                              | `crates/app/vlied/src/command.rs`, `crates/app/vlied-check/src/check.rs`, `crates/app/vlied-check/src/check/metrics.rs` | Whole-run wall time split by startup step, stub decode, file analysis, and worker count/source                                                                                                                                         |
+| `VLIE_PHASES=1`                                        | `vlie-diagnostics::phase_spans`, `crates/app/vlied/src/timings.rs`, `vlie-analysis::driver`                             | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
+| `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/app/vlied/src/command.rs`                                                             | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
+| `VLIE_TIMINGS=1` / `<path>`                            | `crates/app/vlied/src/timings.rs`, `crates/app/vlied-check/src/check.rs`, `crates/app/vlied-check/src/check/metrics.rs` | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
+| `VLIE_ALLOC_STATS=1`                                   | `vlie-runtime::alloc_stats`, `crates/app/vlied/src/allocator.rs`                                                        | Process allocation totals and per-thread attributed spans (11 `Phase` variants) when built with `--features alloc-stats`                                                                                                               |
+| `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs`                                         | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
+| `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                                                        | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
+| `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                                                         | Repeated `vlie check` runs on the multilingual probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
+| `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                                                        | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on `disruptor`, `hikaricp`, `vavr`, `jackson-databind`, and `pmd` (`REQ-0774`)                  |
+| `cargo xtask bench delta`                              | `vlie-bench/src/bench/delta.rs`                                                                                         | Warm in-process worktree delta of a generated 10,000-file pair with 10 changes, against the 20 ms budget                                                                                                                               |
+| `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                                                          | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
+| `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                                                         | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
+| `cargo xtask bench flow`                               | `vlie-bench/src/bench/flow.rs`                                                                                          | In-process per-body latency of CFG construction, definite assignment, liveness and reachability (p50/p95/p99/max vs. budget)                                                                                                           |
+| `cargo xtask bench infer`                              | `vlie-bench/src/bench/infer.rs`                                                                                         | In-process per-body cold type inference latency (p50/p95/p99/max vs. 1 ms target)                                                                                                                                                      |
+| `cargo xtask bench format`                             | `vlie-bench/src/bench/format.rs`                                                                                        | In-process formatting latency of one file, parse through print, against the 100 ms budget for 1,000 lines                                                                                                                              |
+| `cargo xtask bench keystroke`                          | `vlie-bench/src/bench/keystroke.rs`                                                                                     | In-process incremental reparse latency (`Full` and `Diet` trees, minimum/p50/p95 vs. whole parse, declined count)                                                                                                                      |
+| `cargo xtask bench workspace` + `vlie bench workspace` | `vlie-bench/src/bench/workspace.rs`, `crates/app/vlied/src/bench.rs`                                                    | Workspace startup against the 50,000-file targets, peak/closed RSS, edit re-analysis time, and per-file retained bytes for never-evicted queries                                                                                       |
+| `cargo xtask bench lsp`                                | `vlie-bench/src/bench/lsp.rs`                                                                                           | End-to-end `vlie lsp` stdio session latencies: cold start, index time, keystroke p95, warm-up, and p50/p95 for 23 LSP requests                                                                                                         |
+| `vlie-bench bench references`                          | `vlie-bench/src/bench/references.rs`                                                                                    | Exact-answer Java, Kotlin, and mixed references, index wait, time to first partial result, complete answer, repeat p50/p95, and edit latency                                                                                           |
+| `vlie-bench bench memory --binary <vlie>`              | `vlie-bench/src/bench/memory.rs`, `vlie-lsp/src/debug.rs`                                                               | Three LSP RSS checkpoints with ranked query memos and cold batch peak RSS on 50,000 sources                                                                                                                                            |
+| `cargo xtask bench compare <base> <change>`            | `vlie-bench/src/bench/compare.rs`                                                                                       | Markdown regression table, changed work counters, condition mismatch warnings, and `cargo flamegraph` commands                                                                                                                         |
+| `cargo xtask bench servers`                            | `vlie-bench/src/bench/servers/`                                                                                         | Cross-server Java LSP comparison (delegated to `SPC-0831`)                                                                                                                                                                             |
+| `tests/counting/counts.txt`                            | `tests/crates/vlie-testsuite/tests/counts.rs`                                                                           | Exact CI expectation for phase work counters and check executions on `tests/counting/`                                                                                                                                                 |
+| `disabled_checks` test                                 | `tests/crates/vlie-testsuite/tests/disabled_checks.rs`                                                                  | Exact CI gate proving every configurable diagnostic executes zero times when turned off                                                                                                                                                |
+| `release` and `dist` profiles                          | `Cargo.toml`, `.github/workflows/release-build.yml`                                                                     | Thin LTO for development (`release`), fat LTO + single codegen unit for shipped binaries and quoted benchmarks (`dist`)                                                                                                                |
 
 `cargo xtask bench delta` generates a committed repository of 10,000
 Java files and a linked worktree with 10 of them modified, in a
@@ -141,6 +141,12 @@ sample with the machine conditions and build profile to `target/bench/`
 under `--label` (default `delta`). It gates nothing.
 
 ### Targets, budgets, and reporting rules
+
+Elapsed-time targets are benchmark goals. The automated checks of CI,
+nightly runs and release verification exercise correctness, memory and
+counted work. Manual benchmark commands retain their measurement and
+comparison behavior. A separate benchmark run is tracked in
+[#4142](https://github.com/vlie-dev/vlie/issues/4142).
 
 #### Component targets
 
@@ -163,20 +169,20 @@ under `--label` (default `delta`). It gates nothing.
 
 #### Imposed and chosen budgets
 
-| Budget                                                                                                                                                                            | Kind                                                | Requirements                                                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server RSS < 2,000,000,000 bytes at all three reference checkpoints                                                                                                               | Nightly CI gate                                     | `REQ-1476`                                                                                                                                                 |
-| Cold batch peak RSS < 4,000,000,000 bytes on the same reference workspace                                                                                                         | Nightly CI gate                                     | `REQ-1476`                                                                                                                                                 |
-| Product-wide SHOULD targets: 50K-file working set under 2 GB, cold start < 1 s (`initialized` to first syntax answer in `bench lsp`), warm interactive p95 < 50 ms in `bench lsp` | Measured SHOULD goals                               | `REQ-1062`, `REQ-1477`, `REQ-1478`                                                                                                                         |
-| Nightly LSP request p95, cold syntax and keystroke budgets (SPC-0260), full formatting under 100 ms                                                                               | Nightly CI gate                                     | `REQ-3900`, `REQ-3902`, `REQ-1345`, `REQ-1365`, `REQ-1366`, `REQ-1478`, `REQ-1380`, `REQ-1381`, `REQ-8385`, `REQ-9881`, `REQ-9882`, `REQ-9883`, `REQ-9894` |
-| Minimum in-process keystroke reparse time at most 5 ms per language and tree mode                                                                                                 | Nightly CI gate                                     | `REQ-9883`, `REQ-9912`                                                                                                                                     |
-| First correct semantic diagnostic within 60 seconds with cached build-tool dependencies; syntax diagnostics arrive before sync ends in cold and cached trials                     | Nightly and release verification (`first-use`) gate | `REQ-2043`                                                                                                                                                 |
-| 5,000 edits, final window RSS no more than 10% above the first                                                                                                                    | Nightly CI gate                                     | `REQ-4014`, `REQ-3964`, `REQ-3967`                                                                                                                         |
-| Per-function inference < 1 ms; 50K-file cold start < 10 s, warm start < 2 s                                                                                                       | Imposed                                             | `REQ-3901`, `REQ-3903`, `REQ-3904`                                                                                                                         |
-| Per-body flow passes < 1 ms, 0.5 ms, 0.5 ms, and 0.1 ms                                                                                                                           | Imposed                                             | `REQ-2727`–`REQ-2730`                                                                                                                                      |
-| A disabled configurable check runs zero times and stores no memo                                                                                                                  | Imposed                                             | `REQ-3915`                                                                                                                                                 |
-| A check runs at most once per construct of the kind it inspects                                                                                                                   | Chosen                                              | `REQ-3916`                                                                                                                                                 |
-| Conformance work adds at most 10% warm wall time and 10% peak memory per probe project (tracked at default levels)                                                                | Chosen                                              | `REQ-3919`                                                                                                                                                 |
+| Budget                                                                                                                                                                            | Kind                   | Requirements                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server RSS < 2,000,000,000 bytes at all three reference checkpoints                                                                                                               | Nightly CI gate        | `REQ-1476`                                                                                                                                                 |
+| Cold batch peak RSS < 4,000,000,000 bytes on the same reference workspace                                                                                                         | Nightly CI gate        | `REQ-1476`                                                                                                                                                 |
+| Product-wide SHOULD targets: 50K-file working set under 2 GB, cold start < 1 s (`initialized` to first syntax answer in `bench lsp`), warm interactive p95 < 50 ms in `bench lsp` | Measured SHOULD goals  | `REQ-1062`, `REQ-1477`, `REQ-1478`                                                                                                                         |
+| LSP request p95, cold syntax and keystroke budgets (SPC-0260), full formatting under 100 ms                                                                                       | Manual benchmark goals | `REQ-3900`, `REQ-3902`, `REQ-1345`, `REQ-1365`, `REQ-1366`, `REQ-1478`, `REQ-1380`, `REQ-1381`, `REQ-8385`, `REQ-9881`, `REQ-9882`, `REQ-9883`, `REQ-9894` |
+| Minimum in-process keystroke reparse time at most 5 ms per language and tree mode                                                                                                 | Manual benchmark goal  | `REQ-9883`, `REQ-9912`                                                                                                                                     |
+| First correct semantic diagnostic within 60 seconds with cached build-tool dependencies                                                                                           | Manual benchmark goal  | `REQ-2043`                                                                                                                                                 |
+| 5,000 edits, final window RSS no more than 10% above the first                                                                                                                    | Nightly CI gate        | `REQ-4014`, `REQ-3964`, `REQ-3967`                                                                                                                         |
+| Per-function inference < 1 ms; 50K-file cold start < 10 s, warm start < 2 s                                                                                                       | Manual benchmark goals | `REQ-3901`, `REQ-3903`, `REQ-3904`                                                                                                                         |
+| Per-body flow passes < 1 ms, 0.5 ms, 0.5 ms, and 0.1 ms                                                                                                                           | Manual benchmark goals | `REQ-2727`–`REQ-2730`                                                                                                                                      |
+| A disabled configurable check runs zero times and stores no memo                                                                                                                  | Imposed                | `REQ-3915`                                                                                                                                                 |
+| A check runs at most once per construct of the kind it inspects                                                                                                                   | Chosen                 | `REQ-3916`                                                                                                                                                 |
+| Conformance work adds at most 10% warm wall time and 10% peak memory per probe project (tracked at default levels)                                                                | Chosen                 | `REQ-3919`                                                                                                                                                 |
 
 ### Reference workspace memory gate
 
@@ -268,13 +274,13 @@ Methodology and confirmation invariants behind these reporting rules:
   not confounded with parallel scaling.
 - **Per-worker memory measurement (`REQ-7373`):** Enforced through
   measurement and reporting via
-  `vlie_corpus::rusage::command_reporting_peak_rss` in `check-corpus`
-  and `bench check` / `bench compare` rather than a CI gate. Baseline
-  multi-worker scaling measures 2.3–5.3 MB/worker against a 334 MB–1.1
-  GB base on `vavr`, `jackson-databind`, and `pmd` (dropping from 16
-  workers to 1 saves ~80 MB on `pmd`). Any change that substantially
-  shifts per-worker RSS requires re-measuring the `--jobs` 1/2/4/8/16
-  curve.
+  `vlie_real_project_corpus::rusage::command_reporting_peak_rss` in
+  `check-corpus` and `bench check` / `bench compare` rather than a CI
+  gate. Baseline multi-worker scaling measures 2.3–5.3 MB/worker against
+  a 334 MB–1.1 GB base on `vavr`, `jackson-databind`, and `pmd`
+  (dropping from 16 workers to 1 saves ~80 MB on `pmd`). Any change that
+  substantially shifts per-worker RSS requires re-measuring the `--jobs`
+  1/2/4/8/16 curve.
 - A falling work count with unchanged wall time can indicate a cost
   outside the measured phases. The benchmark reports timings alongside
   the counters.
@@ -282,23 +288,24 @@ Methodology and confirmation invariants behind these reporting rules:
 ### Deterministic work and check counters
 
 Each pipeline crate declares phase work counters using
-`vlie_common::work_counters!`, tagged with one of the eight
+`vlie_runtime::work_counters!`, tagged with one of the eight
 `AnalysisPhase` variants (`lexing`, `parsing`, `item-tree`,
 `resolution`, `inference`, `flow`, `semantic-checks`, `collection`).
 `vlie_analysis::counters::work_counts` aggregates all seven layer crates
-(`vlie-parser`, `vlie-def`, `vlie-hir`, `vlie-resolve`, `vlie-infer`,
-`vlie-cfg`, `vlie-analysis`) in phase and crate order:
+(`vlie-parse-queries`, `vlie-declaration-index`, `vlie-hir-queries`,
+`vlie-name-resolution`, `vlie-inference-bodies`, `vlie-cfg-queries`,
+`vlie-analysis`) in phase and crate order:
 
-| Phase             | Crate(s)                       | Counters                                                                                                                                                            |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lexing`          | `vlie-parser`                  | `files_lexed`, `tokens_lexed`                                                                                                                                       |
-| `parsing`         | `vlie-parser`                  | `full_parses`, `diet_parses`, `parse_events`, `rollbacks`, `events_discarded`, `position_steps`                                                                     |
-| `item-tree`       | `vlie-def`, `vlie-hir`         | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                                          |
-| `resolution`      | `vlie-hir`, `vlie-resolve`     | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                                           |
-| `inference`       | `vlie-infer`                   | `bodies_inferred`, `lowering_facts_bodies`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
-| `flow`            | `vlie-cfg`                     | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                                                |
-| `semantic-checks` | `vlie-parser`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                                           |
-| `collection`      | `vlie-analysis`                | `files_collected`, `diagnostics_collected`                                                                                                                          |
+| Phase             | Crate(s)                                     | Counters                                                                                                                                                            |
+| ----------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexing`          | `vlie-parse-queries`                         | `files_lexed`, `tokens_lexed`                                                                                                                                       |
+| `parsing`         | `vlie-parse-queries`                         | `full_parses`, `diet_parses`, `parse_events`, `rollbacks`, `events_discarded`, `position_steps`                                                                     |
+| `item-tree`       | `vlie-declaration-index`, `vlie-hir-queries` | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                                          |
+| `resolution`      | `vlie-hir-queries`, `vlie-name-resolution`   | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                                           |
+| `inference`       | `vlie-inference-bodies`                      | `bodies_inferred`, `lowering_facts_bodies`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
+| `flow`            | `vlie-cfg-queries`                           | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                                                |
+| `semantic-checks` | `vlie-parse-queries`, `vlie-analysis`        | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                                           |
+| `collection`      | `vlie-analysis`                              | `files_collected`, `diagnostics_collected`                                                                                                                          |
 
 The `lexing` phase counts full-file and standalone lex runs in
 `files_lexed` and every lexed token (full runs and incremental
@@ -311,7 +318,7 @@ increment none of `item_trees`, `top_level_items`, or `imports`. The
 `collection` phase counts each full-stage diagnostic composition. The
 composer runs outside Salsa and reads the stage memos.
 
-`vlie-common::counters` maintains one `AtomicU64` execution counter per
+`vlie-runtime::counters` maintains one `AtomicU64` execution counter per
 diagnostic descriptor in `CHECK_EXECUTIONS`, indexed by `DiagnosticKind`
 discriminant (`REQ-3916`). Stages increment non-configurable codes in
 bulk (`record_stage`) or per visited construct (`record_check`):
@@ -340,8 +347,8 @@ first, and `vlie check` forces function bodies on its workers while it
 collects per-file diagnostics.
 
 - **CI expectation (`tests/counting/counts.txt`):**
-  `crates/vlie-testsuite/tests/counts.rs` runs as its own binary (to
-  isolate process-wide atomics) over self-contained Java and Kotlin
+  `tests/crates/vlie-testsuite/tests/counts.rs` runs as its own binary
+  (to isolate process-wide atomics) over self-contained Java and Kotlin
   fixtures under `tests/counting/` with no JDK wired in, and asserts
   exact equality against `tests/counting/counts.txt` (`REQ-3912`,
   `REQ-3916`). A lexer or parser change that adds work fails it
@@ -353,8 +360,9 @@ collects per-file diagnostics.
   site independent of type-argument arity (`REQ-7415`). Computations per
   subtype check should approach one or fall below it (`REQ-7416`). The
   `parameterized_supertypes` counter increments once per execution of
-  `compute_supertypes` in `crates/vlie-infer/src/supertypes.rs`. A memo
-  hit in the tracked query `supertypes_in_view` adds nothing. When
+  `compute_supertypes` in
+  `crates/infer/vlie-type-hierarchy/src/supertypes/mod.rs`. A memo hit
+  in the tracked query `supertypes_in_view` adds nothing. When
   `has_transient_capture` detects an invocation-local capture, the walk
   bypasses the query and increments the counter on every call. The same
   rule applies separately to each component closure of an intersection.
@@ -365,8 +373,9 @@ collects per-file diagnostics.
   (otherwise they move behind a feature flag). CI checks counted work
   against `tests/counting/counts.txt`. Probe-set minima vary across
   measurement sessions on one host, so batch timings are measured
-  locally with `bench check`. The nightly LSP gate checks absolute
-  request latency and editing-session memory budgets.
+  locally with `bench check`. The nightly LSP checks exercise request
+  correctness and editing-session memory budgets. Manual runs measure
+  request latency.
 - The `counts` check compares phase totals and individual check
   executions. Wall-clock measurements are reported separately and do not
   determine the result of `counts`.
@@ -379,38 +388,40 @@ of dataflow words, so one large generated method, such as a parser's
 token switch, costs what its length says rather than dominating a
 project's analysis time.
 
-- **Doubling test (`crates/vlie-testsuite/tests/body_scaling.rs`):**
-  Runs as its own binary, with one test, to isolate process-wide
-  counters. For each shape that generated and machine-written code
-  repeats, it analyzes one body of 100 statements and one of 200, each
-  in a fresh database with no JDK or Kotlin standard library. The Java
-  shapes are sequential locals, locals initialized by calls, an `if`
-  chain, a `switch`, a token `switch` as parser generators emit it,
-  labeled loops, nested labeled loops that break and continue both
-  loops, generic calls, `try`/`catch`, try-with-resources with javac's
-  `try` lint on, lambdas, lambdas with loops, a pattern binding beside
-  sequential locals, and definite assignment. The Kotlin shapes are
-  sequential locals, locals initialized by calls, member accesses on
-  typed locals, an `if` chain, `when`, labeled loops, nested labeled
-  loops, generic calls, lambdas, lambdas that write an outer `var`,
-  lambdas with an implicit parameter, nested lambdas that each read the
-  implicit parameter of the outermost, lambdas with a receiver, one
-  receiver lambda around every statement, local functions, smart casts
-  of a captured `var`, anonymous objects and local classes that write
-  one, calls no candidate takes, `try`/`catch` and definite assignment,
-  and a class whose initialization reads each property it sets. The test
-  checks that each body parses clean and that `exprs_lowered` grows by
-  more than the added statements, so the body is built as meant. It then
-  checks that every work counter on the doubled body stays within
+- **Doubling test
+  (`tests/crates/vlie-testsuite/tests/body_scaling.rs`):** Runs as its
+  own binary, with one test, to isolate process-wide counters. For each
+  shape that generated and machine-written code repeats, it analyzes one
+  body of 100 statements and one of 200, each in a fresh database with
+  no JDK or Kotlin standard library. The Java shapes are sequential
+  locals, locals initialized by calls, an `if` chain, a `switch`, a
+  token `switch` as parser generators emit it, labeled loops, nested
+  labeled loops that break and continue both loops, generic calls,
+  `try`/`catch`, try-with-resources with javac's `try` lint on, lambdas,
+  lambdas with loops, a pattern binding beside sequential locals, and
+  definite assignment. The Kotlin shapes are sequential locals, locals
+  initialized by calls, member accesses on typed locals, an `if` chain,
+  `when`, labeled loops, nested labeled loops, generic calls, lambdas,
+  lambdas that write an outer `var`, lambdas with an implicit parameter,
+  nested lambdas that each read the implicit parameter of the outermost,
+  lambdas with a receiver, one receiver lambda around every statement,
+  local functions, smart casts of a captured `var`, anonymous objects
+  and local classes that write one, calls no candidate takes,
+  `try`/`catch` and definite assignment, and a class whose
+  initialization reads each property it sets. The test checks that each
+  body parses clean and that `exprs_lowered` grows by more than the
+  added statements, so the body is built as meant. It then checks that
+  every work counter on the doubled body stays within
   `2 * small + small / 4 + 32`: twice the count on the smaller body,
   plus a quarter for a logarithmic factor, plus a fixed slack. A pass
   that repeats work over the whole body for each statement grows
   fourfold and fails.
-- **Token at an offset (`vlie_parser::positioning::token_at_offset`):**
-  Descends from the node to the token by binary search over each node's
-  children. Rowan's `SyntaxNode::token_at_offset` scans the children of
-  every node on the way down, so `clippy.toml` disallows it.
-  `position_steps` counts the children the lookup reads.
+- **Token at an offset
+  (`vlie_parse_queries::positioning::token_at_offset`):** Descends from
+  the node to the token by binary search over each node's children.
+  Rowan's `SyntaxNode::token_at_offset` scans the children of every node
+  on the way down, so `clippy.toml` disallows it. `position_steps`
+  counts the children the lookup reads.
 - **Type parameters in scope:** `SyntaxKind::owns_type_param_list` names
   the declarations that can own a type parameter list: Java classes,
   interfaces, enums, records, annotation interfaces, methods and
@@ -421,8 +432,8 @@ project's analysis time.
   Kotlin alias and class lookup search Kotlin declaration parameters;
   the Java-specific type-variable and body-scope walk applies only to
   non-Kotlin type references.
-  `crates/vlie-parser/tests/it/type_param_owners.rs` checks that the
-  parent of every Java and Kotlin type parameter list is such a
+  `tests/crates/vlie-parser-tests/tests/it/type_param_owners.rs` checks
+  that the parent of every Java and Kotlin type parameter list is such a
   declaration.
 - **Scope walks:** A body's scope tree is as deep as its sequence of
   statements is long, so no per-body pass walks it from a use to the
@@ -440,8 +451,8 @@ project's analysis time.
   redeclaration check reads only the scopes around a binding that
   declare its name (`BodyScopes::bindings_named`), and whether a block
   lies between the two from the nearest block around the binding
-  (`BodyScopes::block_scope`). Outside `vlie-hir`, a scope's parent is
-  read through `ScopeData::parent`, which counts each step as
+  (`BodyScopes::block_scope`). Outside `vlie-hir-queries`, a scope's
+  parent is read through `ScopeData::parent`, which counts each step as
   `scope_steps`, as `KotlinSites::parameterless_lambda_around` does for
   a step from a lambda without a parameter list to the next, so a walk
   outward that the index doesn't answer shows in the doubling test.
@@ -449,26 +460,27 @@ project's analysis time.
 - **Flow graphs:** A body's nested lambda graphs share one table of
   tracked locals and one set of locals declared with a value (`Arc`), so
   building a lambda's graph copies neither.
-- **Dataflow states (`vlie_cfg::BitSet`):** A dataflow state is a set of
-  tracked locals held as a tree of 64-bit words, eight children to a
-  node. Sets cloned from one another share their unchanged subtrees, and
-  a subtree whose bits are all equal is a single node, so the form is
-  canonical and equality compares trees. A clone, the empty set and the
-  full set cost one node. An insert or a removal copies the path to one
-  word, and an intersection, a union or a comparison skips the subtrees
-  the two sets share or that one of them settles, so it costs the paths
-  where they differ. Setting a bit to the value it has changes nothing,
-  and a merge equal to one of its operands is that operand's tree, so
-  states stay shared along the blocks that leave them alike. The solver
-  visits a block again only when one of its inputs changed, and merges a
-  run of predecessors that share one state once, which keeps the exit of
-  a body cheap however many statements can throw to it. A body's
-  dataflow therefore costs its block visits times the depth of the tree,
-  `log8(locals / 64) + 1`, rather than its blocks times its locals.
-  `flow_block_visits` counts the blocks the solver transfers a state
-  through, repeated visits included. `flow_state_words` counts the nodes
-  the set operations build, combine or compare, gathered per thread and
-  added once per solve and per flow body.
+- **Dataflow states (`vlie_cfg_queries::BitSet`):** A dataflow state is
+  a set of tracked locals held as a tree of 64-bit words, eight children
+  to a node. Sets cloned from one another share their unchanged
+  subtrees, and a subtree whose bits are all equal is a single node, so
+  the form is canonical and equality compares trees. A clone, the empty
+  set and the full set cost one node. An insert or a removal copies the
+  path to one word, and an intersection, a union or a comparison skips
+  the subtrees the two sets share or that one of them settles, so it
+  costs the paths where they differ. Setting a bit to the value it has
+  changes nothing, and a merge equal to one of its operands is that
+  operand's tree, so states stay shared along the blocks that leave them
+  alike. The solver visits a block again only when one of its inputs
+  changed, and merges a run of predecessors that share one state once,
+  which keeps the exit of a body cheap however many statements can throw
+  to it. A body's dataflow therefore costs its block visits times the
+  depth of the tree, `log8(locals / 64) + 1`, rather than its blocks
+  times its locals. `flow_block_visits` counts the blocks the solver
+  transfers a state through, repeated visits included.
+  `flow_state_words` counts the nodes the set operations build, combine
+  or compare, gathered per thread and added once per solve and per flow
+  body.
 - **Local and anonymous class types (Java):** `SemanticContext` indexes
   the type declarations of each block and anonymous class body once per
   file. Resolving a simple type name in a body, and the static-context
@@ -507,7 +519,7 @@ project's analysis time.
 
 Before executing any configurable check, the owning stage calls
 `vlie_salsa::check_enabled(db, file, kind)` or `compilation_level`
-(`crates/vlie-salsa/src/lib.rs`, `REQ-3915`, `REQ-7420`):
+(`crates/base/vlie-salsa/src/lib.rs`, `REQ-3915`, `REQ-7420`):
 
 - Fixed levels require no language feature lookup. A gated level reads
   the file’s language settings before deciding configurability. A
@@ -533,9 +545,9 @@ Before executing any configurable check, the owning stage calls
 - For `K12012` (`KNullableTypeMultiple`), the parser still produces the
   same CST regardless of configuration; gating applies when
   `syntax_diagnostics` decides whether to report it.
-- `crates/vlie-testsuite/tests/disabled_checks.rs` runs in its own test
-  binary and verifies every `DiagnosticKind` where `configurable` is
-  true:
+- `tests/crates/vlie-testsuite/tests/disabled_checks.rs` runs in its own
+  test binary and verifies every `DiagnosticKind` where `configurable`
+  is true:
 
 1. Diagnostics off by default count `0` executions and `0` reports under
    default configuration.
@@ -561,19 +573,19 @@ updates and database rebuild.
 
 #### `vlie check` default timing output
 
-Before indexing, when `vlie_project::ensure_model_current` (called from
-`project_cli::ensure_model_current` in
-`crates/vlied/src/project_cli.rs`, `SPC-0160`) runs an automatic sync in
-a trusted workspace, `vlie check` reports sync progress on stderr as
-specified in `SPC-0750` (and as structured JSON records under
-`--format agent`, `SPC-0760`): a start line, optional build-tool
-progress lines when stderr is a terminal, and an end or warning line
-(suppressed on success by `--quiet`). A cached failed sync emits its
-warning line without starting a build tool.
+Before indexing, when `vlie_sync_dispatch::ensure_model_current` (called
+from `project_cli::ensure_model_current` in
+`crates/app/vlied-output/src/project_cli.rs`, `SPC-0160`) runs an
+automatic sync in a trusted workspace, `vlie check` reports sync
+progress on stderr as specified in `SPC-0750` (and as structured JSON
+records under `--format agent`, `SPC-0760`): a start line, optional
+build-tool progress lines when stderr is a terminal, and an end or
+warning line (suppressed on success by `--quiet`). A cached failed sync
+emits its warning line without starting a build tool.
 
 After indexing (`Indexed <F> file(s) under <dir>`), `vlie check` always
 prints three diagnostic timing lines to stderr (the `Commands::Check`
-arm of `run_command` in `crates/vlied/src/command.rs`):
+arm of `run_command` in `crates/app/vlied/src/command.rs`):
 
 1. Source and classpath size
    (`Analyzed <N> file(s), <L> line(s), <X> MiB source; <J> classpath jar(s), <Y> MiB.`).
@@ -586,11 +598,11 @@ arm of `run_command` in `crates/vlied/src/command.rs`):
    classpath prefetch (`CheckTimings::classpath_prefetch_joined`,
    `REQ-8885`) and `prefetch left in the background` otherwise, in which
    case `prefetch` is `0.000s`, and `<sync_note>` (`sync_timing_note`,
-   `crates/vlied/src/project_cli.rs`) is `No build-system invocation.`
-   when no build sync ran during this invocation (`Skipped`,
-   `NotSynced`, `UntrustedUnsynced`, `Current`, or `FailedSyncCached`),
-   `Synced build model before check.` after a successful pre-answer sync
-   (`FirstSynced` or `Synced`), or
+   `crates/app/vlied-output/src/project_cli.rs`) is
+   `No build-system invocation.` when no build sync ran during this
+   invocation (`Skipped`, `NotSynced`, `UntrustedUnsynced`, `Current`,
+   or `FailedSyncCached`), `Synced build model before check.` after a
+   successful pre-answer sync (`FirstSynced` or `Synced`), or
    `Build-model sync attempted and failed before check.` when an
    automatic pre-answer sync ran and failed (`SyncFailed`).
 3. Analysis split and worker source (`REQ-3910`):
@@ -602,11 +614,12 @@ arm of `run_command` in `crates/vlied/src/command.rs`):
   Above one worker, stub decode sums overlapping per-thread effort
   across worker threads, so subtracting it from wall-clock `analysis`
   yields near-zero and fabricates throughput;
-  `CheckTimings::file_analysis` (`crates/vlied/src/check/metrics.rs`,
-  re-exported from `crates/vlied/src/lib.rs`) therefore returns
-  `self.analysis` unchanged for `jobs > 1` and subtracts `stub_decode`
-  with saturation at zero only at `jobs <= 1`, matching the two-clock
-  printer in `crates/vlied/src/command.rs`.
+  `CheckTimings::file_analysis`
+  (`crates/app/vlied-check/src/check/metrics.rs`, re-exported from
+  `crates/app/vlied/src/lib.rs`) therefore returns `self.analysis`
+  unchanged for `jobs > 1` and subtracts `stub_decode` with saturation
+  at zero only at `jobs <= 1`, matching the two-clock printer in
+  `crates/app/vlied/src/command.rs`.
 - Followed by `analysis: <N> job(s) (<source>)` where `<source>` is
   `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, or `auto-detected`. The
   value reported for a daemon call is its resolved jobs ceiling. The
@@ -614,9 +627,9 @@ arm of `run_command` in `crates/vlied/src/command.rs`):
 
 #### `VLIE_PHASES=1`
 
-Setting `VLIE_PHASES` enables `vlie_common::phase_spans` before the
-first query runs (the `Check` and `Lsp` arms of `run_command` in
-`crates/vlied/src/command.rs`). Each thread maintains a span stack
+Setting `VLIE_PHASES` enables `vlie_core::phase_spans` before the first
+query runs (the `Check` and `Lsp` arms of `run_command` in
+`crates/app/vlied/src/command.rs`). Each thread maintains a span stack
 (`STACK`) that subtracts nested child span durations from parent frames
 so interleaved Salsa queries never double-count time. When off, `enter`
 executes a single relaxed atomic load.
@@ -638,13 +651,14 @@ Under `VLIE_PHASES=1`:
   batch's `force_bodies` added to process-wide relaxed atomics: the
   serial lowering and cost-estimate pass with the bodies it measured,
   and the forcing pass with the passes run and
-  `vlie_infer::cycle_initials`. The driver records them on every batch
-  and prints nothing; `crates/vlied/src/timings.rs` reads them after the
-  check. Splitting `estimate` from `force` isolates the serial Amdahl
-  term (for example ~0.38 s on `pmd`) from parallel inference contention
-  and exposes `cycle_initials` for cross-thread cycle-recovery
-  invariance. A record whose line begins ` forcing` is not a ` phase`
-  line, so `bench check` reads only the `AnalysisPhase` rows.
+  `vlie_inference_bodies::cycle_initials`. The driver records them on
+  every batch and prints nothing; `crates/app/vlied/src/timings.rs`
+  reads them after the check. Splitting `estimate` from `force` isolates
+  the serial Amdahl term (for example ~0.38 s on `pmd`) from parallel
+  inference contention and exposes `cycle_initials` for cross-thread
+  cycle-recovery invariance. A record whose line begins ` forcing` is
+  not a ` phase` line, so `bench check` reads only the `AnalysisPhase`
+  rows.
 - Self times sum across workers (thread time, including wait time when
   blocked on another worker's query), so phase times are comparable only
   at `--jobs 1` (`REQ-3917`).
@@ -683,15 +697,15 @@ without emitting a successful completion.
   `heap_size_of_fields`, this figure is a lower bound on retained
   memory.
 - Every analysis thread (CLI worker, Rayon analysis pool, LSP threads)
-  reserves a virtual stack sized by `vlie_common::depth::stack_size`:
+  reserves a virtual stack sized by `vlie_runtime::depth::stack_size`:
   `256 MiB` by default, configurable via `VLIE_STACK_SIZE` in the range
   `64`–`4096 MiB` (committed lazily by the OS). Out-of-range or
   non-numeric values record a warning retrievable through
-  `vlie_common::depth::stack_size_warning`. Standalone engine commands
-  emit it once via `tracing::warn!` after subscriber setup. The daemon
-  reports it through the subscriber to each affected session regardless
-  of the log filter, and `vlie-corpus` and `vlie-bench` print it once to
-  stderr (`REQ-9954`).
+  `vlie_diagnostics::depth::stack_size_warning`. Standalone engine
+  commands emit it once via `tracing::warn!` after subscriber setup. The
+  daemon reports it through the subscriber to each affected session
+  regardless of the log filter, and `vlie-corpus` and `vlie-bench` print
+  it once to stderr (`REQ-9954`).
 - The engine initializes one subscriber before command execution,
   filtered by `VLIE_LOG` / `RUST_LOG` (default `warn`, raised to at
   least `info` under `--verbose`). The finite-command layer preserves
@@ -701,23 +715,23 @@ without emitting a successful completion.
   elapsed busy and idle times. Startup stage spans carry roots and file
   counts (SPC-0150 and SPC-0140). The phase and measurement reports
   retain their formats under `--log-format json`. LSP adds client trace
-  forwarding (`crates/vlied/src/logging.rs`,
-  `crates/vlie-lsp/src/logging.rs`). Workspace benchmark children
-  receive the parent's verbosity, log format, and validated startup
-  settings, so a filter or stack configuration notice appears once for
-  the benchmark invocation.
+  forwarding (`crates/app/vlied-logging/src/logging.rs`,
+  `crates/app/vlie-lsp-protocol/src/logging.rs`). Workspace benchmark
+  children receive the parent's verbosity, log format, and validated
+  startup settings, so a filter or stack configuration notice appears
+  once for the benchmark invocation.
 
 ### Allocation statistics (`alloc-stats`)
 
 `vlie` uses `mimalloc::MiMalloc` as its global allocator wrapped in
-`CountingAlloc` (`crates/vlied/src/allocator.rs`). `mimalloc` is chosen
-because parsing, HIR lowering, and inference are dominated by small
-short-lived allocations where the system allocator suffers cross-thread
-contention, whereas `mimalloc`'s per-thread heaps avoid contention
-(~10–30% gain, growing with thread count). When the `alloc-stats` Cargo
-feature is off (default), `record_alloc`, `record_dealloc`,
-`record_realloc`, and `measure_allocs` compile to empty
-`#[inline(always)]` no-ops.
+`CountingAlloc` (`crates/app/vlied/src/allocator.rs`). `mimalloc` is
+chosen because parsing, HIR lowering, and inference are dominated by
+small short-lived allocations where the system allocator suffers
+cross-thread contention, whereas `mimalloc`'s per-thread heaps avoid
+contention (~10–30% gain, growing with thread count). When the
+`alloc-stats` Cargo feature is off (default), `record_alloc`,
+`record_dealloc`, `record_realloc`, and `measure_allocs` compile to
+empty `#[inline(always)]` no-ops.
 
 When built with `--features alloc-stats` (~2.7% overhead):
 
@@ -731,7 +745,7 @@ When built with `--features alloc-stats` (~2.7% overhead):
   requests change live bytes or the thread-local counts. A successful
   reallocation counts as one allocation and one deallocation, because it
   releases the old block, and a failed one leaves the old block live.
-- `vlie_common::alloc_stats::measure_allocs(Phase, f)` attributes gross
+- `vlie_core::alloc_stats::measure_allocs(Phase, f)` attributes gross
   allocations, entry count, and retained allocations (`gross - freed` on
   the calling thread, so cross-thread deallocations are not reflected in
   the allocating thread's span) from the calling thread's local counters
@@ -741,7 +755,7 @@ When built with `--features alloc-stats` (~2.7% overhead):
   `ResolveNameInBody`.
 - `VLIE_ALLOC_STATS=1` prints process allocation totals and non-empty
   spans on `vlie check` exit.
-- `vlie_common::alloc_stats::live_bytes` exposes `Some(LIVE_BYTES)` for
+- `vlie_core::alloc_stats::live_bytes` exposes `Some(LIVE_BYTES)` for
   `vlie bench workspace`'s retained-memory mode (`REQ-9885`).
 
 ### Local benchmark suite (`vlie-bench` and `vlie bench workspace`)
@@ -749,12 +763,13 @@ When built with `--features alloc-stats` (~2.7% overhead):
 Workspace edit measurement aborts if initial or post-edit analysis
 fails.
 
-`cargo xtask bench <subcommand>` (`crates/vlie-xtask/src/main.rs`)
-forwards to `crates/vlie-bench`, while `mise.toml` invokes `vlie-bench`
-directly in hot-loop tasks to avoid nested `cargo run` overhead. The
-default probe set in `crates/vlie-bench/src/bench/probe.rs` has eight
-projects under `tests/.cache/check-corpus/`. The record language comes
-from the shared corpus catalog in `vlie_corpus::projects` (SPC-0820):
+`cargo xtask bench <subcommand>` (`crates/tools/vlie-xtask/src/main.rs`)
+forwards to `crates/tools/vlie-bench`, while `mise.toml` invokes
+`vlie-bench` directly in hot-loop tasks to avoid nested `cargo run`
+overhead. The default probe set in
+`crates/tools/vlie-bench/src/bench/probe.rs` has eight projects under
+`tests/.cache/check-corpus/`. The record language comes from the shared
+corpus catalog in `vlie_real_project_corpus::projects` (SPC-0820):
 
 | Probe              | Role                                                     |
 | ------------------ | -------------------------------------------------------- |
@@ -779,7 +794,7 @@ flowchart LR
  X["cargo xtask bench"] --> B["vlie-bench"]
  B --> C["check (vlie check + /usr/bin/time)"]
  B --> E["edit (vlie check --file + vlied::Session)"]
- B --> P["parse (vlie-parser in-process)"]
+ B --> P["parse (vlie-parse-queries in-process)"]
  B --> K["keystroke (incremental_reparse in-process)"]
  B --> F["format (format_source in-process)"]
  B --> L["lsp (vlie lsp stdio client)"]
@@ -840,15 +855,15 @@ is, so such a record compares only with one that names the same machine.
   warns and records the project with an invalid reason and no figures
   (`REQ-8960`). `bench compare` rejects records containing invalid
   projects. Captures peak RSS via external `time`
-  (`crates/vlie-corpus/src/rusage.rs`), memo bytes via `VLIE_MEMORY=1`,
-  stub cache disk bytes (`REQ-3914`), and `VLIE_PHASES=1` phase
-  timings/work counts when `--jobs 1`. It requires the `Analyzed` line
-  to state the source and classpath size with at least one file, and the
-  `Cold run` line to state whether the classpath prefetch was joined and
-  records it as the `prefetch_joined` figure (`1` joined, `0` not). It
-  rejects a report whose `VLIE_PHASES=1` ` prefetch joined=` record is
-  malformed or contradicts that line. Writes
-  `target/bench/<revision>-<label>.json`.
+  (`crates/tools/vlie-real-project-corpus/src/rusage.rs`), memo bytes
+  via `VLIE_MEMORY=1`, stub cache disk bytes (`REQ-3914`), and
+  `VLIE_PHASES=1` phase timings/work counts when `--jobs 1`. It requires
+  the `Analyzed` line to state the source and classpath size with at
+  least one file, and the `Cold run` line to state whether the classpath
+  prefetch was joined and records it as the `prefetch_joined` figure
+  (`1` joined, `0` not). It rejects a report whose `VLIE_PHASES=1`
+  ` prefetch joined=` record is malformed or contradicts that line.
+  Writes `target/bench/<revision>-<label>.json`.
 - **`bench attach`:** Generates a committed 10,000-file Java repository
   with a `pom.xml` and a linked Git worktree with 10 modified files in a
   temporary directory. Starts an isolated daemon, warms the base
@@ -908,66 +923,68 @@ is, so such a record compares only with one that names the same machine.
   `--dir`, failing when the directory is absent, unreadable, or holds no
   matching source files (non-UTF-8 files are skipped with a warning).
   Runs `--warmup` (default `5`) + `--iterations` (default `20`, at least
-  `1`) parses via `vlie_parser`, printing the conditions, file and byte
-  counts, best/median ms, `MB/s`, and `files/s` to stdout. `--mode full`
-  (default) and `--mode diet` time one `ParseMode`; `--mode compare`
-  times both on the same in-memory files in paired iterations that
-  alternate which mode runs first, in warmup and measurement alike, and
-  prints the full-over-diet median ratio (above `1.0` the diet parse is
-  faster). Writes `target/bench/<revision>-<label>.json` with
-  per-iteration durations (`Unit::Seconds`), counted workload metadata
-  (`iterations`, `files`, and `bytes` as `Unit::Count`, never judged as
-  memory regressions), and conditions.
+  `1`) parses via `vlie_parse_queries`, printing the conditions, file
+  and byte counts, best/median ms, `MB/s`, and `files/s` to stdout.
+  `--mode full` (default) and `--mode diet` time one `ParseMode`;
+  `--mode compare` times both on the same in-memory files in paired
+  iterations that alternate which mode runs first, in warmup and
+  measurement alike, and prints the full-over-diet median ratio (above
+  `1.0` the diet parse is faster). Writes
+  `target/bench/<revision>-<label>.json` with per-iteration durations
+  (`Unit::Seconds`), counted workload metadata (`iterations`, `files`,
+  and `bytes` as `Unit::Count`, never judged as memory regressions), and
+  conditions.
 - **`bench keystroke`:** Measures `TokenCache::edit` followed by
-  `vlie_parser::incremental_reparse`, as one keystroke runs them, for
-  both `ParseMode::Full` and `ParseMode::Diet` over `--keystrokes`
+  `vlie_parse_queries::incremental_reparse`, as one keystroke runs them,
+  for both `ParseMode::Full` and `ParseMode::Diet` over `--keystrokes`
   (default `200`, at least `1`) space-insert/delete edits on body lines
   selected by the shared midpoint-outward incremental-reparse selector
-  (built on `vlie_parser::parse_text` and `Language::from_extension` and
-  shared with `bench lsp`), comparing minimum, p50 and p95 against whole
-  parses and counting declined reparses. Defaults to generated
-  5,000-line Java and Kotlin files with method bodies. `--file` accepts
-  `.java`, `.kt`, and `.kts` via `Language::from_extension` and
-  `vlie_parser::parse_text` and rejects other extensions; `--java` and
-  `--kotlin` select custom corpus inputs. Inputs whose byte length plus
-  one inserted byte exceeds `u32::MAX` are rejected before parsing.
-  `--check` fails when any file and mode has a minimum reparse time
-  above 5 ms, including whole-parse fallback in the timed samples, or
-  any declined reparse: the selector saw every edited line reparse
-  incrementally, and the minimum of the other samples would hide the
-  fallback. The nightly run calls `mise run bench:keystroke`. Writes
+  (built on `vlie_parse_queries::parse_text` and
+  `Language::from_extension` and shared with `bench lsp`), comparing
+  minimum, p50 and p95 against whole parses and counting declined
+  reparses. Defaults to generated 5,000-line Java and Kotlin files with
+  method bodies. `--file` accepts `.java`, `.kt`, and `.kts` via
+  `Language::from_extension` and `vlie_parse_queries::parse_text` and
+  rejects other extensions; `--java` and `--kotlin` select custom corpus
+  inputs. Inputs whose byte length plus one inserted byte exceeds
+  `u32::MAX` are rejected before parsing. `--check` fails when any file
+  and mode has a minimum reparse time above 5 ms, including whole-parse
+  fallback in the timed samples, or any declined reparse: the selector
+  saw every edited line reparse incrementally, and the minimum of the
+  other samples would hide the fallback. The nightly run calls
+  `mise run bench:keystroke`. Writes
   `target/bench/<revision>-<label>.json`, with both budgets beside their
   figures, even when the check fails.
 - **`bench flow`:** Times the four flow passes on every function body
   flow analysis checks in each probe project, in process (a declaration
   with no body is not counted) (`REQ-2727`–`REQ-2730`). It opens the
   project as an editor does, prepares each body with
-  `vlie_cfg::FlowBody::prepare` outside the timed region, on a thread
-  with the analysis stack, then times `graph`, `definite_assignment`,
-  `liveness` and `reachability` per body, the last three over the graph
-  the first built. `--runs` (default `5`) repeats the pass over every
-  body; each pass reports the median, 95th and 99th percentile and
-  maximum of its per-body latencies, the minimum of each over the runs,
-  the spread, and the body count, against the 1 ms, 0.5 ms, 0.5 ms and
-  0.1 ms budgets. The budgets gate nothing. Writes
-  `target/bench/<revision>-<label>.json`.
-- **`bench infer`:** Times `vlie_infer::inference_uncached` on every
-  function body in each probe project, in process (a declaration with no
-  body is not counted) (`REQ-3901`). It loads each project once via
-  `vlied::Session::open` on a thread with the analysis stack and warms
-  workspace item trees and shared queries untimed. Before timing each
-  body in each run (`--runs`, default `3`), it runs
-  `vlie_infer::inference`, `vlie_resolve::file_import_map` and
-  `vlie_hir::function_body` untimed so every prerequisite the body reads
-  — including body-only library stubs, supertype hierarchies across
-  incomplete edges, implicit return types of callees, and LRU-bounded
-  queries — is warm, then times `vlie_infer::inference_uncached` cold
-  without reading or storing that body's Salsa inference memo. It
-  reports the median (`p50`, the typical function), 95th and 99th
-  percentile and maximum of its per-body latencies, the minimum of each
-  over the runs, the spread, and the body count, against the 1 ms target
-  (`BUDGET = 0.001`). The target gates nothing. Writes
-  `target/bench/<revision>-<label>.json`.
+  `vlie_cfg_queries::FlowBody::prepare` outside the timed region, on a
+  thread with the analysis stack, then times `graph`,
+  `definite_assignment`, `liveness` and `reachability` per body, the
+  last three over the graph the first built. `--runs` (default `5`)
+  repeats the pass over every body; each pass reports the median, 95th
+  and 99th percentile and maximum of its per-body latencies, the minimum
+  of each over the runs, the spread, and the body count, against the 1
+  ms, 0.5 ms, 0.5 ms and 0.1 ms budgets. The budgets gate nothing.
+  Writes `target/bench/<revision>-<label>.json`.
+- **`bench infer`:** Times `vlie_inference_bodies::inference_uncached`
+  on every function body in each probe project, in process (a
+  declaration with no body is not counted) (`REQ-3901`). It loads each
+  project once via `vlied::Session::open` on a thread with the analysis
+  stack and warms workspace item trees and shared queries untimed.
+  Before timing each body in each run (`--runs`, default `3`), it runs
+  `vlie_inference_bodies::inference`, `vlie_resolve::file_import_map`
+  and `vlie_hir_queries::function_body` untimed so every prerequisite
+  the body reads — including body-only library stubs, supertype
+  hierarchies across incomplete edges, implicit return types of callees,
+  and LRU-bounded queries — is warm, then times
+  `vlie_inference_bodies::inference_uncached` cold without reading or
+  storing that body's Salsa inference memo. It reports the median
+  (`p50`, the typical function), 95th and 99th percentile and maximum of
+  its per-body latencies, the minimum of each over the runs, the spread,
+  and the body count, against the 1 ms target (`BUDGET = 0.001`). The
+  target gates nothing. Writes `target/bench/<revision>-<label>.json`.
 - **`bench format`:** Times `vlie_formatter::format_source`, the whole
   parse, lowering and print pass, in process (`REQ-3902`, `REQ-8200`).
   By default it formats a generated Java file and a generated Kotlin
@@ -985,7 +1002,7 @@ is, so such a record compares only with one that names the same machine.
 - **`bench workspace` and hidden `vlie bench workspace`:** Assembly
   (`cargo xtask bench workspace` in `vlie-bench`) is split from
   measurement (hidden `vlie bench workspace` in
-  `crates/vlied/src/bench.rs`) because only the product binary links
+  `crates/app/vlied/src/bench.rs`) because only the product binary links
   `CountingAlloc` behind `--features alloc-stats`. Assembly hard-links
   source files from synced corpus projects under
   `tests/.cache/workspace-bench` (or `--out`) up to `--files` (default
@@ -1007,7 +1024,7 @@ is, so such a record compares only with one that names the same machine.
   reused. It reports peak RSS after indexing (`getrusage`), closed-file
   RSS (`proc_pid_rusage` on macOS, `/proc/self/statm` on Linux,
   `GetProcessMemoryInfo` working set on Windows), the peak RSS, RSS and
-  private memory (`vlie_common::memory::private_rss`) once the run has
+  private memory (`vlie_core::memory::private_rss`) once the run has
   written the content indexes to the store, single-body edit re-analysis
   latency (`REQ-9886`), the library symbol search over the classpath's
   archives (the cold first search, which builds and stores each
@@ -1053,49 +1070,50 @@ closed-file RSS. After sampling, it writes missing content indexes in
 groups of 2,048 files and sweeps transient syntax trees between groups.
 
 - **`bench lsp`:** Drives `vlie lsp` over stdio
-  (`crates/vlie-bench/src/bench/lsp.rs`) rather than calling
-  `vlie-service` in-process so measurements include protocol conversion
-  and scheduling overhead. Runs on the probe set, `--project`, `--dir`,
-  and optional `--workspace`, opens the largest `.java` and `.kt` files
-  up to 5,000 lines, and times cold-start `textDocument/foldingRange`
-  from `initialized` (1,000 ms budget), index time (cold run 1 vs. warm
-  store on later runs), background usage-collection warm-up, p50/p95
-  across 23 requests over 22 LSP methods in six classes (`syntax` 20 ms,
-  `one document's semantics` 50 ms, `typing` 50 ms, `private references`
-  20 ms, `formatting` under 100 ms on a file of up to 1,000 lines,
-  `workspace` streamed with `budget == None`), two verdicts for
-  `textDocument/hover` (within the warm target only under 50 ms,
-  `REQ-1478`; within the hard limit up to and including 100 ms,
-  `REQ-1365`), and 25 keystroke `didChange` + `foldingRange` round-trips
-  (5 ms budget) measured before closing any secondary short formatting
-  document so close-time sweeps and usage collection do not overlap
-  keystroke 0. A percentile is the sample at rank `ceil(n * quantile)`,
-  so the keystroke p95 is the 24th fastest of the 25 and one outlier
-  doesn't decide it. A last untimed keystroke deletes the space the 25th
-  typed, so the later requests find the original text. Before timing the
-  keystrokes, `bench lsp` warms the measured document with one untimed
-  `foldingRange` request and selects the line inside a method or
-  function body nearest the middle of the file where inserting and
-  deleting a leading space reparses incrementally in both full and diet
-  modes (falling back to the midpoint only when the file has no
-  reparseable body). Documented `prepareRename` refusals for
-  non-renamable declarations count as valid timed responses. Unexpected
-  error replies are excluded from latency measurements and counted per
-  method. The first error per method is printed to standard error, and
-  the report gives the count with no verdict when no request succeeded.
-  The default invocation reports figures. Before sampling, the measured
-  document and any separate short formatting document each wait for a
-  successful diagnostic pull. A `-32802 ServerCancelled` response
-  triggers another pull within the same 600-second readiness deadline
-  per document. If the readiness deadline expires after a cancellation,
-  the failure includes the last cancellation response. Other error
-  responses fail the session and report the server's error. The nightly
-  gate described below enforces the budgets. Deterministic cold-start
-  responsiveness
-  (`crates/vlie-lsp/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
+  (`crates/tools/vlie-bench-interactive/src/lsp.rs`) rather than calling
+  the IDE owner crates in-process so measurements include protocol
+  conversion and scheduling overhead. Runs on the probe set,
+  `--project`, `--dir`, and optional `--workspace`, opens the largest
+  `.java` and `.kt` files up to 5,000 lines, and times cold-start
+  `textDocument/foldingRange` from `initialized` (1,000 ms budget),
+  index time (cold run 1 vs. warm store on later runs), background
+  usage-collection warm-up, p50/p95 across 23 requests over 22 LSP
+  methods in six classes (`syntax` 20 ms, `one document's semantics` 50
+  ms, `typing` 50 ms, `private references` 20 ms, `formatting` under 100
+  ms on a file of up to 1,000 lines, `workspace` streamed with
+  `budget == None`), two verdicts for `textDocument/hover` (within the
+  warm target only under 50 ms, `REQ-1478`; within the hard limit up to
+  and including 100 ms, `REQ-1365`), and 25 keystroke `didChange` +
+  `foldingRange` round-trips (5 ms budget) measured before closing any
+  secondary short formatting document so close-time sweeps and usage
+  collection do not overlap keystroke 0. A percentile is the sample at
+  rank `ceil(n * quantile)`, so the keystroke p95 is the 24th fastest of
+  the 25 and one outlier doesn't decide it. A last untimed keystroke
+  deletes the space the 25th typed, so the later requests find the
+  original text. Before timing the keystrokes, `bench lsp` warms the
+  measured document with one untimed `foldingRange` request and selects
+  the line inside a method or function body nearest the middle of the
+  file where inserting and deleting a leading space reparses
+  incrementally in both full and diet modes (falling back to the
+  midpoint only when the file has no reparseable body). Documented
+  `prepareRename` refusals for non-renamable declarations count as valid
+  timed responses. Unexpected error replies are excluded from latency
+  measurements and counted per method. The first error per method is
+  printed to standard error, and the report gives the count with no
+  verdict when no request succeeded. The default invocation reports
+  figures. Before sampling, the measured document and any separate short
+  formatting document each wait for a successful diagnostic pull. A
+  `-32802 ServerCancelled` response triggers another pull within the
+  same 600-second readiness deadline per document. If the readiness
+  deadline expires after a cancellation, the failure includes the last
+  cancellation response. Other error responses fail the session and
+  report the server's error. The nightly checks described below enforce
+  successful answers and the memory budget. Manual runs measure the
+  latency goals. Deterministic cold-start responsiveness
+  (`tests/crates/vlie-lsp-tests/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
   `REQ-9894`) and Salsa invalidation
-  (`crates/vlie-lsp/tests/it/invalidation.rs`, `REQ-9880`) are enforced
-  as integration tests. The `private references` request
+  (`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs`, `REQ-9880`)
+  are enforced as integration tests. The `private references` request
   (`textDocument/references (private)`, `REQ-3900`) asks at up to
   `--positions` uses, in the opened Java file, of a private method or
   field or of a local variable or parameter. The position rule
@@ -1111,7 +1129,8 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   file's private references `INVALID`, and the saved record keeps the
   count of failed lookups and no private-references p50 or p95. The p95
   is over budget at 20 ms or more. For each language it also measures
-  semantic tokens (`crates/vlie-bench/src/bench/lsp/tokens.rs`) on the
+  semantic tokens
+  (`crates/tools/vlie-bench-interactive/src/lsp/tokens.rs`) on the
   source file nearest 1,000 lines, within 100 lines of it; a project
   with no such file gets no semantic-tokens rows. Each of `--positions`
   rounds sends full, `full/delta` and 100-line range requests cold and
@@ -1177,104 +1196,112 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   `cargo flamegraph --profile dist` command for each regressed project
   (`REQ-7413`). Records under `target/bench/` are never committed.
 
-### Nightly LSP budget gate
+### Nightly LSP correctness and memory checks
 
 `.github/workflows/lsp-budgets.yml` runs nightly and on manual dispatch.
-Its jobs measure the release build that the run's `binaries.yml` made,
-and the workflow calls `binaries.yml` itself only when it is started by
-hand. They name the runner class `github-hosted-ubuntu-24.04` in
-`VLIE_BENCH_RUNNER_CLASS`. The `keystroke` job runs
-`mise run bench:keystroke`. Two independent jobs on the fixed
-`ubuntu-24.04` runner class prepare the pinned Java `hikaricp` and
+Its jobs exercise the release build that the run's `binaries.yml` made,
+and the workflow calls `binaries.yml` itself only when started by hand.
+They name the runner class `github-hosted-ubuntu-24.04` in
+`VLIE_BENCH_RUNNER_CLASS`. The nightly `keystroke` job runs
+`mise run bench:keystroke --checks-only` to require zero declined
+incremental reparses. Two jobs prepare the pinned Java `hikaricp` and
 Kotlin `kittinunf-result` corpus projects and run
-`mise run bench:lsp:gate --project <name> --runs 1`. Each job checks the
-thresholds in `crates/vlie-bench/src/bench/budgets.rs` against the
-measured p95, including cold full and cached delta semantic-token
-latency, the measured full-token computation time, full-document
-formatting, and the Java private-symbol references scenario. Cold-start
-and keystroke budgets are also checked. Workspace requests have no fixed
-budget. Source-file selection reads every UTF-8 source of the language
-outside `build` directories, and a directory or file it can't read fails
-it. Semantic-token rows are omitted only when a complete selection finds
-no eligible file for that language. A failed selection fails the gate.
-When an eligible file exists, missing semantic-token figures fail the
-gate. Missing required measurements, request errors, and budget breaches
-fail the command. Private references use the Java facts oracle described
-above.
+`mise run bench:lsp:gate --project <name> --runs 1 --checks-only`.
+Requests must complete successfully, required samples must exist and
+private-reference results must satisfy their exact oracle. Manual
+dispatch can measure the elapsed-time goals in
+`crates/tools/vlie-bench-harness/src/budgets.rs`, including cold full
+and cached delta semantic-token latency, full-token computation,
+full-document formatting, Java private references, cold start and
+keystroke reparsing. Workspace requests have no fixed latency goal.
+Source-file selection reads every UTF-8 source of the language outside
+`build` directories, and a directory or file it can't read fails it.
+Semantic-token rows are omitted only when a complete selection finds no
+eligible file for that language. A failed selection fails the gate. When
+an eligible file exists, missing semantic-token responses fail the
+check. Missing required samples, request errors, and memory-budget
+breaches fail nightly acceptance. Latency goals are measured only by
+manual benchmark runs. Private references use the Java facts oracle
+described above.
 
 The same session chooses a Java member-select in an executable block
 from javac facts or a Kotlin member-select from its parsed syntax tree.
 It validates the expected completion label and runs 5,000 edits with the
 shared soak schedule and memory budget in
-`crates/vlie-bench/src/bench/soak.rs` (SPC-0831). The benchmark records
-process-tree peak and milestone RSS, completion p95 and RSS at each
-500-edit window, and fails if in any session the final RSS exceeds the
-first by more than 10%, a window is missing, or a window’s completion
-latency exceeds the typing budget. If the soak fails, already measured
-latency figures and completed soak windows are retained. A failed
-completion reports the server error or the missing expected completion
-label. The workflow uploads JSON records even on a budget failure and
-the benchmark writes a Markdown budget verdict table to the job summary.
-The record names the machine, its load averages when the run began, and
-the release profile. The gate uses absolute thresholds within its runner
-class, without reading historical measurements from other runners. Gate
-records have kind `lsp-gate` and hold each threshold beside its figure,
-the RSS growth as `soak RSS growth` in percent and an allowance of zero
-errors for each method with a budget. A session that fails leaves its
-budgeted latency and soak figures without samples and records no
-semantic-token figure, which a record also lacks when no file is
-eligible. Each session that finished its soak gives the growth one
-sample, from its own first and last window. A session that stops early
-gives none, and a completion window or a growth that no session measured
-is recorded without samples. `bench compare` rejects gate records that
-don't compare, instead of warning.
+`crates/tools/vlie-bench-harness/src/soak.rs` (SPC-0831). The benchmark
+records process-tree peak and milestone RSS at each 500-edit window and
+fails if in any session the final RSS exceeds the first by more than
+10%, a window is missing, or a completion is incorrect. Manual
+benchmarks also record completion p95 and evaluate the typing goal. If
+the soak fails, already measured latency figures and completed soak
+windows are retained. A failed completion reports the server error or
+the missing expected completion label. The workflow uploads JSON records
+even on a budget failure and the benchmark writes a Markdown budget
+verdict table to the job summary. The record names the machine, its load
+averages when the run began, and the release profile. The gate uses
+absolute thresholds within its runner class, without reading historical
+measurements from other runners. Gate records have kind `lsp-gate` and
+hold each threshold beside its figure, the RSS growth as
+`soak RSS growth` in percent and an allowance of zero errors for each
+method with a budget. A session that fails leaves its budgeted latency
+and soak figures without samples and records no semantic-token figure,
+which a record also lacks when no file is eligible. Each session that
+finished its soak gives the growth one sample, from its own first and
+last window. A session that stops early gives none, and a completion
+window or a growth that no session measured is recorded without samples.
+`bench compare` rejects gate records that don't compare, instead of
+warning.
 
-The `references` job runs `mise run bench:references --gate` on 64-file
-Java and Kotlin projects and a 2,000-file mixed project, each with an
-empty store. Generated callers provide exact expected locations, and
-unrelated declarations spell the same common name. The benchmark records
-indexing wait, the first answer after indexing, time from open to the
-first partial result and complete answer, repeated p50/p95 over 20
-requests, and a request after a leading newline moves one caller's
-locations. All responses are checked against the exact locations, and
-interrupted requests are counted. The gate rejects incomplete, wrong, or
-interrupted answers, missing measurements, package-private p95 at 50 ms
-or more, and common public p95 at 200 ms or more, and the first common
-public answer in the fixed mixed workspace at five seconds or more
-(`REQ-1338`). The JSON record identifies the release profile, machine,
-runner class, processor, and load averages, and holds each budget beside
-its figure. A search that gave no valid answer is recorded with the
-reason and no figures. The benchmark prints a Markdown table of every
-search with its limits and verdict, and appends it to the file
+The nightly `references` job runs
+`mise run bench:references --gate --checks-only` on 64-file Java and
+Kotlin projects and a 2,000-file mixed project, each with an empty
+store. Generated callers provide exact expected locations, and unrelated
+declarations spell the same common name. The benchmark records indexing
+wait, the first answer after indexing, time from open to the first
+partial result and complete answer, repeated p50/p95 over 20 requests,
+and a request after a leading newline moves one caller's locations. All
+responses are checked against the exact locations, and interrupted
+requests are counted. The automated check rejects incomplete, wrong or
+interrupted answers and missing results. Manual benchmarks compare
+package-private p95 with 50 ms, common public p95 with 200 ms, and the
+first common public answer in the fixed mixed workspace with five
+seconds (`REQ-1338`). The JSON record identifies the release profile,
+machine, runner class, processor, and load averages, and holds each
+budget beside its figure. A search that gave no valid answer is recorded
+with the reason and no figures. The benchmark prints a Markdown table of
+every search with its limits and verdict, and appends it to the file
 `$GITHUB_STEP_SUMMARY` names when that is set, before a failed gate ends
 the run. With `--profile-search`, the server also logs the per-request
 candidate, archive, resolution and result-delivery phase times and
 counts.
 
-### Nightly Kotlin probe benchmarks
+### Nightly Kotlin probe memory and work counters
 
 `.github/workflows/kotlin-probes.yml` runs nightly (called from
 `.github/workflows/nightly.yml`) and on manual dispatch, never on a pull
 request or in the merge queue. A matrix job over `hamkrest` (Kotlin),
 `ktlint` (Kotlin), and `retrofit` (mixed) downloads the release build
 that the run's `binaries.yml` made, prepares the pinned corpus project,
-and runs `mise run bench:check --project <name> --runs 3` and
-`mise run bench:edit --project <name> --runs 3` under the runner class
-`github-hosted-ubuntu-24.04`. It uploads the resulting `target/bench/`
-JSON records, each naming the project's language, and keeps them for 14
-days. The workflow calls `binaries.yml` itself only when it is started
-by hand.
+and runs `mise run bench:check --project <name> --runs 1 --checks-only`
+and `mise run bench:edit --project <name> --runs 1 --checks-only` under
+the runner class `github-hosted-ubuntu-24.04`. The records retain memory
+and work counters, and the edit check still analyzes each edited file
+and project. Manual dispatch can select the three-run timing benchmark.
+It uploads the resulting `target/bench/` JSON records, each naming the
+project's language, and keeps them for 14 days. The workflow calls
+`binaries.yml` itself only when it is started by hand.
 
 ### Pipeline reports and performance snapshots
 
 `cargo xtask ci report`, `cargo xtask nightly report` and
-`cargo xtask release report` (`crates/vlie-xtask/src/report/`) read the
-artifacts of a run, one folder for each, and the results of its jobs.
-They write `report.json`, `summary.md` and `perf-snapshot.json`, add
-`summary.md` to the summary page of the run, and exit non-zero when the
-report has a failure. The three files are written before that, whatever
-failed in the run. `summary.md` is rendered from the report alone. Both
-JSON files have `schema_version: 1`.
+`cargo xtask release report`
+(`crates/tools/vlie-xtask-core/src/report/`) read the artifacts of a
+run, one folder for each, and the results of its jobs. They write
+`report.json`, `summary.md` and `perf-snapshot.json`, add `summary.md`
+to the summary page of the run, and exit non-zero when the report has a
+failure. The three files are written before that, whatever failed in the
+run. `summary.md` is rendered from the report alone. Both JSON files
+have `schema_version: 1`.
 
 `report.json` names the pipeline (`ci`, `nightly`, `prepare` or
 `release`), its `status` (`pass`, `warn` or `fail`), the `run` (commit,
@@ -1282,17 +1309,18 @@ id, URL, event and time), the `findings` with their severity and
 section, the jobs in `failed` that the failures come from, the `jobs`
 with their results, the `artifacts` with whether each was read, missing,
 skipped or malformed, the sizes of `vlie` and `vlied` per platform in
-`binaries`, `cache` when a job recorded its cache use, `sections`, and
-`performance`. When the run has the artifact `coverage-report`,
-`coverage` holds its short Markdown, which `summary.md` ends with
-(`SPC-0790`). `sections` holds what the parts of the run found:
-`corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`, `memory`,
-`references`, `first-use`, `pgo-compare`, `build-info`, `signing` and
-`attestation`. A part that gave nothing is absent. The figures of
-`corpus` have only the projects that were measured, and `without_result`
-names the others. The counts of `oracle` include `failed_runs`, the tool
-runs without a verdict, and `invalid_comparisons`. Each benchmark record
-keeps the conditions it was measured under (`REQ-3920`).
+`binaries`, `cache` with hits and misses per compiling subject (null
+when unavailable), `sections`, and `performance`. When the run has the
+artifact `coverage-report`, `coverage` holds its short Markdown, which
+`summary.md` ends with (`SPC-0790`). `sections` holds what the parts of
+the run found: `corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`,
+`memory`, `references`, `first-use`, `pgo-compare`, `build-info`,
+`signing` and `attestation`. A part that gave nothing is absent. The
+figures of `corpus` have only the projects that were measured, and
+`without_result` names the others. The counts of `oracle` include
+`failed_runs`, the tool runs without a verdict, and
+`invalid_comparisons`. Each benchmark record keeps the conditions it was
+measured under (`REQ-3920`).
 
 `performance.figures` has every figure with a budget, and the figures
 whose change is watched without one: `total` and `peak_rss` of
@@ -1493,13 +1521,11 @@ prepares nothing for them.
    starts.
 
 Signing, version and build identity verification, static linkage checks
-on musl, and packaging cover both final executables. A manual `Release`
-run with the `measure` input and at least one pass builds the plain
-`dist` engine of `linux-x64-glibc` too and writes the best-of-five wall
-time of both on BOLT's workload and their ratio to the job summary
-(`pgo:compare`), under the names of the passes that the engine has. The
-run keeps the numbers as the artifact `pgo-compare`, which the release
-report reads.
+on musl, and packaging cover both final executables. The manual
+`mise run pgo:compare` command compares a plain and optimized engine
+using the best of five runs of BOLT's workload, with the names of the
+passes that the engine has. Release builds run the selected training and
+optimization passes without making a second build for timing.
 
 ### Semantic validator check gating (`J09010`)
 
@@ -1566,9 +1592,12 @@ incomplete, the report and error message include the reason from
 warning; when a sync fails, they include the server's error message from
 `window/showMessageRequest`, `window/showMessage`, or
 `window/logMessage`. Syntax must arrive before sync ends in each trial.
-The cached trial must reach the correct semantic diagnostic within 60
-seconds. Nightly, `first-use.yml` measures the release build that the
-run's `binaries.yml` made, and release verification measures the
-assembled distribution. Both upload the JSON report as
-`first-use-timings`, kept for 14 days in a nightly run and for 90 days
-in a release, and fail on violations.
+The cached trial has a manual benchmark goal of reaching the correct
+semantic diagnostic within 60 seconds. Nightly and release verification
+call `first-use.yml` with `checks-only: true` to run the same
+installation, trust, sync and diagnostic scenario without timing. The
+checks record arrival ordinals, require syntax before successful sync
+and the correct semantic diagnostic after it, and upload
+`first-use-checks` for 14 days in nightly runs or 90 days in releases.
+Manual dispatch can produce the `first-use-timings` report. The
+automated check fails on missing or incorrect required events.

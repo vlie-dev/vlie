@@ -1,0 +1,23 @@
+[package]
+name = "vlie-inference-constraints-java"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Java constraint solving policy and JLS applicability reductions."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-inference-constraints = { path = "../vlie-inference-constraints" }
+rustc-hash = { workspace = true }
+salsa = "0.28"

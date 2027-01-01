@@ -10,21 +10,21 @@ states: []
 
 ## Status
 
-| Field                | Value                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented**                                                                                                                                  |
-| Owning paths         | `.github/dependabot.yml`, `.github/workflows/dependabot.yml`, `crates/vlie-xtask/src/contribution.rs`, and `crates/vlie-xtask/src/contribution/` |
+| Field                | Value                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                            |
+| Owning paths         | `.github/dependabot.yml`, `.github/workflows/dependabot.yml`, `crates/tools/vlie-xtask-verify/src/contribution.rs`, and `crates/tools/vlie-xtask-verify/src/contribution/` |
 
 ## Schedule and review
 
 `.github/dependabot.yml` configures Dependabot version checks on the
 default branch for the following locations.
 
-| Ecosystem      | Locations                                                                                                        |
-| -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Cargo          | Repository root, `editors/zed/`, and `fuzz/`                                                                     |
-| npm            | `.github/actions/upload-files/`, `editors/sublime/`, `editors/vim/coc-vlie/`, `editors/vscode/`, and `grammars/` |
-| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and each action in `.github/actions/`      |
+| Ecosystem      | Locations                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Cargo          | Repository root, `editors/zed/`, and `fuzz/`                                                                |
+| npm            | `editors/sublime/`, `editors/vim/coc-vlie/`, `editors/vscode/`, and `grammars/`                             |
+| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and each action in `.github/actions/` |
 
 The schedule is Monday at 09:00 UTC for all three ecosystems. Each
 ecosystem has one group for minor and patch version updates. Security
@@ -50,7 +50,8 @@ request targeting `main` from the same repository when its commits match
 the reviewed head, are signed and verified by GitHub, and only modify
 supported files. Those are the manifests and lock files of each location
 in `.github/dependabot.yml`, which the check reads, the workflows, and
-the local actions. Also supported is
+the local actions. The configured root Cargo workspace includes the
+member manifests listed in its `Cargo.toml`. Also supported is
 `editors/vscode/test/e2e/maven/pom.xml`, which receives security updates
 only. A refused pull request gets an error annotation with every cause.
 Generated squash text includes a reference to the pull request.
@@ -76,8 +77,7 @@ It checks the workspace and the Zed extension with `cargo deny` against
 `deny.toml`. For the fuzz targets, which are never shipped, it checks
 advisories, bans, and sources but no licenses, after it brings their
 lock file up to date with the workspace. `npm audit` reads the lock file
-of `editors/vscode`, `editors/vim/coc-vlie`, `grammars`, and
-`.github/actions/upload-files`. An advisory of high or critical severity
-fails the job. Lower ones are printed: these packages are build tools
-that read only the repository's own files. A failed check doesn't hide
-the ones after it.
+of `editors/vscode`, `editors/vim/coc-vlie`, and `grammars`. An advisory
+of high or critical severity fails the job. Lower ones are printed:
+these packages are build tools that read only the repository's own
+files. A failed check doesn't hide the ones after it.

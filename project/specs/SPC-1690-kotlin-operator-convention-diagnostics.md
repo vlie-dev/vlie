@@ -10,13 +10,13 @@ states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 
 ## Status
 
-| Metric            | Value                                                                             |
-| ----------------- | --------------------------------------------------------------------------------- |
-| Theme             | `18` (`operators-and-conventions`, compiler rule)                                 |
-| Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                       |
-| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                  |
-| Gold fixtures     | Source fixtures under the theme directory                                         |
-| Emitting crates   | `vlie-analysis` (`K18002`, `K18004`), `vlie-infer` (`K18001`, `K18003`, `K18005`) |
+| Metric            | Value                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| Theme             | `18` (`operators-and-conventions`, compiler rule)                                            |
+| Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                                  |
+| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                             |
+| Gold fixtures     | Source fixtures under the theme directory                                                    |
+| Emitting crates   | `vlie-analysis` (`K18002`, `K18004`), `vlie-inference-bodies` (`K18001`, `K18003`, `K18005`) |
 
 ## Scope
 
@@ -31,10 +31,11 @@ returns no `Int`, and `K18005` an operator whose function lacks the
 ## Boundary
 
 - `K18002` runs in HIR analysis
-  (`crates/vlie-analysis/src/hir/kotlin/operator_modifier.rs`), because
-  the rules that read a return type read the inferred type of an
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/operator_modifier.rs`),
+  because the rules that read a return type read the inferred type of an
   expression body. `K18004` reads only syntax and runs in semantic
-  analysis (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`).
+  analysis
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/operators.rs`).
 - `K18001`, `K18003` and `K18005` run in type inference, on the function
   an operator selects (`SPC-0560`). A declaration with a wrong return
   type is reported at the declaration (`K18002`) and at each operator
@@ -56,7 +57,7 @@ returns no `Int`, and `K18005` an operator whose function lacks the
 
 Every implemented code in this theme has default severity `Error`, no
 lint category, and `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                          | Level | Lint | Counterpart (`kind.rs`)                             | Stage             |
 | -------- | -------------------------------- | ----- | ---- | --------------------------------------------------- | ----------------- |
@@ -76,7 +77,7 @@ lint category, and `Counterpart::Kotlinc` in
   `=` that the assignment compiler plugin turns into a call of `assign`
   reports the same for that function (`SPC-1720`). (REQ-6451)
 - **Stage and range**: type inference
-  (`crates/vlie-infer/src/walk/assign_operator.rs`, and
+  (`crates/infer/vlie-inference-expressions/src/assign_operator.rs`, and
   `walk/assign_plugin.rs` for `=`); anchored on the operator.
 - **Message template**:
   `"Assignment operator '{0}' must return 'Unit', not '{1}'. Change the declared return type to 'Unit'."`
@@ -126,8 +127,8 @@ lint category, and `Counterpart::Kotlinc` in
   that a body declares. The subtype check of `inc` and `dec` compares
   classes and nullability, not type arguments.
 - **Stage and range**: HIR analysis
-  (`crates/vlie-analysis/src/hir/kotlin/operator_modifier.rs`); anchored
-  on the `operator` modifier.
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/operator_modifier.rs`);
+  anchored on the `operator` modifier.
 - **Message template**:
   `"'operator' modifier does not apply to '{0}' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'."`
 - **Counterpart**: `kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"]` in
@@ -140,8 +141,8 @@ lint category, and `Counterpart::Kotlinc` in
   `Nothing` included. A call by name and a result that doesn't resolve
   report nothing. (REQ-6453)
 - **Stage and range**: type inference
-  (`crates/vlie-infer/src/walk/operator_call.rs`); anchored on the
-  operator.
+  (`crates/infer/vlie-inference-expressions/src/operator_attribution.rs`);
+  anchored on the operator.
 - **Message template**:
   `"Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'."`
 - **Counterpart**: `kotlinc["COMPARE_TO_TYPE_MISMATCH"]` in `kind.rs`.
@@ -156,8 +157,8 @@ another type is legal.
   extension, or doesn't declare exactly one value parameter, or that
   parameter is `vararg`. A default value is allowed. (REQ-6454)
 - **Stage and range**: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`); anchored on
-  the `infix` modifier.
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/operators.rs`);
+  anchored on the `infix` modifier.
 - **Message template**:
   `"'infix' function '{0}' must be a member or extension function that takes a single value parameter."`
 - **Counterpart**: `kotlinc["INAPPLICABLE_INFIX_MODIFIER"]` in
@@ -182,11 +183,11 @@ take more than one parameter.
   and the `invoke` of a called value, report it when only a function
   without the modifier answers.
 - **Stage and range**: type inference
-  (`crates/vlie-infer/src/walk/operator_selection.rs` and
-  `convention.rs`); anchored on the operator between or after operands,
-  on the whole expression for a prefix operator and an index expression,
-  on the whole assignment for an assignment operator, on the iterable or
-  the destructured expression, and on the call of a value.
+  (`crates/infer/vlie-inference-expressions/src/operator_overload_selection.rs`
+  and `convention.rs`); anchored on the operator between or after
+  operands, on the whole expression for a prefix operator and an index
+  expression, on the whole assignment for an assignment operator, on the
+  iterable or the destructured expression, and on the call of a value.
 - **Message template**:
   `"'{0}' is called as an operator but isn't declared 'operator'. Add the modifier, or call it by name."`
 - **Counterpart**: `kotlinc["OPERATOR_MODIFIER_REQUIRED"]` in `kind.rs`.

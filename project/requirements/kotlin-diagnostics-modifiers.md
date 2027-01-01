@@ -13,7 +13,7 @@ revised: 2026-12-19
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When the suspend modifier appears twice in a Kotlin function type, the
 parser MUST report K02001 DuplicateSuspendModifier.
@@ -35,7 +35,7 @@ MUST report K02002 FunTypeParamNoDefault.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a modifier other than suspend appears on a Kotlin function-type
 parameter, the parser MUST report K02003 ModifierNotAllowedInFunType.
@@ -47,7 +47,7 @@ parameter, the parser MUST report K02003 ModifierNotAllowedInFunType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When val or var appears on a Kotlin function-type parameter, the parser
 MUST report K02004 ValVarNotAllowedInFunType.
@@ -69,7 +69,7 @@ MUST report K02005 CatchParamNoDefault.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a modifier keyword appears before the loop variable in a Kotlin for
 header, the parser MUST report K02006 ModifierNotAllowedInForParam.
@@ -81,7 +81,7 @@ header, the parser MUST report K02006 ModifierNotAllowedInForParam.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When val or var appears before the loop variable in a Kotlin for header,
 the parser MUST report K02007 ValVarNotAllowedInForParam.
@@ -93,7 +93,7 @@ the parser MUST report K02007 ValVarNotAllowedInForParam.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When val or var appears before the parameter name in a Kotlin catch
 clause, the parser MUST report K02008 ValVarNotAllowedInCatchParam.
@@ -105,7 +105,7 @@ clause, the parser MUST report K02008 ValVarNotAllowedInCatchParam.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a modifier keyword appears more than once in one Kotlin modifier
 list, the syntax analysis MUST report K02009 DuplicateModifier at the
@@ -120,7 +120,7 @@ under the order of REQ-5660.
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
   tests/diagnostics/kotlin/01-syntax/ModifiersWithoutDeclaration.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When one Kotlin modifier list holds two modifiers that kotlinc rejects
 together, the syntax analysis MUST report K02010 ConflictingModifiers at
@@ -135,7 +135,7 @@ error, the first found, as kotlinc does.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin modifier is applied to a declaration kind it does not
 apply to, the syntax analysis MUST report K02011 ModifierNotApplicable.
@@ -147,7 +147,7 @@ apply to, the syntax analysis MUST report K02011 ModifierNotApplicable.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin val property declares a set accessor, the syntax analysis
 MUST report K02012 ValWithSetter once for each setter.
@@ -293,7 +293,8 @@ first.
   [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_top_level_body.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_member_body.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBodyInsideInterface.kt,
-  crates/vlie-parser/src/queries.rs]
+  crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 In both diet and full mode, the parser MUST report K02024
 ConcreteFunctionWithoutBody once for each parsed named Kotlin function
@@ -308,7 +309,7 @@ context are exempt.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin destructuring declaration has no equals-sign initializer,
 including one that uses by delegation instead, the syntax analysis MUST
@@ -334,7 +335,7 @@ VariableWithNoTypeNoInitializer.
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfaceAccessorLocalPropertiesAreClean.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfacePropertyInitializerIsFlagged.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin direct interface member property, a property with no
 backing field, or a property with a conflicting explicit field

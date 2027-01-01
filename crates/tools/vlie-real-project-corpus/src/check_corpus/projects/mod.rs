@@ -1,0 +1,166 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The real-world project snapshots `check-corpus` runs `vlie check` against.
+//! Each is downloaded on demand from GitHub at a recorded commit into
+//! `tests/.cache/check-corpus/<name>/` (gitignored).
+//!
+//! The corpus holds three disjoint language categories (299 total, counting
+//! compiler and platform trees, REQ-7078):
+//!
+//! - [`Language::Java`](crate::projects::Language::Java): 94 pure-Java
+//!   Maven or Gradle libraries and frameworks holding no `.kt` sources,
+//!   plus the 5 OpenJDK LTS trees (`openjdk-8` through `openjdk-25`).
+//! - [`Language::Kotlin`](crate::projects::Language::Kotlin): 100
+//!   pure-Kotlin Maven or Gradle libraries, frameworks, Compose, and
+//!   Android Kotlin projects holding no `.java` sources.
+//! - [`Language::Mixed`](crate::projects::Language::Mixed): 100 Maven or
+//!   Gradle projects holding both `.java` and `.kt` sources, including
+//!   the Kotlin repository, Compose Multiplatform core, and Gradle.
+//!
+//! Every list is ordered smallest first by source bytes, followed by compiler
+//! and platform trees, so one-by-one runs answer fastest first.
+
+mod java;
+mod kotlin;
+mod mixed;
+
+/// The language category a corpus project belongs to (REQ-7044, REQ-7078).
+#[derive(
+    Copy, Clone, Debug, PartialEq, Eq, Hash, clap::ValueEnum, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// Pure-Java repositories holding no `.kt` sources (plus OpenJDK LTS trees).
+    Java,
+    /// Pure-Kotlin repositories holding no `.java` sources.
+    Kotlin,
+    /// Repositories holding both `.java` and `.kt` sources.
+    Mixed,
+}
+
+/// A corpus project: a GitHub repo and the commit it is fetched at.
+pub struct Project {
+    /// Stable identifier — used for the cache subdirectory and baseline
+    /// filename, so renaming this renames both.
+    pub name: &'static str,
+    /// GitHub `owner/repo`.
+    pub repo: &'static str,
+    /// The upstream branch or release tag the pinned commit was taken from.
+    pub branch: &'static str,
+    /// The commit the snapshot is fetched at (REQ-9711). A branch moves, so a
+    /// baseline taken on one download couldn't be compared with the next.
+    pub commit: &'static str,
+    /// Which language corpus this project belongs to.
+    pub language: Language,
+    /// Where the project's model comes from.
+    pub model: Model,
+    /// Build properties required by this pin, with their upstream reasons.
+    pub build_properties: &'static [BuildProperty],
+}
+
+impl Project {
+    /// A Maven or Gradle project checked out whole and modeled by `vlie sync`.
+    pub const fn sync(
+        name: &'static str,
+        repo: &'static str,
+        branch: &'static str,
+        commit: &'static str,
+        language: Language,
+    ) -> Self {
+        Self {
+            name,
+            repo,
+            branch,
+            commit,
+            language,
+            model: Model::Sync,
+            build_properties: &[],
+        }
+    }
+
+    /// Set the build properties a pinned project requires.
+    pub const fn with_build_properties(mut self, properties: &'static [BuildProperty]) -> Self {
+        self.build_properties = properties;
+        self
+    }
+
+    /// A Maven or Gradle project modeled by `vlie sync` whose checkout omits
+    /// gitignore-style path patterns (such as intentionally broken compiler
+    /// `testData/` directories).
+    pub(super) const fn sync_excluding(
+        name: &'static str,
+        repo: &'static str,
+        branch: &'static str,
+        commit: &'static str,
+        language: Language,
+        excludes: &'static [&'static str],
+    ) -> Self {
+        Self {
+            name,
+            repo,
+            branch,
+            commit,
+            language,
+            model: Model::SyncExcluding(excludes),
+            build_properties: &[],
+        }
+    }
+
+    /// An OpenJDK source tree modeled directly from its layout and JDK.
+    pub(super) const fn openjdk(
+        name: &'static str,
+        repo: &'static str,
+        branch: &'static str,
+        commit: &'static str,
+        feature: u8,
+    ) -> Self {
+        Self {
+            name,
+            repo,
+            branch,
+            commit,
+            language: Language::Java,
+            model: Model::OpenJdk { feature },
+            build_properties: &[],
+        }
+    }
+}
+
+/// A named build-tool property required to sync an upstream pin.
+#[derive(Debug)]
+pub struct BuildProperty {
+    /// The build tool whose user or project property receives the value.
+    pub tool: vlie_sync_dispatch::BuildPropertyTool,
+    /// The property name, without a command-line prefix.
+    pub name: &'static str,
+    /// The property value as accepted by the upstream build.
+    pub value: &'static str,
+    /// Why the pinned build needs this value.
+    pub reason: &'static str,
+}
+
+/// Where a corpus project's `.vlie/project.json` comes from.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Model {
+    /// `vlie sync` asks the project's own Maven or Gradle build (ADR-0532).
+    Sync,
+    /// Like [`Model::Sync`], with a sparse checkout that omits the listed
+    /// gitignore-style patterns (such as `**/testData/` in the Kotlin repository).
+    SyncExcluding(&'static [&'static str]),
+    /// The harness writes the model of an OpenJDK source tree, which builds
+    /// with neither, compiled on a JDK of the tree's own feature version
+    /// (ADR-0860).
+    OpenJdk {
+        /// The tree's Java feature version, such as `25` for `jdk25u`.
+        feature: u8,
+    },
+}
+
+/// Iterates every corpus project in declaration order: Java, Kotlin, Mixed.
+pub fn all() -> impl Iterator<Item = &'static Project> {
+    java::JAVA_PROJECTS
+        .iter()
+        .chain(kotlin::KOTLIN_PROJECTS)
+        .chain(mixed::MIXED_PROJECTS)
+}

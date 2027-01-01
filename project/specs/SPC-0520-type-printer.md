@@ -20,12 +20,12 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
-| State                   | Implemented                                                                                                    |
-| Owning crate and module | `vlie-infer`: `crates/vlie-infer/src/type_printer.rs` (re-exported as `vlie_infer::{TypePrinter, TypePart}`)   |
-| Parent specification    | `SPC-0500` (type representation)                                                                               |
-| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints) |
+| Field                   | Value                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                   | Implemented                                                                                                                                                                              |
+| Owning crate and module | `vlie-type-views`: `crates/infer/vlie-type-display/src/type_printer.rs` (re-exported as `vlie_type_views::{TypePrinter, TypePart}` and `vlie_inference_bodies::{TypePrinter, TypePart}`) |
+| Parent specification    | `SPC-0500` (type representation)                                                                                                                                                         |
+| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints)                                                                           |
 
 `TypePrinter` and structured `TypePart` rendering cover all 13
 `TypeKind` variants, Kotlin and Java styles, nullability suffixes,
@@ -43,9 +43,9 @@ help, and inlay hints in Kotlin or Java style. It is a child of
 
 ## Boundary
 
-- `TypePrinter` and `TypePart` live in `vlie-infer`
-  (`crates/vlie-infer/src/type_printer.rs`) and are re-exported at the
-  crate root.
+- `TypePrinter` and `TypePart` live in `vlie-type-views`
+  (`type_printer.rs`) and are re-exported at the crate roots of
+  `vlie-type-views` and `vlie-inference-bodies`.
 - `Type` does not implement `std::fmt::Display` because rendering a
   Salsa-interned type requires `&dyn Db` (to resolve class and
   type-parameter names) together with a caller-selected language style,
@@ -56,9 +56,10 @@ help, and inlay hints in Kotlin or Java style. It is a child of
   name-formatting rule, and `TypePart` merging pass while varying
   surface syntax through `use_kotlin_style`.
 - Type-parameter names are resolved through
-  `vlie_hir::class_type_params(db, ClassViewKey::POOL, owner)` (which
-  covers source classes, bytecode classes, local classes, and method
-  type-parameter owners), falling back to `T<index>` when unavailable.
+  `vlie_hir_queries::class_type_params(db, ClassViewKey::POOL, owner)`
+  (which covers source classes, bytecode classes, local classes, and
+  method type-parameter owners), falling back to `T<index>` when
+  unavailable.
 - `TypePrinter` does not take a compilation `ClassViewKey`; it always
   reads parameter names from `ClassViewKey::POOL`.
 

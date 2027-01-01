@@ -1,0 +1,40 @@
+[package]
+name = "vlie-ide-symbol-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Per-file declaration indexes, symbol match ranking, library symbol search, and importable type queries."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-ide-invalidation = { path = "../vlie-ide-invalidation" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
+rkyv.workspace = true
+fst = { version = "0.4.7", features = ["levenshtein"] }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+smol_str = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+tempfile = "3"

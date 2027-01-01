@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure foundational types, FileId, ContentHash, Language, language
+//! versions, JLS character tables, and ProcessRunner.
+//!
+//! Foundational pure types shared across Vlie crates: file identities,
+//! logical paths, Java/Kotlin language versions and feature tables, Java
+//! identifier character classes, nullability models, KMP metadata, and the
+//! external process port.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | The ASCII fast paths agree with the Unicode general category table for all 128 ASCII characters. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_ident.rs::the_ascii_fast_path_agrees_with_the_category_table` |
+//! | Java identifier character classes follow JLS 3.8 outside ASCII and differ from Rust's own predicates. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/java_ident.rs::an_identifier_follows_the_java_character_classes` |
+//! | A logical path is below its root at a segment boundary, also after a Windows verbatim prefix. | a pure data structure or algorithm | REQ-7423 | `tests/crates/vlie-core-tests/tests/paths.rs::logical_paths_are_below_their_root_at_a_segment_boundary` |
+//! | A Windows root is found in each spelling, plain and escaped. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-core-tests/tests/paths.rs::a_root_is_stripped_in_each_spelling` |
+//! | Relative path joins preserve native symlink parent traversal outside Windows verbatim roots. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/paths.rs::join_path_preserves_native_join_for_ordinary_paths` |
+//! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/spelling.rs::picks_the_fewest_edits_and_the_first_of_equals` |
+//! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `tests/crates/vlie-core-tests/tests/versions.rs::primitive_patterns_preview_window` |
+//! | A runtime image hashes all its bytes despite a ZIP-like footer. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::runtime_image_hash_includes_bytes_before_a_zip_like_tail` |
+//! | ZIP64 locator archives hash as whole files even with small legacy fields. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::zip64_locator_requires_a_whole_file_hash_even_with_small_legacy_fields` |
+//! | Valid dense and bounded sparse snapshot namespaces pass validation. | a pure data structure or algorithm | REQ-8253 | `tests/crates/vlie-core-tests/tests/snapshot_namespace.rs::valid_dense_and_sparse_snapshot_namespaces_succeed` |
+//! | Reserved, out-of-range, overly sparse, duplicate, and excess snapshot IDs are rejected. | an error path that no source file can reach | REQ-8253 | `tests/crates/vlie-core-tests/tests/snapshot_namespace.rs::snapshot_namespace_rejects_reserved_out_of_range_sparse_duplicate_and_excess_ids` |
+//! | Every default named import is in the order its binary search needs. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/kmp.rs::every_default_named_import_is_found` |
+//! | A Kotlin release suffix leaves its language version, and a number no release has gives none. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/versions.rs::a_kotlin_release_suffix_leaves_its_language_version` |
+//! | A signed Kotlin version is malformed. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/versions.rs::a_signed_kotlin_version_is_malformed` |
+//! | A named language feature switch beats an opt-in flag in either order. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::a_named_switch_beats_an_opt_in_flag_in_either_order` |
+//! | `-progressive` leaves off a change that kotlinc keeps out of it. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::progressive_leaves_the_flexible_type_argument_change_off` |
+//! | `-Xintrinsic-const-evaluation` opts in to its feature. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::the_intrinsic_const_evaluation_flag_opts_in` |
+//! | An annotation kotlinc never reads is ignored under every option. | configuration, project-model or command-line parsing | REQ-9721 | `tests/crates/vlie-core-tests/tests/java_nullability.rs::an_annotation_kotlinc_never_reads_stays_ignored_under_every_option` |
+//! | A content hash reads back from 32 hexadecimal digits and from no other text. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/file_identity.rs::a_hash_reads_back_from_hexadecimal_digits_alone` |
+//! | A change time out of a clock's range never settles. | an error path that no source file can reach | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_stamp_settling.rs::a_change_time_out_of_range_never_settles` |
+//! | User roots are absolute. | configuration, project-model or command-line parsing | REQ-3316 | `tests/crates/vlie-core-tests/tests/user_config_paths.rs::user_config_dir_ignores_empty_and_relative_values` |
+
+pub mod config_defaults;
+mod file_id;
+mod generated;
+mod import_order;
+mod indent;
+mod java_charset;
+pub mod java_ident;
+mod java_nullability;
+mod javac_args;
+mod jvm_string;
+pub mod kmp;
+mod kotlin_features;
+mod kotlinc_changes;
+mod language;
+/// Path resolution.
+pub mod path;
+pub mod process;
+mod spelling;
+#[cfg(feature = "serde")]
+pub mod type_record;
+mod undecodable;
+/// User config path resolution.
+pub mod user_config_path;
+mod version;
+
+pub use file_id::{
+    ContentHash, FileId, FileStamp, SERVICE_DESCRIPTOR_PREFIX, SnapshotIdentityError,
+    SnapshotIdentityNamespace, classpath_service_name,
+};
+pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
+pub use import_order::{AliasImports, StaticImports};
+pub use indent::IndentStyle;
+pub use java_charset::java_charset;
+pub use java_ident::{
+    is_java_identifier_chars as is_java_identifier, is_java_identifier_chars,
+    is_java_identifier_ignorable, is_java_identifier_part, is_java_identifier_start,
+};
+pub use java_nullability::{
+    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness,
+    JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePosition, JavaTypePositions,
+    is_java_scope_default_fqn, is_mutability_annotation_fqn, java_nullness_annotation,
+};
+pub use javac_args::javac_option_takes_value;
+pub use jvm_string::JvmString;
+pub use kmp::{
+    Compilation, KOTLIN_DEFAULT_NAMED_IMPORTS, KmpMetadataVisibility, SourceSet, SourceSetKind,
+    TargetPlatform, classify_source_set, kotlin_default_named_import,
+};
+pub use kotlin_features::{
+    KOTLIN_FEATURES, KotlinFeature, KotlinFeatureKind, KotlinFeatures, kotlin_feature,
+    kotlinc_experimental_checkers, kotlinc_extra_warnings,
+};
+pub use kotlinc_changes::{KotlinCompilerVersion, KotlincChange};
+pub use language::{Language, is_java_module_info_path};
+pub use path::{
+    Backslash, RootSpelling, below_logical_root, canonical_target, configured_user_cache_dir,
+    join_path, logical_path, path_from_bytes, path_from_logical, replace_root,
+    repo_group_cache_dir, require_under, user_cache_dir,
+};
+pub use process::{OsProcessRunner, ProcessOutput, ProcessRequest, ProcessRunner};
+pub use spelling::closest_name;
+pub use undecodable::{Undecodable, UndecodableSequence};
+pub use user_config_path::user_config_dir;
+pub use version::{
+    FeatureStatus, JAVA_FEATURES, JavaFeature, JavaFeatureRow, JavaVersion, KotlinVersion,
+    ParseKotlinVersionError, TargetVersions, parse_jdk_release_feature_version,
+};
+
+/// What each crate's `set_memo_capacity` sizes its LRU-bounded queries for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum MemoBudget {
+    /// A pool of `threads` workers, `scale` times wider. A query whose size
+    /// equals its declared `lru` is left alone, because setting a capacity
+    /// costs allocations even at the declared size.
+    Pool {
+        /// The worker count analysis runs on.
+        threads: usize,
+        /// The user's multiplier, `[analysis] memo_scale`.
+        scale: usize,
+    },
+    /// The sizes [`MemoBudget::Pool`] gives, set on every query, the ones at
+    /// their declared size included, which restores them after a
+    /// [`MemoBudget::Flush`].
+    Restore {
+        /// The worker count analysis runs on.
+        threads: usize,
+        /// The user's multiplier, `[analysis] memo_scale`.
+        scale: usize,
+    },
+    /// One memo per query, which the language server's soft flush sets before
+    /// it sweeps. The value is 1 because Salsa reads a capacity of 0 as
+    /// unbounded.
+    Flush,
+}
+
+impl MemoBudget {
+    /// The capacity to set on a query declared with `lru = base` that keeps
+    /// `per_worker` memos for each worker, or `None` to leave it alone.
+    pub fn capacity(self, base: usize, per_worker: usize) -> Option<usize> {
+        match self {
+            MemoBudget::Pool { threads, scale } => memo_capacity(base, threads, per_worker, scale),
+            MemoBudget::Restore { threads, scale } => {
+                Some(memo_capacity(base, threads, per_worker, scale).unwrap_or(base))
+            }
+            MemoBudget::Flush => Some(1),
+        }
+    }
+}
+
+fn memo_capacity(base: usize, threads: usize, per_worker: usize, scale: usize) -> Option<usize> {
+    let capacity = base
+        .max(threads.saturating_mul(per_worker))
+        .saturating_mul(scale.max(1));
+    (capacity != base).then_some(capacity)
+}

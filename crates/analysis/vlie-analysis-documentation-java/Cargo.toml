@@ -1,0 +1,30 @@
+[package]
+name = "vlie-analysis-documentation-java"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Java documentation and reference diagnostics."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
+vlie-analysis-documentation = { path = "../vlie-analysis-documentation" }
+vlie-analysis-declarations-java = { path = "../vlie-analysis-declarations-java" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+rustc-hash = { workspace = true }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+rowan = "0.17"
+smol_str = { workspace = true }

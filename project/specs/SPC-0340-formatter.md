@@ -43,14 +43,14 @@ states:
 
 ## Status
 
-| Aspect        | Current state                                                                                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates | `crates/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/vlie-service`, `crates/vlie-lsp`, `crates/vlie-project/src/format.rs`, `crates/vlied/src/fmt.rs` |
+| Aspect        | Current state                                                                                                                                                                                                                                                                                                                                |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates | `crates/syntax/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/ide/vlie-ide-edit`, `crates/app/vlie-lsp`, `crates/workspace/vlie-project-model/src/format.rs`, `crates/app/vlied-format/src/lib.rs` |
 
 `vlie-formatter` implements per-file Java and Kotlin formatting outside
 Salsa using a Biome-style `FormatElement` IR, lossless CST comment
 attachment, and a language-agnostic greedy Wadler-Lindig printer. It
-drives `vlie fmt`, `vlie-service` formatting and on-type indentation
+drives `vlie fmt`, `vlie-ide-edit` formatting and on-type indentation
 wrappers, `vlie-lsp` formatting endpoints, and the normalization of
 generated code-action edits and override stubs.
 
@@ -66,48 +66,52 @@ This specification defines Vlie's formatter architecture: the
 `FormatElement` intermediate representation, lossless comment
 attachment, the language-agnostic Wadler-Lindig printer, the Java and
 Kotlin CST frontends, source-map range formatting, shared import-layout
-ordering, `vlie-service` wrappers, `vlie fmt` CLI behavior, and
+ordering, `vlie-ide-edit` wrappers, `vlie fmt` CLI behavior, and
 `vlie-lsp` formatting endpoints.
 
 ## Boundary
 
 In a confined daemon worker, the formatter reads each resolved file for
 editing through `Vfs::read_for_edit`, which authorizes the opened file
-handle under the workspace grant (SPC-0140). The formatter rewrites a
-changed file through one write handle on that grant, which refuses a
-symlink or a special file, and truncates it only after the type check.
-File, directory and glob operands are examined and walked through
-authorized handles, so a linked operand or glob prefix is refused.
-Configuration discovery, owning-project discovery, `.gitignore` and
-`.editorconfig` traversal stop at the attached workspace root. Confined
-workers refuse `--changed-since` because it executes Git (`SPC-0755`).
+handle under the workspace grant (SPC-0140). The formatter sends each
+workspace's changed files to `vlie-workspace-writes` with their original
+decoded hashes and encodings. Its atomic transaction refuses a stale
+file, an unsaved editor buffer, a symlink or a special file before
+replacing sources, and records recovery data and rolls back on failure.
+Explicit formatting is allowed on an uncommitted file. File, directory
+and glob operands are examined and walked through authorized handles, so
+a linked operand or glob prefix is refused. Configuration discovery,
+owning-project discovery, `.gitignore` and `.editorconfig` traversal
+stop at the attached workspace root. Confined workers refuse
+`--changed-since` because it executes Git (`SPC-0755`).
 
-- **Strictly outside Salsa (`SPC-0110`)**: `crates/vlie-formatter`
-  depends only on `vlie-common`, `vlie-parser`, `rowan`, `rustc-hash`,
-  `smol_str`, `text-size`, and `thiserror`. It defines no Salsa queries
-  and never stores `rowan` nodes across query boundaries.
-- **CST input from a snapshot**: `vlie-service` builds the root from the
-  tracked `vlie_parser::queries::full_cst` result of a database snapshot
-  and passes it to the formatter, a plain function. Formatting is not
-  memoized as a tracked query, so `vlie lsp` formats the file again on
-  each request and keeps no formatting cache in Salsa (`REQ-1425`).
-  Formatting has no semantic information, so it makes no type-aware
-  layout choices.
+- **Strictly outside Salsa (`SPC-0110`)**:
+  `crates/syntax/vlie-formatter` depends only on `vlie-core`,
+  `vlie-parse-queries`, `rowan`, `rustc-hash`, `smol_str`, `text-size`,
+  and `thiserror`. It defines no Salsa queries and never stores `rowan`
+  nodes across query boundaries.
+- **CST input from a snapshot**: `vlie-ide-edit` builds the root from
+  the tracked `vlie_parse_queries::queries::full_cst` result of a
+  database snapshot and passes it to the formatter, a plain function.
+  Formatting is not memoized as a tracked query, so `vlie lsp` formats
+  the file again on each request and keeps no formatting cache in Salsa
+  (`REQ-1425`). Formatting has no semantic information, so it makes no
+  type-aware layout choices.
 - **Language-agnostic printer
-  (`crates/vlie-formatter/src/printer.rs`)**: The printer module
+  (`crates/syntax/vlie-formatter/src/printer.rs`)**: The printer module
   contains no `SyntaxKind`, `Language::Java`, or `Language::Kotlin`
   imports or branches. It consumes only `FormatElement` trees and
   `FormatOptions`.
 - **Rust-only formatter rules (`SPC-0330`)**: Starlark extensions do not
   drive the printer; all layout rules live in `vlie-formatter`.
 - **Protocol-agnostic service boundary (`SPC-0220`, `REQ-8751`)**:
-  `crates/vlie-service/src/formatting.rs` wraps `vlie-formatter` over
-  `SyntaxDocument` and byte ranges with zero LSP or CLI types.
+  `crates/ide/vlie-ide-edit/src/formatting.rs` wraps `vlie-formatter`
+  over `SyntaxDocument` and byte ranges with zero LSP or CLI types.
   `vlie-lsp` never reads or writes any CLI format cache (`REQ-1425`).
 
 ## Behavior
 
-### Document IR (`crates/vlie-formatter/src/ir.rs`)
+### Document IR (`crates/syntax/vlie-formatter/src/ir.rs`)
 
 Java and Kotlin frontends lower a lossless `rowan` CST into a tree of
 `FormatElement` nodes (`size_of::<FormatElement>() <= 48`):
@@ -126,7 +130,7 @@ Java and Kotlin frontends lower a lossless `rowan` CST into a tree of
 | `Verbatim`           | Source slice reproduced byte-for-byte without reflowing whitespace (`ERROR`, multi-line literals)                                                                                        |
 | `List`               | Ordered sequence of child elements                                                                                                                                                       |
 
-### Language-agnostic Wadler-Lindig printer (`crates/vlie-formatter/src/printer.rs`)
+### Language-agnostic Wadler-Lindig printer (`crates/syntax/vlie-formatter/src/printer.rs`)
 
 `printer::print(root: &FormatElement, options: &FormatOptions) -> Printed`
 renders the IR iteratively on an explicit work stack without recursion
@@ -171,7 +175,7 @@ limits:
   queued comment prints after a comma or semicolon that followed it in
   the source.
 
-### Lossless comment attachment (`crates/vlie-formatter/src/comments.rs`)
+### Lossless comment attachment (`crates/syntax/vlie-formatter/src/comments.rs`)
 
 `Comments::from_root` walks the CST token stream once, records where the
 tokens stand, and uses token ancestry to attach each `LINE_COMMENT`,
@@ -208,7 +212,7 @@ token, even when multiple pairs share a node.
 - Intentional single blank lines between declarations, statements, and
   comment blocks are preserved while collapsing excess blank lines.
 
-### Java and Kotlin frontends (`crates/vlie-formatter/src/java/`, `kotlin/`)
+### Java and Kotlin frontends (`crates/syntax/vlie-formatter/src/java/`, `kotlin/`)
 
 Both frontends implement the `Frontend` trait (`cst/sequence.rs`) and
 lay out every list of siblings through one of its two functions:
@@ -304,8 +308,9 @@ even when the parser wraps it in an `ERROR` node.
   arithmetic/comparison operators so newlines never split one expression
   into two statements; labels (`name@`, `return@foo`) keep `@` adjacency
   intact.
-- **Shared import layout (`crates/vlie-formatter/src/imports.rs`)**:
-  Defines `ImportKind` (`Module`, `Type`, `Static`), `ImportKey`, and
+- **Shared import layout
+  (`crates/syntax/vlie-formatter/src/imports.rs`)**: Defines
+  `ImportKind` (`Module`, `Type`, `Static`), `ImportKey`, and
   `ImportLayout`, which `FormatOptions::imports` carries and the
   `static_imports` and `alias_imports` settings set (`SPC-0770`). Java
   orders `[Module, Type, Static]` sections by default and
@@ -314,26 +319,27 @@ even when the parser wraps it in an `ERROR` node.
   aliased imports in a trailing section under `alias_imports = "last"`.
   Sections are separated by a blank line, and paths and aliases order
   imports within a section.
-  `crates/vlie-service/src/imports.rs::ImportBlock` delegates
+  `crates/ide/vlie-ide-edit/src/imports.rs::ImportBlock` delegates
   comparison, section boundaries, and statement rendering to
   `ImportLayout`. The formatter prints imports in source order and only
   keeps or normalizes the blank lines between them, so it never reorders
   a block that organize imports ordered.
 
-### Settings resolution (`crates/vlie-project/src/format.rs`, `REQ-3313`, `REQ-3314`, `REQ-8872`)
+### Settings resolution (`crates/workspace/vlie-project-model/src/format.rs`, `REQ-3313`, `REQ-3314`, `REQ-8872`)
 
 `vlie-formatter` receives plain `FormatOptions` and reads no
 configuration.
-`vlie_project::FormatConfigs::resolve(language, path, editor)` produces
-them for one file from the built-in defaults, the editor's request
-options, `.editorconfig`, `.vlie.toml` `[format]`, and the file's
-language table, in that increasing order of precedence (`SPC-0770`
-defines the layers and keys). `vlie fmt` and `vlie-lsp` both call it, so
-`vlie fmt`, `textDocument/formatting`, `textDocument/rangeFormatting`,
-`textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and
-`textDocument/willSaveWaitUntil` give a file the same settings whenever
-the project sets them: the nearest `.vlie.toml` is found per file (after
-`.` and `..` components are removed), with user configuration fallback.
+`vlie_sync_dispatch::FormatConfigs::resolve(language, path, editor)`
+produces them for one file from the built-in defaults, the editor's
+request options, `.editorconfig`, `.vlie.toml` `[format]`, and the
+file's language table, in that increasing order of precedence
+(`SPC-0770` defines the layers and keys). `vlie fmt` and `vlie-lsp` both
+call it, so `vlie fmt`, `textDocument/formatting`,
+`textDocument/rangeFormatting`, `textDocument/rangesFormatting`,
+`textDocument/onTypeFormatting`, and `textDocument/willSaveWaitUntil`
+give a file the same settings whenever the project sets them: the
+nearest `.vlie.toml` is found per file (after `.` and `..` components
+are removed), with user configuration fallback.
 `vlie fmt --config <PATH>` selects one file for all targets.
 `vlie check`, `vlie fix`, and `vlie refactor` with `--config <PATH>` use
 the same explicit selection for generated edits. In any workspace folder
@@ -346,13 +352,13 @@ on the worker and only for a file whose imports the move edits. The
 script host obtains these options from its embedding `Analysis` and uses
 `ImportBlock` for the transform edit set, including its consolidated
 import edits (SPC-0350). `tx.format` formats the staged source through
-`vlie_service::formatting::format_text`, using the same resolved
+`vlie_ide_edit::formatting::format_text`, using the same resolved
 options, and returns it in the merged edit set. Generated code-action
-edits (quick fixes, add-import, organize imports, Fix all, and
-completion imports) follow the same resolved settings: `vlie-lsp`
-resolves them for the target file and passes them to `compute_fix` and
-`import_transaction`, which keep formatting configuration file reads in
-`vlie-lsp`.
+edits (`quickfix` code actions, add-import, organize imports, Fix all,
+and completion imports) follow the same resolved settings: `vlie-lsp`
+resolves them for the target file and passes them to
+`compute_code_action` and `import_transaction`, which keep formatting
+configuration file reads in `vlie-lsp`.
 
 Whole-document formatting applies the three common whitespace settings
 after canonical layout. All default to true. False
@@ -381,7 +387,7 @@ publication observation order to discard callbacks delivered after a
 newer observation of the same path; the CLI collects warnings for
 current entries (`SPC-0770`).
 
-### Range formatting and line indentation (`crates/vlie-formatter/src/range.rs`)
+### Range formatting and line indentation (`crates/syntax/vlie-formatter/src/range.rs`)
 
 - **`format_range` (`REQ-1424`, `REQ-8206`)** formats the full CST and
   expands the selection to enclosing statement or declaration
@@ -399,7 +405,7 @@ current entries (`SPC-0770`).
   never drops source text. A range request pays whole-file print time;
   the edit is trimmed through the source map and reaches past the
   expanded span only to replace punctuation that moves before a trailing
-  comment (`crates/vlie-formatter/tests/it/range.rs`,
+  comment (`tests/crates/vlie-formatter-tests/tests/it/range.rs`,
   `tests/fixtures/range/`).
 - **`splice::format_splices` (`REQ-8359`, `REQ-1442`)** prints a spliced
   tree once and returns one edit per `SplicedRegion`. An edit for an
@@ -419,14 +425,14 @@ current entries (`SPC-0770`).
   formatter's target indentation string for the line containing `offset`
   (formatting directly for non-empty lines and using an in-memory
   line-comment probe for blank lines), returning `None` inside `ERROR`
-  recovery regions so `vlie_service::on_type::indent_edit` falls back
+  recovery regions so `vlie_ide_edit::on_type::indent_edit` falls back
   cleanly to open-bracket depth.
 
 ### CLI (`vlie fmt`) and service/LSP integration
 
-- **`vlie fmt` (`crates/vlied/src/fmt.rs`,
-  `crates/vlied/src/command.rs`)**: Resolves each file's settings from
-  the nearest `.vlie.toml` or user configuration (or the explicit
+- **`vlie fmt` (`crates/app/vlied-format/src/lib.rs`,
+  `crates/app/vlied/src/command.rs`)**: Resolves each file's settings
+  from the nearest `.vlie.toml` or user configuration (or the explicit
   `--config` file for the run) and `.editorconfig`, resolves standard
   input against `--stdin-filepath` when given (the path need not exist,
   and its extension names the language) and otherwise as a file of the
@@ -445,7 +451,7 @@ current entries (`SPC-0770`).
   It leaves a file with partial or capped analysis unchanged. The
   command exits `0` (clean/formatted), `1` (`--check` found unformatted
   files), or `2` (usage, I/O, or git error, `REQ-3203`).
-- **Service layer (`crates/vlie-service/src/formatting.rs`,
+- **Service layer (`crates/ide/vlie-ide-edit/src/formatting.rs`,
   `on_type.rs`, `fixes.rs`)**: Exposes `format` and `format_range` over
   `SyntaxDocument` (`REQ-8751`), backs `on_type::indent_edit` with
   `vlie_formatter::line_indentation` (`REQ-9860`, keeping `REQ-9972`
@@ -454,16 +460,16 @@ current entries (`SPC-0770`).
   stubs (`SPC-0300`) through `vlie-formatter`. On-type and full
   formatting use the same `FormatOptions`, including the client's
   `tabSize` when measuring lines indented with tabs.
-- **LSP server (`crates/vlie-lsp/src/formatting.rs`, `registration.rs`,
-  `server.rs`, `workspace.rs`)**:
+- **LSP server (`crates/app/vlie-lsp/src/formatting.rs`,
+  `registration.rs`, `server.rs`, `workspace.rs`)**:
 
-| LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `textDocument/formatting`        | Advertised at `Lexical` (`documentFormattingProvider: true`)                           | Formats workspace documents via `vlie_service::format` using the resolved per-file settings, with LSP `FormattingOptions` (`tabSize`, `insertSpaces`, optional whitespace fields) filling what neither `.vlie.toml` nor `.editorconfig` sets; returns `null` for library files |
-| `textDocument/rangeFormatting`   | Advertised at `Lexical` (`documentRangeFormattingProvider: {"rangesSupport": true}`)   | Formats the enclosing container via `vlie_service::format_range`; returns `null` for library files                                                                                                                                                                             |
-| `textDocument/rangesFormatting`  | Advertised via `documentRangeFormattingProvider.rangesSupport: true` (`REQ-9859`)      | `vlie_service::formatting::format_ranges` prints once and merges overlapping statement spans before slicing disjoint edits                                                                                                                                                     |
-| `textDocument/onTypeFormatting`  | Advertised at `Lexical` (`firstTriggerCharacter: "\n"`, `moreTriggerCharacter: ["}"]`) | Runs `vlie_service::on_type::indent_edit` backed by `vlie_formatter::line_indentation` (`REQ-9860`, `REQ-9972`); returns `null` for library files                                                                                                                              |
-| `textDocument/willSaveWaitUntil` | Advertised (`textDocumentSync.willSaveWaitUntil: true`)                                | Formats workspace documents via `vlie_service::format` with the resolved per-file settings and no editor options when `vlie.formatOnSave` is `true` (`REQ-9831`); returns `null` when `false` (default)                                                                        |
+| LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `textDocument/formatting`        | Advertised at `Lexical` (`documentFormattingProvider: true`)                           | Formats workspace documents via `vlie_ide_edit::format` using the resolved per-file settings, with LSP `FormattingOptions` (`tabSize`, `insertSpaces`, optional whitespace fields) filling what neither `.vlie.toml` nor `.editorconfig` sets; returns `null` for library files |
+| `textDocument/rangeFormatting`   | Advertised at `Lexical` (`documentRangeFormattingProvider: {"rangesSupport": true}`)   | Formats the enclosing container via `vlie_ide_edit::format_range`; returns `null` for library files                                                                                                                                                                             |
+| `textDocument/rangesFormatting`  | Advertised via `documentRangeFormattingProvider.rangesSupport: true` (`REQ-9859`)      | `vlie_ide_edit::formatting::format_ranges` prints once and merges overlapping statement spans before slicing disjoint edits                                                                                                                                                     |
+| `textDocument/onTypeFormatting`  | Advertised at `Lexical` (`firstTriggerCharacter: "\n"`, `moreTriggerCharacter: ["}"]`) | Runs `vlie_ide_edit::on_type::indent_edit` backed by `vlie_formatter::line_indentation` (`REQ-9860`, `REQ-9972`); returns `null` for library files                                                                                                                              |
+| `textDocument/willSaveWaitUntil` | Advertised (`textDocumentSync.willSaveWaitUntil: true`)                                | Formats workspace documents via `vlie_ide_edit::format` with the resolved per-file settings and no editor options when `vlie.formatOnSave` is `true` (`REQ-9831`); returns `null` when `false` (default)                                                                        |
 
 ## Failure paths
 

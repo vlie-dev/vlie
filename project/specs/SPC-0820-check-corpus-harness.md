@@ -65,11 +65,11 @@ states:
 
 ## Status
 
-| Property             | Value                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                 |
-| Owning crate         | `vlie-corpus` (`crates/vlie-corpus/src/check_corpus/*`, `crates/vlie-corpus/src/corpus/toolchains.rs`, `crates/vlie-corpus/src/rusage.rs`, `build.rs`) |
-| CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                            |
+| Property             | Value                                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                                          |
+| Owning crate         | `vlie-real-project-corpus` (`src/check_corpus/*`, `src/rusage.rs`, `src/checkout.rs`, `build.rs`), `vlie-source-conformance-corpus` (`src/main.rs`, `src/corpus/toolchains.rs`) |
+| CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                                                     |
 
 ## Scope
 
@@ -96,7 +96,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -156,14 +156,14 @@ flowchart LR
 ### Project catalog (`299` projects)
 
 Projects are declared in
-`crates/vlie-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
+`crates/tools/vlie-real-project-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
 (`REQ-7078`), ordered smallest first by source bytes within each
 category (followed by compiler and platform trees) and validated by unit
 tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No
 upstream source file is committed to the repository (`REQ-3712`). The
-`vlie_corpus::projects` library module exposes the same catalog to the
-corpus commands and benchmarks; benchmark records use its language
-classification (SPC-0830).
+`vlie_real_project_corpus::projects` library module exposes the same
+catalog to the corpus commands and benchmarks; benchmark records use its
+language classification (SPC-0830).
 
 The project key is used for `--project`, snapshot directories, and
 committed baseline directories. The Kotlin catalog includes
@@ -234,23 +234,24 @@ they mutate shared Git, Maven, and Gradle caches:
 - **Build-tool sync and staleness (`sync.rs`, `build.rs`, `REQ-3750`,
   `REQ-7057`).** For `Model::Sync` and `Model::SyncExcluding`, the
   corpus binary sends sync warnings to stderr at `warn` level.
-  `ensure_synced` calls `vlie_project::sync` (Maven or Gradle only),
-  writing `.vlie/project.json` and stamping `.vlie/corpus-sync.stamp`
-  with an XXH3-128 `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time
-  over `crates/vlie-project`, the `vlie-common` modules that shape the
-  model (`javac_args`, `jdk`, `kmp`, `path`, `version`, and `file_id`),
-  and `tools/vlie-capture`. The model includes available Maven generated
-  roots and compilation-specific flags for unavailable generator and
-  annotation processor outputs, and flags Gradle Android compilations
-  whose required platform SDK is unavailable. The corpus check consumes
-  the same incomplete-compilation diagnostic contract as workspace
-  bootstrap (REQ-3750, REQ-7028, SPC-0150). A model is re-synced
-  automatically on `--resync`, when it doesn't load, when its stamp
-  differs from the current fingerprint, or when any external archive or
-  class directory in `jar_pool` or `modules[*].dependencies` is absent
-  from disk (`REQ-7057`). A catalog entry can declare Maven user
-  properties or Gradle project properties, each with a name, value, and
-  reason. The `BuildPropertyTool` type covers these two property
+  `ensure_synced` calls `vlie_sync_dispatch::sync` (Maven or Gradle
+  only), writing `.vlie/project.json` and stamping
+  `.vlie/corpus-sync.stamp` with an XXH3-128
+  `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time over
+  `crates/workspace/vlie-sync-dispatch`, the `vlie-core` modules that
+  shape the model (`javac_args`, `jdk`, `kmp`, `path`, `version`, and
+  `file_id`), and `tools/vlie-capture`. The model includes available
+  Maven generated roots and compilation-specific flags for unavailable
+  generator and annotation processor outputs, and flags Gradle Android
+  compilations whose required platform SDK is unavailable. The corpus
+  check consumes the same incomplete-compilation diagnostic contract as
+  workspace bootstrap (REQ-3750, REQ-7028, SPC-0150). A model is
+  re-synced automatically on `--resync`, when it doesn't load, when its
+  stamp differs from the current fingerprint, or when any external
+  archive or class directory in `jar_pool` or `modules[*].dependencies`
+  is absent from disk (`REQ-7057`). A catalog entry can declare Maven
+  user properties or Gradle project properties, each with a name, value,
+  and reason. The `BuildPropertyTool` type covers these two property
   destinations; Bazel sync settings use target patterns. The harness
   passes properties through validated `SyncOptions` for initial sync,
   explicit resync, and refresh of stale build files. The corpus sync
@@ -266,7 +267,7 @@ they mutate shared Git, Maven, and Gradle caches:
   from Gradle properties instead of the `local.properties` file a
   checkout lacks, and configures without a Python installation. Each of
   those staleness conditions removes the stamp and runs
-  `vlie_project::sync` with `SyncOptions::resync`, as
+  `vlie_sync_dispatch::sync` with `SyncOptions::resync`, as
   `vlie sync --resync` does, which discards the stale
   `.vlie/project.json` before it runs the build, so a failed resync
   leaves neither behind and an earlier run's leftover output can't stand
@@ -453,7 +454,7 @@ they mutate shared Git, Maven, and Gradle caches:
   and bound the next run. It also keeps the counts by severity, and one
   without them isn't reused. A result that can't be stored is a warning.
   Any change to what a run measures requires bumping `SALT` in
-  `crates/vlie-corpus/src/check_corpus/cache.rs`.
+  `crates/tools/vlie-real-project-corpus/src/check_corpus/cache.rs`.
 - **Baseline schema and comparison (`baseline.rs`, `REQ-0312`,
   `REQ-3753`–`3758`, `REQ-8870`, `REQ-9708`).** Each baseline lives at
   `tests/check-corpus/<name>/baseline.json` under the workspace root,
@@ -598,10 +599,10 @@ results in place.
   `Environment` is a versioned pair: an opaque machine id and a
   toolchain fingerprint (OS, architecture and an XXH3 digest of the
   `release` file of the JDK a sync selects, found by
-  `vlie_project::sync::selected_jdk_in`: `JAVA_HOME` with a javac, else
-  the `java` on the path; `no-jdk` when none is found). The machine id
-  is `VLIE_CORPUS_MACHINE_ID` when set and non-blank, otherwise a random
-  id persisted at `$XDG_STATE_HOME/vlie/corpus-machine-id` (or
+  `vlie_sync_dispatch::sync::selected_jdk_in`: `JAVA_HOME` with a javac,
+  else the `java` on the path; `no-jdk` when none is found). The machine
+  id is `VLIE_CORPUS_MACHINE_ID` when set and non-blank, otherwise a
+  random id persisted at `$XDG_STATE_HOME/vlie/corpus-machine-id` (or
   `~/.local/state/vlie/corpus-machine-id`; a relative `XDG_STATE_HOME`
   or `HOME` counts as unset, so the id never lands in a checkout). The
   id is created by linking a private file into place, so concurrent
@@ -653,9 +654,9 @@ results in place.
   top 5 `top_files`, `parse_failure_files` (theme `01`), and
   `unresolved_per_kloc` (theme `06` per 1,000 analyzed lines).
   `ProjectArtifact.sync` (`SyncStatus::{Synced, Unsynced}` in
-  `crates/vlie-corpus/src/check_corpus/artifact.rs`) is set from
-  `vlie_project::load_project_config(dir)`, a model that doesn't load
-  counting as unsynced, and the console reports
+  `crates/tools/vlie-real-project-corpus/src/check_corpus/artifact.rs`)
+  is set from `vlie_sync_dispatch::load_project_config(dir)`, a model
+  that doesn't load counting as unsynced, and the console reports
   `"NOT SYNCED — no classpath"` for a missing or unreadable model,
   `"partly synced"` for a model whose `is_complete()` is false, and
   `"synced"` for a complete model. The run artifact records
@@ -742,21 +743,21 @@ same language and branch. Every artifact is kept for 14 days.
    diagnostic run artifact. The type array uses SPC-0790's source-range
    and semantic type representation.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`
-   (`crates/vlie-corpus/src/check_corpus/report.rs`), merging all
-   per-project run artifacts (skipping `latest.json`, files that are no
-   run artifact, and determinism checks, which compare nothing with a
-   baseline) into `report.json`, `report.md`, and `summary.md`
-   (truncated to `--summary-limit`, default `1_000_000` bytes for
-   `$GITHUB_STEP_SUMMARY`). Projects rank worst-first: `no result`,
-   `crashed`, `regressed`, `no baseline`, `not synced`, `partly synced`,
-   `stale baseline`, `fixed errors`, `clean`, linking added/fixed
-   entries directly to GitHub blob lines at the pinned commit. An
-   expected project without an artifact, also when the artifacts
-   directory is missing, has `no result`. An artifact of a project that
-   isn't expected is left out. A model with an incomplete compilation is
-   `partly synced`. A crashed project's row has no error counts.
-   `report.json` holds the measured projects, and `without_result` names
-   those with `no result`.
+   (`crates/tools/vlie-real-project-corpus/src/check_corpus/report.rs`),
+   merging all per-project run artifacts (skipping `latest.json`, files
+   that are no run artifact, and determinism checks, which compare
+   nothing with a baseline) into `report.json`, `report.md`, and
+   `summary.md` (truncated to `--summary-limit`, default `1_000_000`
+   bytes for `$GITHUB_STEP_SUMMARY`). Projects rank worst-first:
+   `no result`, `crashed`, `regressed`, `no baseline`, `not synced`,
+   `partly synced`, `stale baseline`, `fixed errors`, `clean`, linking
+   added/fixed entries directly to GitHub blob lines at the pinned
+   commit. An expected project without an artifact, also when the
+   artifacts directory is missing, has `no result`. An artifact of a
+   project that isn't expected is left out. A model with an incomplete
+   compilation is `partly synced`. A crashed project's row has no error
+   counts. `report.json` holds the measured projects, and
+   `without_result` names those with `no result`.
 
 `.github/workflows/platforms.yml` tests what depends on the operating
 system, nightly and on manual dispatch. `local-ipc` runs

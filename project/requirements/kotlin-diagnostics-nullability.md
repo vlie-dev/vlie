@@ -38,10 +38,11 @@ MUST report K12001 NullabilityMismatch.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-literal-for-non-null-local.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-expression-body-for-non-null-return-type.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_binary-type.kt,
-  crates/vlie-def/src/decl_provider/tests/bytecode.rs,
+  tests/crates/vlie-declaration-tests/tests/it/bytecode_bound_variables.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_provider/bytecode.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt,
-  crates/vlie-analysis/tests/it/java_nullability.rs,
+  tests/crates/vlie-analysis-tests/tests/it/java_nullability.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_type_in_safe_cast.kt]

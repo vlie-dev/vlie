@@ -10,11 +10,11 @@ states: [REQ-9966]
 
 ## Status
 
-| Field                         | Value                                                                                                                           |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory`                 |
-| Implemented codes (`kind.rs`) | `1` (`K50001 KUnusedImport`: `REQ-9966`, fixtures in `tests/diagnostics/kotlin/50-unused-code/`)                                |
-| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/unused_imports.rs`); quick-fix and source-action consumers `vlie-service` |
+| Field                         | Value                                                                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory`                    |
+| Implemented codes (`kind.rs`) | `1` (`K50001 KUnusedImport`: `REQ-9966`, fixtures in `tests/diagnostics/kotlin/50-unused-code/`)                                   |
+| Emitting crates               | `vlie-analysis-annotations-java` (`unused_imports.rs`); `quickfix` code action and source-action consumers `vlie-ide-code-actions` |
 
 ## Scope
 
@@ -83,8 +83,9 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 - **Range**: The import directive from `import` to its last token.
 - **Message**: `"Import '{0}' is never used. Remove it."`, where `{0}`
   is the import's dotted path as written, without the alias.
-- **Fixes**: `Remove unused import '<path>'` deletes the declaration,
-  and organize imports and Fix all remove it too (`SPC-0370`).
+- **`quickfix` code action**: `Remove unused import '<path>'` deletes
+  the declaration, and organize imports and Fix all remove it too
+  (`SPC-0370`).
 
 ### Conditions
 

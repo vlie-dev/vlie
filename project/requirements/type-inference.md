@@ -18,7 +18,7 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
   tests/diagnostics/kotlin/17-smart-casts/IntersectionPropertyWrite.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST assign a `Type` to every expression in a function
 body and resolve every call, field access, and method reference to its
@@ -30,7 +30,7 @@ declaration target.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST run per function as a Salsa-tracked query that
 produces an `InferenceResult` side table.
@@ -41,8 +41,10 @@ produces an `InferenceResult` side table.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-resolve/src/constant.rs,
-  crates/vlie-infer/src/walk/tests.rs]
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 The body walk MUST NOT track expression-nesting depth on the native
 stack.
@@ -53,7 +55,7 @@ stack.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/types/kotlin/DeclaredReturnTypeGuidesGenericCalls.kt]
 
 The body walk MUST carry an expected type down to an expression wherever
@@ -66,8 +68,8 @@ position, or a return expression, and pass inferred types up.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-infer/src/walk/tests.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 An inference variable still unsolved at fixup, with no lower bounds,
 MUST become `Error`.
@@ -78,7 +80,7 @@ MUST become `Error`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an earlier unresolved name or `Error` type already explains an
 expression, inference MUST report only the most local cause.
@@ -89,7 +91,7 @@ expression, inference MUST report only the most local cause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a name does not resolve, inference MUST type the expression as
 `Error` and emit a diagnostic.
@@ -100,7 +102,7 @@ When a name does not resolve, inference MUST type the expression as
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When overload resolution is ambiguous, inference MUST type the call as
 `Error` and emit a diagnostic.
@@ -111,7 +113,7 @@ When overload resolution is ambiguous, inference MUST type the call as
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a let binding's initializer is incompatible with its declared type,
 inference MUST emit `TypeMismatch` and keep the declared type for the
@@ -134,7 +136,7 @@ rather than to `Error`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Inference of mutually recursive function bodies MUST converge from an
 empty initial result instead of panicking.
@@ -145,8 +147,8 @@ empty initial result instead of panicking.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-infer/tests/it/kotlin_extensions.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_extensions.rs]
 
 `InferenceResult` MUST record, for navigation, the resolved target of
 every call, field access, and method reference as a `DefId`.
@@ -157,7 +159,7 @@ every call, field access, and method reference as a `DefId`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Inside a method declared in an anonymous class body, `this` MUST type as
 the anonymous class, not the top-level enclosing class.
@@ -168,7 +170,8 @@ the anonymous class, not the top-level enclosing class.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/src/refinements/tests.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_else_stays_nullable.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_implicit_receiver_outside_type_check.kt,
@@ -199,9 +202,9 @@ MUST supply type arguments for sibling subtypes when it determines them.
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/ClassifierQualifierSmartCasts.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  crates/vlie-infer/src/kotlin_view.rs,
-  crates/vlie-infer/tests/it/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/restored/kotlin_view.rs,
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_before_compiler_2_4.kt,
@@ -301,7 +304,8 @@ receiver MUST preserve the identity of the receiver's place.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/src/refinements/tests.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
@@ -316,7 +320,7 @@ receiver MUST preserve the identity of the receiver's place.
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
-  crates/vlie-infer/tests/it/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -340,7 +344,7 @@ recorded for that binding and for every property read through it.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
-  crates/vlie-infer/src/refinements/tests.rs]
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs]
 
 On loop entry, inference MUST clear narrowings only for bindings
 reassigned in the loop body, so a binding the loop never writes keeps
@@ -376,7 +380,7 @@ is inline-transparent and the language feature is enabled.
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/TypeMismatch_cast_exception_flow.kt,
-  crates/vlie-infer/src/refinements/tests.rs]
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -401,7 +405,7 @@ common to the continuing paths. If one branch diverges with non-null
   tests/diagnostics/kotlin/17-smart-casts/UnreachableCode_unreachable_after_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
-  crates/vlie-infer/tests/it/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
 MUST narrow both `a` and `b` to non-null in the fall-through
@@ -438,7 +442,9 @@ normally.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-hir/src/contracts.rs,
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
+  tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
   tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
@@ -459,7 +465,7 @@ normally.
   tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_postponed_lambda.kt,
   tests/layers/flow/kotlin/StagedJumps.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
-  crates/vlie-infer/tests/it/refinements.rs]
+  tests/crates/vlie-inference-tests/tests/it/refinements.rs]
 
 Inference MUST read Kotlin `returns(...) implies (...)` and
 `callsInPlace` contracts from decoded `@kotlin.Metadata` and source
@@ -478,7 +484,7 @@ complete bare generic target arguments from the argument type.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/it/refinements.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
@@ -509,8 +515,8 @@ complete bare generic target arguments from the argument type.
   tests/diagnostics/kotlin/17-smart-casts/WriteOffTheClosurePathIsClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  crates/vlie-infer/src/walk/class_facts/tests.rs,
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk_class_facts.rs,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/layers/types/kotlin/OperatorSelection.kt]
 
@@ -561,7 +567,7 @@ alias or as a type parameter's bound.
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/10-type-inference/ExtensionLambdaReceiverParameter.kt,
   tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a lambda's expected type is a function type with receiver `T`,
 inference MUST type the lambda body with `T` as the implicit `this`, so
@@ -573,7 +579,7 @@ scope functions such as `let`, `run`, `apply`, `also`, and `with` work.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a lambda has neither explicit parameter types nor an expected type
 that supplies them, inference MUST defer its body to the deferred-lambda
@@ -585,13 +591,14 @@ phase and re-analyze it if its variable is resolved by then.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/it/kotlin_operators.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_operators.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_operator-results-are-typed-from-their-functions.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_index-operator-gives-the-value-type.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_binary-index-result-compatible.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 An index read `a[i]` MUST type as the return of the receiver's `get`
 operator, found through the receiver's supertypes, with the receiver's
@@ -603,7 +610,7 @@ actual type arguments substituted.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a classpath parameter's type is `kotlin.jvm.functions.FunctionN`
 whose last-but-one type argument is
@@ -620,7 +627,7 @@ the erased `Object` return, so `runBlocking { 42 }` types as `Int`.
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_classpath-suspend-lambda-receivers-are.kt,
   tests/diagnostics/kotlin/11-call-application/MuJingSamReceiver_Binary.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A suspend function type recognized from its JVM encoding MUST surface as
 a function type marked `suspend`, the same representation a source
@@ -635,7 +642,7 @@ a function type marked `suspend`, the same representation a source
 - tests:
   [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_trailing-lambda-after-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/MuJingLaterReceivers.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A Kotlin trailing lambda MUST bind to the callee's last parameter with
 the defaulted parameters before it omitted, for classpath callees as for
@@ -647,7 +654,7 @@ source callees.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/BinaryMultifileOptionConvertDelegatesAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_equally_specific_extensions.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
@@ -666,8 +673,8 @@ compatible with its declared receiver.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a call's receiver type is an applied type `T`, call inference MUST
 search `T`'s class for methods of that name before falling back to
@@ -679,12 +686,12 @@ scope-based resolution.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceInvokePriority.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 Call inference MUST push each argument's parameter type from the call
 signature as that argument's expected type, so a lambda argument
@@ -696,8 +703,8 @@ receives its context type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A diamond `new Foo<>(args)` MUST have `Foo`'s type arguments inferred,
 so reading the constructed value's element type, as in
@@ -709,8 +716,8 @@ so reading the constructed value's element type, as in
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 The analyzer MUST NOT report the legacy pre-Java-8
 `TypeVariableOccursMoreThanOnce` inference error, because modern javac
@@ -723,8 +730,8 @@ erroring.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a method reference's expected type is a single-abstract-method
 interface whose return is resolved, inference MUST match arity,
@@ -737,8 +744,8 @@ the reference as that interface.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java]
 
@@ -755,8 +762,8 @@ through a raw receiver MUST contribute the erasure of its signature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a method reference has no single-abstract-method expected type,
 inference MUST type it as a function type built from the resolved
@@ -768,9 +775,9 @@ method's own signature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/01-syntax/UnexpectedInExpression_type_arguments_in_method_references_and_calls.java,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A method-reference qualifier written with explicit type arguments, such
 as `ArrayList<Double>::new`, MUST keep those type arguments in the
@@ -782,8 +789,8 @@ qualifier type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When standalone typing leaves every same-arity candidate inapplicable,
 call inference MUST type each generic-invocation argument once per
@@ -795,8 +802,8 @@ candidate against that candidate's parameter type (JLS 18.5.1).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 Diagnostics produced while re-typing an argument against a candidate
 that may lose MUST be discarded.
@@ -807,8 +814,8 @@ that may lose MUST be discarded.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A variable-arity candidate MUST be arity-eligible for any call passing
 at least its fixed parameter count of arguments.
@@ -819,8 +826,8 @@ at least its fixed parameter count of arguments.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a call passes more arguments than a variable-arity callee declares
 parameters, each argument in the vararg position MUST receive the
@@ -844,8 +851,8 @@ vararg's element type from the array's element type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A call's target type MUST propagate into the expected types of its
 not-yet-evaluated poly-expression arguments, so a nested generic call
@@ -858,8 +865,8 @@ target infers against that target (JLS 18.5.2).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
 
@@ -873,8 +880,8 @@ declaration order.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a lambda argument's body is only value-compatible or only
 void-compatible (JLS 15.27.2), overload resolution MUST exclude a
@@ -886,8 +893,8 @@ candidate whose functional-interface method's void-ness contradicts it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 The lambda body-shape filter MUST NOT reduce an applicable candidate set
 to empty; when it would, the unfiltered set stands.
@@ -898,8 +905,8 @@ to empty; when it would, the unfiltered set stands.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 Candidate selection and the independent ambiguity diagnostic MUST apply
 the same lambda body-shape predicates, so the two stay consistent.
@@ -910,8 +917,8 @@ the same lambda body-shape predicates, so the two stay consistent.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a classpath method is declared on an ancestor of the receiver's
 class, the expected types pushed into its arguments MUST carry the
@@ -923,8 +930,8 @@ class-level type arguments as seen at that ancestor.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A wildcard type argument on a call's receiver MUST be capture-converted
 (JLS 5.1.10) before it substitutes a class type parameter, never
@@ -936,8 +943,8 @@ replaced by `Object`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A classpath method's variable arity MUST come from the classfile's
 `ACC_VARARGS` flag, so source and classpath candidates answer the vararg
@@ -949,7 +956,7 @@ question the same way.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_receiver_shadowing_method_type_param.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_supertypes_erased.java]
 
@@ -967,7 +974,7 @@ today.
 - status: approved
 - revised: 2026-11-15
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When Java code creates an instance of a raw type, the type inference
 MUST check the arguments against the erasure of the constructor's
@@ -983,7 +990,7 @@ no `CharSequence`.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
@@ -991,7 +998,7 @@ no `CharSequence`.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-are.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-no-information.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
-  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
   tests/layers/types/kotlin/PostponedAtomReview.kt]
 
@@ -1005,7 +1012,7 @@ whatever their lexical order.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
@@ -1014,7 +1021,7 @@ whatever their lexical order.
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-are.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-no-information.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
-  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
   tests/layers/types/kotlin/PostponedAtomReview.kt]
 
@@ -1029,8 +1036,8 @@ as in `map((k, v) -> Tuple.of(...))` against
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A call with no lambda or method-reference arguments MUST evaluate its
 arguments in their original lexical order.
@@ -1041,11 +1048,11 @@ arguments in their original lexical order.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
-  crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-infer/tests/it/java_callback_captures.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-inference-tests/tests/it/java_callback_captures.rs,
   tests/layers/types/java/CallbackProjection_generic_method_reference.java,
   tests/layers/types/java/CallbackProjection_collector_method_reference.java,
   tests/layers/types/java/CallbackProjection_stream_map_lambda.java,
@@ -1066,7 +1073,7 @@ invocation-local capture MUST NOT escape into `InferenceResult`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Inference diagnostics MUST be emitted from resolution outcomes, never
 from intermediate solver states, so a bound refined later cannot leave a
@@ -1078,7 +1085,7 @@ stale report.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Bound sets and fixation order MUST NOT depend on hash iteration order.
 
@@ -1088,7 +1095,7 @@ Bound sets and fixation order MUST NOT depend on hash iteration order.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 `InferenceResult` MUST stay `PartialEq`-stable, because Salsa 0.28
 decides backdating by it.
@@ -1110,7 +1117,7 @@ attributed to a source position rather than to the solver.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Incorporation MUST drain to a fixpoint under an explicit iteration cap.
 
@@ -1120,7 +1127,7 @@ Incorporation MUST drain to a fixpoint under an explicit iteration cap.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Resolving an inference variable MUST be able to report failure, as
 javac's no-unique-minimal and no-unique-maximal instance states do,
@@ -1146,10 +1153,12 @@ compiler's code nor its structure.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/infer/kotlin/tests.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   tests/diagnostics/kotlin/10-type-inference/KandyOrdinaryReceiversScales.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A nested generic invocation's inference variables MUST be solved
 together with the enclosing call's, as required by JLS 18.5.2 and K2's
@@ -1161,7 +1170,7 @@ joint constraint system.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 An inference session MUST NOT outlive one function-body inference or
 leak variables across a Salsa query boundary.
@@ -1195,8 +1204,8 @@ K10004), by where the contradiction arose.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
   tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
-  crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Under the Kotlin policy, reduction MUST keep nullability and apply no
 boxing conversion. A subtype constraint against a nullable inference
@@ -1209,7 +1218,7 @@ part of the actual type, including in postponed callback constraints.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A typed lambda against a functional-interface parameter MUST reduce
 through the interface's function type (JLS 18.2.1), in Java and in
@@ -1221,7 +1230,7 @@ Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a call has no target type and nothing constrains one of its type
 parameters, the engine MUST resolve that parameter to its declared bound
@@ -1233,7 +1242,7 @@ parameters, the engine MUST resolve that parameter to its declared bound
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/infer/java.rs]
+- tests: [crates/infer/vlie-inference-constraints-java/src/lib.rs]
 
 When an unresolved argument or target could have informed a type
 parameter, the engine MUST leave that parameter unresolved rather than
@@ -1245,7 +1254,7 @@ resolve it from its declared bound.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Explicit type arguments on a generic call, such as
 `Either.<String,Integer>right(1)`, MUST instantiate the method's type
@@ -1258,7 +1267,7 @@ scope where the witness is written (JLS 15.12.2.1, 6.5.5.1).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 An argument typed `Error` or carrying a postponed marker MUST contribute
 no bounds to inference.
@@ -1269,7 +1278,7 @@ no bounds to inference.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A difference in nullability alone MUST NOT drive an inference type
 mismatch.
@@ -1280,7 +1289,7 @@ mismatch.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Calling `clone()` on an array MUST return the array's own type (JLS
 10.7).
@@ -1291,7 +1300,7 @@ Calling `clone()` on an array MUST return the array's own type (JLS
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A Java enum's implicit supertype `Enum<E>` MUST be parameterized by the
 enum itself (JLS 8.9).
@@ -1302,7 +1311,7 @@ enum itself (JLS 8.9).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type-argument compatibility MUST recurse into invariant positions,
 applying the same per-position rules at every nesting level.
@@ -1313,7 +1322,7 @@ applying the same per-position rules at every nesting level.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A bare self-call inside a generic class MUST substitute the class's type
 parameter `E` with itself, not with `Error`.
@@ -1324,7 +1333,7 @@ parameter `E` with itself, not with `Error`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A callee's parameter and return type references MUST resolve in the
 import scope of the file that declares the callee, not the caller's.
@@ -1335,7 +1344,7 @@ import scope of the file that declares the callee, not the caller's.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A nested-type name in a callee's return type MUST be looked up against
 the callee's real enclosing owner.
@@ -1346,7 +1355,7 @@ the callee's real enclosing owner.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-infer/src/walk/tests.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java]
 
 A method's own type parameters MUST keep their declared bounds inside
@@ -1359,7 +1368,7 @@ the method's body, so `getAnnotation(acls)` inside
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Overload applicability MUST run the JLS 15.12.2 phases, strict, loose,
 then variable arity, and stop at the first phase with a non-empty
@@ -1371,7 +1380,7 @@ candidate set.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Overload selection MUST be able to answer that no candidate is
 applicable, leaving any error-recovery choice to its caller.
@@ -1382,7 +1391,7 @@ applicable, leaving any error-recovery choice to its caller.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 In the strict phase, a primitive argument for a reference parameter, or
 a reference argument for a primitive parameter, MUST make the candidate
@@ -1394,7 +1403,7 @@ inapplicable.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation.java]
 
 An ordinary Java variable-arity method MUST compete in the strict and
@@ -1412,7 +1421,7 @@ reference cannot supply an argument (JLS 15.12.3).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Overload resolution MUST NOT prefer a fixed-arity declaration over a
 variable-arity one merely for being fixed-arity, because that is not a
@@ -1424,7 +1433,7 @@ JLS rule.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A Kotlin `vararg` parameter MUST make its function a candidate in the
 variable-arity phase only, since without a spread it cannot take an
@@ -1436,7 +1445,7 @@ array.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A lambda argument MUST be potentially applicable only to a
 functional-interface parameter whose method arity matches the lambda's,
@@ -1448,7 +1457,8 @@ never to a parameter that is not a functional interface (JLS 15.12.2.1).
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/layers/types/kotlin/SamConversion.kt]
 
 When deciding whether an interface is functional, an abstract method
@@ -1461,7 +1471,7 @@ that overrides a public method of `Object` MUST NOT count, so
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When comparing `m1` against a generic `m2` for most-specific selection,
 the engine MUST treat `m2`'s type parameters as inference variables and
@@ -1477,7 +1487,7 @@ each more specific than the other.
 - tests:
   [tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A type variable on the left of `S <: T`, where `T` is neither an
 inference variable nor proper, MUST reduce through its declared upper
@@ -1490,7 +1500,7 @@ variable (JLS 18.2.3).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Reduction MUST answer "no information" only where a fact is genuinely
 missing; where no supertype of `S` and no bound of a type variable is a
@@ -1503,9 +1513,10 @@ decides.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/tests.rs,
-  crates/vlie-def/src/decl_queries/tests/classpath.rs,
-  crates/vlie-infer/src/walk/tests.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/view_queries.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
@@ -1520,7 +1531,7 @@ method's declaration and answers their declared bounds.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-infer/src/walk/tests.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java]
 
 The engine MUST substitute a callee's placeholders only in the callee's
@@ -1534,7 +1545,7 @@ variables.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-infer/src/context.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
@@ -1562,7 +1573,7 @@ phases, applicability test, and specificity comparison.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 An unqualified call to an inherited member MUST substitute the declaring
 type's parameters with their arguments as seen from the enclosing type,
@@ -1575,7 +1586,7 @@ so `HashMap<K, V>` calling `Value<T>.toJavaMap(...)` sees `T` as
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a call in argument position has a target that is not yet proper, a
 type parameter its own arguments bound only from below MUST be left for
@@ -1589,7 +1600,7 @@ does.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When nested calls pin the same enclosing variable to incompatible types
 through equality constraints, as `two(ofExact(...), ofExact(...))` or
@@ -1602,7 +1613,7 @@ equality constraints.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java]
 
@@ -1619,7 +1630,7 @@ normally MUST contribute the bottom type `Never` as its return, not
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-unconstrained-builder-call.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_discarded-builder-call-informed.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A block MUST give its statements no target type, while its
 value-producing tail expression keeps the enclosing target. The last
@@ -1632,7 +1643,7 @@ type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
   tests/layers/types/java/PolymorphicSignatureTypes.java,
   tests/layers/types/java/PolymorphicSignatureStatementContexts.java,
@@ -1655,7 +1666,7 @@ not supply an inference target (JLS 15.12.3).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A lambda or method-reference operand of a cast MUST take the cast type
 as its target (JLS 15.27.3).
@@ -1666,7 +1677,7 @@ as its target (JLS 15.27.3).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A Java `return` value MUST take the method's declared return type as its
 target (JLS 14.17), as a `yield` value takes its switch expression's
@@ -1678,7 +1689,7 @@ target.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A call's target type MUST constrain a bare type parameter in its return
 type as an upper bound, not as an equality, while nested invariant
@@ -1690,7 +1701,7 @@ arguments stay equalities (JLS 18.5.2.1).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The null literal MUST be applicable only to a reference parameter, never
 to a primitive parameter (JLS 4.1), so `assertEquals(null, anInteger)`
@@ -1714,7 +1725,7 @@ creation expression stays non-null.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 An argument whose declared type directly extends a type parameter's
 declared bound MUST satisfy that bound.
@@ -1744,7 +1755,7 @@ the assignment reports nothing more.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A call in argument position whose target is not yet a proper type MUST
 NOT resolve its variables from their upper bounds, leaving them to the
@@ -1779,7 +1790,7 @@ not evidence.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every inference change MUST report per-code, per-project corpus deltas
 with determinism confirmed by three runs, because a single count on a
@@ -1791,7 +1802,7 @@ nondeterministic corpus is not a measurement.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every inference-engine change MUST be timed with `VLIE_TIMINGS=1` before
 and after on at least hikaricp and elasticsearch, rather than assumed
@@ -1828,7 +1839,7 @@ lands.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java invocation has an argument that isn't pertinent to
 applicability (JLS 15.12.2.2), such as an implicitly typed lambda, an
@@ -1847,7 +1858,7 @@ does.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java generic method invocation is an argument of an invocation
 with several candidates, Vlie MUST find a candidate applicable exactly
@@ -1866,7 +1877,7 @@ misdirects a candidate javac accepts.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The type Vlie records for a Java generic method invocation or diamond
 creation that is an argument of another invocation MUST be its type
@@ -1907,7 +1918,7 @@ and `s.collect(Collectors.toMap(i -> i, i -> i))` infers
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The parameters of an explicitly typed Java lambda MUST have their
 declared types in the lambda's body whatever function type the lambda is
@@ -1921,7 +1932,7 @@ checked against, so error-prone's
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java block lambda has several result expressions, Vlie MUST
 accept the lambda against a function type exactly when each result
@@ -1936,7 +1947,7 @@ reports nothing (JLS 15.27.3, 18.2.1).
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a wildcard-parameterized argument of a Java generic method
 invocation decides a type parameter that a lambda argument takes as a
@@ -1952,7 +1963,7 @@ line 626 report nothing (JLS 5.1.10, 18.5.2.2).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_raw_generic_constructor_reference_joins_the_invocation_negative.java]
 
 When an inexact constructor reference to a generic class, such as
@@ -1969,7 +1980,7 @@ nothing (JLS 15.13.1, 18.2.1).
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Whether a Java method reference is exact, and which method it names,
 MUST be decided from the methods accessible where the reference is
@@ -1983,7 +1994,7 @@ and reports nothing (JLS 15.13.1).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java method reference's receiver is an expression of a
 parameterized type, the referenced method's parameter and result types
@@ -2000,7 +2011,7 @@ rxjava's `StreamableUsingTest` lines 42 and 53 need (JLS 15.13.1,
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java method reference's qualifier is a raw type and the function
 type's first parameter is a parameterization of that type or of a
@@ -2050,7 +2061,7 @@ and javac reports a bound naming no type only where the name is written.
   [tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_class_file_thrown_parameter_negative.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_thrown_parameter.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_path_thrown_parameter.java,
-  crates/vlie-infer/tests/it/java_diamonds.rs]
+  tests/crates/vlie-inference-tests/tests/it/java_diamonds.rs]
 
 When a Java diamond creates a class that reaches the compilation as a
 class file, from an archive, the JDK or another compilation of the
@@ -2179,7 +2190,7 @@ inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
 - tests:
   [tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
-  crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_enclosing_binary_bound_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
@@ -2199,7 +2210,7 @@ to `Future<Integer>` is checked against its target.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an explicitly typed Java lambda's target is a
 wildcard-parameterized functional interface, Vlie MUST report the lambda
@@ -2216,7 +2227,7 @@ parameterization exists, so
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_of_a_raw_result.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_wildcard_method_reference_result_resolved_first.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_captured_method_reference_result_release_26.java]
@@ -2236,10 +2247,10 @@ enclosing invocation with that variable resolved, so
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw_negative.java,
-  crates/vlie-infer/src/supertypes.rs]
+  tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
 
 The least upper bound Vlie computes for a set of Java types MUST NOT
 depend on the order of the types, so `pick3(li, ll, ln)` and
@@ -2254,7 +2265,7 @@ class view.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_reads_object_bounded_wildcards_as_unbounded_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_to_a_wildcard_target.java]
 
@@ -2272,7 +2283,7 @@ to `Serializable` and to `Comparable<?>` (JLS 4.10.4).
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/08-type-compatibility/GenericBuilderResultCast.java,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When resolving a set of Java inference variables from their proper
 bounds gives an instantiation that contradicts the bound set, Vlie MUST
@@ -2306,7 +2317,7 @@ reports `incompatible.bounds`, so `m("s", List.of(1))` for
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-infer/src/infer/java.rs]
+- tests: [crates/infer/vlie-inference-constraints-java/src/lib.rs]
 
 Nullness at any depth of a Java type, in a type argument or an array
 element as at the top level, MUST NOT decide whether Java code converts,
@@ -2325,7 +2336,7 @@ nullness diagnostic, which nullness decides alone.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java]
 
@@ -2342,7 +2353,7 @@ spoon's `FilterTest` line 1087, reports nothing (JLS 15.27.2, 18.2.1).
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an argument of a Java invocation is a switch or conditional
 expression whose results are explicitly typed lambdas or exact method
@@ -2358,14 +2369,15 @@ the `Function` method, as javac 25 does.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 The common-supertype (LUB) computation MUST treat a postponed
 builder-receiver variable (`TypeKind::InferVar` with
 `InferVarFlavour::BuilderReceiver`, formerly `TypeKind::Postponed`) as
 absorbing in both argument orders, so an unsolved postponed variable
 never leaks into a call's result type. (representation from
-crates/vlie-types/src/kind.rs, medium)
+crates/frontend/vlie-type-model/src/kind.rs, medium)
 
 ## REQ-7911
 
@@ -2373,8 +2385,8 @@ crates/vlie-types/src/kind.rs, medium)
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 Java overload resolution MUST treat a `T...` parameter as variadic and a
 `T[]` parameter as non-variadic.
@@ -2405,8 +2417,8 @@ for any interface with exactly one abstract method.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a generic varargs method is called with loose arguments, as in
 `Arrays.asList("a", "b", "c")`, type inference MUST bind the type
@@ -2419,8 +2431,8 @@ giving `List<String>`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 The source and bytecode generic-method-call paths SHOULD bind varargs
 type parameters the same way.
@@ -2431,9 +2443,9 @@ type parameters the same way.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-infer/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
-  crates/vlie-infer/src/walk/tests.rs]
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 A class-level and a method-level type parameter at the same positional
 index, such as `Optional<T>`'s `T` and `orElseThrow`'s `X`, MUST be
@@ -2446,10 +2458,11 @@ class-level return type.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-hir/src/scope_index.rs,
-  crates/vlie-resolve/src/resolve/tests.rs,
-  crates/vlie-resolve/tests/scope_lookup.rs,
-  crates/vlie-analysis/src/incremental_property.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
+  tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
+  tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Repeated uses of a name in one scope SHOULD retrieve the reusable answer
 in constant time from a per-scope name map. Building that answer SHOULD
@@ -2477,7 +2490,7 @@ own run-to-run spread.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The `InferenceResult` returned by the tracked inference query MUST NOT
 be allocated in a per-body scratch arena, because it outlives the body
@@ -2502,7 +2515,7 @@ the code after the guard.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/PclaAssignmentConstrainsBuilder.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaBodyConstructsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaConstructorArgumentsConstrainBuilder.kt,
@@ -2525,7 +2538,7 @@ call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-corpus/src/main.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyUnrelatedBuilderReceiverIsSkipped.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionUnrelatedBoundedBuilderReceiverIsSkipped.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadOnUnrelatedBuilderReceiverIsClean.kt,

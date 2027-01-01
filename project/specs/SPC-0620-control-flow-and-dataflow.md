@@ -49,52 +49,52 @@ states:
   ]
 ---
 
-# Control-flow graph, dataflow, and flow diagnostics (vlie-cfg)
+# Control-flow graph, dataflow, and flow diagnostics (vlie-cfg-queries)
 
 ## Status
 
-| Aspect                                                                                                                   | State                                              | Owning crates / modules                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/vlie-cfg/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs`                                                                           |
-| Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/vlie-cfg/src/{flow_diagnostics,definite_assignment,effective_finality,field_init,initializers,exhaustiveness,exhaustiveness/java,try_resources,unused_locals}.rs` |
-| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/vlie-cfg/src/{kotlin_flow,kotlin_jumps}.rs`                                                                                                                       |
-| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                                                                                              |
+| Aspect                                                                                                                   | State                                              | Owning crates / modules                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/analysis/vlie-cfg-model/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs`                                                                                                                      |
+| Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/analysis/vlie-cfg-model/src/definite_assignment.rs`, `crates/analysis/vlie-cfg-queries/src/{flow_diagnostics,effective_finality,field_init,initializers,exhaustiveness,exhaustiveness/java,try_resources,unused_locals}.rs` |
+| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/analysis/vlie-cfg-queries/src/{kotlin_flow,kotlin_jumps}.rs`                                                                                                                                                                |
+| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/analysis/vlie-cfg-queries/src/{single_write,collection_mutation,nullability_flow}.rs`                                                                                                                                       |
 
 ## Scope
 
-`vlie-cfg` materializes the structural HIR flow graph and explicit typed
-flow facts as a basic-block graph (`Cfg`). It adds the operations and
-exceptional edges needed for reachability, definite assignment, possible
-assignment and liveness, provides library-only dominators and SSA,
-checks Java switch exhaustiveness and blank `final` field
-initialization, and exposes the Salsa-tracked `flow_diagnostics` and
-`file_flow_diagnostics` queries.
+`vlie-cfg-queries` materializes the structural HIR flow graph and
+explicit typed flow facts as a basic-block graph (`Cfg`). It adds the
+operations and exceptional edges needed for reachability, definite
+assignment, possible assignment and liveness, provides library-only
+dominators and SSA, checks Java switch exhaustiveness and blank `final`
+field initialization, and exposes the Salsa-tracked `flow_diagnostics`
+and `file_flow_diagnostics` queries.
 
 The three stages share one structural plan. HIR computes the cached
 `flow_skeleton` without types (`SPC-0610`). Type inference builds
 persistent value facts and specializes flow by typed branch coverage,
 non-completing values and invocation kinds (`SPC-0540`, `SPC-0560`). The
 diagnostic builder materializes basic blocks from the typed edge view of
-that plan (`REQ-2700`). `vlie-infer` never depends on `vlie-cfg`
-(`REQ-7900`). `builder.rs` reads `TypedFlow` and explicit side inputs:
-constant values (`BodyConstants`), Java uncovered switch groups and the
-Kotlin compound-assignment rebinding predicate
+that plan (`REQ-2700`). `vlie-inference-bodies` never depends on
+`vlie-cfg-queries` (`REQ-7900`). `builder.rs` reads `TypedFlow` and
+explicit side inputs: constant values (`BodyConstants`), Java uncovered
+switch groups and the Kotlin compound-assignment rebinding predicate
 (`assignment_rebinds(assignment, binding)`). The final stage keeps
 checked-exception type checking in `infer_body` (`SPC-0650`) and
 over-approximates exceptions for dataflow. `flow_diagnostics` reads
 `InferenceResult` to supply those explicit inputs and checks resolved
 calls, Lombok `val` finality and `tailrec` self-calls.
 
-| Stage           | Owner                                                       | Purpose                                                                                                                   |
-| --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Structural flow | `vlie_hir::flow::flow_skeleton`                             | Evaluation order, branches, loop and jump ownership, callable boundaries and cleanup routes                               |
-| Typed flow      | `vlie-infer::InferenceFlow`, `InferenceResult`, `TypedFlow` | Persistent smart-cast facts and typed edges specialized by normal exits, match coverage and lambda invocation bounds      |
-| Diagnostic flow | `vlie-cfg`                                                  | Basic blocks and operations for definite assignment, finality, captures, reachability, exhaustiveness and non-local jumps |
+| Stage           | Owner                                                                  | Purpose                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Structural flow | `vlie_hir_queries::flow::flow_skeleton`                                | Evaluation order, branches, loop and jump ownership, callable boundaries and cleanup routes                               |
+| Typed flow      | `vlie-inference-bodies::InferenceFlow`, `InferenceResult`, `TypedFlow` | Persistent smart-cast facts and typed edges specialized by normal exits, match coverage and lambda invocation bounds      |
+| Diagnostic flow | `vlie-cfg-queries`                                                     | Basic blocks and operations for definite assignment, finality, captures, reachability, exhaustiveness and non-local jumps |
 
-Smart casts live in the `RefinementGraph` of `vlie-infer`'s forward walk
-(`REQ-2733`) because expression-local type refinements are needed before
-member calls on narrowed values are typed. The structural HIR
-`flow_skeleton` supplies pre-resolution path information to capture
+Smart casts live in the `RefinementGraph` of `vlie-inference-bodies`'s
+forward walk (`REQ-2733`) because expression-local type refinements are
+needed before member calls on narrowed values are typed. The structural
+HIR `flow_skeleton` supplies pre-resolution path information to capture
 analysis. Inference nodes hold persistent `FlowFacts`, mark incoming
 edges dead and derive joins from graph points. The graph owns pending
 branch, loop and exception edges and the safe-call result node pairs.
@@ -133,19 +133,22 @@ pub fn collection_mutation_analysis<'db>(db: &'db dyn Db, func: FunctionLoc<'db>
 pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<NullabilityFlowResult<'db>>;
 ```
 
-- `body_flow_graph` in `crates/vlie-cfg/src/flow_body.rs`,
+- `body_flow_graph` in
+  `crates/analysis/vlie-cfg-queries/src/flow_body.rs`,
   `flow_diagnostics` and `file_flow_diagnostics` in
-  `crates/vlie-cfg/src/flow_diagnostics.rs`,
+  `crates/analysis/vlie-cfg-queries/src/flow_diagnostics.rs`,
   `not_effectively_final_locals` in
-  `crates/vlie-cfg/src/effective_finality.rs`, `single_write_analysis`
-  in `crates/vlie-cfg/src/single_write.rs`,
+  `crates/analysis/vlie-cfg-queries/src/effective_finality.rs`,
+  `single_write_analysis` in
+  `crates/analysis/vlie-cfg-queries/src/single_write.rs`,
   `collection_mutation_analysis` in
-  `crates/vlie-cfg/src/collection_mutation.rs`, and `nullability_flow`
-  in `crates/vlie-cfg/src/nullability_flow.rs` are the
-  `#[salsa::tracked]` queries in `vlie-cfg`. The materialized graph has
-  the same 128 base memo capacity as the flow diagnostics and scales
-  with `vlie_cfg::set_memo_capacity`. Other entry points take explicit
-  inputs and remain plain functions.
+  `crates/analysis/vlie-cfg-queries/src/collection_mutation.rs`, and
+  `nullability_flow` in
+  `crates/analysis/vlie-cfg-queries/src/nullability_flow.rs` are the
+  `#[salsa::tracked]` queries in `vlie-cfg-queries`. The materialized
+  graph has the same 128 base memo capacity as the flow diagnostics and
+  scales with `vlie_cfg_queries::set_memo_capacity`. Other entry points
+  take explicit inputs and remain plain functions.
 - `not_effectively_final_locals(db, func)` returns the locals and
   parameters of a Java body that aren't effectively final (JLS 4.12.4):
   those `not_effectively_final` finds in the body's graph and those a
@@ -174,8 +177,8 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 - `collection_mutation_analysis(db, func)` returns
   `CollectionMutationResult` classifying locals and parameters whose
   inferred type is a `List`, `Set`, or `Map` (or subtype thereof via
-  `vlie_infer::parameterized_supertypes` and an iterative cycle-guarded
-  intersection walk) into `CollectionKind` and recording
+  `vlie_inference_bodies::parameterized_supertypes` and an iterative
+  cycle-guarded intersection walk) into `CollectionKind` and recording
   `mutated_locals` that receive resolved mutating method calls (checked
   against `InferenceResult::call_resolutions`, collection/iterator
   owner, and signature arity, including safe calls and resolved live
@@ -210,9 +213,9 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
   and cause downstream `function_body` and per-body flow queries to
   recompute.
 - `file_flow_diagnostics` enumerates
-  `vlie_hir::file_functions(db, file)` chained with
-  `vlie_hir::file_field_initializers(db, file)`, computes each body
-  independently (`REQ-2734`), and for Java appends
+  `vlie_hir_queries::file_functions(db, file)` chained with
+  `vlie_hir_queries::file_field_initializers(db, file)`, computes each
+  body independently (`REQ-2734`), and for Java appends
   `field_init::java_field_init_diagnostics(db, file)` and
   `initializers::java_initializer_diagnostics(db, file)`.
 - `set_memo_capacity(db, budget)` scales the LRU capacities of
@@ -250,7 +253,7 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | `counters.rs`                                      | Telemetry counters (`CFGS_BUILT`, `BASIC_BLOCKS`, `FLOW_BODIES`, `FLOW_BLOCK_VISITS`, `FLOW_STATE_WORDS`) and `flush_state_work`.                                                                                                                                                                                                                                                                                         |
 
 The Java field-initialization pass within `file_flow_diagnostics`
-creates one `vlie_hir::JavaFieldInitLowering` context per file
+creates one `vlie_hir_queries::JavaFieldInitLowering` context per file
 (SPC-0610). Its declaration table serves every initialization kind of
 each top-level and member class, as well as the pass over local and
 anonymous classes. Each resulting body is checked by the shared flow
@@ -258,8 +261,8 @@ engine.
 
 ### CFG representation
 
-Defined in `crates/vlie-cfg/src/cfg.rs`. Every Java or Kotlin body
-lowers to an arena-backed basic-block graph
+Defined in `crates/analysis/vlie-cfg-model/src/cfg.rs`. Every Java or
+Kotlin body lowers to an arena-backed basic-block graph
 (`la_arena::Arena<BasicBlock>`, `SmallVec<[CfgOp; 4]>`, explicit
 `Terminator`) with a unique `entry` block and unique `exit` block
 (`REQ-8580`). Edges are implicit in `Terminator` and
@@ -343,31 +346,32 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 
 ### CFG construction and exception modeling
 
-`cfg_with_flow` and `kotlin_cfg` (`crates/vlie-cfg/src/builder.rs`)
-materialize basic blocks from the `TypedFlow` view of the attributed
-graph. Its successors determine switch default bypasses, dead normal
-exits, null-only Elvis bypasses and lambda invocation, continuation and
-repeat edges (`REQ-8581`). An Elvis whose non-null bypass is closed
-materializes only its fallback as a reachable successor, retaining a
-dead continuation for recovery and assignment analysis. A postponed left
-operand closes the bypass upon completion if the whole expression has
-non-null `Nothing`. The compound-assignment predicate supplies the
-selected operation semantics. The public `cfg` entry point for raw
-synthetic HIR constructs the same structural graph with
-`FlowSkeleton::of_raw_body`. The ordinary body query supplies its
-memoized skeleton. `body_flow_graph` is the tracked third-stage query.
-It caches the materialized blocks in `Arc<Cfg>` for Java and Kotlin
-diagnostics and HIR checks through `HirContext::cfg`. `body_cfg`
-constructs the structural graph of the supplied body and uses its
-supplied inference result to specialize the edges. For Java it evaluates
-the supplied body's constants, while the ordinary body query reads the
-cached constant evaluator. The `FlowBody` preparation API continues to
-support independent pass timing. The builder takes `BodyScopes` because
-raw HIR lowers local reads and writes as `Expr::Path` rather than
-`Expr::LocalRef`. Kotlin variable paths skip local function bindings
-using the body's source map, so a same-named property does not become a
-write to the function binding. Although `crates/vlie-cfg/Cargo.toml`
-depends on `vlie-infer` for `flow_diagnostics` and exhaustiveness,
+`cfg_with_flow` and `kotlin_cfg`
+(`crates/analysis/vlie-cfg-model/src/builder.rs`) materialize basic
+blocks from the `TypedFlow` view of the attributed graph. Its successors
+determine switch default bypasses, dead normal exits, null-only Elvis
+bypasses and lambda invocation, continuation and repeat edges
+(`REQ-8581`). An Elvis whose non-null bypass is closed materializes only
+its fallback as a reachable successor, retaining a dead continuation for
+recovery and assignment analysis. A postponed left operand closes the
+bypass upon completion if the whole expression has non-null `Nothing`.
+The compound-assignment predicate supplies the selected operation
+semantics. The public `cfg` entry point for raw synthetic HIR constructs
+the same structural graph with `FlowSkeleton::of_raw_body`. The ordinary
+body query supplies its memoized skeleton. `body_flow_graph` is the
+tracked third-stage query. It caches the materialized blocks in
+`Arc<Cfg>` for Java and Kotlin diagnostics and HIR checks through
+`HirContext::cfg`. `body_cfg` constructs the structural graph of the
+supplied body and uses its supplied inference result to specialize the
+edges. For Java it evaluates the supplied body's constants, while the
+ordinary body query reads the cached constant evaluator. The `FlowBody`
+preparation API continues to support independent pass timing. The
+builder takes `BodyScopes` because raw HIR lowers local reads and writes
+as `Expr::Path` rather than `Expr::LocalRef`. Kotlin variable paths skip
+local function bindings using the body's source map, so a same-named
+property does not become a write to the function binding. Although
+`crates/analysis/vlie-cfg-queries/Cargo.toml` depends on
+`vlie-inference-bodies` for `flow_diagnostics` and exhaustiveness,
 module discipline keeps `builder.rs` free of `InferenceResult`, passing
 the typed edge view and operation inputs explicitly. Structural jump
 targets and return routes are owned by `FlowSkeleton` and its
@@ -391,8 +395,8 @@ consume the completed paths in order, and scope exit tasks restore loop,
 label, switch, handler, and finally frames even after divergence. The
 builder materializes the structural graph at any nesting depth its
 arenas represent. A default-stack test in
-`crates/vlie-cfg/tests/it/cfg.rs` checks that the deepest assignment and
-the code after it remain reachable.
+`tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks that the deepest
+assignment and the code after it remain reachable.
 
 | HIR construct                                   | CFG lowering                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -427,12 +431,12 @@ Key CFG lowering invariants and trade-offs:
   desugaring synthesizes.
 - **Label identity and loop-vs-block targeting**: Labeled jumps match by
   HIR `LabelId` identity rather than label name, keeping scope and
-  shadowing resolution inside `vlie-hir` rather than `vlie-cfg`. Java
-  lowering passes `pending_label` only when the immediate labeled
-  statement is a loop (`while`, `do-while`, `for`, `for-each`), clearing
-  it otherwise so a loop nested inside a labeled block
-  (`outer: { for (...) { break outer; } after; }`) never steals the
-  block's label and misleads reachability or definite assignment
+  shadowing resolution inside `vlie-hir-queries` rather than
+  `vlie-cfg-queries`. Java lowering passes `pending_label` only when the
+  immediate labeled statement is a loop (`while`, `do-while`, `for`,
+  `for-each`), clearing it otherwise so a loop nested inside a labeled
+  block (`outer: { for (...) { break outer; } after; }`) never steals
+  the block's label and misleads reachability or definite assignment
   (`REQ-2703`, `REQ-2704`). Because `Expr::Match` carries no label in
   HIR, a labeled `switch` uses the `Expr::Block` / `LabeledBlockFrame`
   path; unlabeled `break` compares a shared monotonic `seq` across
@@ -449,10 +453,10 @@ Key CFG lowering invariants and trade-offs:
   lacking an exception type (`REQ-8589`) with no separate recovery path.
   Consequently, precise `throws` and checked-exception checking
   (`J23001`, `J23003`, `J23004`) runs against type inference in
-  `vlie-infer/src/walk/checked.rs` (`SPC-0650`) rather than over the
-  CFG, and any flow diagnostic needing type-precise exception routing
-  (such as unreachable catch clauses by exception type) cannot rely on
-  the over-approximated CFG.
+  `vlie-inference-bodies/src/walk/checked.rs` (`SPC-0650`) rather than
+  over the CFG, and any flow diagnostic needing type-precise exception
+  routing (such as unreachable catch clauses by exception type) cannot
+  rely on the over-approximated CFG.
 - **Duplicated `finally` routing**: `lower_transfer` reads
   `FlowTransfer::finally_clauses` from the structural jump instruction
   and selects the crossed materialization frames.
@@ -467,9 +471,9 @@ Key CFG lowering invariants and trade-offs:
   exit can create a copy per pending `finally` body it leaves.
   Reachability checks every copy through `expr_copy_blocks`, and
   per-binding diagnostics deduplicate by source position.
-  `crates/vlie-cfg/tests/it/cfg.rs` checks the reachability of copies
-  entered by a return or break and the routing of a return from an inner
-  `finally` through its enclosing `finally`.
+  `tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks the reachability
+  of copies entered by a return or break and the routing of a return
+  from an inner `finally` through its enclosing `finally`.
   `YieldRunsFinallyIsClean.java` checks that the assignment facts from
   one or more crossed cleanup copies reach the switch result after a
   `yield`.
@@ -531,8 +535,8 @@ Key CFG lowering invariants and trade-offs:
   visits, every round included, to `flow_block_visits`, and the nodes
   its set operations built, combined or compared to `flow_state_words`
   (`SPC-0830`). Non-lattice analyses (`SsaForm` in `ssa.rs` and smart
-  casts in `vlie-infer::InferenceFlow`) build on top of or outside
-  `dataflow::solve`.
+  casts in `vlie-inference-bodies::InferenceFlow`) build on top of or
+  outside `dataflow::solve`.
 - **Definite assignment and unassignment (`definite_assignment.rs`)**:
 - `DefiniteAssignment` is a forward intersection analysis with
   parameters, including typed Kotlin context parameters, assigned at
@@ -633,7 +637,7 @@ Key CFG lowering invariants and trade-offs:
   uses an explicit heap stack (`Enter`/`Exit` pattern matching `Cfg::po`
   and `RenameState::rename`, avoiding native stack overflow on deep
   dominator trees and verified on a 20,000-statement chain in
-  `crates/vlie-cfg/tests/it/cfg.rs::ssa_rename_does_not_overflow_on_a_deep_dominator_tree`).
+  `tests/crates/vlie-cfg-tests/tests/it/cfg.rs::ssa_rename_does_not_overflow_on_a_deep_dominator_tree`).
 
 ### Java flow diagnostics
 
@@ -659,9 +663,9 @@ judgments from its control regions.
 `J20003`, `J19007`, `J22009`, `J20008`, and `J20006` arm completion
 (`BodyWalks::of_root`) read `vlie_resolve::completion`, whereas `J20007`
 (`cfg.switch_no_result`), `J20006` arm collection
-(`cfg.switch_arm_blocks`), and definite assignment read `vlie-cfg`'s
-graph (definite assignment remains on the CFG because it needs per-path
-assignment state).
+(`cfg.switch_arm_blocks`), and definite assignment read
+`vlie-cfg-queries`'s graph (definite assignment remains on the CFG
+because it needs per-path assignment state).
 
 **Past a switch expression**: a Java switch expression ends no path, so
 the code after one that is reached is reachable in both judgments, also
@@ -701,18 +705,19 @@ initializer of a class to the next: static field declarations and
 after a dead one is `J20001` and is taken as reachable. A block that
 lowers to a body with `Expr::Missing`, a parse recovery, is taken to
 complete. `stage_disagreement` in
-`crates/vlie-testsuite/tests/reachability_agreement/mod.rs` runs with
-the Java and Kotlin diagnostics trials on the same attributed database,
-before fixture edits. It checks that every structural edge survives the
-typed stage or is marked dead and that new edges are permitted by typed
-invocation bounds and exceptional exits. It also checks the materialized
-CFG: required lambda completion, reachable dead-value operations, and
-exhaustive match dispatch. The Java JLS completion projection is checked
-against the same diagnostic graph, excluding `catch` bodies, loop tests
-and updates, bodies with parse errors, and files with misplaced jumps.
-Findings are sorted and reported with the fixture's other failures. The
-typed structural checks also run for recovered bodies; recovery can
-prevent a meaningful final-stage comparison.
+`tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs` runs
+with the Java and Kotlin diagnostics trials on the same attributed
+database, before fixture edits. It checks that every structural edge
+survives the typed stage or is marked dead and that new edges are
+permitted by typed invocation bounds and exceptional exits. It also
+checks the materialized CFG: required lambda completion, reachable
+dead-value operations, and exhaustive match dispatch. The Java JLS
+completion projection is checked against the same diagnostic graph,
+excluding `catch` bodies, loop tests and updates, bodies with parse
+errors, and files with misplaced jumps. Findings are sorted and reported
+with the fixture's other failures. The typed structural checks also run
+for recovered bodies; recovery can prevent a meaningful final-stage
+comparison.
 
 **Unconditional (even when the body contains `Expr::Missing`,
 `REQ-2722`)**:
@@ -763,31 +768,32 @@ created. In-place callback execution and non-local exits are
 materialized after all call arguments have evaluated, in `call_lambdas`
 order. Optional invocation edges bypass the nested graph. A typed back
 edge permits repeated execution of the nested graph after its normal
-return. `kotlin_when_coverage` in `vlie-infer/src/flow_match.rs`
-answers, for each `when` with a subject and no `else`, whether it is
-exhaustive, has a value without a branch, or is unknown: a type involved
-didn't resolve or a hierarchy can't be read whole. It compares unguarded
-conditions, and what inference ruled out for the subject
-(`InferenceResult::ruled_out`), with each resolved subject component,
-expanding intersection types, captured upper bounds, and declared type-
-parameter bounds with a cycle guard. Flexible subjects use their lower
-bound, and unknown platform nullability needs no null case. Coverage
-checks each component's own nullability. A type parameter's bounds
-retain their declared nullability, independently of the parameter's
-nullable marker or its other bounds. A non-null intersection, including
-`T & Any`, makes its components non-null using the shared null-exclusion
-proof. A nullable component requires a null case or a positive nullable
-type test. An unguarded self-type or supertype test covers a resolved
-non-null component, and equality with a singleton object covers its own
-type. `Nothing` has no non-null values to cover. Boolean values, enum
-entries and non-sealed descendants form finite coverage domains.
-`Origin` tells which of them a statement has to cover. The subject's own
-class counts for every compiler, and an intersection that comes down to
-one class, since its other parts are supertypes of it, is that class.
-The parts of another intersection count, as the bound of a captured type
-does, for a compiler from 2.1.20 on, and a type parameter's bounds for
-such a compiler from language version 2.1 on (SPC-0180). The recorded
-type of a subject whose value has a captured type is its bound, and
+return. `kotlin_when_coverage` in
+`vlie-inference-bodies/src/flow_match.rs` answers, for each `when` with
+a subject and no `else`, whether it is exhaustive, has a value without a
+branch, or is unknown: a type involved didn't resolve or a hierarchy
+can't be read whole. It compares unguarded conditions, and what
+inference ruled out for the subject (`InferenceResult::ruled_out`), with
+each resolved subject component, expanding intersection types, captured
+upper bounds, and declared type- parameter bounds with a cycle guard.
+Flexible subjects use their lower bound, and unknown platform
+nullability needs no null case. Coverage checks each component's own
+nullability. A type parameter's bounds retain their declared
+nullability, independently of the parameter's nullable marker or its
+other bounds. A non-null intersection, including `T & Any`, makes its
+components non-null using the shared null-exclusion proof. A nullable
+component requires a null case or a positive nullable type test. An
+unguarded self-type or supertype test covers a resolved non-null
+component, and equality with a singleton object covers its own type.
+`Nothing` has no non-null values to cover. Boolean values, enum entries
+and non-sealed descendants form finite coverage domains. `Origin` tells
+which of them a statement has to cover. The subject's own class counts
+for every compiler, and an intersection that comes down to one class,
+since its other parts are supertypes of it, is that class. The parts of
+another intersection count, as the bound of a captured type does, for a
+compiler from 2.1.20 on, and a type parameter's bounds for such a
+compiler from language version 2.1 on (SPC-0180). The recorded type of a
+subject whose value has a captured type is its bound, and
 `InferenceResult::is_captured_subject` says so (SPC-0560). A subject
 that the `when` declares has the type of its declaration. A value of the
 type `Nothing?` in a condition covers `null`. Sealed intermediates
@@ -821,8 +827,8 @@ flow operation on that function's binding (SPC-0540).
 The CFG runs the following passes:
 
 - **Jump traversal**. A LIFO worklist visits body roots and ordinary HIR
-  children from `vlie_hir::each_child` in order, without native call
-  recursion (`REQ-2902`, `REQ-9889`). Tasks bracket loop bodies and
+  children from `vlie_hir_queries::each_child` in order, without native
+  call recursion (`REQ-2902`, `REQ-9889`). Tasks bracket loop bodies and
   steps, call-argument lambda bodies, and standalone lambda or
   local-function defaults and bodies with their frames. The walker
   visits each call receiver and argument in HIR order and determines a
@@ -847,31 +853,32 @@ The CFG runs the following passes:
   `fun { ... }`, which is a hard boundary and never inline-transparent
   for `break`/`continue`), leaving jumps across a function or a class to
   the structural `LoopJumpTarget`. `Walker` uses the shared
-  `vlie-infer::inline_argument_kind` policy (reading callee declarations
-  in the caller's compilation view via `vlie_def::type_decl_from`,
-  recognizing 2-parameter Kotlin array constructors via
-  `InlineCallee::Constructor`, and verifying resolved non-nullable
-  functional parameter types) and treats unresolved callees as
-  non-transparent (`false`). Inference records reachable non-local loop
-  jumps keyed by each crossed lambda. The CFG propagates abrupt edges
-  through the enclosing callback graphs to the identified loop targets
-  alongside normal callback completion. Each edge passes through
+  `vlie-inference-bodies::inline_argument_kind` policy (reading callee
+  declarations in the caller's compilation view via
+  `vlie_def::type_decl_from`, recognizing 2-parameter Kotlin array
+  constructors via `InlineCallee::Constructor`, and verifying resolved
+  non-nullable functional parameter types) and treats unresolved callees
+  as non-transparent (`false`). Inference records reachable non-local
+  loop jumps keyed by each crossed lambda. The CFG propagates abrupt
+  edges through the enclosing callback graphs to the identified loop
+  targets alongside normal callback completion. Each edge passes through
   enclosing `finally` blocks and carries the definite-assignment state
   at its abrupt completion.
 - **Placement and language gating**: The walker lives in
-  `vlie-cfg::kotlin_jumps` as a Kotlin-only built-in rather than in
-  `vlie-parser` syntax analysis (validity depends on the resolved
-  callee's `inline` modifier and the parameter's
+  `vlie-cfg-queries::kotlin_jumps` as a Kotlin-only built-in rather than
+  in `vlie-parse-queries` syntax analysis (validity depends on the
+  resolved callee's `inline` modifier and the parameter's
   `noinline`/`crossinline` modifiers, which CST-only analysis cannot
   see; CST keeps `KT_LAMBDA_EXPR` transparent for the loop a jump binds
   to and delegates lambda-boundary transparency to `flow_diagnostics`),
-  `vlie-infer` (avoids conflating call typing with control-flow frame
-  tracking), or a separate crate (one flow-only check does not justify a
-  dedicated crate). The walker runs on Kotlin bodies only (`REQ-2721`)
-  because Java has no `inline` lambda construct, so Java's structural
-  jump-context checks (`J19001`–`J19005`) already treat Java lambda
-  bodies as opaque jump boundaries; running `check_jump` on Java would
-  double-report invalid jumps out of Java lambdas (verified by
+  `vlie-inference-bodies` (avoids conflating call typing with
+  control-flow frame tracking), or a separate crate (one flow-only check
+  does not justify a dedicated crate). The walker runs on Kotlin bodies
+  only (`REQ-2721`) because Java has no `inline` lambda construct, so
+  Java's structural jump-context checks (`J19001`–`J19005`) already
+  treat Java lambda bodies as opaque jump boundaries; running
+  `check_jump` on Java would double-report invalid jumps out of Java
+  lambdas (verified by
   `tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchOrLoop_004.java`).
 - **Unconditional CFG checks**:
 - `K21001 KUninitializedVariable` (`definite_assignment_with_lambdas`,
@@ -978,9 +985,9 @@ bodies of the larger projects (9% to 56% for pmd and vavr).
   `definite_assignment_survives_an_unrelated_missing_expr_in_the_same_body`
   and
   `unreachable_code_stays_suppressed_by_a_missing_expr_in_the_same_body`
-  in `crates/vlie-cfg/tests/it/cfg.rs`. Any `Expr::Missing` suppresses
-  all `clean_parse`-gated diagnostics across the whole body regardless
-  of distance from the error.
+  in `tests/crates/vlie-cfg-tests/tests/it/cfg.rs`. Any `Expr::Missing`
+  suppresses all `clean_parse`-gated diagnostics across the whole body
+  regardless of distance from the error.
 - **Malformed catch clauses (`REQ-8589`)**: A catch clause with no
   exception type lowers with an empty `exception_types` slice and
   receives exception edges.
@@ -993,13 +1000,13 @@ bodies of the larger projects (9% to 56% for pmd and vavr).
   imprecise flow diagnostics rather than hanging. The `dataflow::tests`
   unit test drives `solve` with a non-monotone counting analysis and
   asserts that it returns the state of the last permitted round.
-- **Panic isolation by construction (no `catch_unwind`)**: `vlie-cfg`
-  forbids `catch_unwind` everywhere and forbids `.unwrap` outside tests;
-  per-stage and per-unit panic containment belong to the multi-file
-  analysis driver (`vlie-analysis::driver::unit::catch_unit`,
-  `SPC-0130`, `REQ-8591`). Isolation inside `vlie-cfg` holds by
-  construction through per-function `flow_diagnostics` queries
-  (`REQ-2734`), total `BitSet` dataflow operations (`REQ-2726`),
-  iterative explicit-stack traversals (`Cfg::po`, `ssa::rename`,
-  `REQ-2725`), and the 10,000-round fixpoint caps (`REQ-2724`). Every
-  dataflow operation is written total by hand.
+- **Panic isolation by construction (no `catch_unwind`)**:
+  `vlie-cfg-queries` forbids `catch_unwind` everywhere and forbids
+  `.unwrap` outside tests; per-stage and per-unit panic containment
+  belong to the multi-file analysis driver
+  (`vlie-analysis::driver::unit::catch_unit`, `SPC-0130`, `REQ-8591`).
+  Isolation inside `vlie-cfg-queries` holds by construction through
+  per-function `flow_diagnostics` queries (`REQ-2734`), total `BitSet`
+  dataflow operations (`REQ-2726`), iterative explicit-stack traversals
+  (`Cfg::po`, `ssa::rename`, `REQ-2725`), and the 10,000-round fixpoint
+  caps (`REQ-2724`). Every dataflow operation is written total by hand.

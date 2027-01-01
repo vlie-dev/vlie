@@ -21,11 +21,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                    |
-| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/`, `crates/vlie-analysis/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
-| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                         |
+| Property          | Value                                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                                   |
+| Owning crates     | `vlie-ide-rename` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-symbols/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-session` (`edits.rs`) |
+| Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                                 |
 
 ## Scope
 
@@ -49,9 +49,9 @@ encoding are specified in `SPC-0350`. Cursor resolution (`symbols_at`)
 and cross-language reference collection (`find_references`, `Spellings`)
 are specified in `SPC-0280` and `SPC-0290`. File-move-triggered
 refactoring (`workspace/willRenameFiles`) reuses `rename` and
-`facade_edits` from `crates/vlie-service/src/file_moves.rs` across the
-physical source's compilation views, combining their edits in the
-validated physical transaction (SPC-0266).
+`facade_edits` from `crates/ide/vlie-ide-rename/src/file_moves.rs`
+across the physical source's compilation views, combining their edits in
+the validated physical transaction (SPC-0266).
 
 The script host's `ctx.edits.rename(declaration, new_name)` and
 `tx.rename_symbol(target, new_name)` resolve the workspace declaration
@@ -69,11 +69,11 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
-### Service API (`vlie_service::rename`)
+### Service API (`vlie_ide_rename::rename`)
 
 `rename_declaration` verifies that the name at the declaration's source
 location belongs to the selected declaration before preparing and
@@ -81,9 +81,10 @@ executing the rename. Synthetic members that borrow another
 declaration's location are refused. Constructors select their class and
 record accessors share the record component's name.
 
-`crates/vlie-service/src/rename.rs` exposes the rename entry points and
-error type. `rename` builds and validates a `RefactoringTransaction`
-(`SPC-0350`) directly rather than returning a separate edit struct:
+`crates/ide/vlie-ide-rename/src/rename.rs` exposes the rename entry
+points and error type. `rename` builds and validates a
+`RefactoringTransaction` (`SPC-0350`) directly rather than returning a
+separate edit struct:
 
 ```rust
 pub fn prepare_rename(
@@ -115,16 +116,17 @@ pub enum RenameError {
 ```
 
 Rename is intentionally a standalone service entry point with its own
-`RenameError`, not a `FixProvider` in `vlie_service::fixes`
-(`SPC-0370`), because it takes a user-supplied target name, serves a
-dedicated LSP request pair (`prepareRename`/`rename`), and reports
-domain-specific conflicts; code-action dispatch concerns such as lazy
-`codeAction/resolve`, provider ordering, and Starlark fix providers
-therefore do not apply to rename.
+`RenameError`, not a `CodeActionProvider` in
+`vlie_ide_code_actions::code_actions` (`SPC-0370`), because it takes a
+user-supplied target name, serves a dedicated LSP request pair
+(`prepareRename`/`rename`), and reports domain-specific conflicts;
+code-action dispatch concerns such as lazy `codeAction/resolve`,
+provider ordering, and Starlark fix providers therefore do not apply to
+rename.
 
-`crates/vlie-service/src/rename.rs` also exposes
+`crates/ide/vlie-ide-rename/src/rename.rs` also exposes
 `pub(crate) fn facade_edits(db, file, new_file_name)` so
-`crates/vlie-service/src/file_moves.rs` shares the exact Kotlin
+`crates/ide/vlie-ide-rename/src/file_moves.rs` shares the exact Kotlin
 file-facade rewrite logic when a Kotlin file is moved or renamed on
 disk.
 
@@ -418,20 +420,20 @@ flowchart LR
   overlapping edits, and post-edit parse cleanliness before returning
   the transaction.
 
-### LSP integration (`crates/vlie-lsp/src/rename.rs`)
+### LSP integration (`crates/app/vlie-lsp/src/rename.rs`)
 
 - **Library documents**: Requests on a non-workspace
   (library/decompiled) document fail immediately with
   `ErrorCode::REQUEST_FAILED` (`"can't rename a library declaration"`).
 - **`textDocument/prepareRename`** (`REQ-9861`): Calls
-  `vlie_service::prepare_rename`, which refuses what `rename` refuses
+  `vlie_ide_rename::prepare_rename`, which refuses what `rename` refuses
   for the symbol itself, through the same `renamable`.
 - Returns `PrepareRenamePlaceholder { range, placeholder }` using the
   identifier token's range at the cursor and the symbol's declaration
   name (`def_name`).
 - Maps `RenameError::NoSymbol` to `Ok(None)`.
 - Maps all other `RenameError` variants to `ErrorCode::REQUEST_FAILED`.
-- **`textDocument/rename`**: Calls `vlie_service::rename` and encodes
+- **`textDocument/rename`**: Calls `vlie_ide_rename::rename` and encodes
   the validated `RefactoringTransaction` via
   `crate::edits::to_workspace_edit`:
 - Emits `documentChanges` (with open document versions, and trailing

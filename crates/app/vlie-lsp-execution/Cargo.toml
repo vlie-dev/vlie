@@ -1,0 +1,25 @@
+[package]
+name = "vlie-lsp-execution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP analysis work, resuming snapshot leases, and disk worker admission."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+async-lsp = { version = "0.2.4", default-features = false }
+parking_lot = { workspace = true }
+thiserror = "2"
+tokio = { version = "1", features = ["sync"] }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }

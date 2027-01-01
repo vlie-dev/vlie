@@ -12,7 +12,7 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/db.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/database.rs]
 
 Every Salsa query MUST record every input it reads as a dependency, so
 that a changed input invalidates each result derived from it.
@@ -23,8 +23,8 @@ that a changed input invalidates each result derived from it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
-  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+  tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
 A Salsa tracked struct or query return value MUST NOT hold a `rowan`
 node, a `rowan` token or a typed-AST wrapper.
@@ -49,8 +49,8 @@ green-tree output.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The analysis driver MUST return unit reports in the caller's order under
 every `Schedule`.
@@ -61,10 +61,11 @@ every `Schedule`.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-analysis/src/driver.rs,
-  crates/vlie-lsp/tests/it/session/diagnostics.rs,
-  crates/vlie-lsp/src/delivery/push.rs,
-  crates/vlie-lsp/src/delivery/batch.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs]
 
 `vlie check`, the LSP server, the MCP server and the workspace daemon
 MUST share the multi-file diagnostic driver in `vlie-analysis`. MCP and
@@ -77,8 +78,9 @@ and cancellation.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-analysis/src/driver.rs,
-  crates/vlie-lsp/tests/it/session/diagnostics.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs]
 
 The analysis driver MUST let its caller choose the order in which units
 are computed, so a batch run can minimize makespan and an editor can
@@ -90,8 +92,8 @@ finish the open file first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The analysis driver MUST produce identical reports for every `Jobs`
 setting, serial or parallel.
@@ -102,7 +104,9 @@ setting, serial or parallel.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-resolve/src/constant.rs]
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs]
 
 A semantic phase MUST NOT panic or abort analysis on any input,
 including partially broken code.
@@ -134,7 +138,7 @@ completion, inlay hints, and agent context.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a name refers to a symbol that the use site may not access or use
 in that way, the analyzer MUST resolve the name to the intended symbol
@@ -146,7 +150,7 @@ and report the misuse, not report the symbol as missing.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 On an erroneous sub-expression, flow analysis MUST assume the most
 permissive fact: a variable may be both assigned and unassigned, an
@@ -169,7 +173,7 @@ detect revisits and cap depth, reporting a cycle once and breaking it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution and type inference MUST stay independently cached
 queries, reusable by hover, completion, and go-to-definition.
@@ -209,8 +213,8 @@ other body in the file MUST report what it reports when the file parses.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A reserved diagnostic card MUST NOT be emitted until its emitter reports
 no false positives on valid code.
@@ -233,8 +237,8 @@ gap that blocks it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-hir/tests/it/main.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The analyzer MUST NOT emit `K06NNN MissingStdlibClass`, which stays
 permanently reserved because a valid configuration always provides the
@@ -246,7 +250,8 @@ Kotlin stdlib.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/vlie-analysis/src/hir/tests.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs,
+  tests/crates/vlie-analysis-tests/tests/it/java_hir_registry.rs]
 
 An analysis MUST NOT mutate a model it reads.
 
@@ -277,8 +282,10 @@ recursion, so recursion depth never tracks nesting depth.
 - status: approved
 - revised: 2026-12-24
 - verification: static
-- tests: [crates/vlie-infer/src/refinements/tests.rs,
-  crates/vlie-cfg/tests/it/cfg.rs, crates/vlie-infer/src/walk/tests.rs]
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 The internal traversal of the `inference`, `file_import_map` and `cfg`
 model builders MUST use an explicit worklist rather than native call
@@ -290,7 +297,7 @@ recursion.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Each analysis pass MUST be one Salsa query that runs its whole check
 registry in one traversal, with no check as a separate query.
@@ -378,7 +385,7 @@ tier on its `Emission:` line.
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [crates/vlie-testsuite/tests/it/semantic_tier_reads_no_inference.rs]
+  [tests/crates/vlie-testsuite/tests/it/semantic_tier_reads_no_inference.rs]
 
 A semantic analysis check MUST NOT read an expression's inferred type.
 
@@ -388,7 +395,7 @@ A semantic analysis check MUST NOT read an expression's inferred type.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/crate_layering.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/crate_layering.rs]
 
 A syntax analysis check MUST read only the CST.
 
@@ -398,9 +405,10 @@ A syntax analysis check MUST read only the CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/check_jobs.rs,
-  crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-analysis/src/driver/longest_first.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs,
+  tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs]
 
 `vlie check` MUST produce byte-identical output for every `jobs` value
 on the same input.
@@ -411,8 +419,9 @@ on the same input.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs,
-  crates/vlie-lsp/src/executor/resuming.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs]
 
 The analysis driver MUST support cancellation of an in-flight batch from
 its first version.
@@ -423,7 +432,7 @@ its first version.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 Parallel analysis MUST NOT raise the peak memory of `vlie check` without
 the increase being measured and reported.
@@ -434,8 +443,8 @@ the increase being measured and reported.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
-  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+  tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
 A change that makes `VlieDatabase` lose `Send` or `Clone` MUST fail to
 compile in `vlie-salsa`.
@@ -446,8 +455,8 @@ compile in `vlie-salsa`.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A parallel analysis API MUST NOT require its database type to be `Sync`.
 
@@ -457,9 +466,10 @@ A parallel analysis API MUST NOT require its database type to be `Sync`.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-analysis/src/driver/pool.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs]
 
 When any unit in a batch is cancelled, the analysis driver MUST abandon
 the whole batch and return a cancellation error to its caller.
@@ -470,8 +480,8 @@ the whole batch and return a cancellation error to its caller.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Parallel analysis MUST NOT run on rayon's global thread pool.
 
@@ -481,8 +491,8 @@ Parallel analysis MUST NOT run on rayon's global thread pool.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A file that analyzes without stack overflow on the serial path MUST NOT
 overflow the stack when analyzed on a pool worker thread.
@@ -504,7 +514,7 @@ instead of being killed out of memory.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/diagnostics/java/10-type-inference/MutuallyRecursiveVarInitializers.java,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_generic-self-recursion.kt,
@@ -527,7 +537,8 @@ one file and across files) MUST produce byte-identical diagnostics at
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-xtask/src/check_jobs.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs]
 
 CI MUST run at least one corpus project at `--jobs 1`, `--jobs 2`, and
 `--jobs N` and fail when any two of the three outputs differ.
@@ -538,8 +549,8 @@ CI MUST run at least one corpus project at `--jobs 1`, `--jobs 2`, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
-  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+  tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
 When a type's `extends` or `implements` clause is edited,
 `parameterized_supertypes` for that type MUST return the edited
@@ -551,8 +562,9 @@ supertypes on the next query., high)
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/class_files.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [crates/analysis/vlie-analysis-compilation/src/class_files.rs,
+  tests/crates/vlie-analysis-tests/tests/it/compiled_class_diagnostics.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When the effective configuration disables every diagnostic kind an
 analysis produces, that analysis MUST NOT run.
@@ -563,9 +575,10 @@ analysis produces, that analysis MUST NOT run.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
-  crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 Generated source files under a build output directory, such as
 `target/generated-sources/`, MUST be indexed for completion, navigation,
@@ -577,11 +590,11 @@ and resolution.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlied/src/check/tests.rs,
+- tests: [tests/crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_generated_source.kt,
-  tests/it/smoke.rs]
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The analyzer MUST report compilation errors in generated source files
 regardless of configuration.
@@ -592,11 +605,14 @@ regardless of configuration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  crates/vlie-common/src/path.rs, crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-project/src/config.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlied/src/check/tests.rs]
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+  crates/base/vlie-core/src/path.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs]
 
 Configurable diagnostics (lints and warnings) on generated source files
 MUST be controlled by a setting that is off by default.
@@ -607,10 +623,11 @@ MUST be controlled by a setting that is off by default.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-hir/src/scope_index.rs,
-  crates/vlie-resolve/src/resolve/tests.rs,
-  crates/vlie-resolve/tests/scope_lookup.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
+  tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs]
 
 The total cost of name lookups inside one function body MUST NOT grow
 quadratically with the size of that body.
@@ -621,7 +638,7 @@ quadratically with the size of that body.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
 
@@ -631,8 +648,8 @@ A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/tests/it/release_pgo.rs,
-  crates/vlie-xtask/src/release/passes/tests.rs]
+- tests: [tests/crates/vlie-xtask-tests/tests/it/release_pgo.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/passes.rs]
 
 Profile-guided optimization and BOLT SHOULD run in the release pipeline
 and not in developer builds.
@@ -658,8 +675,9 @@ available.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion/types_tests.rs,
-  crates/vlie-service/src/completion.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
 
 When a completion item for a type that is not imported is committed,
 completion MUST insert the import.
@@ -670,8 +688,8 @@ completion MUST insert the import.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlie-service/tests/scale.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+  tests/crates/vlie-ide-tests/tests/scale.rs]
 
 A `workspace/symbol` query SHOULD answer in under 10 ms on a 50,000-file
 project.
@@ -682,9 +700,9 @@ project.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/workspace_symbols.rs,
-  crates/vlie-service/src/text_search/tests.rs,
-  crates/vlie-resolve/tests/it/source_callables.rs]
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-ide-text-search-tests/tests/search.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
 When a file changes, the symbol index MUST update only the entries of
 the changed file.
@@ -696,11 +714,11 @@ the changed file.
 - revised: 2026-12-26
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-parser/tests/it/java_make.rs,
-  crates/vlie-parser/tests/it/kotlin_make.rs,
-  crates/vlie-service/tests/it/splice.rs,
-  crates/vlie-service/src/refactor/types/tests.rs,
-  crates/vlie-service/src/refactor/extract/tests.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/java_make.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs,
+  tests/crates/vlie-ide-tests/tests/it/splice.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
+  tests/crates/vlie-ide-tests/tests/it/extract_local.rs]
 
 A refactoring MUST produce its edit as CST nodes built from HIR analysis
 and spliced into the tree, with the formatter normalizing the result.
@@ -711,7 +729,7 @@ and spliced into the tree, with the formatter normalizing the result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A `DefId` MUST keep a stable identity across incremental edits.
 
@@ -731,7 +749,7 @@ per-language HIR.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The file import map MUST resolve star imports.
 
@@ -741,7 +759,7 @@ The file import map MUST resolve star imports.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 HIR lowering MUST record the lexical scopes introduced by lambdas, `for`
 loops, `catch` clauses, try resources, `when` branches, and blocks.
@@ -754,7 +772,8 @@ loops, `catch` clauses, try resources, `when` branches, and blocks.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
-  crates/vlie-def/src/source_nullability/tests.rs]
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs]
 
 The type system MUST normalize `org.jetbrains.annotations`, JSR-305,
 Lombok, and Spring nullability annotations to the same nullability
@@ -766,7 +785,7 @@ values.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST apply public, protected, package-private, internal,
 and private visibility at every step of the resolution order.
@@ -777,7 +796,7 @@ and private visibility at every step of the resolution order.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST resolve Java references to Kotlin declarations and
 Kotlin references to Java declarations.
@@ -788,8 +807,9 @@ Kotlin references to Java declarations.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/it/kotlin_callable_refs.rs,
-  crates/vlie-testsuite/tests/layers.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_callable_refs.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverBinaryPropertyReference.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverNearMiss.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_callable_reference_ambiguity.kt,
@@ -821,9 +841,10 @@ including those introduced by `with`, `apply`, `run`, `also`, and `let`.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs,
+- tests:
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_branch-common-supertype-commutative.kt,
-  crates/vlie-infer/src/subtype_checker/tests.rs]
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs]
 
 When two types share no nearer common supertype, the least-upper-bound
 computation MUST return `java.lang.Object` for Java code and
@@ -836,8 +857,8 @@ null.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
 
@@ -851,7 +872,7 @@ ties by choosing the most specific candidate.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST resolve a method reference against its SAM target
 type.
@@ -862,7 +883,7 @@ type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST infer lambda parameter types from the SAM or
 functional-type target, and from partial constraint-based local analysis
@@ -876,7 +897,7 @@ when no target type exists.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
-  crates/vlie-infer/src/refinements/tests.rs]
+  tests/crates/vlie-inference-tests/tests/restored/refinements.rs]
 
 Smart-cast narrowing MUST survive branching and merge correctly at join
 points without changing the variable's declared type.
@@ -887,7 +908,7 @@ points without changing the variable's declared type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Type inference MUST apply the implicit boxing and widening coercions
 wherever the language specification requires them.
@@ -898,8 +919,8 @@ wherever the language specification requires them.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs,
-  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
@@ -910,8 +931,8 @@ Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/semantic.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_semantic.rs]
 
 The semantic token provider MUST answer
 `textDocument/semanticTokens/full/delta` with a delta against the token
@@ -925,9 +946,9 @@ bounded by the number of documents and total size.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
-  crates/vlie-salsa/tests/it/partial_eq_guard.rs,
-  crates/vlie-salsa/src/vfs_bridge.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+  tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
+  tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs]
 
 The durability assigned to a Salsa input MUST NOT increase across
 revisions.
@@ -938,8 +959,8 @@ revisions.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
-  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+  tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
 Salsa invalidation MUST propagate through interned wrapper types so no
 query returns a stale result.
@@ -960,7 +981,7 @@ the full Java and Kotlin corpus.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a name is unresolved, name resolution MUST report a typed
 diagnostic at the span of the name.
@@ -971,7 +992,7 @@ diagnostic at the span of the name.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When one member of a receiver fails to resolve, as `bar` in `foo.bar`,
 name resolution MUST still attempt the other members of the same
@@ -983,7 +1004,7 @@ receiver, such as `foo.baz`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When import resolution fails, local names in the file MUST still
 resolve.
@@ -1004,7 +1025,7 @@ Kotlin corpus file or stress test.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 An operation, cast, or call whose operand or argument has the error type
 MUST yield the error type.
@@ -1026,8 +1047,8 @@ non-null type for the rest of the analysis.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When no overload is applicable, type inference MUST fall back to a
 candidate, continue inference with that candidate's return type, and
@@ -1050,9 +1071,11 @@ cascade ratio, completeness, and error classification.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/it/check_cli.rs, crates/vlied/src/strict.rs,
-  crates/vlied/src/main.rs, crates/vlie-parser/src/structural.rs,
-  crates/vlied/src/watch/session.rs]
+- tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
+  tests/crates/vlied-tests/tests/it/strict_structure_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  tests/crates/vlie-parser-tests/tests/it/structural_validation.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 A `--strict` mode of `vlie check` MUST fail on structural errors, such
 as HIR arena inconsistencies, so CI catches them.
@@ -1083,10 +1106,11 @@ existing name by fuzzy match.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/import_tests.rs,
-  crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-service/src/fixes/harness.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_imports.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an unresolved name exists in the project or a library but is not
 imported, the analyzer SHOULD suggest the import.
@@ -1110,8 +1134,8 @@ compiler errors.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When every lambda boundary a non-local Kotlin `break` or `continue`
 crosses is inline-transparent, including nested anonymous-function
@@ -1123,8 +1147,8 @@ arguments, flow analysis MUST NOT report it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 An invalid non-local `break` and an invalid non-local `continue` MUST
 report distinct diagnostic codes.
@@ -1160,12 +1184,15 @@ check narrows regardless of unrelated assignments in the loop.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/source_nullability/tests.rs,
-  crates/vlie-def/src/queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
-  crates/vlie-infer/src/declared_bounds.rs,
-  crates/vlie-infer/src/walk/entry/tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/declared_bounds.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk_entry.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_annotated-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_j-specify-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
@@ -1188,7 +1215,8 @@ nullability annotation. A Kotlin type without `?` resolves to not-null.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 When a source class `Dog` extends `Animal`, the subtype checker MUST
 report `Dog` as a subtype of `Animal`.
@@ -1217,8 +1245,8 @@ report `Dog` as a subtype of `Animal`.
   tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
-  crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/types/kotlin/PclaConstructorArguments.kt,
   tests/layers/types/kotlin/PclaRelatedBuilderVariables.kt,
   tests/layers/types/kotlin/PclaValueParameterConstraints.kt,
@@ -1239,8 +1267,8 @@ MUST constrain their types jointly.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/types/kotlin/PclaExpectedBuilderBody.kt]
 
 Kotlin builder inference MUST solve a builder's type parameter from the
@@ -1254,7 +1282,7 @@ type when neither context nor body constrains it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The Java class literal `Foo.class` and the Kotlin expression
 `Foo::class.java` MUST have type `Class<Foo>`.
@@ -1265,7 +1293,7 @@ The Java class literal `Foo.class` and the Kotlin expression
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's
 `set` operator and type-check `v` against its value parameter type.
@@ -1276,8 +1304,9 @@ A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs,
-  crates/vlie-infer/src/subtype_checker/tests.rs,
+- tests:
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/10-type-inference/CapturedIntersectionPlatformNullabilityIsClean.java]
 
 The assignability check MUST accept a `List<String>` where a
@@ -1289,7 +1318,7 @@ The assignability check MUST accept a `List<String>` where a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a constant `int` expression is assigned to a `byte`, `short`, or
 `char` variable, the analyzer MUST accept it if the value fits the
@@ -1302,7 +1331,8 @@ section 5.2.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 When a raw type is assigned to a parameterized type, the analyzer MUST
 still warn.
@@ -1313,7 +1343,7 @@ still warn.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 In `if (x instanceof String s)`, the binding `s` MUST have type `String`
 and be in scope only in the then-branch.
@@ -1324,9 +1354,9 @@ and be in scope only in the then-branch.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/inlay_hints.rs,
-  crates/vlie-service/tests/it/kotlin_declaration_hints.rs,
-  crates/vlie-service/tests/it/kotlin_property_types.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
+  tests/crates/vlie-ide-tests/tests/it/kotlin_declaration_hints.rs,
+  tests/crates/vlie-ide-tests/tests/it/kotlin_property_types.rs]
 
 For a Java `var` or Kotlin `val` or `var` declaration without a written
 type, the server MUST return an inlay hint with the inferred type, such
@@ -1340,7 +1370,7 @@ hint with the inferred return type after the parameter list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/inlay_hints.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs]
 
 For a lambda parameter without a written type, the server MUST return an
 inlay hint with the inferred parameter type.
@@ -1351,8 +1381,8 @@ inlay hint with the inferred parameter type.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/inlay_hints.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a Kotlin lambda literal whose function type has a receiver, the
 server MUST return an inlay hint after its `{` with the receiver's type,
@@ -1367,8 +1397,8 @@ the source saying so.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/inlay_hints.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a Kotlin lambda literal written over several lines that has a label
 and gives a value, the server MUST return an inlay hint with that label,
@@ -1385,7 +1415,7 @@ it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Inlay hint display MUST be togglable through the standard LSP
 capability.
@@ -1396,7 +1426,7 @@ capability.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_missing_in_receiver_tower.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_infer-scope-functions.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_scope-function-receiver-and-it-chain.kt,
@@ -1417,7 +1447,8 @@ every level of nested scope-function chains.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 A `suspend` lambda MUST remain assignable to a `suspend` functional type
 parameter after type-parameter substitution, which preserves the
@@ -1429,7 +1460,8 @@ parameter after type-parameter substitution, which preserves the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 The assignability check MUST NOT silently accept a non-`suspend` lambda
 where a `suspend` functional type is required.
@@ -1440,8 +1472,8 @@ where a `suspend` functional type is required.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 For a Java record such as `record Point(int x, int y)`, constructor
 lookup MUST find a canonical constructor whose parameters are the record
@@ -1453,8 +1485,8 @@ components, so `new Point(1, 2)` resolves without a type mismatch.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 For each component of a Java record, method lookup MUST find an accessor
 with the component's name, no parameters, and the component's type, so
@@ -1466,8 +1498,10 @@ with the component's name, no parameters, and the component's type, so
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/library/docs/tests.rs,
-  crates/vlie-service/src/library/tests.rs]
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_sources.rs]
 
 When hovering a JDK or library symbol whose sources JAR (or the JDK
 `src.zip`) is available, hover MUST show the Javadoc or KDoc extracted
@@ -1479,15 +1513,16 @@ from that source.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
-  crates/vlie-def/src/extensions/tests.rs,
-  crates/vlie-infer/src/schema_properties.rs,
-  crates/vlie-infer/tests/it/dataframe_refinement.rs,
-  crates/vlie-service/src/completion/top_level_tests.rs,
-  crates/vlie-workspace/tests/it/extensions.rs,
-  crates/vlie-starlark/src/tests.rs,
-  crates/vlie-service/src/navigation.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
+  crates/infer/vlie-inference-dataframe-kotlin/src/schema_properties.rs,
+  tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
+  tests/crates/vlie-ide-tests/tests/it/dataframe.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
+  tests/crates/vlie-script-tests/tests/it/ext_contracts/starlark_plugin.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
+  tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/06-resolution,
   tests/diagnostics/kotlin/06-resolution/DataFrameSchemaPluginInactive.kt,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_host_cross_file_negative.java]
@@ -1502,8 +1537,8 @@ inference, completion, and navigation.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-def/src/decl_queries.rs,
-  crates/vlie-workspace/tests/it/extensions.rs]
+- tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 A compiler-plugin extension MUST NOT mutate the CST. It augments the
 HIR, item tree, or inferred declaration model with synthetic members
@@ -1515,7 +1550,7 @@ marked by origin.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposure.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverAnonymousExposureInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverInferredAnonymousReturn.kt,
@@ -1545,7 +1580,7 @@ enum entries, companion members, or matching extensions.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Kotlin analyzer MUST report wrong-kind references: an enum entry
 used as a type, a classifier used as a value, a nested class reached
@@ -1565,7 +1600,7 @@ annotation constructor.
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverloadInvalid.kt,
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverload.kt,
   tests/diagnostics/kotlin/06-resolution/JasyncReceiverTransaction.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Kotlin analyzer MUST report overload resolution ambiguity and an
 extension called on the wrong receiver type.
@@ -1578,9 +1613,9 @@ extension called on the wrong receiver type.
 - verification: behavioural
 - tests: [tests/layers/types/kotlin/ContravariantDirectionTypes.kt,
   tests/layers/types/kotlin/NestedPartialCallTypes.kt,
-  crates/vlie-infer/src/infer/forks.rs,
-  crates/vlie-infer/src/infer/kotlin/literal.rs,
-  crates/vlie-infer/tests/it/kotlin_multifile_overload.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
+  crates/infer/vlie-inference-constraints-kotlin/src/literal.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/06-resolution/ScopeTowerAndImplicitReceiversProbeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/AnvilReceiverSequenceSeed.kt,
   tests/diagnostics/kotlin/10-type-inference/ArrowEitherRaiseReceiverAndKtorGetIsClean.kt,
@@ -1623,9 +1658,10 @@ extension called on the wrong receiver type.
   tests/diagnostics/kotlin/11-call-application/OverloadSpecificitySeedFlatMapAndUdfProbeIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/OverrideDefaultsStdlibExtremaAndLowPriorityOverloadIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/PlusAssignNullListPlusDatasetConsumerAndMapDelegateIsClean.kt,
-  crates/vlie-infer/src/infer/kotlin/glb.rs,
-  crates/vlie-infer/src/infer/kotlin/direction.rs,
-  crates/vlie-infer/src/infer/kotlin/completion.rs]
+  tests/crates/vlie-inference-tests/tests/it/kotlin_upper_glb.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_direction_calculation.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_direction.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs]
 
 When the constraint solver cannot fix a type variable of a Kotlin
 generic call, the analyzer MUST report an inference error whose code
@@ -1641,7 +1677,7 @@ generic calls that do infer.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_local_class_constructors.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A bare, receiver-less Kotlin constructor call such as `Plain()` inside a
 function body MUST resolve as a constructor call, same-file or
@@ -1700,7 +1736,7 @@ reads of members inherited from a classpath (bytecode-origin) ancestor.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 A top-level Kotlin function declared after a class with `val` or `var`
 primary-constructor parameters MUST lower to a fully populated body and
@@ -1739,7 +1775,7 @@ subtype lookup behavior.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/src/scopes.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/scope_tree_algorithm.rs]
 
 When a diagnostic pass cannot resolve a construct soundly, as on parts
 of the Kotlin standard library source, it MUST fail closed by emitting
@@ -1751,7 +1787,7 @@ no diagnostic rather than panic.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 A name in a class-level property delegate lambda, such as a constructor
 parameter inside `by lazy { x + 1 }`, MUST resolve against the scopes of
@@ -1778,11 +1814,12 @@ the error type.
 - status: approved
 - revised: 2026-12-29
 - verification: evaluation
-- tests: [crates/vlie-testsuite/tests/body_scaling.rs,
-  crates/vlie-parser/tests/it/type_param_owners.rs,
-  crates/vlie-cfg/src/bitset.rs,
-  crates/vlie-parser/src/parser/java/lookahead.rs,
-  crates/vlie-hir/src/scope_index.rs]
+- tests: [tests/crates/vlie-testsuite/tests/body_scaling.rs,
+  tests/crates/vlie-parser-tests/tests/it/type_param_owners.rs,
+  tests/crates/vlie-cfg-tests/tests/it/persistent_bitset.rs,
+  tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
+  crates/syntax/vlie-parser-java/src/lookahead.rs,
+  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a
 large generated parser file does not dominate a project's analysis time.
@@ -1793,15 +1830,19 @@ large generated parser file does not dominate a project's analysis time.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-analysis/src/incremental_property/render.rs,
-  crates/vlie-salsa/tests/it/availability_levels.rs,
-  crates/vlie-salsa/tests/it/partial_eq_guard.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/incremental_property/render.rs,
+  tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+  tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
-  crates/vlie-analysis/src/incremental_property/single_file.rs,
-  crates/vlie-resolve/tests/it/patched_classes.rs,
-  crates/vlie-infer/tests/it/dataframe_refinement.rs,
-  crates/vlie-hir/src/flow/tests.rs, crates/vlie-cfg/src/flow_body.rs,
-  crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
+  tests/crates/vlie-analysis-tests/tests/incremental_property/single_file.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
+  tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
+  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
+  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
+  crates/analysis/vlie-cfg-queries/src/flow_body.rs,
+  tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
 Salsa input, re-queries, and compares the result with a fresh database.
@@ -1812,8 +1853,10 @@ Salsa input, re-queries, and compares the result with a fresh database.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-salsa/src/declaring.rs,
-  crates/vlie-stubs/src/queries.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/declaring.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 The analysis pool SHOULD NOT make any benchmark project slower than a
 serial run.
@@ -1829,10 +1872,11 @@ minimum and run-to-run spread for each probe.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-def/src/decl_queries/tests.rs,
-  crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
-  crates/vlie-analysis/src/lib.rs, crates/vlied/src/output/tests.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
+  crates/analysis/vlie-analysis/src/lib.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST
 report identical diagnostics.
@@ -1843,9 +1887,13 @@ report identical diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
-  crates/vlie-testsuite/tests/it/workspace_lints.rs,
-  crates/vlie-stubs/src/queries.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
+  tests/crates/vlie-testsuite/tests/it/workspace_lints.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 Analysis code MUST NOT iterate a `std::collections::HashMap` or
 `HashSet` seeded with `RandomState` where the order reaches output; it
@@ -1859,7 +1907,7 @@ uses `FxHashMap` and `FxHashSet`.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a lambda is an argument of a diamond class instance creation, each
 of its parameters MUST receive the type inferred from the created class
@@ -1877,8 +1925,8 @@ and every member call on that parameter.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/semantic_tokens/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
 
 A range semantic tokens request MUST return every line of a multi-line
 token that overlaps the requested range, including tokens that start
@@ -1894,9 +1942,11 @@ comments or literals unhighlighted.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver/unit.rs,
-  crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/logging.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
+  tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 When the analysis of one unit panics, the driver MUST report an
 internal-error diagnostic for the unit that panicked and keep every
@@ -1911,28 +1961,31 @@ KInternalError. For Java files it reports J90001 JInternalError.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/hir/tests.rs,
-  crates/vlie-analysis/src/module_graph/exports_leaks/type_syntax.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-parser/src/parser/reparse.rs,
-  crates/vlie-parser/src/parser/tree_sink.rs,
-  crates/vlie-parser/tests/it/deep_nesting_default_stack.rs,
-  crates/vlie-resolve/tests/it/name_lookup.rs,
-  crates/vlie-common/src/depth.rs,
-  crates/vlie-service/src/completion/unlowered/chain.rs,
-  crates/vlie-types/src/kind/tests.rs,
-  crates/vlie-analysis/src/module_graph/sites.rs,
-  crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
-  crates/vlie-cfg/tests/it/flow_jumps.rs,
-  crates/vlie-cfg/tests/it/cfg.rs, crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-cfg/tests/it/flow_depth.rs,
-  crates/vlie-hir/src/lower/util.rs,
-  crates/vlie-hir/tests/it/deep_nesting_default_stack.rs,
-  crates/vlie-infer/src/context.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/deep_analysis_default_stack.rs,
+  crates/analysis/vlie-analysis-modules/src/module_graph/exports_leaks/type_syntax.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
+  crates/syntax/vlie-syntax/src/parser/tree_sink.rs,
+  tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
+  crates/base/vlie-runtime/src/depth.rs,
+  tests/crates/vlie-runtime-tests/tests/it/depth.rs,
+  crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
+  tests/crates/vlie-type-tests/tests/type_kind_model.rs,
+  crates/analysis/vlie-analysis-modules/src/module_graph/sites.rs,
+  tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
+  tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
+  tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
+  tests/crates/vlie-hir-tests/tests/it/literal_lowering_values.rs,
+  tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
+  tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
-  crates/vlie-infer/src/infer/forks.rs]
+  tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.
@@ -1945,17 +1998,20 @@ A stack overflow kills the process, so no error handler can contain it.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/changes.rs,
-  crates/vlie-lsp/src/disk_sync.rs,
-  crates/vlie-lsp/src/disk_sync/membership.rs,
-  crates/vlie-lsp/tests/it/lifecycle/watched_files.rs,
-  crates/vlie-project/src/sync/nested/ownership_tests.rs,
-  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
-  tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs,
-  crates/vlie-stubs/src/kotlin_project_structure.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-workspace/src/bootstrap/layout/tests.rs,
-  tests/it/kmp_metadata.rs]
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_api/changes.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
+  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
+  tests/crates/vlie-tests/tests/it/multiplatform.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_kmp_visibility.rs,
+  crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
+  tests/crates/vlie-tests/tests/it/kmp_metadata.rs]
 
 A source file that belongs to more than one compilation, such as a
 Kotlin multiplatform common source set compiled for several targets,
@@ -1975,10 +2031,13 @@ them.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-corpus/tests/it/cli.rs, tests/it/smoke.rs,
-  tests/it/logging.rs, tests/it/lsp_process.rs,
-  crates/vlied/src/main.rs, tests/it/daemon/parity.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-corpus-tests/tests/it/cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/logging.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
+  tests/crates/vlie-tests/tests/it/daemon/parity.rs]
 
 Every thread that runs analysis, in `vlie check` and in the LSP server
 alike, MUST be created with a stack size set in MiB by the process's

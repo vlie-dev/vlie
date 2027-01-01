@@ -12,10 +12,14 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-store/src/tests.rs,
-  crates/vlie-stubs/src/cache_writer.rs,
-  crates/vlie-stubs/src/disk_cache.rs,
-  crates/vlie-workspace/src/bootstrap/classpath/tests.rs]
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  crates/frontend/vlie-library-index/src/cache_writer.rs,
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs]
 
 When a JAR's content hash changes, the cache MUST remove the old hash's
 class stubs and archive indexes unless another registered path still
@@ -49,7 +53,7 @@ MUST fall back to a full reparse.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/invalidation.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_thrown_value_on_the_next_line_shifted_body.java,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_incompatible-initializer_shifted-body.kt]
 
@@ -67,10 +71,11 @@ and navigation ranges MUST reflect its current position.
 - status: approved
 - revised: 2026-12-29
 - verification: static
-- tests: [crates/vlie-workspace/tests/it/lazy_text.rs,
-  crates/vlie-vfs/src/text_source.rs,
-  crates/vlie-salsa/src/text_source.rs,
-  crates/vlie-def/src/persist/tests.rs]
+- tests: [tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/text_source.rs,
+  tests/crates/vlie-salsa-tests/tests/it/text_source.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 The warm-start VFS snapshot MUST NOT store Salsa query results; it
 stores file identity and content hashes, and source text is re-read and
@@ -83,9 +88,13 @@ verified by hash.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/vlie-store/src/tests.rs,
-  crates/vlie-stubs/src/queries.rs,
-  crates/vlie-store/tests/it/processes.rs]
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
+  tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When two Vlie builds whose value formats differ open the same store,
 such as the shared stub cache or a project's index store, neither build
@@ -99,8 +108,13 @@ declaration MUST fail integrity validation before it can erase entries.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/vlie-def/src/persist/workspace.rs,
-  crates/vlie-store/src/tests.rs, crates/vlie-stubs/src/disk_cache.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
+  tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
 The CLI SHOULD offer `cache status` (location, size, file count, last
 compaction, staleness), `cache clear`, `cache rebuild`, and
@@ -123,8 +137,13 @@ unless `--force` is given.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/vlie-def/src/persist/workspace.rs,
-  crates/vlie-store/src/tests.rs, crates/vlie-stubs/src/disk_cache.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
+  tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
 When the cache directory does not exist or is locked, a cache subcommand
 MUST print a clear message rather than fail with an internal error.
@@ -135,7 +154,7 @@ MUST print a clear message rather than fail with an internal error.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/jdk.rs]
+- tests: [crates/frontend/vlie-binary-archives/src/jdk.rs]
 
 The stub layer MUST find the active JDK without manual configuration,
 from `JAVA_HOME`, common install paths, or the `java` launcher on
@@ -147,9 +166,11 @@ from `JAVA_HOME`, common install paths, or the `java` launcher on
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/disk_cache.rs,
-  crates/vlie-stubs/src/queries.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 The parsed stub of each class that a lookup requests MUST persist in a
 disk cache keyed by content hash that survives process restarts. A stub
@@ -162,10 +183,12 @@ that cache until a lookup requests its class.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/fs.rs,
-  crates/vlie-project/src/trust.rs,
-  crates/vlie-project/src/sync/maven/unpacked.rs,
-  crates/vlie-project/src/sync/gradle/generation_tests.rs]
+- tests: [crates/base/vlie-runtime/src/fs.rs,
+  tests/crates/vlie-runtime-tests/tests/it/atomic_files.rs,
+  tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/unpacked.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_tests.rs]
 
 Cache files MUST be written atomically on every platform, through
 write-to-temp, fsync, and rename, with a parent-directory fsync on
@@ -177,9 +200,11 @@ Linux.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/src/tests.rs,
-  crates/vlie-store/src/rkyv_with.rs,
-  crates/vlie-store/tests/it/processes.rs]
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  tests/crates/vlie-store-tests/tests/it/archived_coordinates.rs,
+  tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 A cache file with a bad checksum, truncated content, or a structurally
 invalid or undecodable archive MUST be detected and not used.
@@ -201,8 +226,8 @@ only on a mismatch.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/tests/it/processes.rs,
-  crates/vlie-store/src/sys.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs,
+  crates/base/vlie-store/src/sys.rs]
 
 When reading the memory-mapped cache faults, the server MUST mark the
 cache corrupt rather than crash.
@@ -213,10 +238,11 @@ cache corrupt rather than crash.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs,
-  crates/vlie-lsp/src/watch/registration.rs,
-  crates/vlie-lsp/src/watch.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs]
 
 Warm start MUST start the file system watcher before walking for new
 files, and process the events accumulated during the walk. When events
@@ -229,8 +255,8 @@ configuration inputs, including inputs outside workspace roots.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-store/src/lock.rs,
-  crates/vlie-store/tests/it/processes.rs]
+- tests: [crates/base/vlie-store/src/lock.rs,
+  tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When an instance cannot acquire the cache lock within 2 seconds, it MUST
 run in cache-read-only mode.
@@ -241,7 +267,7 @@ run in cache-read-only mode.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-store/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When the process recorded in the cache lock file is no longer alive, the
 lock MUST be treated as stale.
@@ -252,10 +278,13 @@ lock MUST be treated as stale.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/persist/tests.rs,
-  crates/vlie-resolve/src/import_map.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/executor/reruns/tests.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs]
 
 When the server or `vlie check` starts on a workspace it has indexed
 before, it MUST NOT parse or lower again any source file whose content
@@ -270,8 +299,9 @@ a hot start has to pay it only for the files that changed.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-def/src/persist/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 The item tree, the declaration index, the word index and the workspace
 type index of every workspace file MUST persist across restarts.
@@ -286,14 +316,20 @@ path identify the same files.
 - status: approved
 - revised: 2026-12-30
 - verification: evaluation
-- tests: [crates/vlie-def/src/decl_queries/tests.rs,
-  crates/vlie-def/src/persist/tests.rs,
-  crates/vlie-infer/src/supertypes.rs,
-  crates/vlie-lsp/src/delivery/batch.rs,
-  crates/vlie-lsp/src/executor/resuming.rs, crates/vlie-lsp/src/idle.rs,
-  crates/vlie-lsp/src/usages/write_back.rs,
-  crates/vlied/src/check/tests.rs, crates/vlied/src/check_fix/tests.rs,
-  crates/vlied/src/waves/tests.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
+  tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs,
+  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
+  tests/crates/vlied-tests/tests/it/check_rebuild_contract.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
+  tests/crates/vlied-tests/tests/it/waves_engine.rs]
 
 The memory the server holds for files that aren't open MUST stay within
 a configured limit whatever the workspace size, with persisted data read
@@ -317,7 +353,7 @@ dependencies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/tests/it/processes.rs]
+- tests: [tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When the process is killed at any point while it writes persisted state,
 the next start MUST read the state as it stood after the last completed
@@ -332,8 +368,11 @@ the session, and the user can't see the cause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-store/src/tests.rs,
-  crates/vlie-store/tests/it/processes.rs, tests/it/lsp_process.rs]
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  tests/crates/vlie-store-tests/tests/it/processes.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs]
 
 Two processes that use the persisted state of one workspace at the same
 time, such as an editor's server and a `vlie check` run, MUST both get
@@ -346,10 +385,11 @@ maintenance operations on unrelated directories MUST be independent.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/usages/tests/contention.rs,
-  crates/vlie-lsp/src/usages/write_back.rs,
-  crates/vlie-def/src/persist/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 When a workspace file changes, the process MUST rewrite only the
 persisted entries derived from the changed file, before it exits.

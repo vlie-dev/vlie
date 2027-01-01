@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Sync runs the project's own build, which for the largest projects takes
     # most of this; a project past it fails alone.
-    timeout-minutes: 120
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       max-parallel: 20

@@ -1,0 +1,29 @@
+[package]
+name = "vlied-navigation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Read-only workspace navigation, symbol search, outline, hover and type-at query answers."
+
+[lints]
+workspace = true
+
+[dependencies]
+tracing = { workspace = true }
+vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+vlie = { path = "../../.." }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }

@@ -32,10 +32,10 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Owning crates / modules | `crates/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-salsa/src/baseline.rs` (`Baseline`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-service/src/diagnostics.rs` (reporting) |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Owning crates / modules | `crates/analysis/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/analysis/vlie-analysis-suppression/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/analysis/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/base/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/base/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`), `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `crates/app/vlie-lsp-session/src/delivery.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 `javac`-aligned syntax-error mark filtering and one-Error-per-position
@@ -62,12 +62,12 @@ parsing lives in `SPC-0770`; and LSP pull/push transport lives in
 Per-file diagnostic composition lives in `vlie-analysis`:
 
 ```rust
-// crates/vlie-analysis/src/composition.rs
+// crates/analysis/vlie-analysis/src/composition.rs
 pub fn compute_file_diagnostics(db: &dyn Db, file: SourceFile, level: AvailabilityLevel) -> DiagnosticReport;
 
 pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
 
-// crates/vlie-analysis/src/suppression.rs
+// crates/analysis/vlie-analysis-suppression/src/suppression.rs
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]>;
 ```
@@ -89,8 +89,8 @@ level.
 ### Per-file composition pipeline
 
 The steps that decide what a user sees run in one order, the first six
-in `vlie-analysis` for each view and the rest in `vlie-service` for each
-file:
+in `vlie-analysis` for each view and the rest in
+`vlie-ide-diagnostic-reports` for each file:
 
 1. The language's own passes: for Java, javac's syntax-error rules, one
    report per feature, and one report per missing source-path class.
@@ -110,9 +110,9 @@ a finding that configuration or a source suppression removes.
 Each condition has one emitter. Composition has no pass that drops a
 finding because another stage reported the same one: two equal findings
 stay two, which the gold files show and
-`crates/vlie-testsuite/tests/it/single_emitter.rs` rejects, outside the
-fixtures it lists in which the compiler itself reports one place more
-than once.
+`tests/crates/vlie-testsuite/tests/it/single_emitter.rs` rejects,
+outside the fixtures it lists in which the compiler itself reports one
+place more than once.
 
 ```mermaid
 flowchart TD
@@ -129,7 +129,7 @@ flowchart TD
 ```
 
 The caller decides which files reach composition: only files a
-`DiagnosticScope` (`vlie_service::diagnostics`, `SPC-0220`) admits, as
+`DiagnosticScope` (`vlie_ide_diagnostic_reports`, `SPC-0220`) admits, as
 open, explicitly requested, or closed with a prior report, are composed,
 and `syntax_diagnostics` is never computed for any other file.
 
@@ -166,10 +166,10 @@ and source-path-only requests before measuring a full parse.
    `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`,
    `module_diagnostics`, and `external::file_diagnostics` in fixed
    order. No stage reads another stage's diagnostics.
-3. **Range trimming (`trim_ranges`)**: Trims every diagnostic range and
-   same-file related range to significant tokens
-   (`vlie_parser::positioning::significant_range`), debug-asserts
-   `is_significant`, and sorts the syntax prefix by
+3. **Range trimming (`vlie_analysis_symbols::trim_ranges`)**: Trims
+   every diagnostic range and same-file related range to significant
+   tokens (`vlie_parse_queries::positioning::significant_range`),
+   debug-asserts `is_significant`, and sorts the syntax prefix by
    `(range.start, code)` so lexer errors precede parser errors at the
    same offset.
 4. **Independent stages**: In Java and Kotlin alike, no stage hides
@@ -305,10 +305,10 @@ and source-path-only requests before measuring a full parse.
 ### Suppression
 
 `suppressions(db, file)` is a memoized per-file query in
-`crates/vlie-analysis/src/suppression.rs` with an LRU capacity of 128.
-It walks the file's full syntax tree once and returns an
-`Arc<[Suppression]>`. Each record holds a `TextRange` scope, a
-`Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the
+`crates/analysis/vlie-analysis-suppression/src/suppression.rs` with an
+LRU capacity of 128. It walks the file's full syntax tree once and
+returns an `Arc<[Suppression]>`. Each record holds a `TextRange` scope,
+a `Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the
 vocabulary. Three modules read the sources: `suppression/annotations.rs`
 annotations, `suppression/comments.rs` line comments, and
 `suppression/xml.rs` `tools:ignore`. No syntax node leaves the query.
@@ -366,15 +366,15 @@ The Java category names `text-blocks` and `always` leave those warnings
 visible. A line ends at a line feed, a carriage return, or both.
 
 Declared suppression names come from each descriptor's `suppress` field
-in `crates/vlie-common/src/diagnostics/kind.rs` (`SPC-0780`) and are
-resolved through a static `LazyLock` index (`SuppressionIndex` in
-`crates/vlie-common/src/diagnostics/suppression_index.rs`) built once
-from `DiagnosticKind::ALL`; files with no suppressions never touch it.
-Annotation matching supports exact declared names plus tool-specific
-forms: Checker Framework `checker` and `checker:key`, PMD `PMD` and
-`PMD.<Rule>`, SonarQube `java:S…`, `kotlin:S…`, `squid:S…` (aliased to
-`java:S…`), `javasecurity:S…`, and `javabugs:S…`, detekt 1.x/2.x
-`RuleName`, `detekt:RuleName`, `detekt.RuleName`, and the rule's
+in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` (`SPC-0780`)
+and are resolved through a static `LazyLock` index (`SuppressionIndex`
+in `crates/base/vlie-diagnostics/src/diagnostics/suppression_index.rs`)
+built once from `DiagnosticKind::ALL`; files with no suppressions never
+touch it. Annotation matching supports exact declared names plus
+tool-specific forms: Checker Framework `checker` and `checker:key`, PMD
+`PMD` and `PMD.<Rule>`, SonarQube `java:S…`, `kotlin:S…`, `squid:S…`
+(aliased to `java:S…`), `javasecurity:S…`, and `javabugs:S…`, detekt
+1.x/2.x `RuleName`, `detekt:RuleName`, `detekt.RuleName`, and the rule's
 declared `detekt:<ruleset>:RuleName` (rejecting other rule sets), ktlint
 `ktlint:standard:<rule>`, diktat `<RULE_NAME>` and `diktat`, Eclipse
 warning tokens (`static-access`, `resource`, `restriction`), Checkstyle
@@ -419,7 +419,7 @@ compiler error. Unmatched names have no effect (REQ-3427, REQ-8765).
 ### Multi-compilation merging, availability gating, and consumer filtering
 
 - **Multi-compilation views**: When one file belongs to multiple
-  compilations, `vlie_service::diagnostics` resolves each view's base
+  compilations, `vlie_ide_diagnostic_reports` resolves each view's base
   level (`vlie_salsa::diagnostic_level`) and configured severity with
   `vlie_salsa::source_origin` before deduplicating identical findings.
   The most severe view supplies the reported diagnostic and its fixes. A
@@ -454,10 +454,11 @@ compiler error. Unmatched names have no effect (REQ-3427, REQ-8765).
   `DiagnosticsConfig::baseline`, editing the baseline file updates
   delivered diagnostics without invalidating memoized analysis results.
 - **LSP availability gating (`SPC-0262`)**: For clients supporting
-  dynamic capability registration, `vlie-lsp/src/registration.rs`
-  registers `textDocument/diagnostic` once
-  `AvailabilityLevel::FullSemantic` is reached.
-  `file_diagnostics_from_reports` renders the driver's per-view reports.
+  dynamic capability registration,
+  `vlie-lsp-protocol/src/registration.rs` registers
+  `textDocument/diagnostic` once `AvailabilityLevel::FullSemantic` is
+  reached. `file_diagnostics_from_reports` renders the driver's per-view
+  reports.
 
 ## Failure paths
 

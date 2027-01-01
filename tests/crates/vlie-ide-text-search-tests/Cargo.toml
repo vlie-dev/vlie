@@ -1,0 +1,29 @@
+[package]
+name = "vlie-ide-text-search-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public workspace text search, attached source search, and trigram candidate selection tests."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-tests = { path = "../vlie-ide-tests" }
+regex = "1.13"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+zip = { workspace = true }

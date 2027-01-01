@@ -89,14 +89,14 @@ states:
   ]
 ---
 
-# Starlark extension engine (`vlie-starlark`)
+# Starlark extension engine (`vlie-extension-starlark`)
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Owning crates        | `crates/vlie-ext-abi` (versioned data model, host contract), `crates/vlie-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/vlie-script` (script host), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-def/src/api_model.rs` (declarations as API values), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-workspace/src/rules.rs` (repository rule-file discovery), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlied/src/script.rs` (scripts over a loaded workspace and its edits), `crates/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Owning crates        | `crates/ext/vlie-extension-abi` (versioned data model, host contract), `crates/ext/vlie-extension-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host and bindings), `crates/ext/vlie-script-api` (binding declarations and documentation), `crates/ext/vlie-script-execution` (run state, limits, staged editing and validation), `crates/frontend/vlie-extension-declarations/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-extension-declarations/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-extensions/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-extensions/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-extensions/src/scripts.rs` (script discovery), `crates/app/vlied-script-commands/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-compilation/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-session/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
@@ -130,7 +130,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -142,24 +142,24 @@ flowchart LR
  Cfg["Extension config files + imports"] --> Ws
  Toml[".vlie.toml [extensions]"] --> Ws
  Ws --> Inputs["Salsa inputs: ActiveExtensions, ExtensionConfigFiles"]
- Inputs --> Def["vlie-def::extensions (java_declarations, extension_config)"]
- Ws --> Star["vlie-starlark (StarlarkHost, Manifest, Extension, prelude.star)"]
+ Inputs --> Def["vlie-declaration-index::extensions (java_declarations, extension_config)"]
+ Ws --> Star["vlie-extension-starlark (StarlarkHost, Manifest, Extension, prelude.star)"]
  Def -->|"Db::extension_host"| Host["ExtensionHost"]
  Star -->|"implements"| Host
- Abi["vlie-ext-abi (ClassDecl, PluginOutput, PluginFailure, API_VERSION)"] -.->|"data model"| Def
+ Abi["vlie-extension-abi (ClassDecl, PluginOutput, PluginFailure, API_VERSION)"] -.->|"data model"| Def
  Abi -.->|"data model"| Star
  Disk --> Scripts["vlie-workspace::scripts"]
  Scripts --> Host["vlie-script (script host)"]
  Host --> Star
- Host --> Svc["vlie-service, vlie-def, vlie-analysis (through the caller)"]
- Def --> HirCfg["vlie-hir / vlie-cfg (field_init, default ctor)"]
- Def --> Res["vlie-resolve (field constants, WrittenNames)"]
- Def --> Inf["vlie-infer (processor_facts, delegates)"]
+ Host --> Svc["IDE owner crates, vlie-declaration-index, vlie-analysis (through the caller)"]
+ Def --> HirCfg["vlie-hir-queries / vlie-cfg-queries (field_init, default ctor)"]
+ Def --> Res["vlie-name-resolution (field constants, WrittenNames)"]
+ Def --> Inf["vlie-inference-bodies (processor_facts, delegates)"]
  Def --> Ana["vlie-analysis (J33058, J33059, J33060)"]
  Lsp["vlie-lsp::workspace (file watchers)"] --> Inputs
 ```
 
-`vlie-ext-abi` owns the `ExtensionHost: Send + Sync` interface,
+`vlie-extension-abi` owns the `ExtensionHost: Send + Sync` interface,
 structural `ActiveExtensions` and `ExtensionInfo` descriptors, and the
 data model every extension runtime shares: the declaration view a plugin
 reads (`ClassDecl` and its member declarations), the member outputs
@@ -167,23 +167,23 @@ reads (`ClassDecl` and its member declarations), the member outputs
 (`PluginOutput`), typed evaluation failure (`PluginFailure`) and call
 outcome (`CallError`), transform file preconditions
 (`FilePrecondition`), and the interface version (`API_VERSION`). It
-depends only on `vlie-java-ident` among Vlie crates and on no runtime,
-Salsa, or `rowan`, so code that reads a plugin's output needs no
-Starlark. The WebAssembly binding of the same model is `SPC-0333`.
+depends only on `vlie-core` among Vlie crates and on no runtime, Salsa,
+or `rowan`, so code that reads a plugin's output needs no Starlark. The
+WebAssembly binding of the same model is `SPC-0333`.
 
-`vlie-starlark` depends on `vlie-ext-abi` and no other Vlie crate; it
-owns the manifest parser (`manifest.rs`), a script's argument
-declaration and its checks (`args.rs`), the Starlark prelude
+`vlie-extension-starlark` depends on `vlie-extension-abi` and no other
+Vlie crate; it owns the manifest parser (`manifest.rs`), a script's
+argument declaration and its checks (`args.rs`), the Starlark prelude
 (`prelude.star`), conversion between Starlark values and the data model
 (`convert.rs`, `values.rs`), and the metered evaluator (`engine.rs`,
 `sandbox`). `vlie-script` runs a script over a Salsa snapshot; it sits
-above `vlie-service` and below the binaries that call it.
-`vlie-def/src/extensions.rs` adapts `ItemTree` declarations to and from
-the `vlie_ext_abi` types inside tracked Salsa queries, and
-`vlie-workspace/src/extensions.rs` loads extension sources and
-configuration files and installs the immutable `StarlarkHost` alongside
-the Wasmtime host in `ExtensionHosts` identically for `vlie check` and
-`vlie lsp` (`REQ-1457`).
+above the IDE owner crates and below the binaries that call it.
+`vlie-declaration-index/src/extensions.rs` adapts `ItemTree`
+declarations to and from the `vlie_extension_abi` types inside tracked
+Salsa queries, and `vlie-workspace/src/extensions.rs` loads extension
+sources and configuration files and installs the immutable
+`StarlarkHost` alongside the Wasmtime host in `ExtensionHosts`
+identically for `vlie check` and `vlie lsp` (`REQ-1457`).
 
 ### Packaging, manifest, and API versioning
 
@@ -209,21 +209,21 @@ library = "org.projectlombok:lombok"
 library_versions = ">=1.18.0, <1.19.0"
 ```
 
-`Manifest::parse` (`crates/vlie-starlark/src/manifest.rs`) validates
-every manifest as untrusted input with `#[serde(deny_unknown_fields)]`
-before any Starlark runs:
+`Manifest::parse` (`crates/ext/vlie-extension-starlark/src/manifest.rs`)
+validates every manifest as untrusted input with
+`#[serde(deny_unknown_fields)]` before any Starlark runs:
 
 - `extension.id`: 1–64 ASCII characters drawn from lowercase letters,
   digits, `-`, and `_`.
 - `extension.version`: valid SemVer.
 - `extension.api`: valid SemVer range that must match either
-  `vlie_ext_abi::API_VERSION` (`2.0.0`) or the supported interface
+  `vlie_extension_abi::API_VERSION` (`2.0.0`) or the supported interface
   version `1.5.0`, or the extension is refused. A minor API version may
   add a `cls` field, a constructor, a kind, or a manifest table; major
   versions may remove or rename them. The version check reads this range
-  alone. `vlie_ext_abi::compatible`, the rule for a WebAssembly pack's
-  version (`SPC-0333`), decides nothing about which Starlark extensions
-  load, and `Manifest::parse` doesn't call it.
+  alone. `vlie_extension_abi::compatible`, the rule for a WebAssembly
+  pack's version (`SPC-0333`), decides nothing about which Starlark
+  extensions load, and `Manifest::parse` doesn't call it.
 - `extension.script_api`: optional SemVer range of the script API; see
   [Scripts](#scripts).
 - `extension.kinds`: non-empty list of distinct kinds accepting
@@ -254,13 +254,13 @@ seeded by the bundled manifest (see `SPC-0790`).
 `vlie_workspace::extensions::collect_extensions` and `apply_extensions`
 load the Starlark host, compose it with the WebAssembly host, and
 install the structural `ActiveExtensions` Salsa input for both
-`vlie check` (`crates/vlied/src/load/config.rs`) and `vlie lsp`
-(`crates/vlie-lsp/src/server.rs`):
+`vlie check` (`crates/app/vlied-check/src/load/config.rs`) and
+`vlie lsp` (`crates/app/vlie-lsp-session/src/server.rs`):
 
-| Source         | Location                                         | Loading                                                                                                                 |
-| -------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| Bundled        | `extensions/<id>/` compiled into `vlie-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                                        |
-| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`     | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
+| Source         | Location                                                   | Loading                                                                                                                 |
+| -------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Bundled        | `extensions/<id>/` compiled into `vlie-extension-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                                        |
+| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`               | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
 
 No user-level extension directory is read. The loader checks workspace
 trust before reading or evaluating any in-project extension, including
@@ -321,27 +321,29 @@ loaded plugins run on a `SourceFile` (`REQ-1446`):
 Repository rules are plain `*.star` files stored in the repository and
 loaded directly from source with no manifest and no build step
 (`REQ-1433`). The discovery and loading APIs below are library functions
-in `vlie-workspace` and `vlie-starlark`; neither `vlie check` nor
-`vlie lsp` invokes them, so repository rule files currently produce no
-diagnostics.
+in `vlie-workspace` and `vlie-extension-starlark`; neither `vlie check`
+nor `vlie lsp` invokes them, so repository rule files currently produce
+no diagnostics.
 
-- **Discovery (`crates/vlie-workspace/src/rules.rs`)**:
+- **Discovery
+  (`crates/workspace/vlie-workspace-extensions/src/rules.rs`)**:
   `collect_rule_files` and `collect_rule_files_from_config` emit any
-  bundled rule files compiled into `vlie_starlark::BUNDLED_RULES`
-  (`RuleOrigin::Bundled`) and then walk each relative directory listed
-  in `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`,
-  `REQ-8894`) in configured order. Within each directory, `*.star` files
-  are collected recursively and sorted by relative path; overlapping
-  directories deduplicate by relative path in first-seen order. Each
-  `DiscoveredRuleFile` carries its relative `path`, UTF-8 `text`,
-  `vlie_common::ContentHash` (`content_hash`), and `origin`
-  (`RuleOrigin::Bundled` or `RuleOrigin::User`). Missing directories are
-  ignored. Symbolic links along or inside rule directories (files or
-  subdirectories), non-directory rule paths, non-UTF-8 files, and files
-  exceeding `MAX_SOURCE_BYTES` are refused in `RefusedRuleFile`. In an
-  untrusted workspace (`ExtensionTrust::Untrusted`), user rule paths are
-  recorded in `skipped` without reading their contents (`REQ-0792`).
-- **Evaluation (`crates/vlie-starlark/src/rules.rs`)**:
+  bundled rule files compiled into
+  `vlie_extension_starlark::BUNDLED_RULES` (`RuleOrigin::Bundled`) and
+  then walk each relative directory listed in `[starlark].rule_dirs`
+  (defaulting to `[".vlie/rules"]`, `REQ-8894`) in configured order.
+  Within each directory, `*.star` files are collected recursively and
+  sorted by relative path; overlapping directories deduplicate by
+  relative path in first-seen order. Each `DiscoveredRuleFile` carries
+  its relative `path`, UTF-8 `text`, `vlie_core::ContentHash`
+  (`content_hash`), and `origin` (`RuleOrigin::Bundled` or
+  `RuleOrigin::User`). Missing directories are ignored. Symbolic links
+  along or inside rule directories (files or subdirectories),
+  non-directory rule paths, non-UTF-8 files, and files exceeding
+  `MAX_SOURCE_BYTES` are refused in `RefusedRuleFile`. In an untrusted
+  workspace (`ExtensionTrust::Untrusted`), user rule paths are recorded
+  in `skipped` without reading their contents (`REQ-0792`).
+- **Evaluation (`crates/ext/vlie-extension-starlark/src/rules.rs`)**:
   `RuleModule::load` (wrapped by `vlie_workspace::load_rule_file`)
   parses, evaluates, and freezes each `.star` file under the same
   sandboxed globals
@@ -357,7 +359,7 @@ diagnostics.
 The threat model that states what an extension may reach, the actors,
 and the test for each limit is `SPC-0332`.
 
-`crates/vlie-starlark/src/engine.rs` evaluates Starlark on
+`crates/ext/vlie-extension-starlark/src/engine.rs` evaluates Starlark on
 `starlark = "=0.14.3"` (an exact pin, because which calls the bytecode
 compiler inlines decides which calls tick) inside an isolated temporary
 heap per call:
@@ -429,15 +431,15 @@ reports `J33058`.
 Every returned Starlark value crosses a strict validation boundary in
 `convert.rs` (checking Java identifiers via `is_java_identifier`, access
 levels, type shapes, and constant ranges) and a class-level validation
-boundary in `vlie-def`'s `Checked::of` (checking slot bounds, causes,
-field names, and annotations) so a plugin's output applies atomically or
-not at all (`REQ-1448`).
+boundary in `vlie-declaration-index`'s `Checked::of` (checking slot
+bounds, causes, field names, and annotations) so a plugin's output
+applies atomically or not at all (`REQ-1448`).
 
 ### Scripts
 
 A script is an extension kind that a caller runs on demand. It reads the
 workspace and returns one value (`REQ-0778` to `REQ-0781`). The host is
-`crates/vlie-script`; it shares the sandbox, the manifest, and the
+`crates/ext/vlie-script`; it shares the sandbox, the manifest, and the
 declaration data model with plugins (`REQ-0780`). The evaluator never
 writes files. `vlie run --apply` applies a returned edit set after host
 validation.
@@ -479,9 +481,9 @@ description = "Most files read, callers listed for one declaration and calls lis
   of `SPC-0220`, which arrives as the declaration it selects). An
   argument without `default` is required.
 
-`vlie_starlark::args::ArgSchema` checks an invocation against this
-declaration before the script runs, for `--arg name=value` text and for
-MCP's JSON values alike (`REQ-0789`). In a confined MCP session, a
+`vlie_extension_starlark::args::ArgSchema` checks an invocation against
+this declaration before the script runs, for `--arg name=value` text and
+for MCP's JSON values alike (`REQ-0789`). In a confined MCP session, a
 client-supplied absolute `path` argument is first translated to a
 validated workspace-relative path. Path-qualified targets and source
 lookups similarly resolve under the attached workspace, including
@@ -530,19 +532,19 @@ API range, trust, discovery, and invocation rules.
 
 The host selects candidates before analysis (`REQ-0653`) for
 `workspace.files`, `workspace.file`, and `workspace.diagnostics`. A path
-match or a positive `vlie_service::may_spell` probe of the word filter
-admits a file. The probe uses the last segment of the qualified name,
-including the filter's implicit Kotlin call mappings such as
-`componentN` for destructuring. References through Java `var`, chained
-calls, and Kotlin inference are admitted when they use that name. Java
-accessors and Kotlin properties may have different source spellings,
-such as `getNow` and `now`. A transform targeting those calls lists both
-spellings in `applies_to`. The filter reads lexed identifier words
-without semantic analysis and may admit unrelated files. The script
-confirms matches using resolved declarations. Explicit declaration
-searches and semantic dependency resolution retain access to workspace
-declarations. Ordinary scripts have no manifest preconditions. Both
-kinds read the workspace through the same host.
+match or a positive `vlie_ide_symbol_queries::may_spell` probe of the
+word filter admits a file. The probe uses the last segment of the
+qualified name, including the filter's implicit Kotlin call mappings
+such as `componentN` for destructuring. References through Java `var`,
+chained calls, and Kotlin inference are admitted when they use that
+name. Java accessors and Kotlin properties may have different source
+spellings, such as `getNow` and `now`. A transform targeting those calls
+lists both spellings in `applies_to`. The filter reads lexed identifier
+words without semantic analysis and may admit unrelated files. The
+script confirms matches using resolved declarations. Explicit
+declaration searches and semantic dependency resolution retain access to
+workspace declarations. Ordinary scripts have no manifest preconditions.
+Both kinds read the workspace through the same host.
 
 #### Transform edit sets
 
@@ -623,22 +625,22 @@ the script result. A failed, cancelled, or outdated evaluation never
 hands a batch to the writer. A request for another transform pass
 requires the transform runner.
 
-| Call                                                       | Effect                                                                                                                             |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `tx.replace(path, start, end, text)`                       | Replace a half-open UTF-8 byte range in the snapshot.                                                                              |
-| `tx.replace_lines(path, start, end, text)`                 | Replace the lines from the one-based start up to but excluding the end.                                                            |
-| `tx.insert(path, offset, text)`                            | Insert at a UTF-8 byte offset.                                                                                                     |
-| `tx.delete(path, start, end)`                              | Delete a half-open byte range.                                                                                                     |
-| `tx.create_file(path, text)`                               | Create a Java or Kotlin source file.                                                                                               |
-| `tx.delete_file(path)`                                     | Delete an existing workspace source file.                                                                                          |
-| `tx.rename_file(path, new_name, update_references = True)` | Rename a source file in its directory, with the same extension. The file-move service updates references by default.               |
-| `tx.rename_symbol(target, new_name)`                       | Resolve a unique declaration target and use the rename service.                                                                    |
-| `tx.change_signature(target, **options)`                   | Change a Java method or constructor with its override family and every Java and Kotlin call.                                       |
-| `tx.add_parameter(target, index, parameter)`               | Insert a defaulted parameter in a Kotlin function and update the Java calls that need its value.                                   |
-| `tx.apply_fix(fix_id)`                                     | Resolve the identifier against the current offered quick fixes. An identifier with no match or multiple distinct edits is refused. |
-| `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                              |
-| `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                             |
-| `tx.check(paths = [], *, limit = 1000)`                    | Check diagnostics on the staged state in an isolated overlay snapshot (`Page[Diagnostic]`, with fixes included).                   |
+| Call                                                       | Effect                                                                                                                                         |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tx.replace(path, start, end, text)`                       | Replace a half-open UTF-8 byte range in the snapshot.                                                                                          |
+| `tx.replace_lines(path, start, end, text)`                 | Replace the lines from the one-based start up to but excluding the end.                                                                        |
+| `tx.insert(path, offset, text)`                            | Insert at a UTF-8 byte offset.                                                                                                                 |
+| `tx.delete(path, start, end)`                              | Delete a half-open byte range.                                                                                                                 |
+| `tx.create_file(path, text)`                               | Create a Java or Kotlin source file.                                                                                                           |
+| `tx.delete_file(path)`                                     | Delete an existing workspace source file.                                                                                                      |
+| `tx.rename_file(path, new_name, update_references = True)` | Rename a source file in its directory, with the same extension. The file-move service updates references by default.                           |
+| `tx.rename_symbol(target, new_name)`                       | Resolve a unique declaration target and use the rename service.                                                                                |
+| `tx.change_signature(target, **options)`                   | Change a Java method or constructor with its override family and every Java and Kotlin call.                                                   |
+| `tx.add_parameter(target, index, parameter)`               | Insert a defaulted parameter in a Kotlin function and update the Java calls that need its value.                                               |
+| `tx.apply_code_action(code_action_id)`                     | Resolve the identifier against the current offered `quickfix` code actions. An identifier with no match or multiple distinct edits is refused. |
+| `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                                          |
+| `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                                         |
+| `tx.check(paths = [], *, limit = 1000)`                    | Check diagnostics on the staged state in an isolated overlay snapshot (`Page[Diagnostic]`, with fixes included).                               |
 
 `tx.change_signature` and `tx.add_parameter` run the refactorings that
 `SPC-0370` describes (`change_signature_with_answers` and
@@ -661,29 +663,30 @@ Every path resolves within the canonical workspace root, including
 symbolic links and existing ancestors of create targets. The host
 converts slash-separated logical paths back to native paths for
 filesystem resolution, staging, and writing, including Windows verbatim
-paths. The host retains only owned transaction data. Quick fixes offered
-through several compilation views of a shared source are compared and
-staged using the VFS identity of the physical file, including views from
-independent compilations. When any analyzed view of that source is
-partial or capped, the host neither offers its quick fixes in script
-diagnostics nor resolves them for `tx.apply_fix`. Staged overlay
-diagnostics use the same reporting mechanism and effective format
-settings. The host merges primitive edits on the original snapshot, then
-organizes imports and formats selected files on their staged text. Both
-postprocessing calls select existing source files from the snapshot.
-Files created in the same transaction require a later evaluation after
-creation. The merge checks ranges, overlap, staleness and targets, and
-by default checks for additional syntax errors (`parse_ok`).
-`verify = none` omits this final syntax check. `verify = no_new_errors`
-also runs the semantic gate (`SPC-0350`) on the merged staged set before
-`dry_run` returns or `commit` writes, returning
-`diagnostics_delta: {fixed, introduced}` with each introduced error in
-the CLI's JSON shape and rolling back with status `rolled_back` and zero
-writes when any new error-level diagnostic appears. Staging evaluations
-use the selected verification, also for `ctx.edits` that an inline
-script returns. A packaged transform's edits pass it and then the
-semantic gate described above, which `verify` doesn't turn off. Origin
-admission and path confinement apply to all staging modes.
+paths. The host retains only owned transaction data. `quickfix` code
+actions offered through several compilation views of a shared source are
+compared and staged using the VFS identity of the physical file,
+including views from independent compilations. When any analyzed view of
+that source is partial or capped, the host neither offers its `quickfix`
+code actions in script diagnostics nor resolves them for
+`tx.apply_code_action`. Staged overlay diagnostics use the same
+reporting mechanism and effective format settings. The host merges
+primitive edits on the original snapshot, then organizes imports and
+formats selected files on their staged text. Both postprocessing calls
+select existing source files from the snapshot. Files created in the
+same transaction require a later evaluation after creation. The merge
+checks ranges, overlap, staleness and targets, and by default checks for
+additional syntax errors (`parse_ok`). `verify = none` omits this final
+syntax check. `verify = no_new_errors` also runs the semantic gate
+(`SPC-0350`) on the merged staged set before `dry_run` returns or
+`commit` writes, returning `diagnostics_delta: {fixed, introduced}` with
+each introduced error in the CLI's JSON shape and rolling back with
+status `rolled_back` and zero writes when any new error-level diagnostic
+appears. Staging evaluations use the selected verification, also for
+`ctx.edits` that an inline script returns. A packaged transform's edits
+pass it and then the semantic gate described above, which `verify`
+doesn't turn off. Origin admission and path confinement apply to all
+staging modes.
 
 After any `tx` staging call in `dry_run` or `commit` mode, subsequent
 host reads (`workspace`/`ws`, `file`, `declaration`, `rename_preview`)
@@ -741,16 +744,16 @@ its `commit` writes what `vlie run --apply` writes. The result value is
 
 #### Script API and stability
 
-`vlie_ext_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host calls
-apart from the extension API. Each binding and value type of
-`vlie_script` is declared beside its Rust code with its names,
+`vlie_extension_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host
+calls apart from the extension API. Each binding and value type of
+`vlie_script` has a declaration in `vlie-script-api` with its names,
 parameter, field and return types, descriptions, errors, limits,
 stability and an example. The host takes a call's stability from that
 declaration (`REQ-0795`), and `api`, the hints of errors, the MCP
 resource `vlie://api` and the published reference,
-`crates/vlie-script/reference.md`, are made from the same declarations.
-Tests hold each declaration to the signature of its binding, run every
-example and check the reference file.
+`crates/ext/vlie-script-api/reference.md`, are made from the same
+declarations. Tests hold each declaration to the signature of its
+binding, run every example and check the reference file.
 
 - A manifest without `script_api` admits the stable calls.
 - A `script_api` range that holds the current version also admits the
@@ -763,13 +766,13 @@ example and check the reference file.
 A packaged script that makes an experimental call its range doesn't
 admit fails at that call, and the message names `script_api`.
 
-| Object      | Calls                                                                                                                                                                                                 |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `change_signature`, `add_parameter`, `apply_fix`, `format`, `organize_imports`, `check` |
-| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                                                     |
-| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes`                                                                                       |
-| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                                                              |
-| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                                                         |
+| Object      | Calls                                                                                                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `change_signature`, `add_parameter`, `apply_code_action`, `format`, `organize_imports`, `check` |
+| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                                                             |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `code_actions`                                                                                        |
+| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                                                                      |
+| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                                                                 |
 
 `ws` is a second name of `workspace`. `workspace.diagnostics` accepts an
 optional `overlays` list of `{"path": str, "text": str}` dicts or
@@ -783,12 +786,12 @@ their dependents in the working set; when `paths` is given, it checks
 workspace files matching those globs while keeping compilation-level
 diagnostics scoped to working-set modules (plus workspace-level
 configuration advisories `J33061`–`J33062`, `REQ-9907`). Overlay
-diagnostics carry their own validated fixes so `file.fixes` returns them
-without re-analyzing disk, and diagnostic equality compares
-`(file, code, message, range)` regardless of `fixes`. Overlays are
-refused when combined with `base` or in a packaged transform with
-`applies_to` preconditions, and any invalid overlay stops the run with
-`ScriptError::InvalidOverlay`.
+diagnostics carry their own validated code actions so
+`file.code_actions` returns them without re-analyzing disk, and
+diagnostic equality compares `(file, code, message, range)` regardless
+of `codeActions`. Overlays are refused when combined with `base` or in a
+packaged transform with `applies_to` preconditions, and any invalid
+overlay stops the run with `ScriptError::InvalidOverlay`.
 
 #### Exploring the API
 
@@ -866,22 +869,23 @@ those fields too (`REQ-0781`):
 | `annotation_use`   | `annotations`               | that of the annotation type it names        |
 | `import`           | `imports` of a source class | that of the declaration it names, or `None` |
 
-`vlie_service::declaration_part` finds where a part is written, and
-`part_at` finds the part at a position. A parameter answers the calls of
-a declaration about itself, and an annotation or an import about what it
-names. A class file writes no header, so a library declaration's parts
-have no `location`, and its parameters no `target`. `node_at` returns a
-read-only syntax node with `kind`, `text`, `text_range`, `location`,
-`is_token`, `parent`, and `children`.
+`vlie_ide_symbol_queries::declaration_part` finds where a part is
+written, and `part_at` finds the part at a position. A parameter answers
+the calls of a declaration about itself, and an annotation or an import
+about what it names. A class file writes no header, so a library
+declaration's parts have no `location`, and its parameters no `target`.
+`node_at` returns a read-only syntax node with `kind`, `text`,
+`text_range`, `location`, `is_token`, `parent`, and `children`.
 
 Each answer comes from the function that serves the same question on the
-other surfaces: `vlie-service` for navigation, references, hierarchies,
-hover, completion, symbols, and rename, and the caller's `Analysis` for
-diagnostics and fixes, which `vlied` implements with the code behind
-`vlie check` (`REQ-0782`). A diagnostic is the object `SPC-0760`
-defines, without its `fixes`; `file.fixes(diagnostic)` returns those. A
-diagnostic is told from others by its `file`, `code`, `message`, and
-`range`, and `file.fixes` refuses one of another file.
+other surfaces: the IDE owner crates for navigation, references,
+hierarchies, hover, completion, symbols, and rename, and the caller's
+`Analysis` for diagnostics and fixes, which `vlied` implements with the
+code behind `vlie check` (`REQ-0782`). A diagnostic is the object
+`SPC-0760` defines, without its `codeActions`;
+`file.code_actions(diagnostic)` returns those. A diagnostic is told from
+others by its `file`, `code`, `message`, and `range`, and
+`file.code_actions` refuses one of another file.
 
 A call that can match many items takes `limit` (default 1,000) and
 returns `items`, `total`, and `truncated` (`REQ-0786`).
@@ -923,7 +927,7 @@ script result is 2,000,002 characters, over the 60,000-character bound
 A caller that shows diagnostics apart from the result asks for them with
 `Attached::Diagnostics`, as the MCP server does. The run then also
 returns each diagnostic object the result holds, once, in the order the
-result has them and with its `fixes`, so it is the object
+result has them and with its `codeActions`, so it is the object
 `vlie check --format json` prints (`REQ-0746`).
 
 `print` appends to a log apart from the result (`REQ-0790`). The first
@@ -982,7 +986,7 @@ the snapshot (`REQ-0788`):
   `the run was cancelled`. The same request ends a model sync and a
   workspace load that come before the run. The load leaves by an unwind,
   from a checkpoint between its units of work or from a query that warms
-  the database. `load_until` in `crates/vlied` is the boundary that
+  the database. `load_until` in `crates/app/vlied` is the boundary that
   catches this unwind and drops the database; any other panic goes on.
 - **A write waits for the snapshot.** The host drops the snapshot. A
   read-only script or a transform-runner pass starts once more on the
@@ -1023,12 +1027,12 @@ caller's error.
 #### Discovery and trust of scripts
 
 `vlie_workspace::collect_scripts` reads the bundled scripts
-(`vlie_starlark::BUNDLED_SCRIPTS`) and those under a trusted workspace's
-`.vlie/extensions/`. It parses each entry file, which finds a syntax
-error or a `load`, and evaluates none. A project extension replaces a
-bundled one with the same `id`. Two project scripts with one name are
-both refused, and so is a project script that takes the name of a
-bundled one.
+(`vlie_extension_starlark::BUNDLED_SCRIPTS`) and those under a trusted
+workspace's `.vlie/extensions/`. It parses each entry file, which finds
+a syntax error or a `load`, and evaluates none. A project extension
+replaces a bundled one with the same `id`. Two project scripts with one
+name are both refused, and so is a project script that takes the name of
+a bundled one.
 
 An untrusted workspace's scripts are neither read nor listed. A call by
 a name that isn't bundled is refused there with a message that names
@@ -1141,9 +1145,9 @@ because the extension function type has no context field.
 
 #### Output constructors (members, types, and facts)
 
-The prelude (`crates/vlie-starlark/src/prelude.star`) provides
-constructors for members, types, and facts across API versions `1.0`
-through `2.0`:
+The prelude (`crates/ext/vlie-extension-starlark/src/prelude.star`)
+provides constructors for members, types, and facts across API versions
+`1.0` through `2.0`:
 
 | Constructor                                                                                                                                                                                                 | API     | Purpose and validation                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1173,12 +1177,13 @@ Key invariants and validation rules on plugin outputs:
   `extension_methods`, `delegate`, `report`, `local_types`) are pure
   data computed from one file with written types and classified Java
   nullability annotations, never Starlark callbacks invoked during
-  inference. `vlie-def` performs no name or type resolution on facts;
-  `plugin_outputs` and `java_declarations` are Salsa memos unaffected by
-  body-only edits, and each downstream Java-only stage resolves written
-  types in the class's scope. The fact constructors are a fixed set, and
-  body effects are limited to `helpers`, `local_types`, and
-  `report_uses`; no Starlark hook runs per body.
+  inference. `vlie-declaration-index` performs no name or type
+  resolution on facts; `plugin_outputs` and `java_declarations` are
+  Salsa memos unaffected by body-only edits, and each downstream
+  Java-only stage resolves written types in the class's scope. The fact
+  constructors are a fixed set, and body effects are limited to
+  `helpers`, `local_types`, and `report_uses`; no Starlark hook runs per
+  body.
 - **`cause` attribution and plugin annotations**: `cause` names a field
   of the class (or `None` for the class itself) and sets the synthetic
   member's `FileAstId` to that declaration so go-to-definition lands on
@@ -1186,25 +1191,26 @@ Key invariants and validation rules on plugin outputs:
   empty `TextRange` (no source tokens) with written names resolved
   lazily by consumers in the class's scope.
 - **Constructor `assigns` and `origin` (`constructor_init` in
-  `crates/vlie-def/src/extensions.rs`)**: `assigns = None` opts out of
-  field-initialization checking. Passing `origin` when `assigns` is
-  `None`, naming an unknown field in `assigns`, or naming an `origin`
-  annotation not carried by the cause declaration fails the plugin on
-  that class (`J33058`). When `origin` is `None` with `assigns` present,
-  definite-assignment errors report at the cause declaration itself.
-  `PluginConstructorInit` models only a flat list of field assignments
-  after instance initializers — not `this(...)` constructor delegation,
-  conditional assignments, or pre-assignment field reads.
+  `crates/frontend/vlie-extension-declarations/src/extensions.rs`)**:
+  `assigns = None` opts out of field-initialization checking. Passing
+  `origin` when `assigns` is `None`, naming an unknown field in
+  `assigns`, or naming an `origin` annotation not carried by the cause
+  declaration fails the plugin on that class (`J33058`). When `origin`
+  is `None` with `assigns` present, definite-assignment errors report at
+  the cause declaration itself. `PluginConstructorInit` models only a
+  flat list of field assignments after instance initializers — not
+  `this(...)` constructor delegation, conditional assignments, or
+  pre-assignment field reads.
 - **Synthetic constant fields (`field_constant` in
-  `crates/vlie-starlark/src/convert.rs`)**: `field(..., constant = ...)`
-  requires both `static = True` and `final = True` and must fit the
-  field's declared type (`bool` for `boolean`, in-range `i64` for
-  `byte`/`short`/`char`/`int`/`long`, `i64` or `float` for
-  `float`/`double` with finite `f64`-to-`f32` overflow rejected, `str`
-  only for qualified `java.lang.String` — unqualified `String` is
-  rejected so a shadowing local `String` cannot be treated as a
-  constant). Any violation fails the plugin on that class (`J33058`). A
-  synthetic field with `constant` sets
+  `crates/ext/vlie-extension-starlark/src/convert.rs`)**:
+  `field(..., constant = ...)` requires both `static = True` and
+  `final = True` and must fit the field's declared type (`bool` for
+  `boolean`, in-range `i64` for `byte`/`short`/`char`/`int`/`long`,
+  `i64` or `float` for `float`/`double` with finite `f64`-to-`f32`
+  overflow rejected, `str` only for qualified `java.lang.String` —
+  unqualified `String` is rejected so a shadowing local `String` cannot
+  be treated as a constant). Any violation fails the plugin on that
+  class (`J33058`). A synthetic field with `constant` sets
   `FieldItem::has_initializer = true` for downstream plugins.
 
 ### Kotlin declaration API (2.0)
@@ -1248,8 +1254,8 @@ their original manifests.
 
 ### Salsa integration and downstream consumers
 
-`crates/vlie-def/src/extensions.rs` exposes the tracked queries that
-feed every downstream Java stage:
+`crates/frontend/vlie-extension-declarations/src/extensions.rs` exposes
+the tracked queries that feed every downstream Java stage:
 
 - `loaded_extension(db, id)`: reads one extension's structural
   descriptor from `ActiveExtensions`. Its derived equality backdates
@@ -1300,34 +1306,37 @@ feed every downstream Java stage:
   (`REQ-1484`, `REQ-1497`).
 - `extension_local_types(db, file)`, `extension_helpers(db, file)`,
   `extension_stripped_elements(db, file)`: per-file slices read by
-  `vlie-infer` and `vlie-analysis`.
+  `vlie-inference-bodies` and `vlie-analysis`.
 - `has_default_constructor(db, file, loc)`: reads `source_declarations`,
   ensuring a class whose only constructors come from a plugin has no
-  implicit default constructor in `vlie-hir` or `vlie-cfg` (`REQ-1491`).
+  implicit default constructor in `vlie-hir-queries` or
+  `vlie-cfg-queries` (`REQ-1491`).
 
 Downstream stage integration:
 
-- **`vlie-hir` and `vlie-cfg`**: `FieldInit::PluginConstructor` lowers
-  plugin constructors that specify `assigns` as bodies running
-  field/instance initializers followed by one assignment per named
-  field, checked alongside source constructors for `J21001`/`J21002`
-  (`REQ-1509`) and honoring `modify(final = True)`. Lowering runs only
-  when the class has a blank `final` field or an initializer block,
-  avoiding flow work on classes without them.
-- **`vlie-resolve`**: `vlie_resolve::constant::source_field_constant`
-  reads `SyntheticMember::constant` directly (rather than reading the
-  `cause` field's source initializer) as a JLS 4.12.4 constant variable
-  for annotation values, switch labels, definite assignment, and
-  constant folding (`REQ-5869`).
-- **`vlie-infer`**: `walk/processor_facts.rs` and `delegates.rs` consume
-  `extension_local_types`, `SneakyThrows`, `ExtensionMethods`
-  (`BeforeBase`/`AfterBase`), `Delegate`, and `extension_helpers`.
-  `extension_methods` searches extension classes from the innermost
-  enclosing class outward in plugin-listed order, with the first
-  applicable `public static` method winning. `sneaky_throws` adds its
-  types (or `java.lang.Throwable` when empty) to the method or
-  constructor body's `J23001` check only while leaving the declared
-  `throws` signature unchanged for callers.
+- **`vlie-hir-queries` and `vlie-cfg-queries`**:
+  `FieldInit::PluginConstructor` lowers plugin constructors that specify
+  `assigns` as bodies running field/instance initializers followed by
+  one assignment per named field, checked alongside source constructors
+  for `J21001`/`J21002` (`REQ-1509`) and honoring
+  `modify(final = True)`. Lowering runs only when the class has a blank
+  `final` field or an initializer block, avoiding flow work on classes
+  without them.
+- **`vlie-name-resolution`**:
+  `vlie_resolve::constant::source_field_constant` reads
+  `SyntheticMember::constant` directly (rather than reading the `cause`
+  field's source initializer) as a JLS 4.12.4 constant variable for
+  annotation values, switch labels, definite assignment, and constant
+  folding (`REQ-5869`).
+- **`vlie-inference-bodies`**: `walk/processor_facts.rs` and
+  `delegates.rs` consume `extension_local_types`, `SneakyThrows`,
+  `ExtensionMethods` (`BeforeBase`/`AfterBase`), `Delegate`, and
+  `extension_helpers`. `extension_methods` searches extension classes
+  from the innermost enclosing class outward in plugin-listed order,
+  with the first applicable `public static` method winning.
+  `sneaky_throws` adds its types (or `java.lang.Throwable` when empty)
+  to the method or constructor body's `J23001` check only while leaving
+  the declared `throws` signature unchanged for callers.
 - **`vlie-analysis`**: `semantic/java/extensions.rs`
   (`ExtensionFailedCheck`) emits `J33058 ExtensionFailed`,
   `J33059 ExtensionError`, and `J33060 ExtensionWarning` (including
@@ -1350,13 +1359,13 @@ paths, `~/` paths, `<ENV>`-expanded paths, and `archive!/entry` zip/jar
 entries, bounded by the same size and total-file caps and deduplicated
 to terminate cycles (`REQ-1498`).
 
-In `crates/vlie-lsp/src/watch.rs`, the language server watches both the
-declared configuration file names under every workspace folder and any
-imported configuration files, including files of other names located
-inside or outside workspace folders and explicitly named missing files
-(through dynamic `workspace/didChangeWatchedFiles` or the native
-watcher). Startup watchers cover bundled manifest configuration names
-before indexing installs the host, then use the installed host
+In `crates/app/vlie-lsp-session/src/watch.rs`, the language server
+watches both the declared configuration file names under every workspace
+folder and any imported configuration files, including files of other
+names located inside or outside workspace folders and explicitly named
+missing files (through dynamic `workspace/didChangeWatchedFiles` or the
+native watcher). Startup watchers cover bundled manifest configuration
+names before indexing installs the host, then use the installed host
 descriptors. On any change, `reload_extension_config` re-reads the
 configuration, updates `ExtensionConfigFiles` in place only when files
 or imports changed, re-registers watchers if the imported path set
@@ -1376,9 +1385,9 @@ only the current generation and revision (`SPC-0266`).
 qualified Java annotation names (for example `lombok.SneakyThrows` in
 `extensions/lombok/lombok.star`).
 `vlie_def::extensions::extension_sneaky_throws_annotations(db, file)`
-exposes these names to `vlie-infer`'s `J23001` walk so annotated methods
-and constructors of local and anonymous classes are exempted from
-checked-exception diagnostics.
+exposes these names to `vlie-inference-bodies`'s `J23001` walk so
+annotated methods and constructors of local and anonymous classes are
+exempted from checked-exception diagnostics.
 
 ## Failure paths
 

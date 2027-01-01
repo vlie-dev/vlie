@@ -68,29 +68,29 @@ the always-on `always` lint category and `J11009` in the opt-in
 `overloads` lint category), backed by **289** gold fixtures. The table
 counts each fixture once per code it targets.
 
-- **Emitting crates:** `vlie-infer` (`J11001`–`J11008`, `J11011`,
-  `J11012`, `J11014`–`J11017`) and `vlie-analysis` (`J11009`, `J11010`,
-  `J11013`).
+- **Emitting crates:** `vlie-inference-bodies` (`J11001`–`J11008`,
+  `J11011`, `J11012`, `J11014`–`J11017`) and `vlie-analysis` (`J11009`,
+  `J11010`, `J11013`).
 
-| Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
-| -------- | ----------------------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
-| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-infer`    | 26       |
-| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-infer`    | 39       |
-| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-infer`    | 91       |
-| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-infer`    | 12       |
-| `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-infer`    | 6        |
-| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-infer`    | 69       |
-| `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-infer`    | 5        |
-| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-infer`    | 7        |
-| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis` | 25       |
-| `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
-| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-infer`    | 13       |
-| `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-infer`    | 3        |
-| `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-infer`    | 1        |
-| `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-infer`    | 1        |
-| `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis` | 2        |
-| `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-infer`    | 2        |
-| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-infer`    | 12       |
+| Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate          | Fixtures |
+| -------- | ----------------------------------------------- | ------- | ----------- | ---------- | ----------------------- | -------- |
+| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 26       |
+| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 39       |
+| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 91       |
+| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-inference-bodies` | 12       |
+| `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-inference-bodies` | 6        |
+| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-inference-bodies` | 69       |
+| `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-inference-bodies` | 5        |
+| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-inference-bodies` | 7        |
+| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis`         | 25       |
+| `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis`         | 3        |
+| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-inference-bodies` | 13       |
+| `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-inference-bodies` | 3        |
+| `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-inference-bodies` | 1        |
+| `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-inference-bodies` | 1        |
+| `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis`         | 2        |
+| `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-inference-bodies` | 2        |
+| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-inference-bodies` | 12       |
 
 ## Scope
 
@@ -107,8 +107,8 @@ compact-form anonymous-class constructor rejections.
 
 ## Boundary
 
-- `vlie-infer` emits `J11001`–`J11008`, `J11011`, `J11012`, and
-  `J11014`–`J11017` during type inference, phased overload selection
+- `vlie-inference-bodies` emits `J11001`–`J11008`, `J11011`, `J11012`,
+  and `J11014`–`J11017` during type inference, phased overload selection
   (strict, loose, varargs), and functional-reference checking. javac's
   umbrella `cant.apply.symbol` reason fragments each map to a distinct
   code.
@@ -161,7 +161,8 @@ has its own error, and javac leaves the call out
 reference counts as no such argument.
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
+  `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol` (with
   `compiler.misc.arg.length.mismatch`)
 - **Message:**
@@ -212,7 +213,7 @@ neither void- nor value-compatible against a value-returning function
 type emits `J10007` once alongside `J11002` (REQ-5636, REQ-5520).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbols`
 - **Message:**
   `"No suitable method '{0}' found for '{0}({1})'. Adjust the argument types, or add a matching overload."`
@@ -269,8 +270,8 @@ of the first offending argument (REQ-4652).
   an unqualified call, or `new` on a creation; REQ-5649).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/java_call.rs`,
-  `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
+  `walk/java_call.rs`, `walk/overload.rs`)
 - **javac ref:** `compiler.err.prob.found.req` (alone or with
   `compiler.misc.infer.no.conforming.assignment.exists`),
   `compiler.err.cant.apply.symbol` (with
@@ -306,7 +307,7 @@ interface; its other arguments never fail here.
   degrades a varargs method into a plain array method.
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol` (with
   `compiler.misc.varargs.argument.mismatch`)
 - **Message:**
@@ -323,7 +324,8 @@ the only one remaining. Valid explicit type arguments give a plain count
 mismatch (`J11001` for a single candidate).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
+  `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol` (with
   `compiler.misc.infer.arg.length.mismatch`)
 - **Message:**
@@ -365,7 +367,7 @@ every change to overload selection must keep the maximally specific set
 exact.
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/overload.rs`)
 - **javac ref:** `compiler.err.ref.ambiguous`
 - **Message:**
   `"Reference to '{0}' is ambiguous: two overloads match. Add a cast to select one."`
@@ -381,7 +383,7 @@ from the descriptor and `Signature` attribute—so calls such as
 `Arrays.<String, Integer>asList("")` fire here.
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol.noargs`,
   `compiler.err.cant.apply.symbol` (with
   `compiler.misc.wrong.number.type.args`)
@@ -407,7 +409,7 @@ element types and arguments against type-variable element types are
 skipped.
 
 - **Level:** Warning (`lint = "always"`, on by default)
-- **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/overload.rs`)
 - **javac ref:** `compiler.warn.inexact.non-varargs.call`
 - **Message:**
   `"This argument could be the whole varargs array or one element of it. Cast it to '{0}' to pass one element, or to '{1}' to pass the array."`
@@ -434,30 +436,31 @@ excluding constructors.
   fail to resolve keeps its error types rather than being read as raw,
   so any member whose instantiated parameter type mentions an unresolved
   type leaves that method name unchecked.
-- **Pair test (`vlie_infer::potentially_ambiguous`):** Both methods take
-  the same parameter count (a varargs method with fewer parameters is
-  padded by repeating its component type; a varargs method with more
-  parameters does not pair). At each position, the parameter types
-  (component type for varargs) are either related by subtyping in either
-  direction (JLS 4.10, including primitive subtyping and type-variable
-  bounds, excluding boxing and unchecked conversion; type arguments
-  compare by containment under JLS 4.5.1 with subtype wildcards captured
-  under JLS 5.1.10; records have `Record` as direct superclass; raw
-  supertypes erase their ancestors and non-static member types reached
-  through raw enclosing types are raw), or both are functional
-  interfaces whose function types take the same non-zero number of
-  parameters. At least one position must be of the functional-interface
-  kind. A type variable is never a functional interface. An interface is
-  functional when its declared and inherited abstract methods (excluding
-  `Object`'s `equals(Object)`, `hashCode`, and `toString`, and
-  deduplicating override-equivalent signatures under JLS 8.4.2 / 9.8)
-  reduce to one; if two same-name and same-arity methods compared during
-  override filtering or deduplication have unreadable parameter
-  erasures, or if the surviving abstract method's parameter erasures
-  cannot be read, `descriptor_arity` returns `None` and the pair is
-  skipped rather than matching unrelated methods. Two generic methods
-  with equal type-parameter counts and matching bounds compare with
-  renamed type variables; otherwise type variables remain rigid.
+- **Pair test (`vlie_inference_bodies::potentially_ambiguous`):** Both
+  methods take the same parameter count (a varargs method with fewer
+  parameters is padded by repeating its component type; a varargs method
+  with more parameters does not pair). At each position, the parameter
+  types (component type for varargs) are either related by subtyping in
+  either direction (JLS 4.10, including primitive subtyping and
+  type-variable bounds, excluding boxing and unchecked conversion; type
+  arguments compare by containment under JLS 4.5.1 with subtype
+  wildcards captured under JLS 5.1.10; records have `Record` as direct
+  superclass; raw supertypes erase their ancestors and non-static member
+  types reached through raw enclosing types are raw), or both are
+  functional interfaces whose function types take the same non-zero
+  number of parameters. At least one position must be of the
+  functional-interface kind. A type variable is never a functional
+  interface. An interface is functional when its declared and inherited
+  abstract methods (excluding `Object`'s `equals(Object)`, `hashCode`,
+  and `toString`, and deduplicating override-equivalent signatures under
+  JLS 8.4.2 / 9.8) reduce to one; if two same-name and same-arity
+  methods compared during override filtering or deduplication have
+  unreadable parameter erasures, or if the surviving abstract method's
+  parameter erasures cannot be read, `descriptor_arity` returns `None`
+  and the pair is skipped rather than matching unrelated methods. Two
+  generic methods with equal type-parameter counts and matching bounds
+  compare with renamed type variables; otherwise type variables remain
+  rigid.
 - **Responsibility:** A pair is silent when a proper supertype already
   has the same pair (or overridden/hidden counterparts) satisfying the
   pair test as its own members, regardless of suppression on that
@@ -503,7 +506,7 @@ invocation—where an inferred argument would report `J10003`—because the
 method is inapplicable (REQ-5416, JLS 15.12.2.1).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol.noargs`,
   `compiler.err.cant.apply.symbol` (with
   `compiler.misc.explicit.param.do.not.conform.to.bounds`)
@@ -518,7 +521,7 @@ them: `kotlinc` makes each constructor of a value class synthetic, so
 Java finds none.
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/functional.rs`)
 - **javac ref:** `compiler.err.invalid.mref`
 - **Message:**
   `"Invalid method reference: '{0}' has no method '{1}'. Reference a method the qualifier has."`
@@ -528,7 +531,7 @@ Java finds none.
 A raw constructor reference with explicit type arguments (`REQ-5478`).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/functional.rs`)
 - **javac ref:** `compiler.err.invalid.mref`
 - **Message:**
   `"Invalid method reference: the raw constructor reference of '{0}' can't take explicit type arguments. Give the class its type arguments, or drop the explicit ones."`
@@ -538,7 +541,7 @@ A raw constructor reference with explicit type arguments (`REQ-5478`).
 A static method named through a parameterized type (`REQ-5478`).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/functional.rs`)
 - **javac ref:** `compiler.err.invalid.mref`
 - **Message:**
   `"Invalid method reference: the static method '{0}' can't be referenced through the parameterized type '{1}<...>'. Drop the type arguments from the qualifier."`
@@ -573,7 +576,7 @@ selection, matching javac's `Resolve.varargsAccessible`, and never
 affects which overload is selected.
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol` (with
   `compiler.misc.inaccessible.varargs.type`)
 - **Message:**
@@ -609,7 +612,7 @@ the lone arity-matching constructor by parameter count alongside
 `J08026` at the lambda (REQ-5683).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.resolve.args` (with
   `kindname.constructor`)
 - **Message:**
@@ -996,22 +999,22 @@ Each call-application failure preserves the closest candidate or
 enclosing type so completion and downstream type checking survive
 without cascading errors.
 
-| Code     | Recovery                                                                                                                                                                                                                                                                                                   |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `J11001` | Keep the arity-closest candidate and type the call from its return type; quick-fixes add or remove an argument.                                                                                                                                                                                            |
-| `J11002` | Keep the arity-closest candidate, mark it erroneous-but-resolved, and record per-candidate mismatch reasons.                                                                                                                                                                                               |
-| `J11003` | Pin the offending argument to `TypeKind::Error`; retain the candidate's signature for other arguments and the call result.                                                                                                                                                                                 |
-| `J11004` | Pin the offending varargs element to `TypeKind::Error`; keep the call typed from the varargs candidate.                                                                                                                                                                                                    |
-| `J11005` | Pin unsolved type variables to `TypeKind::Error` and retain the closest candidate.                                                                                                                                                                                                                         |
-| `J11006` | `diagnose_call_application` returns `None` (skipping `record_invocation`, `J11008`, and `J11014`), while call typing falls back via `most_specific` (`overload.rs`) to the first applicable candidate in declaration order (preferring non-abstract on mutual ties); quick-fix adds a disambiguating cast. |
-| `J11007` | Fall through to ordinary generic inference or keep the candidate's return type so downstream uses stay typed.                                                                                                                                                                                              |
-| `J11008` | Warning only; keep the fixed-arity invocation resolution and return type intact.                                                                                                                                                                                                                           |
-| `J11009` | Warning only; leave all declared and inherited overloads intact for call-site resolution.                                                                                                                                                                                                                  |
-| `J11010` | Retain the anonymous class type implementing the named interface and ignore the extra constructor arguments.                                                                                                                                                                                               |
-| `J11011` | Substitute the explicit witness types into the return type for recovery without recording valid inferred method type args.                                                                                                                                                                                 |
-| `J11012` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                              |
-| `J11016` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                              |
-| `J11017` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                              |
-| `J11013` | Keep the method or constructor declaration and signature intact for callers and body analysis.                                                                                                                                                                                                             |
-| `J11014` | Keep the selected varargs candidate and its return type; report the accessibility violation without altering overload choice.                                                                                                                                                                              |
-| `J11015` | Retain the anonymous class type alongside the compact-mode argument diagnostic (`J11003` or `J08026`) without further cascade.                                                                                                                                                                             |
+| Code     | Recovery                                                                                                                                                                                                                                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J11001` | Keep the arity-closest candidate and type the call from its return type; `quickfix` code actions add or remove an argument.                                                                                                                                                                                             |
+| `J11002` | Keep the arity-closest candidate, mark it erroneous-but-resolved, and record per-candidate mismatch reasons.                                                                                                                                                                                                            |
+| `J11003` | Pin the offending argument to `TypeKind::Error`; retain the candidate's signature for other arguments and the call result.                                                                                                                                                                                              |
+| `J11004` | Pin the offending varargs element to `TypeKind::Error`; keep the call typed from the varargs candidate.                                                                                                                                                                                                                 |
+| `J11005` | Pin unsolved type variables to `TypeKind::Error` and retain the closest candidate.                                                                                                                                                                                                                                      |
+| `J11006` | `diagnose_call_application` returns `None` (skipping `record_invocation`, `J11008`, and `J11014`), while call typing falls back via `most_specific` (`overload.rs`) to the first applicable candidate in declaration order (preferring non-abstract on mutual ties); `quickfix` code action adds a disambiguating cast. |
+| `J11007` | Fall through to ordinary generic inference or keep the candidate's return type so downstream uses stay typed.                                                                                                                                                                                                           |
+| `J11008` | Warning only; keep the fixed-arity invocation resolution and return type intact.                                                                                                                                                                                                                                        |
+| `J11009` | Warning only; leave all declared and inherited overloads intact for call-site resolution.                                                                                                                                                                                                                               |
+| `J11010` | Retain the anonymous class type implementing the named interface and ignore the extra constructor arguments.                                                                                                                                                                                                            |
+| `J11011` | Substitute the explicit witness types into the return type for recovery without recording valid inferred method type args.                                                                                                                                                                                              |
+| `J11012` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                                           |
+| `J11016` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                                           |
+| `J11017` | Clear the method reference's compile-time declaration (`None`) so return-compatibility checks do not cascade.                                                                                                                                                                                                           |
+| `J11013` | Keep the method or constructor declaration and signature intact for callers and body analysis.                                                                                                                                                                                                                          |
+| `J11014` | Keep the selected varargs candidate and its return type; report the accessibility violation without altering overload choice.                                                                                                                                                                                           |
+| `J11015` | Retain the anonymous class type alongside the compact-mode argument diagnostic (`J11003` or `J08026`) without further cascade.                                                                                                                                                                                          |

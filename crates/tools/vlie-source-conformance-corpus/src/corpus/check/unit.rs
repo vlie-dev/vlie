@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Per-unit parse and checks: lexing, parsing, syntax analysis, round-trip,
+//! and structural validation.
+
+use rustc_hash::FxHashMap;
+use vlie_core::Language;
+use vlie_parse_queries::AstNode;
+use vlie_parse_queries::parser::Parse;
+
+use super::report::{
+    Allowlist, DiagnosticRecord, DiagnosticStage, UnitReport, diagnostic_records, language_label,
+};
+use super::structural::find_first_diff;
+use crate::corpus::check_common::{CorpusProject, SourceUnit};
+
+/// A unit's report with the text its tree reconstructs.
+#[derive(Debug)]
+pub struct CheckedUnit {
+    pub report: UnitReport,
+    /// Kept only when the round trip failed, for the failure artifacts.
+    pub reconstructed: Option<String>,
+}
+
+pub fn check_unit(
+    project: &CorpusProject,
+    unit: &SourceUnit,
+    allowlist: &Allowlist,
+    hir_diag_map: &FxHashMap<String, Vec<DiagnosticRecord>>,
+) -> CheckedUnit {
+    let Some(parsed) = parse_unit(unit) else {
+        return CheckedUnit {
+            report: UnitReport {
+                name: unit.name.clone(),
+                language: language_label(unit.language),
+                diagnostics: Vec::new(),
+                diagnostics_suppressed: 0,
+                first_parse_error: None,
+                parse_errors_allowlisted: false,
+                error_nodes: 0,
+                roundtrip_failure: None,
+                structural_failures: Vec::new(),
+                skipped_reason: Some(format!("unsupported language: {:?}", unit.language)),
+            },
+            reconstructed: None,
+        };
+    };
+
+    let mut diagnostics = parsed.diagnostics;
+    if let Some(hir_diags) = hir_diag_map.get(&unit.name) {
+        diagnostics.extend(hir_diags.iter().cloned());
+    }
+    let before = diagnostics.len();
+    let entry = allowlist.find_entry(&project.path, Some(&unit.name));
+    let suppressed = |d: &DiagnosticRecord| entry.is_some_and(|e| e.suppresses(Some(&d.code)));
+    let parse_errors: Vec<&DiagnosticRecord> = diagnostics
+        .iter()
+        .filter(|d| {
+            d.is_error && matches!(d.stage, DiagnosticStage::Lexer | DiagnosticStage::Parser)
+        })
+        .collect();
+    let first_parse_error = parse_errors.iter().map(|d| d.start).min();
+    let parse_errors_allowlisted =
+        !parse_errors.is_empty() && parse_errors.iter().all(|d| suppressed(d));
+    diagnostics.retain(|d| !suppressed(d));
+    let diagnostics_suppressed = before - diagnostics.len();
+
+    let mut structural_failures = parsed.structural_failures;
+    let listed = entry.is_some_and(|e| e.suppresses(None));
+    structural_failures.extend(silent_error_nodes(
+        parsed.error_nodes,
+        first_parse_error,
+        listed,
+    ));
+
+    CheckedUnit {
+        report: UnitReport {
+            name: unit.name.clone(),
+            language: language_label(unit.language),
+            diagnostics,
+            diagnostics_suppressed,
+            first_parse_error,
+            parse_errors_allowlisted,
+            error_nodes: parsed.error_nodes,
+            roundtrip_failure: parsed.roundtrip_failure,
+            structural_failures,
+            skipped_reason: None,
+        },
+        reconstructed: parsed.reconstructed,
+    }
+}
+
+/// The failure for `error_nodes` `ERROR` nodes that no lexer or parser error
+/// explains: a valid file the parser mangled (`REQ-8122`).
+///
+/// `listed` is a blanket `diagnostics` allowlist entry, which marks a file as
+/// intentionally invalid and so allowed to hold `ERROR` nodes.
+pub fn silent_error_nodes(
+    error_nodes: usize,
+    first_parse_error: Option<u32>,
+    listed: bool,
+) -> Option<String> {
+    (error_nodes > 0 && first_parse_error.is_none() && !listed)
+        .then(|| format!("{error_nodes} ERROR node(s) in a unit without a lexer or parser error"))
+}
+
+/// The lexer's diagnostics for `unit`, empty for a language without a lexer.
+fn lexer_diagnostics(unit: &SourceUnit) -> Vec<vlie_diagnostics::Diagnostic> {
+    match unit.language {
+        Language::Java => vlie_parse_queries::lexer::java::token_stream(&unit.source).diagnostics,
+        Language::Kotlin => {
+            vlie_parse_queries::lexer::kotlin::token_stream(&unit.source).diagnostics
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// What parsing one unit and checking its tree produced.
+pub struct ParsedUnit {
+    /// Lexer, parser, and syntax-analysis diagnostics, before any allowlist suppression.
+    pub diagnostics: Vec<DiagnosticRecord>,
+    /// `ERROR` nodes in the tree.
+    pub error_nodes: usize,
+    pub roundtrip_failure: Option<String>,
+    /// The text the tree reconstructs, kept only when it differs from the source.
+    pub reconstructed: Option<String>,
+    pub structural_failures: Vec<String>,
+}
+
+/// Parses `unit` in the language it declares (`REQ-3702`) and runs the tree checks.
+///
+/// Returns `None` for a language the corpus does not parse.
+fn parse_unit(unit: &SourceUnit) -> Option<ParsedUnit> {
+    match unit.language {
+        Language::Java => Some(check_parse(
+            unit,
+            &vlie_parse_queries::parse_java_at(
+                &unit.name,
+                &unit.source,
+                vlie_parse_queries::ParseMode::Full,
+            ),
+        )),
+        Language::Kotlin => Some(check_parse(
+            unit,
+            &vlie_parse_queries::parse_kotlin(&unit.source, vlie_parse_queries::ParseMode::Full),
+        )),
+        _ => None,
+    }
+}
+
+pub fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
+    // The Java parser suppresses errors explained by lexer faults. Lexical
+    // diagnostics come from the lexer and are absent from parse.errors().
+    let mut diagnostics = diagnostic_records(&lexer_diagnostics(unit), DiagnosticStage::Lexer);
+    diagnostics.extend(diagnostic_records(parse.errors(), DiagnosticStage::Parser));
+    let root = parse.tree().syntax().clone();
+
+    let parent_map = vlie_parse_queries::analysis::ParentMap::build(&root);
+    let checks = vlie_parse_queries::analysis::builtin_syntax_checks(unit.language);
+    let analysis_diagnostics = vlie_parse_queries::analysis::run_checks(
+        &root,
+        &parent_map,
+        vlie_core::FileId::new(0),
+        unit.language,
+        checks,
+        vlie_core::TargetVersions::default(),
+    );
+    diagnostics.extend(diagnostic_records(
+        &analysis_diagnostics,
+        DiagnosticStage::SyntaxAnalysis,
+    ));
+
+    let reconstructed = (root.text() != unit.source.as_str()).then(|| root.text().to_string());
+    let roundtrip_failure = reconstructed.as_deref().map(|text| {
+        find_first_diff(&unit.source, text)
+            .map(|byte| format!("first diff at byte {byte}"))
+            .unwrap_or_else(|| "content differs".to_string())
+    });
+
+    let structural_failures = vlie_parse_queries::structural::validate_cst(&root);
+
+    let error_nodes = root
+        .descendants()
+        .filter(|node| node.kind() == vlie_syntax_kind::SyntaxKind::ERROR)
+        .count();
+
+    ParsedUnit {
+        diagnostics,
+        error_nodes,
+        roundtrip_failure,
+        reconstructed,
+        structural_failures,
+    }
+}

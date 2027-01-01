@@ -101,16 +101,17 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
   `uses`/`provides` type references, `SPC-1140`).
 - `import module` diagnostics (`J25011`, `J25012`, `J25045`) run in
   `vlie-analysis::module_diagnostics` rather than as
-  `vlie-resolve::file_import_map` by-products (unlike theme `03` import
-  diagnostics) because `module_graph` sits one crate layer above
-  `vlie-resolve`, and moving them into `file_import_map` would invert
-  the `vlie-analysis -> vlie-resolve` crate dependency. Meanwhile,
-  `file_import_map` resolves `import module M;` package closures across
-  workspace `module-info.java` descriptors, compilation-visible
-  classpath archives, and JDK modules through `vlie-def::module_imports`
-  (`SPC-0600`), which reads `item_tree` without symbol resolution
-  (`REQ-2800`). Revisit the diagnostic split only if `module_graph`
-  moves below `vlie-resolve`.
+  `vlie-name-resolution::file_import_map` by-products (unlike theme `03`
+  import diagnostics) because `module_graph` sits one crate layer above
+  `vlie-name-resolution`, and moving them into `file_import_map` would
+  invert the `vlie-analysis -> vlie-name-resolution` crate dependency.
+  Meanwhile, `file_import_map` resolves `import module M;` package
+  closures across workspace `module-info.java` descriptors,
+  compilation-visible classpath archives, and JDK modules through
+  `vlie-declaration-index::module_imports` (`SPC-0600`), which reads
+  `item_tree` without symbol resolution (`REQ-2800`). Revisit the
+  diagnostic split only if `module_graph` moves below
+  `vlie-name-resolution`.
 - **Severities and lint categories**:
 - `Error`: 35 codes (`J25001`–`J25016`, `J25024`–`J25033`,
   `J25035`–`J25039`, `J25044`–`J25047`).
@@ -159,7 +160,7 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
 - **Module ownership and graph degradation**: `module_graph` attributes
   each source file to the module whose descriptor its recorded
   compilation compiles, else by longest-prefix match of its
-  `/`-separated logical path (`vlie_common::logical_path`) against each
+  `/`-separated logical path (`vlie_core::logical_path`) against each
   `module-info.java` directory (`SPC-0630`). A `requires` naming a
   module the graph doesn't hold adds no node: readability answers that a
   module without a known descriptor is read, a missing fact
@@ -587,7 +588,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code                                                      | Recovery                                                                                                                                            | Quick-fix                                           |
+| Code                                                      | Recovery                                                                                                                                            | `quickfix` code action                              |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | `J25001`                                                  | add no node; readability treats the missing module as read, so dependent access checks stay silent                                                  | add to the module path or correct the name          |
 | `J25002`                                                  | terminate the requires walk using a visited set and report the cyclic edge                                                                          | not recorded                                        |

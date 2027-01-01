@@ -12,7 +12,7 @@ revised: 2026-12-27
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 A semantic structure produced by or after lowering MUST NOT store a
 `SyntaxNode`.
@@ -23,7 +23,7 @@ A semantic structure produced by or after lowering MUST NOT store a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Every ID referenced from a node of a lowered `Body` MUST resolve to an
 entry of its arena.
@@ -34,11 +34,12 @@ entry of its arena.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs,
-  crates/vlie-hir/tests/it/lower_java_misc_tests.rs,
-  crates/vlie-hir/tests/it/lower_misc_tests.rs,
-  crates/vlie-hir/tests/it/main.rs,
-  crates/vlie-lsp/tests/it/invalidation.rs]
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/main.rs,
+  tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 Every HIR node that lowering did not synthesize MUST have a `CstPtr` in
 the body source map's back-map. File-coordinate source lookups MUST use
@@ -53,8 +54,9 @@ own file anchors.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs,
-  crates/vlie-hir/tests/it/lower_kotlin_tests.rs]
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-hir-tests/tests/it/lower_kotlin_tests.rs]
 
 The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an
 `Expr::FieldAccess` that uses the value of the `Expr::SafeCall`'s
@@ -69,7 +71,7 @@ that receiver. A walk of the body MUST visit that receiver once.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Every anonymous class or Kotlin object literal MUST receive a `TypeId`
 distinct from every other anonymous class's.
@@ -80,7 +82,7 @@ distinct from every other anonymous class's.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 A function that has no body by declaration (abstract, interface, native,
 `expect` or a primary constructor) MUST lower to a `Body` whose
@@ -92,8 +94,8 @@ A function that has no body by declaration (abstract, interface, native,
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs,
-  crates/vlie-corpus/src/corpus/check/hir.rs,
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/layers/cst/java/TypeOperandRecovery.java]
 
 Every `Expr::Missing` that lowering produces for source text MUST map in
@@ -105,10 +107,10 @@ the source map to a CST `ERROR` node.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs,
-  crates/vlie-hir/tests/it/lower_misc_tests.rs,
-  crates/vlie-hir/src/lower/lower_java/absent_operator_tests.rs,
-  crates/vlie-hir/src/lower/lower_kotlin/absent_operator_tests.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/java_absent_operator.rs,
+  tests/crates/vlie-hir-tests/tests/it/kotlin_absent_operator.rs]
 
 When the operator token of a binary or unary expression is absent,
 lowering MUST produce `Expr::Missing` rather than a default operator.
@@ -119,7 +121,7 @@ lowering MUST produce `Expr::Missing` rather than a default operator.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Lowering MUST keep Java's short-circuit `&&` and `||` (`BinaryOp::And`,
 `BinaryOp::Or`) distinct from `&`, `|`, `&=` and `|=`
@@ -131,7 +133,7 @@ Lowering MUST keep Java's short-circuit `&&` and `||` (`BinaryOp::And`,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 When the switch fall-through predicate meets a construct it cannot
 model, it MUST answer that the arm may complete normally.
@@ -142,7 +144,7 @@ model, it MUST answer that the arm may complete normally.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 The switch fall-through predicate MUST treat a block, an `if`/`else`
 whose both branches cannot complete normally, a `try`/`catch`/`finally`
@@ -155,7 +157,7 @@ the arm.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 HIR lowering MUST NOT report a diagnostic for Java switch-statement
 fall-through.
@@ -167,7 +169,7 @@ fall-through.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/layers/items/java/NestedLoopResourceLowering.java,
-  crates/vlie-hir/tests/it/main.rs]
+  tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 The desugared Java try-with-resources MUST close its resources in
 reverse declaration order.
@@ -179,7 +181,7 @@ reverse declaration order.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/layers/items/java/NestedLoopResourceLowering.java,
-  crates/vlie-hir/tests/it/main.rs]
+  tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 When a Java try-with-resources statement has its own `finally` clause,
 the desugared `finally` MUST run that clause after the synthetic
@@ -191,7 +193,7 @@ the desugared `finally` MUST run that clause after the synthetic
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Lowering MUST NOT lower a type-use annotation in a Java local variable
 declaration, as in `var x@A[] = null`, as the declaration's initializer.
@@ -202,7 +204,7 @@ declaration, as in `var x@A[] = null`, as the declaration's initializer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Lowering MUST NOT lower a type-use annotation in a Java array creation,
 method reference or cast as a dimension or operand expression.
@@ -213,7 +215,7 @@ method reference or cast as a dimension or operand expression.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 A `DefKind::Local` definition ID MUST NOT be cached across revisions of
 `inference`.
@@ -224,7 +226,7 @@ A `DefKind::Local` definition ID MUST NOT be cached across revisions of
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 A lowered `Body` MUST NOT be mutated; an edit reaches the HIR only
 through a CST change and a fresh lowering.
@@ -235,7 +237,7 @@ through a CST change and a fresh lowering.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Lowering MUST NOT concatenate a following arm's statements onto an
 arrow-form switch rule (`case P -> body`).
@@ -246,7 +248,7 @@ arrow-form switch rule (`case P -> body`).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 HIR lowering MUST NOT report a diagnostic, because every check that
 reads only the tree's structure, such as an undefined label, an empty
@@ -259,7 +261,7 @@ belongs to syntax analysis.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Lowering MUST lower each colon-form switch case group's statements once,
 in one scope shared by the whole switch body, so a local declared in a
@@ -271,10 +273,10 @@ group has one binding that a later group can read, as JLS 6.3 scopes it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs,
-  crates/vlie-hir/tests/it/lower_misc_tests.rs,
-  crates/vlie-hir/src/lower/lower_java/absent_operator_tests.rs,
-  crates/vlie-hir/src/lower/lower_kotlin/absent_operator_tests.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
+  tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/java_absent_operator.rs,
+  tests/crates/vlie-hir-tests/tests/it/kotlin_absent_operator.rs]
 
 Every `Expr::Missing` and `Pat::Missing` that HIR lowering allocates
 SHOULD carry a source pointer to its recovery span.
@@ -286,7 +288,7 @@ SHOULD carry a source pointer to its recovery span.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/layers/items/kotlin/NestedControlBodyLowering.kt,
-  crates/vlie-hir/tests/it/main.rs]
+  tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 A local property's `by` delegate expression MUST be lowered and typed on
 its own, distinct from the binding's initializer, since a delegate's
@@ -298,7 +300,7 @@ type is not the binding's type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/lower_kotlin_tests.rs,
+- tests: [tests/crates/vlie-hir-tests/tests/it/lower_kotlin_tests.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_in_body_calls_resolve_to_members.kt]
 
 A Kotlin call written `g(...)` or `a.b(...)` MUST reach name resolution
@@ -311,7 +313,7 @@ as a method reference.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 Lowering MUST give each Java enum constant a body of its own whose
 expression is the class instance creation that initializes it,
@@ -333,7 +335,7 @@ because no body held the arguments.
 - verification: behavioural
 - tests: [tests/layers/items/kotlin/LosslessLowering.kt,
   tests/layers/items/kotlin/NestedControlBodyLowering.kt,
-  crates/vlie-hir/src/tests.rs]
+  tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs]
 
 Lowering a Kotlin body MUST keep what its source distinguishes: a call's
 type arguments, `===` from `==`, `!is` from `is`, `in` and `!in`
@@ -350,8 +352,9 @@ expression may be the operand of two components.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Every Kotlin body MUST be lowered, inferred and checked: a function's,
 an accessor's, an enum entry's creation, a top-level property's value,
@@ -366,7 +369,7 @@ object, at every nesting depth and inside other bodies.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java]
 
 A `continue` in a basic `for` MUST run the loop's update list before its
@@ -379,7 +382,7 @@ condition test.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_assert_statement.java]
 
@@ -393,7 +396,7 @@ condition is `boolean` or `Boolean` and whose message has a value.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/pipeline/java/02-statements/TryWithResources.java]
 
 Each resource of a Java try-with-resources MUST be closed on its own,
@@ -407,7 +410,7 @@ suppressed by that one (JLS 14.20.3.1).
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 An enhanced `for` over an array MUST be analyzed as accesses to the
 array, and one over an `Iterable` as calls of its `iterator()` and of
@@ -419,8 +422,9 @@ that iterator's `hasNext()` and `next()` (JLS 14.14.2).
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs,
-  crates/vlie-service/src/navigation.rs]
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs]
 
 Every value an annotation gives its elements MUST belong to a lowered
 body, in Java and in Kotlin, whatever the annotation is on: a file, a

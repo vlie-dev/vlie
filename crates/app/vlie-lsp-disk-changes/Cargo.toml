@@ -1,0 +1,24 @@
+[package]
+name = "vlie-lsp-disk-changes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP disk event admission, membership discovery, and staged rescans."
+
+[lints]
+workspace = true
+
+[dependencies]
+async-lsp = { version = "0.2.4", default-features = false }
+rustc-hash = { workspace = true }
+tokio = { version = "1", features = ["sync"] }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-usage-collection = { path = "../vlie-lsp-usage-collection" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }

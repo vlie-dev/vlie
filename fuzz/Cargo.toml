@@ -23,23 +23,28 @@ cargo-fuzz = true
 default = ["compiler-targets"]
 compiler-targets = [
     "dep:vlie-analysis",
-    "dep:vlie-common",
-    "dep:vlie-parser",
-    "dep:vlie-project",
+    "dep:vlie-core",
+    "dep:vlie-parse-queries",
+    "dep:vlie-sync-dispatch",
     "dep:vlie-salsa",
-    "dep:vlie-stubs",
+    "dep:vlie-metadata-kotlin",
+    "dep:vlie-class-file",
+    "dep:vlie-binary-archives",
     "dep:zip",
 ]
 
 [dependencies]
 libfuzzer-sys = "0.4"
-vlie-analysis = { path = "../crates/vlie-analysis", optional = true }
-vlie-common = { path = "../crates/vlie-common", optional = true }
-vlie-parser = { path = "../crates/vlie-parser", optional = true }
-vlie-project = { path = "../crates/vlie-project", optional = true }
-vlie-salsa = { path = "../crates/vlie-salsa", optional = true }
-vlie-starlark = { path = "../crates/vlie-starlark" }
-vlie-stubs = { path = "../crates/vlie-stubs", optional = true }
+vlie-analysis = { path = "../crates/analysis/vlie-analysis", optional = true }
+vlie-core = { path = "../crates/base/vlie-core", optional = true }
+vlie-runtime = { path = "../crates/base/vlie-runtime" }
+vlie-parse-queries = { path = "../crates/syntax/vlie-parse-queries", optional = true }
+vlie-sync-dispatch = { path = "../crates/workspace/vlie-sync-dispatch", optional = true }
+vlie-salsa = { path = "../crates/base/vlie-salsa", optional = true }
+vlie-extension-starlark = { path = "../crates/ext/vlie-extension-starlark" }
+vlie-metadata-kotlin = { path = "../crates/frontend/vlie-metadata-kotlin", optional = true }
+vlie-class-file = { path = "../crates/frontend/vlie-class-file", optional = true }
+vlie-binary-archives = { path = "../crates/frontend/vlie-binary-archives", optional = true }
 # `vlie_stubs::read_klib` takes an archive of this version.
 zip = { version = "9", default-features = false, optional = true }
 

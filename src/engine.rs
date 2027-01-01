@@ -9,17 +9,20 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use vlie::handoff::{self, Handoff};
+use crate::handoff::{self, Handoff};
 
 /// The exit code of a failed run (`REQ-0729`).
 const FAILED_RUN: i32 = 2;
 
 /// Why the sibling engine can't run the command.
-pub(crate) enum Broken {
+pub enum Broken {
     /// The client's own path is unknown, so there is nowhere to look.
     Unlocated(std::io::Error),
+    /// The sibling engine does not exist.
     Missing(PathBuf),
+    /// Running the sibling engine failed.
     Unrunnable(PathBuf, std::io::Error),
+    /// The sibling reported a different build ID.
     Mismatched(PathBuf, String),
 }
 
@@ -37,7 +40,7 @@ impl fmt::Display for Broken {
                 "cannot run the engine at {}: {e}",
                 path.display()
             )),
-            Broken::Mismatched(path, theirs) => handoff::mismatch(path, theirs, vlie::BUILD_ID),
+            Broken::Mismatched(path, theirs) => handoff::mismatch(path, theirs, crate::BUILD_ID),
         };
         f.write_str(&report)
     }
@@ -49,7 +52,7 @@ impl fmt::Display for Broken {
 ///
 /// Returns the run's exit code. On Unix the engine replaces this process, so
 /// the call returns only when it can't start.
-pub(crate) fn run(args: &[OsString], watch: bool) -> i32 {
+pub fn run(args: &[OsString], watch: bool) -> i32 {
     let ran = sibling().map_err(Broken::Unlocated).and_then(|engine| {
         check_build(&engine)?;
         hand_over(&engine, args, watch)
@@ -65,7 +68,10 @@ pub(crate) fn run(args: &[OsString], watch: bool) -> i32 {
 }
 
 /// The path of the `vlied` beside this executable.
-pub(crate) fn sibling() -> std::io::Result<PathBuf> {
+///
+/// # Errors
+/// Returns a filesystem error if the running client cannot be located.
+pub fn sibling() -> std::io::Result<PathBuf> {
     // `current_exe()` failure is an OS-environment error unreachable in unit
     // tests; `Broken::Unlocated` formatting is tested directly below.
     let client = std::env::current_exe()?;
@@ -78,7 +84,11 @@ pub(crate) fn sibling() -> std::io::Result<PathBuf> {
 
 /// Checks that `engine` runs and reports this build's `build_id`
 /// (`REQ-0768`).
-pub(crate) fn check_build(engine: &Path) -> Result<(), Broken> {
+///
+/// # Errors
+/// Returns a typed installation failure if the engine cannot run or is from
+/// a different build.
+pub fn check_build(engine: &Path) -> Result<(), Broken> {
     // Standard input stays closed to the probe: it belongs to the command.
     let probe = Command::new(engine)
         .arg("--build-id")
@@ -92,7 +102,7 @@ pub(crate) fn check_build(engine: &Path) -> Result<(), Broken> {
         Err(e) => return Err(Broken::Unrunnable(engine.to_owned(), e)),
     };
     let theirs = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
-    if probe.status.success() && theirs == vlie::BUILD_ID {
+    if probe.status.success() && theirs == crate::BUILD_ID {
         Ok(())
     } else if theirs.is_empty() {
         let e = std::io::Error::other(format!("it reported no build ({})", probe.status));
@@ -104,7 +114,7 @@ pub(crate) fn check_build(engine: &Path) -> Result<(), Broken> {
 
 /// The engine run: `--oneshot`, the handoff and the user's command line.
 fn command(engine: &Path, mut handoff: Handoff, args: &[OsString]) -> Command {
-    handoff.client_build_id = Some(vlie::BUILD_ID.to_owned());
+    handoff.client_build_id = Some(crate::BUILD_ID.to_owned());
     let mut command = Command::new(engine);
     command.arg("--oneshot").args(handoff.to_args()).args(args);
     command
@@ -128,7 +138,7 @@ fn hand_over(engine: &Path, args: &[OsString], _watch: bool) -> Result<i32, Brok
 /// reached the engine before it could catch it.
 #[cfg(windows)]
 fn hand_over(engine: &Path, args: &[OsString], watch: bool) -> Result<i32, Broken> {
-    use vlie::handoff::console;
+    use crate::handoff::console;
 
     let unrunnable = |e| Broken::Unrunnable(engine.to_owned(), e);
     let handoff = console::claim_interrupts().map_err(unrunnable)?;
@@ -148,7 +158,7 @@ fn hand_over(engine: &Path, args: &[OsString], watch: bool) -> Result<i32, Broke
 }
 
 /// Query the sibling's editor protocol without starting its analysis runtime.
-pub(crate) fn editor_protocol() -> Option<serde_json::Value> {
+pub fn editor_protocol() -> Option<serde_json::Value> {
     let engine = sibling().ok()?;
     let output = Command::new(engine)
         .arg("--editor-protocol")
@@ -160,7 +170,7 @@ pub(crate) fn editor_protocol() -> Option<serde_json::Value> {
         return None;
     }
     let mut payload: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-    if payload["build_id"] != vlie::BUILD_ID {
+    if payload["build_id"] != crate::BUILD_ID {
         return None;
     }
     let features = payload.as_object_mut()?.remove("editor_features")?;
@@ -186,78 +196,4 @@ pub(crate) fn editor_protocol() -> Option<serde_json::Value> {
         }
     }
     Some(features)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn broken_display_formats_every_variant_with_installation_guidance() {
-        let unlocated = Broken::Unlocated(std::io::Error::other("exe vanished")).to_string();
-        assert!(
-            unlocated.contains("cannot locate the vlie executable"),
-            "{unlocated}"
-        );
-        assert!(unlocated.contains("exe vanished"), "{unlocated}");
-
-        let missing = Broken::Missing(PathBuf::from("/opt/vlied")).to_string();
-        assert!(
-            missing.contains("the engine is missing at /opt/vlied"),
-            "{missing}"
-        );
-
-        let unrunnable = Broken::Unrunnable(
-            PathBuf::from("/opt/vlied"),
-            std::io::Error::other("permission denied"),
-        )
-        .to_string();
-        assert!(
-            unrunnable.contains("cannot run the engine at /opt/vlied"),
-            "{unrunnable}"
-        );
-        assert!(unrunnable.contains("permission denied"), "{unrunnable}");
-
-        let mismatched =
-            Broken::Mismatched(PathBuf::from("/opt/vlied"), "0.0.0+other".to_owned()).to_string();
-        assert!(mismatched.contains("/opt/vlied"), "{mismatched}");
-        assert!(mismatched.contains("0.0.0+other"), "{mismatched}");
-        assert!(mismatched.contains(vlie::BUILD_ID), "{mismatched}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn check_build_reports_missing_unrunnable_empty_mismatched_and_matching_engines() {
-        let dir = tempfile::tempdir().unwrap();
-        let absent = dir.path().join("no-such-vlied");
-        assert!(matches!(check_build(&absent), Err(Broken::Missing(_))));
-
-        // Executing a directory fails with permission/access error -> Unrunnable.
-        assert!(matches!(
-            check_build(dir.path()),
-            Err(Broken::Unrunnable(_, _))
-        ));
-
-        let write_script = |name: &str, body: &str| {
-            let path = dir.path().join(name);
-            vlie_test_support::write_executable(&path, body).unwrap();
-            path
-        };
-
-        let empty = write_script("empty-vlied", "#!/bin/sh\nexit 1\n");
-        let err = check_build(&empty).expect_err("empty output must fail");
-        assert!(err.to_string().contains("it reported no build"), "{err}");
-
-        let wrong = write_script("wrong-vlied", "#!/bin/sh\necho '0.0.0+wrong'\n");
-        assert!(matches!(
-            check_build(&wrong),
-            Err(Broken::Mismatched(_, ref theirs)) if theirs == "0.0.0+wrong"
-        ));
-
-        let good = write_script(
-            "good-vlied",
-            &format!("#!/bin/sh\nprintf '%s\\n' '{}'\n", vlie::BUILD_ID),
-        );
-        assert!(check_build(&good).is_ok());
-    }
 }

@@ -127,7 +127,7 @@ TypeScript 7.0.
   because `SPC-0880`, not the extension, owns which variables the server
   reads. A bundled candidate sets `VLIE_BUNDLED_SERVER=1` in the launch
   environment to suppress the server release notice (`REQ-0797`).
-- **Protocol check:** `src/protocol.ts` declares protocol range 2–13 and
+- **Protocol check:** `src/protocol.ts` declares protocol range 2–14 and
   reads the custom feature lists. A skipped incompatible candidate
   produces one warning per session. A local initialize incompatibility
   retries the bundled pair in auto mode; an incompatible remote
@@ -365,7 +365,7 @@ ranked threats:
 
 1. **Build-script execution on sync (CLI and LSP):** Sync invokes a
    repository's `gradlew`, `mvnw`, or build scripts; the workspace-trust
-   gate in `vlie_project::sync`, `sync_gradle`, `sync_maven`, and
+   gate in `vlie_sync_dispatch::sync`, `sync_gradle`, `sync_maven`, and
    `ensure_model_current` enforces per-user trust (`trust.toml` outside
    every workspace, or explicit client trust such as
    `initializationOptions.trusted: true` from a trust-aware editor and
@@ -381,8 +381,8 @@ ranked threats:
 3. **Agent-driven self-trust or extension trust escalation:** Granting
    and revoking trust (`vlie sync --trust`, `vlie trust --grant`,
    `vlie trust --revoke`) exist only as CLI verbs; the Starlark
-   extension runtime (`vlie-starlark`) exposes no trust-grant or
-   trust-mutation capability (`REQ-0758`).
+   extension runtime (`vlie-extension-starlark`) exposes no trust-grant
+   or trust-mutation capability (`REQ-0758`).
 4. **Repository-controlled trust list location, nested clone, or symlink
    escape:** Any `trust.toml` path resolving inside the workspace (such
    as through a repository-supplied `XDG_CONFIG_HOME`) is ignored on

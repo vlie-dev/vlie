@@ -1,0 +1,41 @@
+[package]
+name = "vlie-inference-call-selection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Call applicability and overload selection, retained argument facts, smartcast selection, diagnostics, and delegate operator selection."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-inference-nullability-kotlin = { path = "../vlie-inference-nullability-kotlin" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-inference-constraints = { path = "../vlie-inference-constraints" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+vlie-inference-invocation-checks = { path = "../vlie-inference-invocation-checks" }
+vlie-inference-receiver-constraints = { path = "../vlie-inference-receiver-constraints" }
+vlie-inference-type-lookup = { path = "../vlie-inference-type-lookup" }
+vlie-inference-candidate-mapping = { path = "../vlie-inference-candidate-mapping" }
+vlie-inference-candidate-preparation = { path = "../vlie-inference-candidate-preparation" }
+vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
+vlie-inference-expression-disambiguation = { path = "../vlie-inference-expression-disambiguation" }
+vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
+vlie-inference-type-attribution = { path = "../vlie-inference-type-attribution" }

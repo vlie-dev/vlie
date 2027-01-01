@@ -1,0 +1,20 @@
+[package]
+name = "vlie-sync-dispatch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Build-system sync dispatch and project access."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-project-model = { path = "../vlie-project-model" }
+vlie-sync-bazel = { path = "../vlie-sync-bazel" }
+vlie-sync-core = { path = "../vlie-sync-core" }
+vlie-sync-inputs = { path = "../vlie-sync-inputs" }
+vlie-sync-gradle = { path = "../vlie-sync-gradle" }
+vlie-sync-maven = { path = "../vlie-sync-maven" }

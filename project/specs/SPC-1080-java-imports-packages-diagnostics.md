@@ -24,11 +24,12 @@ states:
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **6** descriptors (**6** `Error`, **0** `Warning`): `J03001`–`J03003`, `J03005`–`J03007`                              |
 | Unassigned sequence holes     | `J03004` (`javac` accepts two single-static imports of one name and reports ambiguity at the use site under `J06003`) |
-| Emitting crates               | `vlie-resolve` (`import_map.rs`)                                                                                      |
+| Emitting crates               | `vlie-name-resolution` (`import_map.rs`)                                                                              |
 
 All 6 descriptors in theme `03` have `Counterpart::Javac` mappings in
-`crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and
-gold fixtures under `tests/diagnostics/java/03-imports-and-packages/`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in
+force, and gold fixtures under
+`tests/diagnostics/java/03-imports-and-packages/`.
 
 ## Scope
 
@@ -43,7 +44,8 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
 ## Boundary
 
 - **Import-map model by-products**: Every code is emitted while
-  `build_file_import_map` (`crates/vlie-resolve/src/import_map.rs`)
+  `build_file_import_map`
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`)
   builds `FileImportMap` for the `file_import_map` Salsa query, and
   surfaced through `resolution_diagnostics`. Import diagnostics are
   emitted during `build_file_import_map` rather than in a separate
@@ -238,7 +240,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                                                                                     | Quick-fix                                    |
+| Code     | Recovery                                                                                                                                     | `quickfix` code action                       |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `J03001` | the import is recorded as `ImportTarget::Unresolved`; its simple name resolves to `ResolvedName::Error` on use                               | auto-import, add dependency, fix name        |
 | `J03002` | the on-demand entry stays as a poison scope; names sought through it resolve to `ResolvedName::Error`                                        | add the dependency or correct the name       |

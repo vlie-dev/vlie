@@ -1,0 +1,28 @@
+[package]
+name = "vlie-vfs-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public virtual filesystem, editor overlays, change pipeline, and watcher tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+encoding_rs = "0.8"
+ignore = "0.4"
+notify = "8"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+tempfile = "3"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs", features = ["test-utils"] }
+walkdir = "2"

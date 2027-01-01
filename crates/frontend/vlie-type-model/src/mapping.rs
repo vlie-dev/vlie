@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The nullability annotations Java declarations are written with, and what
+//! each asserts. Rules that build a type for a class need name resolution, so
+//! they live in the crates above this one (see "Cross-language mapping" in
+//! `project/specs/SPC-0500-type-representation.md`).
+
+use crate::nullability::Nullability;
+
+/// A family of third-party nullability annotations recognized at the
+/// declaration boundary. Each family contributes a `NonNull`/`Nullable` (or,
+/// for Lombok, only `NonNull`) pair under its own package.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum NullabilityAnnotationFamily {
+    /// `org.jetbrains.annotations`.
+    OrgAnnotations,
+    Jsr305,
+    AndroidX,
+    /// `org.eclipse.jdt.annotation`.
+    JdtAnnotation,
+    Checker,
+    SpotBugs,
+    Lombok,
+    Spring,
+    JSpecify,
+}
+
+/// One recognized annotation: its fully-qualified class name, the family it
+/// belongs to, and the [`Nullability`] it asserts.
+struct AnnotationRule {
+    fqn: &'static str,
+    family: NullabilityAnnotationFamily,
+    nullability: Nullability,
+}
+
+use NullabilityAnnotationFamily::*;
+
+const ANNOTATION_RULES: &[AnnotationRule] = &[
+    AnnotationRule {
+        fqn: "org.jetbrains.annotations.NotNull",
+        family: OrgAnnotations,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "org.jetbrains.annotations.Nullable",
+        family: OrgAnnotations,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "javax.annotation.Nonnull",
+        family: Jsr305,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "javax.annotation.Nullable",
+        family: Jsr305,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "javax.annotation.CheckForNull",
+        family: Jsr305,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "androidx.annotation.NonNull",
+        family: AndroidX,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "androidx.annotation.Nullable",
+        family: AndroidX,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "android.support.annotation.NonNull",
+        family: AndroidX,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "android.support.annotation.Nullable",
+        family: AndroidX,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "org.eclipse.jdt.annotation.NonNull",
+        family: JdtAnnotation,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "org.eclipse.jdt.annotation.Nullable",
+        family: JdtAnnotation,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "org.checkerframework.checker.nullness.qual.NonNull",
+        family: Checker,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "org.checkerframework.checker.nullness.qual.Nullable",
+        family: Checker,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "edu.umd.cs.findbugs.annotations.NonNull",
+        family: SpotBugs,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "edu.umd.cs.findbugs.annotations.Nullable",
+        family: SpotBugs,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "edu.umd.cs.findbugs.annotations.CheckForNull",
+        family: SpotBugs,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "lombok.NonNull",
+        family: Lombok,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "org.springframework.lang.NonNull",
+        family: Spring,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "org.springframework.lang.Nullable",
+        family: Spring,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
+        fqn: "org.jspecify.annotations.NonNull",
+        family: JSpecify,
+        nullability: Nullability::NotNull,
+    },
+    AnnotationRule {
+        fqn: "org.jspecify.annotations.Nullable",
+        family: JSpecify,
+        nullability: Nullability::Nullable,
+    },
+];
+
+/// Whether any recognized annotation has this simple name. This is only a
+/// lookup prefilter; the name must still be resolved before classification.
+pub fn is_nullability_annotation_name(name: &str) -> bool {
+    ANNOTATION_RULES.iter().any(|rule| {
+        rule.fqn
+            .rsplit_once('.')
+            .is_some_and(|(_, simple)| simple == name)
+    })
+}
+
+/// Classifies a fully-qualified annotation class name as asserting
+/// `NotNull`/`Nullable`, if it belongs to a recognized family. Returns
+/// `None` for unrecognized annotations — callers should leave the
+/// declaration's nullability as `Unknown` in that case.
+pub fn classify_nullability_annotation(fqn: &str) -> Option<Nullability> {
+    ANNOTATION_RULES
+        .iter()
+        .find(|rule| rule.fqn == fqn)
+        .map(|rule| rule.nullability)
+}
+
+/// Which family a recognized annotation belongs to, if any.
+pub fn nullability_annotation_family(fqn: &str) -> Option<NullabilityAnnotationFamily> {
+    ANNOTATION_RULES
+        .iter()
+        .find(|rule| rule.fqn == fqn)
+        .map(|rule| rule.family)
+}

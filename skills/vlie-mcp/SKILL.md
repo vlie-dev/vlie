@@ -3,8 +3,8 @@ name: vlie-mcp
 description: >-
   Query Java and Kotlin workspaces through the vlie_eval MCP tool. Use
   for declaration lookup, callers, references, types, diagnostics,
-  transactional renames, API changes, quick fixes, and Vlie script API
-  discovery.
+  transactional renames, API changes, `quickfix` code actions, and Vlie
+  script API discovery.
 keywords:
   [
     semantic query,
@@ -14,7 +14,7 @@ keywords:
     change signature,
     add parameter,
     transaction,
-    quick fix,
+    "`quickfix` code action",
     dry run,
     verification,
     callers,
@@ -52,8 +52,8 @@ The default `verify: "parse_ok"` checks syntax. Use `no_new_errors` to
 roll back on introduced error-level diagnostics. Check
 `structuredContent.tx.status` and `truncated` before relying on results.
 See [transaction recipes](references/transactions.md) for Java and
-Kotlin renames, an offered quick fix, `tx.change_signature` and
-`tx.add_parameter`.
+Kotlin renames, an offered `quickfix` code action, `tx.change_signature`
+and `tx.add_parameter`.
 
 Run a packaged transform with `name` and `args`, such as
 `replace-deprecated-call`. Preview it with `mode: "dry_run"`, then apply
@@ -122,11 +122,11 @@ workspace.diagnostics(
 
 ## Read your own writes
 
-After `tx.rename_symbol`, `tx.apply_fix` or `tx.refactor` (when the
-running API exposes it), use `tx.check()` and further `ws` reads in the
-same script to inspect staged text and diagnostics. Discover available
-staging operations with `api("tx")`. Keep plain values such as target
-strings before staging and reacquire handles afterward. Final
+After `tx.rename_symbol`, `tx.apply_code_action` or `tx.refactor` (when
+the running API exposes it), use `tx.check()` and further `ws` reads in
+the same script to inspect staged text and diagnostics. Discover
+available staging operations with `api("tx")`. Keep plain values such as
+target strings before staging and reacquire handles afterward. Final
 `verify: "no_new_errors"` also checks affected dependents and reports a
 diagnostics delta; use it for the preview and commit.
 

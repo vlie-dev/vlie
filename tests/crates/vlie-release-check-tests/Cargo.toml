@@ -1,0 +1,25 @@
+[package]
+name = "vlie-release-check-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public release policy and HTTP transport tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+semver = "1"
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-config = { path = "../../../crates/base/vlie-config" }
+vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

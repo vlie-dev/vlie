@@ -52,9 +52,8 @@ has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
 all off by default). The **181** gold fixtures in theme `13` count once
 for each code they name in the table below.
 
-- **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`,
-  `semantic/java/checked.rs`, `semantic/java/name_clash.rs`,
-  `semantic/java/redeclaration.rs`).
+- **Emitting crate:** `vlie-analysis-declarations-java`
+  (`inheritance.rs`, `checked.rs`, `name_clash.rs`, `redeclaration.rs`).
 
 | Code     | Variant                             | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
 | -------- | ----------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
@@ -113,7 +112,7 @@ mismatches, and unchecked override `throws` and return conversions.
   Salsa dependencies), syntax analysis (resolved declarations and
   supertypes are required), or the body-inference walk (no expression
   types are needed; rules that require expression types, such as
-  `J07004`, live in `vlie-infer`).
+  `J07004`, live in `vlie-inference-bodies`).
 - Semantic checks resolve a top-level or member class's own `TypeId`
   from its package and enclosing class names when it has a source class
   path (`semantic::common::declared_class`). Local classes and members
@@ -156,9 +155,9 @@ supertypes from stubs identically to source members—and checks JLS
 - Unimplemented abstract methods are checked across library supertypes
   as well (`J13008`, JLS 8.1.1.1).
 
-`vlie_infer::inherited_method_closure` memoizes the superclass and
-interface graph by `ClassViewKey` and `TypeId`. It stores owned
-signatures in declaration lookup order, including member parameter
+`vlie_inference_bodies::inherited_method_closure` memoizes the
+superclass and interface graph by `ClassViewKey` and `TypeId`. It stores
+owned signatures in declaration lookup order, including member parameter
 erasures, visibility, modifiers, method indices and type shapes. It
 excludes private supertype members, static interface methods and
 package-private methods outside their package. Interfaces see only
@@ -281,19 +280,20 @@ methods overriding superinterface methods (JLS 9.4.1).
 An overriding method's `throws` clause lists a checked exception not
 covered by any exception declared by an overridden method—checked across
 every source and class-file method in the supertype closure matched by
-name and parameter erasures (`vlie_infer::overridden_methods`, JLS
-8.4.8.1, 8.4.8.3), never a same-named overload (`REQ-4755`). `throws`
-clauses are read as members of the subclass, substituting class type
-variables through direct and indirect supertypes and adapting matching
-method type variables or erasing them for raw supertypes. An exception
-covered only through the erasure of the overridden method's own type
-variable can produce `J13015`. Each target is checked separately. If any
-checked exception fails even after erasure, that target gives `J13006`
-on the overriding declaration header. Otherwise a failure before erasure
-gives `J13015` on its name. Each message names the last exception
-without exact coverage. Distinct targets may produce both diagnostics.
-The overriding member's `FileAstId` selects its syntax even when an
-earlier overload declares the same exceptions.
+name and parameter erasures
+(`vlie_inference_bodies::overridden_methods`, JLS 8.4.8.1, 8.4.8.3),
+never a same-named overload (`REQ-4755`). `throws` clauses are read as
+members of the subclass, substituting class type variables through
+direct and indirect supertypes and adapting matching method type
+variables or erasing them for raw supertypes. An exception covered only
+through the erasure of the overridden method's own type variable can
+produce `J13015`. Each target is checked separately. If any checked
+exception fails even after erasure, that target gives `J13006` on the
+overriding declaration header. Otherwise a failure before erasure gives
+`J13015` on its name. Each message names the last exception without
+exact coverage. Distinct targets may produce both diagnostics. The
+overriding member's `FileAstId` selects its syntax even when an earlier
+overload declares the same exceptions.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/checked.rs`)
@@ -320,10 +320,11 @@ interfaces (JLS 9.4.1).
 
 A concrete class—named, local, anonymous, or an enum constant's class
 body—leaves an abstract method of itself or its supertype closure
-unimplemented, located by `vlie_infer::first_unimplemented_abstract`
-(`REQ-6846`). Traversal checks the class's own methods, then depth-first
-through its superclass and superinterface closures (each type's methods
-last declared first, visiting only abstract classes and interfaces):
+unimplemented, located by
+`vlie_inference_bodies::first_unimplemented_abstract` (`REQ-6846`).
+Traversal checks the class's own methods, then depth-first through its
+superclass and superinterface closures (each type's methods last
+declared first, visiting only abstract classes and interfaces):
 
 - A concrete superclass terminates upward search
   (`firstUnimplementedAbstractImpl` stops at concrete classes and
@@ -414,15 +415,15 @@ Two unrelated supertypes contribute methods of one signature whose
 return types neither can stand for the other (`REQ-4759`). As for
 `J13010` and `J13026`, the supertypes are those of a class or an
 interface, the components of a cast's intersection type or the bounds of
-a type parameter (`vlie_infer::intersection_conflict`). The type
-arguments a bound or component gives its class are substituted into the
-parameters and return types compared, and a method that depends on a
+a type parameter (`vlie_inference_bodies::intersection_conflict`). The
+type arguments a bound or component gives its class are substituted into
+the parameters and return types compared, and a method that depends on a
 wildcard or an argument that can't be read is left out.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
-  `semantic/java/inheritance.rs`), and `vlie-infer`
-  (`walk/functional.rs`) for a cast
+  `semantic/java/inheritance.rs`), and `vlie-type-relations`
+  (`functional.rs`) for a cast
 - **javac ref:**
   `compiler.err.types.incompatible(incompatible.diff.ret)`
 - **Message:**
@@ -458,11 +459,12 @@ supertype closure (`REQ-4761`, JLS 8.4.8.1). As javac's
 return type can't stand for any inherited one
 (`implementation_return_substitutable` is `Incompatible`) overrides
 nothing, so it has `J13012` beside `J13004`. `NotAnOverrideVisitor`
-(`crates/vlie-analysis/src/semantic/java/inheritance.rs`) resolves the
-visited class through `semantic::common::declared_class`. Its source
-identity distinguishes it from same-named nested classes in other
-compilation units and inherited member types. The visitor delegates
-supertype resolution to `vlie_infer::overridden_methods` (resolving each
+(`crates/analysis/vlie-analysis-inheritance-java/src/inheritance.rs`)
+resolves the visited class through `semantic::common::declared_class`.
+Its source identity distinguishes it from same-named nested classes in
+other compilation units and inherited member types. The visitor
+delegates supertype resolution to
+`vlie_inference_bodies::overridden_methods` (resolving each
 `extends`/`implements` clause in its declaring class's scope via
 `direct_supertypes` and `resolve_type_ref_to_id_in_class_scope`, JLS
 6.5.5.1, instead of walking CST clauses directly). The enclosing-class
@@ -936,38 +938,38 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 Each failure enters or retains the member best-effort so downstream
 references and typing continue without cascading errors.
 
-| Code     | Recovery                                                                                    |
-| -------- | ------------------------------------------------------------------------------------------- |
-| `J13001` | The supertype walk is node-capped and never recurses through a revisited type.              |
-| `J13002` | Pick one parameterization, suppress `J13008` on the class, and continue member resolution.  |
-| `J13003` | Deduplicate the superinterface list; quick-fix removes the duplicate entry.                 |
-| `J13004` | Use the declared return type and keep the member entered.                                   |
-| `J13005` | Retain the declared visibility on the overriding method.                                    |
-| `J13006` | Ignore the extra checked exception for downstream typing.                                   |
-| `J13007` | Retain both members so callers keep resolving.                                              |
-| `J13008` | Synthesize a stub member so the class's API resolves; quick-fix implements missing methods. |
-| `J13009` | Enter one member and keep typing other declarations.                                        |
-| `J13010` | Enter one method; quick-fix inserts an explicit overriding method.                          |
-| `J13026` | Enter one method; quick-fix inserts an explicit overriding method.                          |
-| `J13027` | Enter one method; quick-fix inserts an explicit overriding method.                          |
-| `J13011` | Inheritance still resolves and inherited members stay visible.                              |
-| `J13028` | Inheritance still resolves and inherited members stay visible.                              |
-| `J13012` | Ignore the `@Override` assertion and keep the method declaration.                           |
-| `J13013` | Stop further override checks on the mismatched pair and retain both declarations.           |
-| `J13029` | Stop further override checks on the mismatched pair and retain both declarations.           |
-| `J13014` | Ignore `@Override` and keep the static method hiding declaration intact.                    |
-| `J13015` | Warning only; keep the method's `throws` clause intact.                                     |
-| `J13016` | Warning only; keep `equals(Object)` and inherited `Object.hashCode` intact.                 |
-| `J13017` | Warning only; keep the overriding method's declared parameter form intact.                  |
-| `J13025` | Warning only; keep the overriding method's declared parameter form intact.                  |
-| `J13018` | Warning only; keep the overriding or inherited method's return type intact.                 |
-| `J13019` | Retain the interface's default method declaration without further cascade.                  |
-| `J13020` | Keep the declared method on the anonymous class body for internal calls.                    |
-| `J13021` | Keep the superclass parameterization and members visible for body analysis.                 |
-| `J13022` | Keep the direct supertype parameterization and members visible for body analysis.           |
-| `J13023` | Keep the declared method without treating it as overriding the clashing member.             |
-| `J13030` | Keep the declared method without treating it as hiding the clashing member.                 |
-| `J13024` | Keep the declared override and inherited methods intact without further cascade.            |
+| Code     | Recovery                                                                                                 |
+| -------- | -------------------------------------------------------------------------------------------------------- |
+| `J13001` | The supertype walk is node-capped and never recurses through a revisited type.                           |
+| `J13002` | Pick one parameterization, suppress `J13008` on the class, and continue member resolution.               |
+| `J13003` | Deduplicate the superinterface list; `quickfix` code action removes the duplicate entry.                 |
+| `J13004` | Use the declared return type and keep the member entered.                                                |
+| `J13005` | Retain the declared visibility on the overriding method.                                                 |
+| `J13006` | Ignore the extra checked exception for downstream typing.                                                |
+| `J13007` | Retain both members so callers keep resolving.                                                           |
+| `J13008` | Synthesize a stub member so the class's API resolves; `quickfix` code action implements missing methods. |
+| `J13009` | Enter one member and keep typing other declarations.                                                     |
+| `J13010` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
+| `J13026` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
+| `J13027` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
+| `J13011` | Inheritance still resolves and inherited members stay visible.                                           |
+| `J13028` | Inheritance still resolves and inherited members stay visible.                                           |
+| `J13012` | Ignore the `@Override` assertion and keep the method declaration.                                        |
+| `J13013` | Stop further override checks on the mismatched pair and retain both declarations.                        |
+| `J13029` | Stop further override checks on the mismatched pair and retain both declarations.                        |
+| `J13014` | Ignore `@Override` and keep the static method hiding declaration intact.                                 |
+| `J13015` | Warning only; keep the method's `throws` clause intact.                                                  |
+| `J13016` | Warning only; keep `equals(Object)` and inherited `Object.hashCode` intact.                              |
+| `J13017` | Warning only; keep the overriding method's declared parameter form intact.                               |
+| `J13025` | Warning only; keep the overriding method's declared parameter form intact.                               |
+| `J13018` | Warning only; keep the overriding or inherited method's return type intact.                              |
+| `J13019` | Retain the interface's default method declaration without further cascade.                               |
+| `J13020` | Keep the declared method on the anonymous class body for internal calls.                                 |
+| `J13021` | Keep the superclass parameterization and members visible for body analysis.                              |
+| `J13022` | Keep the direct supertype parameterization and members visible for body analysis.                        |
+| `J13023` | Keep the declared method without treating it as overriding the clashing member.                          |
+| `J13030` | Keep the declared method without treating it as hiding the clashing member.                              |
+| `J13024` | Keep the declared override and inherited methods intact without further cascade.                         |
 
 ## javac 25 reachability notes
 

@@ -1,0 +1,32 @@
+[package]
+name = "vlie-agent-setup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Local coding-agent configuration, patching, hooks, and packaged skills."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+fd-lock = "4"
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
+oneyaml = { version = "1.4", features = ["serde_json"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = "0.10"
+similar = "3"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.54", features = ["net", "rt", "time"] }
+toml_edit = "0.25"
+vlie-ipc = { path = "../../base/vlie-ipc" }
+

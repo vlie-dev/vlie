@@ -31,9 +31,9 @@ states:
 - **Implemented codes**: 10 (`J21001`–`J21010`) — all 10 are `Error`
   diagnostics.
 - **Emitting crates**:
-- `vlie-cfg` (`flow_diagnostics.rs`, `field_init.rs`):
+- `vlie-cfg-queries` (`flow_diagnostics.rs`, `field_init.rs`):
   `J21001`–`J21007`, `J21010`.
-- `vlie-infer` (`walk/final_fields.rs`, `walk/guard_assign.rs`):
+- `vlie-inference-diagnostics` (`final_fields.rs`, `guard_assign.rs`):
   `J21006` (for `final` fields), `J21008` (`stage = Flow`), `J21009`.
 
 ## Scope
@@ -53,16 +53,16 @@ switch guards (`J21008`), and try-with-resources finality rules
 ## Boundary
 
 - **Stage split**:
-- Flow analysis (`vlie-cfg`): `flow_diagnostics` checks locals,
+- Flow analysis (`vlie-cfg-queries`): `flow_diagnostics` checks locals,
   parameters, captures, and try-with-resources variable references
   (`J21001`–`J21003`, `J21005`–`J21007`, `J21010`); `field_init` checks
   blank `final` instance and `static` fields over each class's
   field-initialization bodies (`J21001`–`J21004`).
-- Type inference (`vlie-infer`): `walk/final_fields.rs` reports `J21006`
-  for `final` field assignments that the assigning body may not
-  initialize and `J21009` for assignments to try-with-resources resource
-  declarations; `walk/guard_assign.rs` reports `J21008` for simple
-  assignments to outer variables or fields in switch guards
+- Type inference (`vlie-inference-bodies`): `walk/final_fields.rs`
+  reports `J21006` for `final` field assignments that the assigning body
+  may not initialize and `J21009` for assignments to try-with-resources
+  resource declarations; `walk/guard_assign.rs` reports `J21008` for
+  simple assignments to outer variables or fields in switch guards
   (`stage = Flow`).
 - **Severity**: All 10 codes (`J21001`–`J21010`) have `Error` severity.
 - **Dataflow lattice**: Flow analysis tracks per-variable definite
@@ -111,7 +111,7 @@ checked for every class: top-level, member, local, and anonymous
 (REQ-9781), folding constant conditions with the constant evaluator just
 as method bodies do.
 
-One `vlie_hir::JavaFieldInitLowering` context indexes the file's
+One `vlie_hir_queries::JavaFieldInitLowering` context indexes the file's
 declarations for every initialization path in the field-initialization
 pass, including local and anonymous classes. Each path is lowered as a
 flow body: blank `final` fields are declared first without values,
@@ -194,7 +194,7 @@ return inside an inner `finally` still runs an enclosing `finally`, so a
 blank `final` field assigned there is initialized on the resulting
 return path (JLS 14.20.2, SPC-0620).
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.var.might.not.have.been.initialized`
 - Message:
   `"Variable 'x' might not have been initialized. Ensure it is assigned on every path before it is read."`
@@ -221,7 +221,7 @@ through a loop back edge, `J21003` fires instead. A `break` or
 assignment on the path into the copy does not flow back into a loop or
 switch inside the protected region (SPC-0620).
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.var.might.already.be.assigned`
 - Message:
   `"Variable 'x' might already have been assigned. A 'final' variable can be assigned only once."`
@@ -235,7 +235,7 @@ declaration resets its variable, a loop-local `final` starts unassigned
 on each iteration (firing only if assigned twice in one iteration), and
 `while (true) { x = 1; break; }` is valid.
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.var.might.be.assigned.in.loop`
 - Message:
   `"Variable 'x' might be assigned more than once — its assignment is inside a loop. A 'final' variable can be assigned only once."`
@@ -249,7 +249,7 @@ including a field made `final` by a processor plugin) not definitely
 assigned by those initializers fires `J21004` at its declarator
 (REQ-5003, REQ-1509).
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.var.not.initialized.in.default.constructor`
 - Message:
   `"Final field 'x' is not initialized by the default constructor. Add a field initializer, or declare a constructor that assigns it."`
@@ -259,7 +259,7 @@ assigned by those initializers fires `J21004` at its declarator
 A write (`CfgOp::Write`) to a `final` parameter (`is_mutable == false`,
 seeded assigned in definite assignment) fires `J21005` (REQ-5004).
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.final.parameter.may.not.be.assigned`
 - Message:
   `"Final parameter 'p' cannot be assigned. Remove 'final', or copy it into a local variable."`
@@ -273,9 +273,9 @@ fires `J21006`, declared `final` or not.
 Fires for assignments to `final` variables and fields that cannot be
 assigned regardless of control flow (REQ-6027, REQ-6028).
 
-For locals and parameters (`vlie-cfg`), a `CfgOp::Write` to a `final`
-local (`is_mutable == false`, including plugin-finalized locals such as
-Lombok `val`) whose declaration supplied an initializer, to an
+For locals and parameters (`vlie-cfg-queries`), a `CfgOp::Write` to a
+`final` local (`is_mutable == false`, including plugin-finalized locals
+such as Lombok `val`) whose declaration supplied an initializer, to an
 implicitly final multi-catch parameter (JLS 11.2.3, typed as the least
 upper bound of its alternatives), or to a `final` pattern variable fires
 `J21006`. Blank `final` locals are handled by flow analysis (`J21002`,
@@ -283,17 +283,17 @@ upper bound of its alternatives), or to a `final` pattern variable fires
 explicit `final` are mutable (JEP 394, Java 16) and are never flagged
 (REQ-5007).
 
-For `final` fields (`vlie-infer`, `walk/final_fields.rs`), assignments
-to a `final` field that the assigning body may not initialize—in a
-method, to another class's field, through a receiver other than simple
-name or `this.name`, to a `static` field from an instance body or vice
-versa, to a component's field in a record's compact constructor, or to
-any compile-time constant—fire `J21006`. Assignments to blank `final`
-fields in their own class's constructors or initializers are left to
-flow analysis.
+For `final` fields (`vlie-inference-bodies`, `walk/final_fields.rs`),
+assignments to a `final` field that the assigning body may not
+initialize—in a method, to another class's field, through a receiver
+other than simple name or `this.name`, to a `static` field from an
+instance body or vice versa, to a component's field in a record's
+compact constructor, or to any compile-time constant—fire `J21006`.
+Assignments to blank `final` fields in their own class's constructors or
+initializers are left to flow analysis.
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`) and type inference
-  (`vlie-infer`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`) and type
+  inference (`vlie-inference-bodies`)
 - javac ref: `compiler.err.cant.assign.val.to.var`,
   `compiler.err.multicatch.parameter.may.not.be.assigned`
 - Message:
@@ -313,7 +313,7 @@ locals are not captures. An assignment inside a lambda or inner class to
 an outer local fires at the assigned name and renders the local
 non-effectively-final for every capture.
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.cant.ref.non.effectively.final.var`
 - Message:
   `"Local variable 'n' referenced from a lambda expression must be final or effectively final. Avoid reassigning it, or copy it into a final local."`
@@ -332,7 +332,8 @@ variable and are reported first by `J21007`, matching javac. Because
 javac checks this rule in flow analysis, `J21008` carries `stage = Flow`
 and is dropped when the body has an attribution `Error`.
 
-- Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`,
+  `stage = Flow`)
 - javac ref: `compiler.err.cannot.assign.not.declared.guard`
 - Message:
   `"This guard assigns '{0}', which it doesn't declare. A guard may assign only its own variables; move the assignment into the case body."`
@@ -345,7 +346,7 @@ at the target in place of `J21006` (REQ-5395, JLS 14.20.3). Type
 inference emits `J21009`, and flow analysis excludes try-with-resources
 resource declarations from its single-assignment checks.
 
-- Level: `Error` | Stage: type inference (`vlie-infer`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
 - javac ref: `compiler.err.try.resource.may.not.be.assigned`
 - Message:
   `"Resource '{0}' of a try-with-resources statement is implicitly final and can't be assigned. Declare another variable for the new value."`
@@ -359,7 +360,7 @@ neither `final` nor effectively final, or a field that is not `final`
 analysis locates such resources via the expression statement lowering
 preserves with a pointer to the resource.
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref:
   `compiler.err.try.with.resources.expr.effectively.final.var`
 - Message:
@@ -513,7 +514,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21002` | allow the write logically and keep the binding                                                     |
 | `J21003` | continue analyzing the loop body                                                                   |
 | `J21004` | treat the field as `TypeKind::Error`-initialized for flow                                          |
-| `J21005` | keep the binding; quick-fix drops `final` or introduces a local copy                               |
+| `J21005` | keep the binding; `quickfix` code action drops `final` or introduces a local copy                  |
 | `J21006` | keep the binding and mark the write node erroneous                                                 |
 | `J21007` | allow the capture for resolution and hover                                                         |
 | `J21008` | keep the guard expression typed and continue analyzing the switch arm                              |

@@ -13,7 +13,7 @@ states: [REQ-8829, REQ-0797]
 | Field                | Value                                                                                                                                                                                                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Partially implemented** — the extension starts `vlie lsp` for Java and Kotlin, resolves the binary, forwards settings, and builds to WebAssembly in CI. It contributes the sync task and documents format on save. It ships no Tree-sitter queries and no registry publication. |
-| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `mise.toml`), `crates/vlie-xtask/src/check_zed.rs`, and `.github/workflows/editor-zed.yml`.                                                                                                                 |
+| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `mise.toml`), `crates/tools/vlie-xtask-verify/src/check_zed.rs`, and `.github/workflows/editor-zed.yml`.                                                                                                    |
 
 ## Scope
 

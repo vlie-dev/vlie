@@ -1,0 +1,47 @@
+[package]
+name = "vlie-script"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Starlark script host and workspace query and edit bindings."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-script-execution = { path = "../vlie-script-execution" }
+vlie-script-api = { path = "../vlie-script-api" }
+vlie-ide-change-signature = { path = "../../ide/vlie-ide-change-signature" }
+vlie-ide-completion = { path = "../../ide/vlie-ide-completion" }
+vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
+vlie-ide-parameter-edits = { path = "../../ide/vlie-ide-parameter-edits" }
+vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
+allocative = "0.3"
+globset = "0.4"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde_json = { workspace = true }
+smol_str = { workspace = true }
+starlark = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-extension-abi = { path = "../vlie-extension-abi" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-extension-starlark = { path = "../vlie-extension-starlark" }

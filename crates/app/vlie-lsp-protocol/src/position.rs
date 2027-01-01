@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Position encodings at the protocol boundary (ADR-0441).
+//!
+//! Every offset inside Vlie is a UTF-8 byte offset (REQ-1301). The client's
+//! positions are a line and a character count in the encoding negotiated at
+//! `initialize`, and [`PositionCodec`] is the one place that converts
+//! between the two (REQ-9815).
+
+use gen_lsp_types::{Position, PositionEncodingKind, Range};
+use vlie_parse_queries::LineIndex;
+
+/// The unit a position's `character` counts.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Encoding {
+    /// UTF-8 code units: bytes, which Vlie uses inside.
+    Utf8,
+    /// UTF-16 code units, the protocol's default.
+    #[default]
+    Utf16,
+    /// UTF-32 code units: Unicode scalar values.
+    Utf32,
+}
+
+impl Encoding {
+    /// The encoding to use for a client listing `offered`.
+    ///
+    /// UTF-8 comes first because it needs no conversion, then UTF-32, then
+    /// UTF-16 (REQ-9911). A client that lists none of the three, or no list
+    /// at all, gets UTF-16, which every client supports (REQ-9814).
+    pub fn negotiate(offered: Option<&[PositionEncodingKind]>) -> Encoding {
+        let offered = offered.unwrap_or_default();
+        let lists = |kind: PositionEncodingKind| offered.contains(&kind);
+        if lists(PositionEncodingKind::UTF8) {
+            Encoding::Utf8
+        } else if lists(PositionEncodingKind::UTF32) {
+            Encoding::Utf32
+        } else {
+            Encoding::Utf16
+        }
+    }
+
+    /// The protocol's name for this encoding.
+    pub fn kind(self) -> PositionEncodingKind {
+        match self {
+            Encoding::Utf8 => PositionEncodingKind::UTF8,
+            Encoding::Utf16 => PositionEncodingKind::UTF16,
+            Encoding::Utf32 => PositionEncodingKind::UTF32,
+        }
+    }
+
+    /// The code units `c` takes in this encoding.
+    fn width(self, c: char) -> u32 {
+        match self {
+            Encoding::Utf8 => c.len_utf8() as u32,
+            Encoding::Utf16 => c.len_utf16() as u32,
+            Encoding::Utf32 => 1,
+        }
+    }
+}
+
+/// Converts between byte offsets and protocol positions for one text.
+pub struct PositionCodec<'a> {
+    encoding: Encoding,
+    text: &'a str,
+    lines: &'a LineIndex,
+}
+
+impl<'a> PositionCodec<'a> {
+    /// A codec for `text`, whose line index is `lines`, in `encoding`.
+    pub fn new(encoding: Encoding, text: &'a str, lines: &'a LineIndex) -> Self {
+        PositionCodec {
+            encoding,
+            text,
+            lines,
+        }
+    }
+
+    /// The byte offset of `position`.
+    ///
+    /// A line past the last one maps to the end of the text, and a character
+    /// past its line's end maps to that end, as the specification says. A
+    /// position inside a multi-unit character maps to that character's start.
+    pub fn offset(&self, position: Position) -> u32 {
+        let line_count = self.lines.line_count();
+        if position.line >= line_count {
+            return self.text.len() as u32;
+        }
+        let start = self.lines.line_start(position.line);
+        let end = self.line_end(position.line);
+        if self.encoding == Encoding::Utf8 {
+            let mut offset = start + position.character.min(end - start);
+            while !self.text.is_char_boundary(offset as usize) {
+                offset -= 1;
+            }
+            return offset;
+        }
+        let line = &self.text[start as usize..end as usize];
+        let mut units = 0u32;
+        for (byte, c) in line.char_indices() {
+            if units >= position.character {
+                return start + byte as u32;
+            }
+            units += self.encoding.width(c);
+            if units > position.character {
+                return start + byte as u32;
+            }
+        }
+        end
+    }
+
+    /// The position of byte `offset`, clamped to the text, a character's
+    /// start, or the end of the line when inside a CRLF break.
+    pub fn position(&self, offset: u32) -> Position {
+        let mut offset = offset.min(self.text.len() as u32);
+        while !self.text.is_char_boundary(offset as usize) {
+            offset -= 1;
+        }
+        let (line, _) = self.lines.line_col(offset);
+        let start = self.lines.line_start(line);
+        let end = offset.min(self.line_end(line));
+        let byte_col = end - start;
+        let prefix = &self.text[start as usize..end as usize];
+        let character = match self.encoding {
+            Encoding::Utf8 => byte_col,
+            _ => prefix.chars().map(|c| self.encoding.width(c)).sum(),
+        };
+        Position { line, character }
+    }
+
+    /// The byte range of `range`.
+    pub fn text_range(&self, range: Range) -> std::ops::Range<u32> {
+        let start = self.offset(range.start);
+        let end = self.offset(range.end).max(start);
+        start..end
+    }
+
+    /// The length of bytes `start..end` in the encoding's code units, line
+    /// breaks included. `end` is clamped to the text; a range that is not
+    /// one of the text's has no length.
+    pub fn units(&self, start: u32, end: u32) -> u32 {
+        let end = (end as usize).min(self.text.len());
+        let text = self.text.get(start as usize..end).unwrap_or_default();
+        match self.encoding {
+            Encoding::Utf8 => text.len() as u32,
+            _ => text.chars().map(|c| self.encoding.width(c)).sum(),
+        }
+    }
+
+    /// The protocol range of bytes `start..end`.
+    pub fn range(&self, start: u32, end: u32) -> Range {
+        Range {
+            start: self.position(start),
+            end: self.position(end),
+        }
+    }
+
+    /// The byte offset where `line`'s content ends, before its line break.
+    fn line_end(&self, line: u32) -> u32 {
+        let next = if line + 1 < self.lines.line_count() {
+            self.lines.line_start(line + 1)
+        } else {
+            self.text.len() as u32
+        };
+        let bytes = self.text.as_bytes();
+        let mut end = next;
+        while end > self.lines.line_start(line) && matches!(bytes[end as usize - 1], b'\n' | b'\r')
+        {
+            end -= 1;
+        }
+        end
+    }
+}

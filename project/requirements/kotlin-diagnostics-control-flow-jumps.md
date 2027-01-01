@@ -16,7 +16,7 @@ revised: 2026-12-29
   [tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalBreakInNonInlineLambda_local_function.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalBreakInNonInlineLambda_local_class.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/BreakOutsideLoop_no_loop.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an unlabeled Kotlin break has no enclosing loop, the syntax
 analysis MUST report K19001 BreakOutsideLoop.
@@ -31,7 +31,7 @@ analysis MUST report K19001 BreakOutsideLoop.
   [tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueInNonInlineLambda_object_literal.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalContinueInNonInlineLambda_local_function.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ContinueOutsideLoop_no_loop.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an unlabeled Kotlin continue has no enclosing loop, the syntax
 analysis MUST report K19002 ContinueOutsideLoop.
@@ -46,7 +46,7 @@ analysis MUST report K19002 ContinueOutsideLoop.
   [tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunction_object_literal.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunction_object_declaration.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunction_class_init.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an unlabeled Kotlin return is not inside a function, anonymous
 function, property accessor, or secondary constructor, or is in a
@@ -101,7 +101,7 @@ NotAFunctionLabel.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/19-control-flow-jumps/MultipleLabelsForbidden_two_labels.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin statement carries more than one label, the syntax analysis
 MUST report K19007 MultipleLabelsForbidden at each label that another
@@ -113,7 +113,7 @@ label follows.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/flow_jumps.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_inline_setter_param.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_in_inline_context.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_in_standalone_lambda.kt,
@@ -129,7 +129,8 @@ label follows.
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_non_inline_inside_inline.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view_android.kt,
-  tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs]
+  tests/crates/vlie-tests/tests/it/multiplatform.rs,
+  tests/crates/vlie-tests/tests/it/multiplatform/inline_callables.rs]
 
 When an unlabeled Kotlin return, or one labeled with the name of the
 function around it, must cross a lambda frame that is not
@@ -184,7 +185,7 @@ NonLocalContinueInNonInlineLambda.
 - tests:
   [tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabel_nested_loops.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabel_beside_errors.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin label reuses a name already bound by an enclosing labeled
 construct, the syntax analysis MUST report the warning K19008

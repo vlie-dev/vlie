@@ -1,0 +1,49 @@
+[package]
+name = "vlie-workspace-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public workspace bootstrap, classpath, VFS bridge, writes, and project lifecycle tests."
+
+[package.metadata.vlie]
+test-tools = ["bazel", "jdk", "jdk-11", "maven"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ignore = "0.4"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+smol_str = { workspace = true }
+tempfile = "3"
+thiserror = "2"
+tracing = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes", features = ["test-utils"] }
+vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
+walkdir = "2"
+zip = { workspace = true }

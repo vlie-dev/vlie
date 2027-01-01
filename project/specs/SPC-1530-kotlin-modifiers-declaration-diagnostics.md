@@ -42,13 +42,13 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **29** (`29 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K02001`–`K02029`                                                              |
-| Emitting crate                | `vlie-parser` (9 parser codes in `parser/kotlin/`; 20 syntax-analysis codes in `analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`) |
+| Field                         | Value                                                                                                                                              |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented codes (`kind.rs`) | **29** (`29 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K02001`–`K02029`                                                                     |
+| Emitting crate                | `vlie-parse-queries` (9 parser codes in `parser/kotlin/`; 20 syntax-analysis codes in `analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`) |
 
 All 29 descriptors are declared in
-`crates/vlie-common/src/diagnostics/kind.rs` with
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
 `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`.
 
 ## Scope
@@ -61,13 +61,13 @@ illegal or missing bodies; property and accessor shape; `const`,
 
 ## Boundary
 
-- The Kotlin parser (`crates/vlie-parser/src/parser/kotlin/`) emits nine
+- The Kotlin parser (`crates/syntax/vlie-parser-kotlin/src/`) emits nine
   codes (`K02001`–`K02008`, `K02024`). `syntax_diagnostics` includes
   them from the full parse. `parser_diagnostics` includes them for
   declarations parsed in diet mode.
 - Twenty codes (`K02009`–`K02023`, `K02025`–`K02029`) are emitted by
   syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`),
+  (`crates/syntax/vlie-syntax-check-kotlin/src/{modifier.rs,property/mod.rs,function.rs}`),
   walking the CST without mutating it. When two pipeline stages can
   detect the same Kotlin condition, one canonical card—ordinarily the
   earlier structural or syntax-analysis check—owns it and later stages
@@ -157,7 +157,7 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
     comparison can report an earlier one that has no error yet. So the
     third modifier of `in out in` is `K02009`, and the third of
     `final open open` is `K02010`.
-  - Neither code offers a quick fix. Message:
+  - Neither code offers a `quickfix` code action. Message:
     `"These modifiers are incompatible on the same declaration. Remove one of them."`;
     `kotlinc` `INCOMPATIBLE_MODIFIERS`.
 - **`K02011` `ModifierNotApplicable`** (`REQ-5661`):

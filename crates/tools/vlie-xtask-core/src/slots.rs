@@ -1,0 +1,324 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Host-level multi-agent resource broker.
+//!
+//! Multiple parallel agents (including sibling Linux Docker containers sharing
+//! a bind-mounted `VLIE_AGENT_SLOTS_DIR`) running Cargo builds and test suites
+//! on one host contend for CPU cores, memory bandwidth, and linker RAM. This
+//! module uses OS-enforced advisory file locks (`File::lock` /
+//! `File::try_lock`) on container-unique lease files so crashed processes or
+//! containers automatically release their leases with zero stale state and no
+//! PID-namespace collisions:
+//!
+//! - [`AgentBudget`] holds an exclusive lease for the current `xtask verify`
+//!   process, counts how many agents are currently active, and derives a fair
+//!   CPU share (`CARGO_BUILD_JOBS` / `--test-threads`).
+//! - [`BuildSlotGuard`] caps how many heavy compile/link/clippy/doc steps run
+//!   simultaneously across all agents on the host.
+
+use std::collections::hash_map::DefaultHasher;
+use std::fs::{self, File, TryLockError};
+use std::hash::{Hash, Hasher};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+
+/// Process-local monotonic sequence number so multiple leases acquired within
+/// the same process and nanosecond still get distinct lock filenames.
+static LEASE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Minimum parallel jobs handed to any single agent so Cargo still pipelines
+/// compilation and test execution.
+const MIN_JOBS: usize = 2;
+
+/// Cores reserved for the OS, editor, and non-Cargo agent work when computing
+/// fair-share parallelism on multi-core hosts.
+const HEADROOM_CORES: usize = 2;
+
+/// First sleep between build-slot poll rounds when every slot is busy.
+const POLL_BACKOFF_MIN: Duration = Duration::from_millis(50);
+
+/// Cap on the exponential build-slot poll sleep, before jitter.
+const POLL_BACKOFF_MAX: Duration = Duration::from_millis(350);
+
+/// Upper bound of the per-lease jitter added to each poll sleep.
+const POLL_JITTER_MAX: Duration = Duration::from_millis(50);
+
+/// Active resource lease for one `xtask verify` invocation.
+pub struct AgentBudget {
+    dir: PathBuf,
+    lease_path: PathBuf,
+    _lease_file: File,
+    /// Number of active agents holding leases (at least 1, including self).
+    pub active_agents: usize,
+    /// Host logical CPU count.
+    pub total_cpus: usize,
+    /// Fair-share job budget for Cargo and test runners.
+    pub jobs: usize,
+    /// Maximum heavy compile/link steps allowed concurrently on the host.
+    pub max_concurrent_builds: usize,
+}
+
+impl AgentBudget {
+    /// Acquire an agent lease in the default slots directory (`VLIE_AGENT_SLOTS_DIR`
+    /// or `<temp_dir>/vlie-agent-slots`) and compute the fair-share budget.
+    pub fn acquire(jobs_override: Option<usize>) -> Result<Self> {
+        let dir = default_slots_dir();
+        let total_cpus = std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(4);
+        let max_builds_override = count_variable("VLIE_MAX_CONCURRENT_BUILDS")?;
+        let jobs_env = count_variable("VLIE_VERIFY_JOBS")?;
+        Self::acquire_in(
+            &dir,
+            total_cpus,
+            jobs_override.or(jobs_env),
+            max_builds_override,
+        )
+    }
+
+    /// Acquire an agent lease inside an explicit directory (used by tests).
+    pub fn acquire_in(
+        dir: &Path,
+        total_cpus: usize,
+        jobs_override: Option<usize>,
+        max_builds_override: Option<usize>,
+    ) -> Result<Self> {
+        fs::create_dir_all(dir)
+            .with_context(|| format!("creating agent slots directory {}", dir.display()))?;
+
+        let lease_id = unique_lease_id();
+        let lease_path = dir.join(format!("agent-{lease_id}.lock"));
+        // Another run removes a lease it finds unlocked, so the file gets the
+        // name of a lease only once it is locked.
+        let unlocked = dir.join(format!("new-{lease_id}.lock"));
+        let lease_file = open_lock(&unlocked)?;
+        lease_file
+            .lock()
+            .with_context(|| format!("locking agent lease {}", unlocked.display()))?;
+        fs::rename(&unlocked, &lease_path)
+            .with_context(|| format!("creating agent lease {}", lease_path.display()))?;
+
+        let active_agents = count_active_agents(dir, &lease_path);
+        let jobs = compute_jobs(total_cpus, active_agents, jobs_override);
+        let max_concurrent_builds = compute_build_slots(total_cpus, max_builds_override);
+
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            lease_path,
+            _lease_file: lease_file,
+            active_agents,
+            total_cpus,
+            jobs,
+            max_concurrent_builds,
+        })
+    }
+
+    /// Acquire one of `max_concurrent_builds` build-slot locks so parallel
+    /// agents do not saturate linker RAM or thrash caches simultaneously.
+    ///
+    /// Polls every slot with non-blocking `try_lock`, starting at a slot hashed
+    /// from this agent's unique lease path so agents spread across slots, and
+    /// claims whichever slot frees up first. Blocking on one slot would stall
+    /// behind its holder even while sibling slots sit idle.
+    pub fn acquire_build_slot(&self) -> Result<BuildSlotGuard> {
+        let mut round = 0u32;
+        loop {
+            if let Some(guard) = self.try_acquire_build_slot()? {
+                return Ok(guard);
+            }
+            std::thread::sleep(self.backoff(round));
+            round = round.saturating_add(1);
+        }
+    }
+
+    /// Try every build slot once without blocking, obtaining an exclusive
+    /// guard if any slot is available. If all slots are held, return `None`.
+    pub fn try_acquire_build_slot(&self) -> Result<Option<BuildSlotGuard>> {
+        let slots = self.max_concurrent_builds.max(1);
+        let start = hashed_start_slot(&self.lease_path, slots);
+        for offset in 0..slots {
+            let slot = (start + offset) % slots;
+            if let Some(file) = self.try_claim_slot(slot)? {
+                return Ok(Some(BuildSlotGuard { _file: file }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Open build slot `slot` and try to lock it without blocking, returning
+    /// the locked handle or `None` when another holder owns it.
+    ///
+    /// The handle of a busy slot is dropped before the next probe, so polling
+    /// keeps at most one slot descriptor open whatever the slot count. Each
+    /// open is an independent open file description, so the lock also
+    /// excludes other callers in this process.
+    fn try_claim_slot(&self, slot: usize) -> Result<Option<File>> {
+        let path = self.dir.join(format!("build-slot-{slot}.lock"));
+        let file = open_lock(&path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(err)) if err.kind() == ErrorKind::Interrupted => Ok(None),
+            Err(TryLockError::Error(err)) => {
+                Err(err).with_context(|| format!("locking build slot {}", path.display()))
+            }
+        }
+    }
+
+    /// Sleep before poll round `round`: exponential from [`POLL_BACKOFF_MIN`]
+    /// up to [`POLL_BACKOFF_MAX`], plus deterministic per-lease jitter so
+    /// agents waiting together do not wake in lockstep.
+    fn backoff(&self, round: u32) -> Duration {
+        let base = POLL_BACKOFF_MIN
+            .saturating_mul(1 << round.min(8))
+            .min(POLL_BACKOFF_MAX);
+        let mut hasher = DefaultHasher::new();
+        self.lease_path.hash(&mut hasher);
+        round.hash(&mut hasher);
+        let jitter_ms = hasher.finish() % (POLL_JITTER_MAX.as_millis() as u64 + 1);
+        base + Duration::from_millis(jitter_ms)
+    }
+}
+
+impl Drop for AgentBudget {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.lease_path);
+    }
+}
+
+/// Exclusive build-slot guard released automatically on drop.
+pub struct BuildSlotGuard {
+    _file: File,
+}
+
+/// Deterministic slot index in `0..slots` where a lease starts probing, so
+/// agents sharing one slots directory spread across slots.
+fn hashed_start_slot(lease_path: &Path, slots: usize) -> usize {
+    let mut hasher = DefaultHasher::new();
+    lease_path.hash(&mut hasher);
+    (hasher.finish() as usize) % slots
+}
+
+fn open_lock(path: &Path) -> Result<File> {
+    File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))
+}
+
+/// Count currently locked `agent-*.lock` files (including `own_lease`),
+/// opportunistically unlinking unlocked stale files left behind by killed
+/// processes.
+fn count_active_agents(dir: &Path, own_lease: &Path) -> usize {
+    let mut active = 1usize; // self
+    let Ok(entries) = fs::read_dir(dir) else {
+        return active;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path == own_lease {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("agent-") || !name.ends_with(".lock") {
+            continue;
+        }
+        let Ok(file) = File::options().read(true).write(true).open(&path) else {
+            continue;
+        };
+        match file.try_lock() {
+            Ok(()) => {
+                // No live process holds this lease; remove the stale lockfile.
+                let _ = fs::remove_file(&path);
+            }
+            Err(_) => {
+                active += 1;
+            }
+        }
+    }
+    active
+}
+
+/// Build a lease identifier that stays unique across isolated Docker container
+/// PID namespaces sharing one bind-mounted `VLIE_AGENT_SLOTS_DIR`.
+fn unique_lease_id() -> String {
+    let host = std::env::var("HOSTNAME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| fs::read_to_string("/etc/hostname").ok())
+        .unwrap_or_else(|| "host".to_owned());
+    let clean_host: String = host
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(32)
+        .collect();
+    let host_part = if clean_host.is_empty() {
+        "host"
+    } else {
+        clean_host.as_str()
+    };
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let seq = LEASE_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{host_part}-{pid}-{nanos}-{seq}")
+}
+
+/// The count the environment variable `name` sets, if any.
+fn count_variable(name: &str) -> Result<Option<usize>> {
+    std::env::var_os(name)
+        .map(|value| parse_count(name, &value.to_string_lossy()))
+        .transpose()
+}
+
+/// The count `value` of the environment variable `name`.
+fn parse_count(name: &str, value: &str) -> Result<usize> {
+    value
+        .trim()
+        .parse()
+        .ok()
+        .filter(|&count| count >= 1)
+        .with_context(|| format!("{name} is `{value}`, not a whole number above zero"))
+}
+
+fn default_slots_dir() -> PathBuf {
+    std::env::var_os("VLIE_AGENT_SLOTS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("vlie-agent-slots"))
+}
+
+/// Compute fair-share job count for `active_agents` sharing `total_cpus`.
+pub(crate) fn compute_jobs(
+    total_cpus: usize,
+    active_agents: usize,
+    override_jobs: Option<usize>,
+) -> usize {
+    if let Some(jobs) = override_jobs {
+        return jobs.max(1);
+    }
+    let usable = total_cpus.saturating_sub(HEADROOM_CORES).max(MIN_JOBS);
+    let share = usable / active_agents.max(1);
+    share.clamp(MIN_JOBS, usable)
+}
+
+/// Compute concurrent heavy build slots for `total_cpus` (4 on a 16-core /
+/// 64 GiB workstation, allowing up to 4 agents to build without queuing while
+/// bounding linker RAM spikes at 6–8+ agents).
+pub(crate) fn compute_build_slots(total_cpus: usize, override_slots: Option<usize>) -> usize {
+    if let Some(slots) = override_slots {
+        return slots.max(1);
+    }
+    (total_cpus / 4).clamp(1, 4)
+}

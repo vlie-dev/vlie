@@ -1,0 +1,303 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Isolated proposed-text checks shared by command frontends.
+
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_core::{FileId, canonical_target, require_under};
+use vlie_ide_invalidation::dependents::ChangedFile;
+use vlie_salsa::Db as _;
+
+pub mod staged;
+use staged::select_dependent_scope;
+pub use staged::{
+    CreatedFiles, StagedLoaded, build_staged_snapshot, check_staged_overlays, with_staged_turn,
+};
+
+use crate::{CheckError, CheckOutcome, CheckRequest, CheckScope, LoadedCheckContext};
+
+pub const MAX_TEXT: usize = 8 * 1024 * 1024;
+const MAX_CALL: usize = 32 * 1024 * 1024;
+
+#[cfg(feature = "test-utils")]
+thread_local! {
+    pub static MEMBERSHIP_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn workspace_members(db: &vlie_salsa::VlieDatabase) -> io::Result<FxHashSet<FileId>> {
+    let workspace = db
+        .workspace()
+        .ok_or_else(|| invalid("overlay workspace is unavailable"))?;
+    Ok(workspace.files(db).iter().copied().collect())
+}
+
+fn is_member(members: &FxHashSet<FileId>, id: FileId) -> bool {
+    #[cfg(feature = "test-utils")]
+    MEMBERSHIP_LOOKUPS.with(|count| count.set(count.get() + 1));
+    members.contains(&id)
+}
+
+/// Read proposed UTF-8 texts from files or one standard-input stream, bounded by
+/// the same byte budgets as the check entry point.
+///
+/// # Errors
+/// Returns invalid input, read, or size errors.
+pub fn read_overlays(
+    root: &Path,
+    directory: &Path,
+    arguments: &[(PathBuf, PathBuf)],
+    mut stdin: impl Read,
+) -> io::Result<Vec<(PathBuf, Arc<str>)>> {
+    if arguments.is_empty() {
+        return Ok(Vec::new());
+    }
+    let root = root.canonicalize()?;
+    let mut total = 0;
+    let mut used_stdin = false;
+    let mut buffers = Vec::new();
+    for (path, file) in arguments {
+        let path = validate_target(&root, path)?;
+        let reader: Box<dyn Read> = if file == Path::new("-") {
+            if used_stdin {
+                return Err(invalid("--overlay may read stdin only once"));
+            }
+            used_stdin = true;
+            Box::new(&mut stdin)
+        } else {
+            let path = directory.join(file);
+            Box::new(vlie_runtime::filesystem::open_read(&path)?)
+        };
+        let limit = MAX_TEXT.min(MAX_CALL - total);
+        let mut bytes = Vec::new();
+        reader.take((limit + 1) as u64).read_to_end(&mut bytes)?;
+        if bytes.len() > limit {
+            return Err(invalid(
+                "overlay text exceeds the 8 MiB per-file or 32 MiB total limit",
+            ));
+        }
+        total += bytes.len();
+        buffers.push((path, crate::read_source(bytes.as_slice())?));
+    }
+    Ok(buffers)
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn source_path(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("java" | "kt")
+    )
+}
+
+fn validate_target(root: &Path, path: &Path) -> io::Result<PathBuf> {
+    let target = canonical_target(&root.join(path))?;
+    require_under(&target, std::iter::once(root))?;
+    if !source_path(path) || !source_path(&target) || (target.exists() && !target.is_file()) {
+        return Err(invalid("overlay target must be a .java or .kt file"));
+    }
+    Ok(target)
+}
+
+pub fn validate(
+    root: &Path,
+    buffers: &[(PathBuf, Arc<str>)],
+) -> io::Result<Vec<(PathBuf, Arc<str>)>> {
+    let root = root.canonicalize()?;
+    let mut total = 0;
+    let mut paths = FxHashMap::default();
+    let mut validated = Vec::new();
+    for (path, text) in buffers {
+        let target = validate_target(&root, path)?;
+        if text.len() > MAX_TEXT || text.len() > MAX_CALL - total {
+            return Err(invalid(
+                "overlay text exceeds the 8 MiB per-file or 32 MiB total limit",
+            ));
+        }
+        total += text.len();
+        if let Some(&index) = paths.get(&target) {
+            validated[index] = (target, Arc::clone(text));
+        } else {
+            paths.insert(target.clone(), validated.len());
+            validated.push((target, Arc::clone(text)));
+        }
+    }
+    Ok(validated)
+}
+
+fn load_for_overlay(
+    call: Option<&Arc<crate::CallCancellation>>,
+    request: CheckRequest<'_>,
+    baseline_load: crate::BaselineLoad,
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<(crate::Loaded, crate::LoadTimings), CheckError> {
+    let do_load = || {
+        crate::load_with_baseline(
+            request.project_dir,
+            request.config_path,
+            request.jobs_flag,
+            request.min_severity,
+            baseline_load,
+            on_warning,
+        )
+        .map_err(CheckError::from)
+    };
+    let Some(call) = call else {
+        return do_load();
+    };
+    crate::load::run_cancellable_load(call, do_load)
+}
+
+/// The workspace context needed by an isolated proposed-text check.
+pub struct OverlayContext<'a> {
+    pub cancellation: Option<&'a Arc<vlie_salsa::CallCancellation>>,
+    pub editor: Option<&'a Arc<vlie_lsp_session::session::SessionEndpoint>>,
+    pub baseline_load: crate::BaselineLoad,
+}
+
+/// Check proposed buffers in a private disk-based workspace, optionally
+/// filtering the selected workspace-relative paths.
+pub fn check_overlays_with_filter(
+    context: OverlayContext<'_>,
+    request: CheckRequest<'_>,
+    buffers: &[(PathBuf, Arc<str>)],
+    paths_filter: Option<&dyn Fn(&str) -> bool>,
+    mut on_warning: impl FnMut(&str),
+) -> Result<CheckOutcome, CheckError> {
+    if buffers.is_empty() || matches!(request.scope, CheckScope::Text(_)) {
+        return Err(invalid("overlay checks require proposed files in a workspace").into());
+    }
+    let buffers = validate(request.project_dir, buffers)?;
+    let work_before = vlie_analysis::counters::work_counts();
+    let checks_before = crate::check_snapshot();
+    let (mut loaded, timings) = load_for_overlay(
+        context.cancellation,
+        request,
+        context.baseline_load,
+        &mut on_warning,
+    )?;
+    loaded.db.set_call(context.cancellation.cloned());
+    // Proposed texts must never update the checkout's persisted indexes.
+    loaded.store = None;
+    let mut changes = Vec::new();
+    for (path, text) in &buffers {
+        let before = loaded
+            .vfs
+            .lookup(path)
+            .and_then(|id| loaded.db.lookup_file(id))
+            .map(|file| Arc::clone(file.content(&loaded.db)));
+        let before = match before {
+            Some(text) => Some(text),
+            None if path.exists() => Some(Arc::from(loaded.vfs.read_for_edit(path)?.text)),
+            None => None,
+        };
+        changes.push(ChangedFile {
+            path: vlie_core::logical_path(path),
+            before,
+            after: Some(Arc::clone(text)),
+        });
+    }
+    crate::script::apply_buffers(&mut loaded, &buffers);
+    // An explicitly proposed source may be outside the discovered source
+    // roots. Give it a workspace input just as a standalone text gets one.
+    let members = workspace_members(&loaded.db)?;
+    for (path, text) in &buffers {
+        let member = loaded
+            .vfs
+            .lookup(path)
+            .is_some_and(|id| is_member(&members, id));
+        if !member {
+            vlie_workspace::add_text_file(
+                &mut loaded.db,
+                &mut loaded.vfs,
+                path,
+                vlie_vfs::FileLanguage::from_path(path),
+                Arc::clone(text),
+            )
+            .ok_or_else(|| invalid("overlay workspace is unavailable"))?;
+        }
+    }
+    loaded.files_indexed = loaded
+        .db
+        .workspace()
+        .map(|workspace| workspace.files(&loaded.db).to_vec())
+        .unwrap_or_default();
+    let selected = if let Some(matches_path) = paths_filter {
+        Some(
+            loaded
+                .files_indexed
+                .iter()
+                .copied()
+                .filter(|id| {
+                    let rel = crate::relativize(loaded.vfs.file_path(*id), &loaded.project_root);
+                    matches_path(&crate::output::path_to_json_string(&rel))
+                })
+                .collect(),
+        )
+    } else if matches!(request.scope, CheckScope::WorkingSet) {
+        let changed: FxHashSet<_> = buffers
+            .iter()
+            .filter_map(|(path, _)| loaded.vfs.lookup(path).map(|id| loaded.vfs.file_of(id)))
+            .collect();
+        Some(select_dependent_scope(
+            &loaded.db,
+            &loaded.vfs,
+            request.project_dir,
+            &loaded.files_indexed,
+            crate::installed_diagnostics_config(&loaded.db),
+            &changes,
+            &changed,
+        ))
+    } else {
+        None
+    };
+    let mut sources: Vec<_> = buffers
+        .iter()
+        .map(|(path, _)| {
+            (
+                crate::relativize(path, &loaded.project_root),
+                vlie_lsp_protocol::text_source::TextSource::Overlay,
+            )
+        })
+        .collect();
+    if let Some(editor) = context.editor {
+        let proposed: FxHashSet<_> = buffers.iter().map(|(path, _)| path.as_path()).collect();
+        sources.extend(
+            editor
+                .unsaved_paths()
+                .into_iter()
+                .filter(|path| {
+                    path.starts_with(&loaded.project_root) && !proposed.contains(path.as_path())
+                })
+                .map(|path| {
+                    (
+                        crate::relativize(&path, &loaded.project_root),
+                        vlie_lsp_protocol::text_source::TextSource::Disk,
+                    )
+                }),
+        );
+    }
+    crate::run_loaded_check(
+        &mut loaded,
+        LoadedCheckContext {
+            actions: vlied_edit_commands::diagnostic_actions::for_format(request.reporting.format),
+            project_dir: request.project_dir,
+            config_path: request.config_path,
+            scope: request.scope,
+            reporting: request.reporting,
+            load_timings: &timings,
+            warm: false,
+            cancellation: context.cancellation,
+            work_before: &work_before,
+            checks_before: &checks_before,
+            fallback_sources: sources,
+            selected,
+        },
+    )
+}

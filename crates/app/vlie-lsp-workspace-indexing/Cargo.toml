@@ -1,0 +1,22 @@
+[package]
+name = "vlie-lsp-workspace-indexing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP workspace source indexing, checkout stores, and sibling publication."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-ide-workspace-indexes = { path = "../../ide/vlie-ide-workspace-indexes" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-lsp-delivery = { path = "../vlie-lsp-delivery" }
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }

@@ -1,0 +1,31 @@
+[package]
+name = "vlie-real-project-corpus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Pinned real-world project checkout, model preparation, diagnostic baselines, and corpus reporting."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-fixtures = { path = "../vlie-fixtures" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+walkdir = "2"
+xxhash-rust = { workspace = true }
+
+[build-dependencies]
+xxhash-rust = { version = "0.8", features = ["xxh3"] }

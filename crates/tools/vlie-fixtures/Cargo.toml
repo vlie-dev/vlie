@@ -1,0 +1,20 @@
+[package]
+name = "vlie-fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Fixture splitting, verdict hashing, reference compiler pins, and testdata utilities shared by conformance tools."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+smol_str = { workspace = true }
+thiserror = "2"
+toml = "1"
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }

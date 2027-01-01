@@ -28,11 +28,11 @@ states:
   (`J20001`–`J20007`) and 1 `Warning` diagnostic (`J20008`, lint
   `finally`, off by default).
 - **Emitting crates**:
-- `vlie-cfg` (`flow_diagnostics.rs`): `J20001`, `J20003`, `J20006`,
-  `J20007`, `J20008`.
-- `vlie-cfg` (`initializers.rs`): `J20002`, and `J20001` for an
+- `vlie-cfg-queries` (`flow_diagnostics.rs`): `J20001`, `J20003`,
+  `J20006`, `J20007`, `J20008`.
+- `vlie-cfg-queries` (`initializers.rs`): `J20002`, and `J20001` for an
   initializer that follows one that can't complete.
-- `vlie-infer` (`walk/expr.rs`): `J20004`, `J20005`.
+- `vlie-inference-bodies` (`expr.rs`): `J20004`, `J20005`.
 
 ## Scope
 
@@ -48,21 +48,21 @@ complete normally (`J20008`).
 ## Boundary
 
 - **Stage split**:
-- Flow analysis (`vlie-cfg`, `flow_diagnostics` and `initializers`):
-  `J20001`, `J20002`, `J20003`, `J20006`, `J20007`, and `J20008`. Vlie
-  judges Java statement normal completion in one place
+- Flow analysis (`vlie-cfg-queries`, `flow_diagnostics` and
+  `initializers`): `J20001`, `J20002`, `J20003`, `J20006`, `J20007`, and
+  `J20008`. Vlie judges Java statement normal completion in one place
   (`vlie_resolve::completion`, also used by name resolution for pattern
   variable scope) for every completion-dependent diagnostic (`J19007`,
   `J20001`, `J20002`, `J20003`, `J20006`, `J20008`, `J22009`), with no
-  syntactic completion estimator in `vlie-parser` (`J22010` stays in
-  `vlie-parser`'s `SwitchLabelStructure` because it inspects only
-  whether cases contain statements, never whether a block completes
+  syntactic completion estimator in `vlie-parse-queries` (`J22010` stays
+  in `vlie-parse-queries`'s `SwitchLabelStructure` because it inspects
+  only whether cases contain statements, never whether a block completes
   normally. `J20006` and `J20007` also read switch-arm and join-block
   facts from the CFG. `J20001`, `J20002`, `J20003`, `J20006`, and
   `J20007` are gated on `clean_parse` (no lowering `Expr::Missing` in
   the body), whereas `J20008` runs without a parse gate.
-- Type inference (`vlie-infer`, `walk/expr.rs`): `J20004` and `J20005`,
-  model by-products emitted while typing `return` statements.
+- Type inference (`vlie-inference-bodies`, `walk/expr.rs`): `J20004` and
+  `J20005`, model by-products emitted while typing `return` statements.
 - **Severities and tags**: `J20001`–`J20007` have `Error` severity
   (`J20001` also carries `tag = Unnecessary` and is an error in Java,
   unlike Kotlin's `K20003` warning). `J20008` has `Warning` severity in
@@ -75,17 +75,18 @@ complete normally (`J20008`).
   every method, constructor, initializer block, field initializer, enum
   constant argument, and lambda body—including member, local, and
   anonymous classes at any nesting depth (REQ-9781).
-  `file_flow_diagnostics` visits `vlie_hir::file_functions` chained with
-  `vlie_hir::file_field_initializers` plus
+  `file_flow_diagnostics` visits `vlie_hir_queries::file_functions`
+  chained with `vlie_hir_queries::file_field_initializers` plus
   `java_field_init_diagnostics`. An initializer block is an `ItemTree`
   member (`MemberItem::Initializer`) inferred and checked for exceptions
   as its own body, with reachability and definite assignment also
   checked in its class's field-initialization body. Local and anonymous
   class methods and local class constructors are addressed through their
   enclosing method (`FunctionLoc::inner_path` /
-  `FunctionLoc::inner_step` in `crates/vlie-hir/src/lib.rs`) and typed
-  against their own parameters and `throws` clauses
-  (`vlie_hir::inner_member_item`).
+  `FunctionLoc::inner_step` in
+  `crates/frontend/vlie-hir-queries/src/lib.rs`) and typed against their
+  own parameters and `throws` clauses
+  (`vlie_hir_queries::inner_member_item`).
 
 ## Behaviour
 
@@ -143,7 +144,7 @@ and statements after a `try` statement per JLS 14.22; a `catch` block
 dead for a reason outside `J23003`/`J23004` goes unreported by `J20001`.
 
 - Level: `Error` | Tag: `Unnecessary` | Stage: flow analysis
-  (`vlie-cfg`)
+  (`vlie-cfg-queries`)
 - javac ref: `compiler.err.unreachable.stmt`
 - Message:
   `"Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable."`
@@ -161,8 +162,8 @@ reports the statement once and analyzes on as if it were reachable. So
 `{ throw e; x++; throw e; }` reports both codes. A `break` in revived
 code leaves its loop. An empty statement `;` revives nothing.
 
-`vlie-cfg` (`initializers.rs`) walks each class's initializers, those of
-local and anonymous classes included, as javac's
+`vlie-cfg-queries` (`initializers.rs`) walks each class's initializers,
+those of local and anonymous classes included, as javac's
 `Flow.AliveAnalyzer.visitClassDef` does: static field declarations and
 `static` blocks in source order, then instance ones, carrying liveness
 from each to the next. The initializer after a block that leaves it dead
@@ -172,7 +173,7 @@ one and can't complete reports only `J20001`, as javac keeps one
 diagnostic at a position. A block with a lowering `Expr::Missing` node
 is taken to complete.
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref:
   `compiler.err.initializer.must.be.able.to.complete.normally`
 - Message:
@@ -202,7 +203,7 @@ an enum retains its normal-completion edge so a method ending in one
 still reports `J20003`. Suppressed on bodies containing `Expr::Missing`
 (`!clean_parse`).
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.missing.ret.stmt`
 - Message:
   `"Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch."`
@@ -219,7 +220,7 @@ operand it leaves an `ERROR` node, which lowers to `Expr::Missing`, so
 the `return` has a value and doesn't report `J20004`, as in javac. A
 syntax error elsewhere in the file doesn't suppress `J20004`.
 
-- Level: `Error` | Stage: type inference (`vlie-infer`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
 - javac ref: `compiler.err.prob.found.req` (with
   `compiler.misc.missing.ret.val`)
 - Message:
@@ -242,7 +243,7 @@ javac makes the check before it attributes the value, which
 finds at the same position, such as `J08006` for `return int;`, yields
 to `J20005`.
 
-- Level: `Error` | Stage: type inference (`vlie-infer`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
 - javac ref: `compiler.err.prob.found.req` (with
   `compiler.misc.unexpected.ret.val`)
 - Message:
@@ -270,7 +271,7 @@ past the last group: it reports once at the switch's closing brace
 falling into a later yielding group reports nothing. Suppressed on
 bodies containing `Expr::Missing` (`!clean_parse`).
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.rule.completes.normally`,
   `compiler.err.switch.expression.completes.normally`
 - Message:
@@ -284,7 +285,7 @@ block or a `throw`, so it has no result expression (REQ-4956, JLS
 normally doesn't matter: such a switch also reports `J20006`, as javac
 does. Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.switch.expression.no.result.expressions`
 - Message:
   `"This switch expression has no result value. Make at least one arm an expression or 'yield' a value."`
@@ -304,7 +305,7 @@ enum constant arguments, and lambdas inside them, and runs without a
 `clean_parse` gate so it reports past parse errors as javac does.
 
 - Level: `Warning` | Lint: `finally` (default off) | Stage: flow
-  analysis (`vlie-cfg`)
+  analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.warn.finally.cannot.complete`
 - Message:
   `"This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete."`

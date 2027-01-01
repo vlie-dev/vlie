@@ -237,7 +237,7 @@ type inference MUST report K11005 ArgumentPassedTwice.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-infer/src/walk/tests.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/kotlin/11-call-application/AnvilReceiverBinaryCollection.kt,
   tests/diagnostics/kotlin/11-call-application/AnvilReceiverMappedCollection.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_mixed-java-mapped-kotlin-type-mismatch.kt,

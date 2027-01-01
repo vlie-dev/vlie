@@ -64,7 +64,7 @@ when a class extends a class or an interface extends an interface.
   tests/diagnostics/kotlin/04-visibility-and-access/IntersectionMemberVisibilityIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_intersection_without_visible_bound.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_accessible_callable_constructor.kt,
-  crates/vlie-service/tests/it/invisible_reference.rs]
+  tests/crates/vlie-ide-tests/tests/it/invisible_reference.rs]
 
 When a Kotlin member access on a directly typed receiver resolves to a
 private member outside its declaring class, to a protected member
@@ -108,7 +108,7 @@ answer with the declaration the access names.
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_of_package_qualified_property.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_via_param.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_via_this_subclass.kt,
-  tests/it/multiplatform.rs]
+  tests/crates/vlie-tests/tests/it/multiplatform.rs]
 
 When Kotlin code writes a readable property through `=`, a compound
 assignment that writes back, `++` or `--`, and the property's private,
@@ -130,7 +130,7 @@ there, the type inference MUST report K04003 InvisibleSetter.
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_via_qualified_chain.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_inaccessible_type_bare_reference.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_inaccessible_type_recovery_continues.kt,
-  tests/it/multiplatform.rs]
+  tests/crates/vlie-tests/tests/it/multiplatform.rs]
 
 When a bare or qualified Kotlin type reference resolves to a source or
 class-file type whose own access modifier forbids use at the reference

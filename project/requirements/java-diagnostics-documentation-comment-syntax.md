@@ -331,8 +331,9 @@ category `-Xdoclint`, off by default, because javac 25 reports
 - revised: 2026-12-29
 - verification: behavioural
 - elaborates: REQ-7200
-- tests: [crates/vlie-parser/src/doc_comment/tests.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/documentation_comments.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Under `-Xdoclint`, a Markdown documentation comment, a run of `///`
 lines on consecutive lines, MUST be read as the comment of the

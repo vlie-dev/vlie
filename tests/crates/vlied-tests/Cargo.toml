@@ -1,0 +1,101 @@
+[package]
+name = "vlied-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Daemon engine, editor-attached sessions, transport, logging, formatting, and public command tests."
+
+[package.metadata.vlie]
+test-binaries = ["vlied"]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[features]
+alloc-stats = ["vlied/alloc-stats"]
+
+[dependencies]
+tempfile = "3"
+serde_json = { workspace = true }
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+
+[dev-dependencies]
+vlie-lsp-delivery = { path = "../../../crates/app/vlie-lsp-delivery" }
+vlied-navigation = { path = "../../../crates/app/vlied-navigation" }
+vlied-script-commands = { path = "../../../crates/app/vlied-script-commands", features = ["test-utils"] }
+vlied-watch = { path = "../../../crates/app/vlied-watch" }
+vlied-edit-commands = { path = "../../../crates/app/vlied-edit-commands", features = ["test-utils"] }
+vlied-check = { path = "../../../crates/app/vlied-check", features = ["test-utils"] }
+vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state" }
+vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }
+anstream = "1"
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
+mimalloc = { workspace = true }
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+similar = "3"
+thiserror = "2"
+toml = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["json"] }
+vlie = { path = "../../.." }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-config = { path = "../../../crates/base/vlie-config" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-formatter = { path = "../../../crates/syntax/vlie-formatter" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
+vlie-mcp = { path = "../../../crates/app/vlie-mcp" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-script = { path = "../../../crates/ext/vlie-script" }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }
+vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
+vlied = { path = "../../../crates/app/vlied", features = ["test-utils"] }
+vlied-engine = { path = "../../../crates/app/vlied-engine", features = ["test-utils"] }
+vlied-format = { path = "../../../crates/app/vlied-format", features = ["test-utils"] }
+vlied-output = { path = "../../../crates/app/vlied-output", features = ["test-utils"] }
+vlied-logging = { path = "../../../crates/app/vlied-logging", features = ["test-utils"] }
+vlied-transport = { path = "../../../crates/app/vlied-transport", features = ["test-utils"] }
+xxhash-rust = { workspace = true }
+zip = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

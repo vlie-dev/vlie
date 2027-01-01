@@ -1,0 +1,187 @@
+# Each runnable test belongs to one named subject. Whole packages share a
+# job; the larger companions are divided by their test modules or targets.
+[[group]]
+name = "Core data and compiler options"
+packages = ["vlie-core-tests", "vlie-compiler-options-tests", "vlie-config-tests", "vlie-diagnostics-tests"]
+
+[[group]]
+name = "Runtime, storage and Salsa"
+packages = ["vlie-runtime-tests", "vlie-store-tests", "vlie-salsa-tests", "vlie-ipc-tests", "vlie-test-support", "vlie-test-mocks"]
+
+[[group]]
+name = "Parsers and syntax"
+packages = ["vlie-parser-tests", "vlie-syntax-kind-tests", "vlie-formatter-tests"]
+
+[[group]]
+name = "Declarations and library indexes"
+packages = ["vlie-declaration-tests", "vlie-binary-library-tests"]
+
+[[group]]
+name = "HIR and name resolution"
+packages = ["vlie-hir-tests", "vlie-name-resolution-tests"]
+
+[[group]]
+name = "Analysis and control flow"
+packages = ["vlie-analysis-tests", "vlie-cfg-tests"]
+
+[[group]]
+name = "Inference: Java and shared types"
+package = "vlie-inference-tests"
+modules = ["java_*", "type_*", "castability", "known_subtypes", "member_parameters", "override_*", "platform_reading", "constraint_bounds", "constraint_substitution", "declared_bounds", "inference_table", "inference_query_cycles", "subtype_spellings", "@root"]
+targets = ["restored"]
+
+[[group]]
+name = "Inference: Kotlin and bodies"
+package = "vlie-inference-tests"
+modules = ["kotlin_*", "body_*", "companion_*", "dataframe_*", "flow_*", "inline_argument", "refinements", "delegate_type_methods", "postponed_receiver_constraints", "captured_write_scan"]
+
+[[group]]
+name = "Types"
+packages = ["vlie-type-tests"]
+
+[[group]]
+name = "IDE: Code actions and edits"
+package = "vlie-ide-tests"
+modules = ["code_action_*", "diagnostic_code_actions_public", "diagnostic_correspondence", "change_signature*", "edit_*", "parameter_*", "rename_*", "extract_local*", "splice", "sweep", "transaction_*", "file_move*", "file_edit_work_contract", "signature_rewrite*", "signature_list_text_contract"]
+
+[[group]]
+name = "IDE: Completion and symbols"
+package = "vlie-ide-tests"
+modules = ["completion*", "mapped_member_completion", "overload_navigation", "core_callables", "core_cursor_owners", "core_symbol_ids", "core_moniker*", "core_implementation*", "core_type_text", "core_api*", "workspace_symbol*", "symbol_*", "library_usage*", "library_symbol*", "invisible_reference", "dataframe", "target"]
+
+[[group]]
+name = "IDE: Navigation, rendering and diagnostics"
+package = "vlie-ide-tests"
+modules = ["view_*", "core_declaration*", "core_dependents", "core_each_declaration", "core_folding", "core_labels", "core_selection", "core_structure", "declaration_hash_contract", "dependency_condensation", "portable_compilation_contract", "diagnostic_cache*", "diagnostics_contract", "search_scope_directories", "document_link_address_boundaries", "selection_trailing_trivia", "inlay_*", "kotlin_*", "editor_legend", "semantic_*", "signature_help", "usage_freshness", "multiplatform_contract", "library_class_render_contract", "library_facade_contract", "library_rendering_contract", "owned_type_depth_contract", "documentation_markup_work_contract", "@root"]
+targets = ["core", "scale"]
+
+[[group]]
+name = "IDE text search"
+packages = ["vlie-ide-text-search-tests"]
+
+[[group]]
+name = "Project model and sync orchestration"
+package = "vlie-project-tests"
+modules = ["capture_mode", "concurrency", "freshness", "nested_builds", "path_map", "readers", "repo_group", "run_record", "snapshot", "template", "trust_gate", "model_api", "sync_core_api", "sync_dispatch_contracts", "project_*", "editorconfig_*", "@root"]
+targets = ["confined_configuration", "confined_discovery"]
+
+[[group]]
+name = "Gradle sync"
+package = "vlie-project-tests"
+modules = ["gradle_*", "kotlin_sync", "private_network"]
+tools = ["gradle", "gradle-5", "jdk", "jdk-11", "maven"]
+
+[[group]]
+name = "Maven sync"
+package = "vlie-project-tests"
+modules = ["maven_*"]
+tools = ["jdk", "maven"]
+
+[[group]]
+name = "Bazel sync"
+package = "vlie-project-tests"
+modules = ["bazel_*"]
+tools = ["android", "bazel", "jdk"]
+
+[[group]]
+name = "Workspace, Git and VFS"
+packages = ["vlie-workspace-tests", "vlie-workspace-git-tests", "vlie-workspace-extensions-tests", "vlie-vfs-tests", "vlie-sync-inputs-tests"]
+
+[[group]]
+name = "Extensions and scripts"
+packages = ["vlie-extension-abi-tests", "vlie-extension-wasm-tests", "vlie-script-tests"]
+
+[[group]]
+name = "LSP scheduling and file watching"
+packages = ["vlie-lsp-scheduling-tests", "vlie-lsp-watch-tests"]
+
+[[group]]
+name = "LSP protocol and capabilities"
+package = "vlie-lsp-tests"
+modules = ["protocol_*", "scheduling_snapshot_slots"]
+
+[[group]]
+name = "LSP session state and delivery"
+package = "vlie-lsp-tests"
+modules = ["session*", "build_state", "delivery", "invalidation", "idle_public", "library_changes", "lifecycle", "server_public", "executor_reruns", "snapshot_guard", "window", "watch_public", "watch_registration_public", "@root"]
+
+[[group]]
+name = "LSP editor features"
+package = "vlie-lsp-tests"
+modules = ["handler_*", "conformance", "constructor_calls", "search", "semantic_tokens", "signature_help"]
+
+[[group]]
+name = "LSP end-to-end wire contracts"
+package = "vlie-lsp-tests"
+modules = ["wire"]
+
+[[group]]
+name = "Agent setup and MCP"
+packages = ["vlie-agent-setup-tests", "vlie-mcp-tests"]
+
+[[group]]
+name = "vlie: Daemon and editor connections"
+package = "vlie-tests"
+modules = ["daemon*", "agent_daemon*", "editor_*", "engine*", "client_*", "ipc_protocol", "lsp_process", "mcp_process", "logging", "unsaved_buffers", "windows_engine", "handoff_public"]
+
+[[group]]
+name = "vlie: Agents and scripts"
+package = "vlie-tests"
+modules = ["agent_cli", "agent_page", "script_*", "skills_check", "hook_events", "usage_public"]
+
+[[group]]
+name = "vlie: Command line and workspace"
+package = "vlie-tests"
+modules = ["api_change", "base_overlay", "baseline_cli", "build_id", "check_*", "cli_public", "doctor_cli", "environment_public", "exit_codes", "fix_cli", "init_cli", "inspection_cli", "kmp_metadata", "kotlin_source_sets", "list_groups", "multiplatform", "navigation_cli", "private_network", "refactor_cli", "release_notice", "rename_cli", "smoke", "sync_cli", "terminal_public", "trust_cli", "@root"]
+
+[[group]]
+name = "Daemon analysis and workspace lifecycle"
+package = "vlied-tests"
+modules = ["check_engine", "check_rebuild_contract", "cst_dump_engine", "diagnostics_engine", "diagnostic_reporting_parity_contract", "load_*", "scope_*", "store_costs", "toolchain_engine", "watch_*", "waves_engine", "wave_order_contract", "interrupt_handler_contract", "working_set_engine", "workspace_session_engine", "workspace_recovery_contract", "workspace_bench", "worktrees", "strict_structure_contract", "navigation_*", "session_retry_contract", "query_cli_contract"]
+
+[[group]]
+name = "Daemon editing, scripts and formatting"
+package = "vlied-tests"
+modules = ["body_edit", "check_fix_*", "editor_script", "fmt_engine", "format_*", "overlay_*", "staged_overlay_contract", "fix_*", "single_fix_engine", "script*", "transaction_engine", "refactor_transaction_contract", "editor_transaction_revision_contract", "rename_cli_contract"]
+
+[[group]]
+name = "Daemon process, transport and output"
+package = "vlied-tests"
+modules = ["daemon_*", "agent_output", "baseline_output", "doctor_public", "gitlab_output", "init_output", "logging_*", "rotating_log", "output_*", "path_translation", "project_output", "transport_*", "worker_client_engine", "worker_request_contract", "editor_buffer_query_contract", "timing_output_contract", "mcp_provenance_contract", "trace_recording", "@root"]
+targets = ["allocator_contract", "confined_commands"]
+
+[[group]]
+name = "Compiler oracle and source corpus"
+packages = ["vlie-oracle-tests", "vlie-corpus-tests"]
+
+[[group]]
+name = "Benchmark and release tooling contracts"
+packages = ["vlie-bench-tests", "vlie-bench-harness-tests", "vlie-bench-interactive-tests", "vlie-release-check-tests"]
+
+[[group]]
+name = "Verification and repository contracts"
+packages = ["vlie-xtask-tests", "vlie-testsuite", "vlie-gold"]
+
+# A fixture topic is assigned by the stable directory number, independently
+# of the fixture count or which files the change selects.
+[[gold]]
+name = "Lexical, syntax and language versions"
+diagnostics = [0, 1, 2, 27, 28]
+[[gold]]
+name = "Imports, access and declarations"
+diagnostics = [3, 4, 5, 14, 15, 25]
+[[gold]]
+name = "Resolution and receivers"
+diagnostics = [6, 7]
+[[gold]]
+name = "Types, generics and inference"
+diagnostics = [8, 9, 10, 12, 17, 46]
+[[gold]]
+name = "Calls, inheritance and operators"
+diagnostics = [11, 13, 16, 18]
+[[gold]]
+name = "Control flow and construction"
+diagnostics = [19, 20, 21, 22, 23, 24]
+[[gold]]
+name = "Warnings, inspections and compilation"
+diagnostics = [29, 30, 31, 32, 33, 43, 50, 54]

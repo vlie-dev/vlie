@@ -1,0 +1,53 @@
+[package]
+name = "vlie-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Local benchmark workloads, memory and work checks, and server comparison commands (SPC-0830)."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[[bin]]
+name = "vlie-bench"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlied-check = { path = "../../app/vlied-check" }
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
+vlie-bench-harness = { path = "../vlie-bench-harness" }
+vlie-bench-interactive = { path = "../vlie-bench-interactive" }
+vlie-bench-servers = { path = "../vlie-bench-servers" }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-cfg-queries = { path = "../../analysis/vlie-cfg-queries" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-real-project-corpus = { path = "../vlie-real-project-corpus" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-lsp = { path = "../../app/vlie-lsp" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
+vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rowan = "0.17"
+serde_json = { workspace = true }
+tempfile = "3"
+walkdir = "2"

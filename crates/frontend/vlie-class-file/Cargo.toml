@@ -1,0 +1,29 @@
+[package]
+name = "vlie-class-file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Class-file decoding, JVM signatures, and reference extraction."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+tracing = { workspace = true }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+rkyv.workspace = true
+xxhash-rust.workspace = true
+cafebabe = "0.9"
+cesu8 = { workspace = true }
+smol_str = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+rustc-hash = { workspace = true }
+vlie-binary-declarations = { path = "../vlie-binary-declarations" }
+vlie-metadata-kotlin = { path = "../vlie-metadata-kotlin" }

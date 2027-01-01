@@ -1,0 +1,18 @@
+[package]
+name = "vlie-extension-abi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Versioned extension data model, ExtensionHost, ActiveExtensions, and wit/vlie-ext.wit contract (SPC-0330, SPC-0333)."
+
+[lints]
+workspace = true
+
+[dependencies]
+semver = "1"
+smol_str = { workspace = true }
+thiserror = "2"
+vlie-core = { path = "../../base/vlie-core", default-features = false }

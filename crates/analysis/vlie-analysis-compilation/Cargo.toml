@@ -1,0 +1,45 @@
+[package]
+name = "vlie-analysis-compilation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Compilation configuration, class-file availability, annotation processing, and extension failures."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+rowan = "0.17"
+salsa = "0.28"
+smol_str = { workspace = true }
+vlie-analysis-modules = { path = "../vlie-analysis-modules" }

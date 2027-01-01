@@ -35,8 +35,9 @@ states:
 - **Emitting crates:**
 - `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and
   `SerialMemberCheck` for `J31003`–`J31014` and `J31017`–`J31019` in
-  `crates/vlie-analysis/src/semantic/java/serial.rs`).
-- `vlie-infer` (`crates/vlie-infer/src/walk/serial_access.rs` for
+  `crates/analysis/vlie-analysis-declarations-java/src/serial.rs`).
+- `vlie-inference-bodies`
+  (`crates/infer/vlie-inference-diagnostics/src/serial_access.rs` for
   `J31015`–`J31016`).
 
 ## Scope
@@ -70,10 +71,10 @@ The whole-catalog contract is defined in `SPC-1000`.
   `Externalizable`), each member rule runs independently, so one method
   can fire multiple codes; a record's `writeReplace` and `readResolve`
   are checked as well.
-- **Inference post-pass (`vlie-infer`):**
-  `crates/vlie-infer/src/walk/serial_access.rs` emits `J31015` (under
-  `-Xlint:serial`) and `J31016` (under `-XDwarnOnAccessToMembers`, which
-  also enables `serial`).
+- **Inference post-pass (`vlie-inference-bodies`):**
+  `crates/infer/vlie-inference-diagnostics/src/serial_access.rs` emits
+  `J31015` (under `-Xlint:serial`) and `J31016` (under
+  `-XDwarnOnAccessToMembers`, which also enables `serial`).
 
 ## Behaviour
 
@@ -314,9 +315,9 @@ otherwise the functional interface type inferred for the lambda; classes
 declared inside a serializable lambda check their bodies in the lambda's
 context, matching javac's copied class environment (REQ-6811). A member
 selection (`o.f` or `o.m`) fires at its `.`. Level: Warning. Stage: type
-inference post-pass (`vlie-infer`). Lint: `serial` (off by default).
-javac ref: `compiler.warn.access.to.member.from.serializable.lambda`.
-Message:
+inference post-pass (`vlie-inference-bodies`). Lint: `serial` (off by
+default). javac ref:
+`compiler.warn.access.to.member.from.serializable.lambda`. Message:
 `"This serializable lambda uses '{0}', a member of a platform package that isn't public, which deserializing it may not reach. Use a public member, or make the lambda not serializable."`
 
 ### J31016 AccessToMemberFromSerializableElement
@@ -333,7 +334,7 @@ their enclosing environment; member classes obtain their environment
 from `Enter`, so a member class of a serializable class is checked only
 if it is serializable itself (REQ-6812). Inside a serializable lambda,
 `-XDwarnOnAccessToMembers` retains `J31015`'s rule. Level: Warning.
-Stage: type inference post-pass (`vlie-infer`). Lint:
+Stage: type inference post-pass (`vlie-inference-bodies`). Lint:
 `-XDwarnOnAccessToMembers` (off by default). javac ref:
 `compiler.warn.access.to.member.from.serializable.element`. Message:
 `"This serializable class uses '{0}', which isn't public, so deserializing it may not reach it. Use a public member, or make the class not serializable."`

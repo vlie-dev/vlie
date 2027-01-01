@@ -1,0 +1,70 @@
+[package]
+name = "vlie-analysis-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public Java and Kotlin semantic and HIR analysis, module, diagnostic, and analysis-driver contract tests."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-analysis-hir-context = { path = "../../../crates/analysis/vlie-analysis-hir-context" }
+parking_lot = { workspace = true }
+rayon = "1"
+rkyv = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+smol_str = { workspace = true }
+tempfile = "3"
+tokio = { version = "1", features = ["sync"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-analysis-declarations-java = { path = "../../../crates/analysis/vlie-analysis-declarations-java", features = ["test-utils"] }
+vlie-analysis-hir-java = { path = "../../../crates/analysis/vlie-analysis-hir-java", features = ["test-utils"] }
+vlie-analysis-compilation = { path = "../../../crates/analysis/vlie-analysis-compilation", features = ["test-utils"] }
+vlie-analysis-modules = { path = "../../../crates/analysis/vlie-analysis-modules" }
+vlie-analysis-semantic-context = { path = "../../../crates/analysis/vlie-analysis-semantic-context" }
+vlie-analysis-documentation = { path = "../../../crates/analysis/vlie-analysis-documentation" }
+vlie-analysis-references = { path = "../../../crates/analysis/vlie-analysis-references" }
+vlie-analysis-symbols = { path = "../../../crates/analysis/vlie-analysis-symbols", features = ["test-utils"] }
+vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-gold = { path = "../vlie-gold" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-name-completion = { path = "../../../crates/frontend/vlie-name-completion" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["analysis"] }
+vlie-analysis-suppression = { path = "../../../crates/analysis/vlie-analysis-suppression", features = ["test-utils"] }
+
+vlie-analysis-declarations-kotlin = { path = "../../../crates/analysis/vlie-analysis-declarations-kotlin", features = ["test-utils"] }
+
+vlie-analysis-inheritance-kotlin = { path = "../../../crates/analysis/vlie-analysis-inheritance-kotlin", features = ["test-utils"] }
+
+vlie-analysis-hir-kotlin = { path = "../../../crates/analysis/vlie-analysis-hir-kotlin", features = ["test-utils"] }

@@ -13,7 +13,7 @@ states: [REQ-9743]
 Theme `12` is **complete** and permanently empty for Java: **0**
 implemented codes and **0** reserved codes (`REQ-9743`).
 
-- **Emitting crates:** None for Java. `vlie-infer`
+- **Emitting crates:** None for Java. `vlie-inference-bodies`
   (`walk/overload.rs::maybe_emit_platform_coercion`) enforces the Java
   exclusion by returning immediately for Java source.
 
@@ -30,9 +30,9 @@ diagnostic in Java source (`REQ-9743`).
   and Kotlin reports a Java platform type coerced to non-null under the
   advisory code `K46001` `KPlatformTypeCoercion`.
 - `maybe_emit_platform_coercion` in
-  `crates/vlie-infer/src/walk/overload.rs` returns immediately when
-  `is_java(ctx)` holds, so platform-type coercion checking runs for
-  Kotlin source alone.
+  `crates/infer/vlie-inference-invocation-checks/src/invocation_checks.rs`
+  returns immediately when `is_java(ctx)` holds, so platform-type
+  coercion checking runs for Kotlin source alone.
 - Advisory nullness checks for Java belong in advisory theme `46`
   (`nullness`), not compiler-rule theme `12`.
 

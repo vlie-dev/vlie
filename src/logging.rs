@@ -75,40 +75,33 @@ fn filter_for_directive(
     (filter, notice)
 }
 
-#[cfg(test)]
-mod tests {
-    use std::ffi::OsStr;
+/// Install the subscriber for a command executed by the thin client.
+pub fn init_local_log(verbose: bool, format: crate::cli::LogFormat) {
+    use std::io::Write as _;
 
-    use super::*;
-
-    #[test]
-    fn verbose_raises_below_info_and_keeps_more_detailed_levels() {
-        let (filter, notice) = filter_for_directive("warn", true, OsStr::new(""));
-        assert!(notice.is_none());
-        assert!(filter.to_string().contains("info"), "{filter}");
-
-        let (filter, notice) = filter_for_directive("warn", true, OsStr::new("debug"));
-        assert!(notice.is_none());
-        assert_eq!(filter.to_string(), "debug");
-
-        let (filter, notice) = filter_for_directive("warn", false, OsStr::new("error"));
-        assert!(notice.is_none());
-        assert_eq!(filter.to_string(), "error");
+    let (filter, notice) = filter("warn", verbose);
+    let builder = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_env_filter(filter);
+    let result = match format {
+        crate::cli::LogFormat::Human => tracing::subscriber::set_global_default(
+            builder.with_target(false).without_time().finish(),
+        ),
+        crate::cli::LogFormat::Json => tracing::subscriber::set_global_default(
+            builder
+                .json()
+                .with_current_span(true)
+                .with_span_list(true)
+                .finish(),
+        ),
+    };
+    if let Err(error) = result {
+        // Re-initializing an already-installed global subscriber logs once.
+        let _ = writeln!(std::io::stderr(), "The log isn't installed: {error}");
     }
-
-    #[test]
-    fn invalid_or_non_unicode_directives_fall_back_with_a_notice() {
-        let (filter, notice) = filter_for_directive("warn", false, OsStr::new("not=a=valid["));
-        assert!(notice.is_some());
-        assert_eq!(filter.to_string(), "warn");
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt as _;
-            let invalid = OsStr::from_bytes(&[0xff, 0xfe]);
-            let (filter, notice) = filter_for_directive("warn", false, invalid);
-            assert!(notice.is_some_and(|n| n.contains("Unicode")));
-            assert_eq!(filter.to_string(), "warn");
-        }
+    if let Some(notice) = notice {
+        let _ = writeln!(std::io::stderr(), "{notice}");
     }
+    tracing::info!(target: "vlie", "running command");
 }

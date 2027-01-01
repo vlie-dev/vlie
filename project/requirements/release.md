@@ -46,8 +46,8 @@ authentic, officially released server binary.
 - verification: static
 - tests: [editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/release-workflow.test.ts,
-  crates/vlie-xtask/src/release/vsix.rs,
-  crates/vlie-xtask/tests/it/release_archives.rs]
+  tests/crates/vlie-xtask-tests/tests/it/release/vsix_public.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_archives.rs]
 
 The `vlie` binary in each platform package for macOS and Linux MUST
 retain its executable permission bits once VS Code installs the package.
@@ -124,8 +124,8 @@ access tokens.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
-  crates/vlie-xtask/tests/it/release.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release.rs,
   editors/vscode/test/package.test.ts]
 
 A suffixed release MUST be marked as a pre-release on GitHub and in any
@@ -185,9 +185,9 @@ extension.
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [crates/vlie-xtask/src/release/acceptance.rs,
-  crates/vlie-xtask/src/release/acceptance/tests.rs,
-  crates/vlie-xtask/tests/it/release_workflow.rs,
+- tests: [crates/tools/vlie-xtask-release/src/release/acceptance.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/acceptance.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
   editors/vscode/scripts/e2e.ts]
 
 Before each release, verify that the bundled Vlie server starts after
@@ -286,7 +286,7 @@ verification jobs MUST repeat the smoke test on the binaries extracted
 from the assembled archives. The workflow MUST also repeat the Linux
 package lifecycle checks and the Linux acceptance scenario on the final
 files. The probe and workflow wiring are covered by
-[the release smoke tests](../../crates/vlie-xtask/tests/it/release_smoke.rs).
+[the release smoke tests](../../tests/crates/vlie-xtask-tests/tests/it/release_smoke.rs).
 
 The release MUST include POSIX and PowerShell installers that select the
 host archive, verify its checksum, and install the paired binaries. Both
@@ -301,8 +301,9 @@ build IDs, reinstall, and reject a corrupted archive; native draft
 installer smoke tests MUST confirm download from the draft, signed
 attestation verification, and the installed final pair's version and
 matching build IDs. See
-[installer tests](../../crates/vlie-xtask/tests/it/installers.rs) and
-[installer smoke checks](../../crates/vlie-xtask/src/release/installer_smoke.rs).
+[installer tests](../../tests/crates/vlie-xtask-tests/tests/it/installers.rs)
+and
+[installer smoke checks](../../crates/tools/vlie-xtask-release/src/release/installer_smoke.rs).
 Release notes MUST link the passing preparation acceptance run.
 
 The nightly run on `main` MUST publish its release builds as a
@@ -314,9 +315,9 @@ or an editor, MUST stop it, and so MUST a report that can't read the
 results of the run. The text of the pre-release MUST name what failed,
 and the run itself MUST stay failed. A run MUST delete the builds past
 the newest seven also when it publishes none. The rule is covered by
-[the tests of the nightly workflow](../../crates/vlie-xtask/tests/it/nightly_workflow.rs)
+[the tests of the nightly workflow](../../tests/crates/vlie-xtask-tests/tests/it/nightly_workflow.rs)
 and
-[those of its commands](../../crates/vlie-xtask/tests/it/nightly_workflow/channel.rs).
+[those of its commands](../../tests/crates/vlie-xtask-tests/tests/it/nightly_workflow/channel.rs).
 
 The packaging workflow selects the official server archive for each VSIX
 target. Checksums bind the packaged binary to its release archive and
@@ -328,14 +329,16 @@ let users verify the published files.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
-  crates/vlie-xtask/src/release/sbom/tests.rs,
-  crates/vlie-xtask/src/release/notes/tests.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/sbom.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release/sbom_public.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/notes.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release.rs,
   editors/vscode/test/release-workflow.test.ts,
-  crates/vlie-xtask/src/release/installer_smoke.rs,
-  crates/vlie-xtask/tests/it/installers.rs,
-  crates/vlie-xtask/tests/it/installers/channels.rs,
-  crates/vlie-xtask/tests/it/installers/smoke.rs]
+  tests/crates/vlie-xtask-tests/tests/release_contracts/installer_smoke.rs,
+  tests/crates/vlie-xtask-tests/tests/it/installers.rs,
+  tests/crates/vlie-xtask-tests/tests/it/installers/channels.rs,
+  tests/crates/vlie-xtask-tests/tests/it/installers/smoke.rs]
 
 A published release MUST include a CycloneDX SBOM for each server
 archive and each VSIX package, and a signed attestation that binds each
@@ -361,8 +364,8 @@ they install.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/server_notices/tests.rs,
-  crates/vlie-xtask/tests/it/release_archives.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/server_notices.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_archives.rs,
   editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/package-local.test.ts,
   editors/vscode/test/package.test.ts, .github/workflows/policies.yml]
@@ -379,7 +382,7 @@ the notices cannot be generated for any release target.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
   .github/workflows/code-checks.yml, .github/workflows/release.yml]
 
 A tagged release `v<version>` MUST be installable from source in one
@@ -455,9 +458,9 @@ from shipping unnoticed.
 - tests: [.github/workflows/release-acceptance.yml,
   .github/workflows/release-package.yml,
   .github/workflows/release-prepare.yml,
-  crates/vlie-xtask/src/release/linux.rs,
-  crates/vlie-xtask/tests/it/linux_packages.rs,
-  crates/vlie-xtask/tests/it/release_workflow.rs]
+  tests/crates/vlie-xtask-tests/tests/release_contracts/linux.rs,
+  tests/crates/vlie-xtask-tests/tests/it/linux_packages.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs]
 
 Each release MUST publish a `.deb` and an `.rpm` for x64 and arm64,
 holding the binaries of that architecture's published glibc archive, not

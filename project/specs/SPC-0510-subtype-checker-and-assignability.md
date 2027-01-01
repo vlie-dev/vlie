@@ -39,12 +39,12 @@ states:
 
 ## Status
 
-| Field                    | Value                                                                                                                                                                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                    | Implemented                                                                                                                                                                                                                                                                                                   |
-| Owning crate and modules | `vlie-infer`: `subtype_checker` (`mod.rs`, `functional.rs`, `functions.rs`, `integer_literal.rs`, `lub.rs`, `primitives.rs`), `supertypes.rs`, `castability.rs`, `declared_bounds.rs`, `override_return.rs`; conversion and lint callers in `walk/flow.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/lint.rs` |
-| Parent specification     | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                              |
-| Related specifications   | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing)                                                                                                                                                               |
+| Field                    | Value                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State                    | Implemented                                                                                                                                                                                                                                                                                                              |
+| Owning crate and modules | `vlie-inference-bodies`: `subtype_checker` (`mod.rs`, `functional.rs`, `functions.rs`, `integer_literal.rs`, `lub.rs`, `primitives.rs`), `supertypes.rs`, `castability.rs`, `declared_bounds.rs`, `override_return.rs`; conversion and lint callers in `walk/flow.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/lint.rs` |
+| Parent specification     | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                         |
+| Related specifications   | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing)                                                                                                                                                                          |
 
 Core subtyping, rigid type variables, strict containment, JLS §4.10.4
 `jls_lub` with intersections and `lcta` merging, assignability
@@ -70,11 +70,12 @@ constraint solving and overload applicability policies live in
   LUB are centralized in one shared algorithmic `SubtypeChecker`
   (modeled on Kotlin's `AbstractTypeChecker`) rather than implemented
   per consumer (which invites inconsistent compatibility rules across
-  `vlie-infer`, `vlie-analysis`, and `vlie-cfg`), a Prolog/SLG logic
-  solver (unneeded for JVM/Kotlin type systems without Rust-style trait
-  obligations), or structural member-by-member comparison (Java and
-  Kotlin subtyping is nominal via declared supertypes and variance, so
-  structural comparison accepts types `javac` and `kotlinc` reject).
+  `vlie-inference-bodies`, `vlie-analysis`, and `vlie-cfg-queries`), a
+  Prolog/SLG logic solver (unneeded for JVM/Kotlin type systems without
+  Rust-style trait obligations), or structural member-by-member
+  comparison (Java and Kotlin subtyping is nominal via declared
+  supertypes and variance, so structural comparison accepts types
+  `javac` and `kotlinc` reject).
 - **Trade-offs**: Every subtyping rule (platform/flexible types,
   wildcards/projections, intersections, captures, type parameters,
   inference variables) is hand-written in `SubtypeChecker`, so a missing
@@ -88,7 +89,8 @@ constraint solving and overload applicability policies live in
 ## Boundary
 
 - `SubtypeChecker`, `is_functional_interface`,
-  `parameterized_supertypes`, and `castability` live in `vlie-infer`.
+  `parameterized_supertypes`, and `castability` live in
+  `vlie-inference-bodies`.
 - Kotlin overload specificity for declared and converted functional
   signatures and the receiver check of an extension
   (`walk/delegate.rs::solve_receiver`) use the checker's
@@ -477,10 +479,11 @@ self-placeholders.
 
 ### Parameterized supertypes and raw types
 
-`parameterized_supertypes` (`crates/vlie-infer/src/supertypes.rs`) walks
-the superclass and interfaces of an applied type depth first,
-substituting declared supertype arguments and enclosing types. Kotlin
-source interface delegation contributes the declared interface with its
+`parameterized_supertypes`
+(`crates/infer/vlie-type-hierarchy/src/supertypes/mod.rs`) walks the
+superclass and interfaces of an applied type depth first, substituting
+declared supertype arguments and enclosing types. Kotlin source
+interface delegation contributes the declared interface with its
 substituted type arguments, just as ordinary inheritance does. An
 intersection contributes each applied component followed by its
 ancestors. Other type forms return an empty slice.
@@ -507,10 +510,10 @@ ancestors. Other type forms return an empty slice.
   so to a Kotlin reader (`erases_raw_supertypes`) `Child` is a
   `Scale<String!>`, and a clause of a raw class keeps its arguments when
   none of them names a type variable of that class.
-- `vlie_infer::supertypes::erased_enclosing` and `erased_class_type` are
-  the single constructors of raw and erased class types across name
-  resolution (`context::enclosing_type_of`), supertype walks, erasures,
-  and bytecode signatures.
+- `vlie_inference_bodies::supertypes::erased_enclosing` and
+  `erased_class_type` are the single constructors of raw and erased
+  class types across name resolution (`context::enclosing_type_of`),
+  supertype walks, erasures, and bytecode signatures.
 - `SupertypeTypeArg::Stated` says whether a type a Kotlin clause writes,
   at any depth, holds `null`: `String?` in `: Cell<String?>`. A source
   clause states it as written and a compiled class through its Kotlin
@@ -524,17 +527,18 @@ ancestors. Other type forms return an empty slice.
   `class: None` and builds no enclosing type for clause arguments to
   avoid infinite recursion with `enclosing_type_of`.
 - **Local and anonymous classes**: For non-qualified local and anonymous
-  classes, direct supertype identities come from `vlie-resolve`'s
-  tracked hierarchy queries (`resolved_superclass` and
-  `resolved_interfaces`), while `local_supertypes` and
-  `anonymous_clause_supertypes` resolve written clause arguments in the
-  declaration's own header scope (`header_scope_name`, with
-  `lexically_enclosing_class` as the enclosing class) and attach
-  resolved arguments directly to each tracked edge, substituting the
-  local class's own type arguments. `resolve_direct_supertypes`
-  assembles direct supertypes and completeness by combining
-  `vlie-resolve::resolved_supertypes_complete` with three inference
-  cases: (1) a qualified Java anonymous creation
+  classes, direct supertype identities come from
+  `vlie-name-resolution`'s tracked hierarchy queries
+  (`resolved_superclass` and `resolved_interfaces`), while
+  `local_supertypes` and `anonymous_clause_supertypes` resolve written
+  clause arguments in the declaration's own header scope
+  (`header_scope_name`, with `lexically_enclosing_class` as the
+  enclosing class) and attach resolved arguments directly to each
+  tracked edge, substituting the local class's own type arguments.
+  `resolve_direct_supertypes` assembles direct supertypes and
+  completeness by combining
+  `vlie-name-resolution::resolved_supertypes_complete` with three
+  inference cases: (1) a qualified Java anonymous creation
   (`outer.new Inner() {}`) reads its inferred supertype from the
   creating body's `inference`, falling back to the implicit root with
   `complete = false` until resolved (and requiring settled diamond
@@ -598,9 +602,10 @@ narrow to `byte`, `short`, or `char` (and box to `Byte`, `Short`, or
 `Character`) when `Constant::fits(target)` holds; out-of-range values
 report `LossyConversion` (`J08002`).
 
-**Casting conversion (JLS §5.5, §5.1.6)**: `vlie_infer::castability`
-(`crates/vlie-infer/src/castability.rs`, mirroring `javac`'s
-`Types.isCastable`) is the single relation returning
+**Casting conversion (JLS §5.5, §5.1.6)**:
+`vlie_inference_bodies::castability`
+(`crates/infer/vlie-type-relations/src/castability.rs`, mirroring
+`javac`'s `Types.isCastable`) is the single relation returning
 `Castability::{Never, Checked, Unchecked, Unknown}` for `J08007`,
 `J09012`, and `J09020` (`InstanceofReifiableNotSafe`):
 
@@ -632,8 +637,9 @@ report `LossyConversion` (`J08002`).
 ### Least upper bound
 
 `SubtypeChecker` exposes two LUB entry points in
-`crates/vlie-infer/src/subtype_checker/lub.rs` (with memoization and
-recursion bounding keeping probe-set latency regression below 10%):
+`crates/infer/vlie-type-relations/src/subtype_checker/lub.rs` (with
+memoization and recursion bounding keeping probe-set latency regression
+below 10%):
 
 - **`jls_lub(&mut self, types: &[Type])`** (REQ-9737, `SPC-0570`
   REQ-5846/REQ-5847): Order-independent JLS §4.10.4 LUB for Java
@@ -739,7 +745,8 @@ recursion bounding keeping probe-set latency regression below 10%):
 
 ### Capture of multi-bounded type parameters
 
-Wildcard capture lives in `crates/vlie-infer/src/walk/resolve.rs`
+Wildcard capture lives in
+`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`
 (`capture_java_type`, `capture_receiver`, `star_capture_bound`,
 `meet_wildcard_bounds`, `upward_projection`):
 

@@ -91,7 +91,7 @@ PatternMatchingSwitchBelowMinVersion.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The parser MUST accept every version-gated Java construct regardless of
 the target version, leaving the version check to the syntax analysis.
@@ -122,7 +122,7 @@ the construct at every release.
 - revised: 2026-11-14
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When the target release is below 10, a local variable, `for` variable or
 resource declared with the type `var` MUST take the type the simple name
@@ -202,8 +202,8 @@ report J27016.
   tests/diagnostics/java/06-resolution/UnresolvedMethod_legacy_yield.java,
   tests/diagnostics/java/19-control-flow-jumps/YieldCallRelease17.java,
   tests/layers/items/java/YieldCallRelease11.java,
-  crates/vlie-hir/tests/it/lower_java_misc_tests.rs,
-  crates/vlie-service/src/spelling/tests.rs]
+  tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs]
 
 When the target release is below 14 and a statement is `yield` followed
 by a parenthesized expression, the CST validator MUST report the warning

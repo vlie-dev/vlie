@@ -16,7 +16,7 @@ revised: 2026-12-31
   [tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_non-inline-function.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_inline-reified.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin type parameter is marked reified and its enclosing
 function is not inline, the syntax analysis MUST report K09001
@@ -165,7 +165,8 @@ ConflictingUpperBounds.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs,
+- tests:
+  [crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/generics/bounds.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_direct-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_indirect-cyclic-type-parameter-bound.kt,
@@ -267,7 +268,8 @@ TypeParameterInCatchClause.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/semantic/kotlin/mod.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/kotlin_semantic_registry.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_continues-after-companion-receiver.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_own-type-parameter.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsTypeParameter_companion-extension-property-receiver-is-outer-type-param.kt,

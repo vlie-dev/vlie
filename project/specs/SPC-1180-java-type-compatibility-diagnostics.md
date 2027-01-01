@@ -108,7 +108,7 @@ Theme `08` defines **43 implemented codes** (`J08001`–`J08034`,
 `J08040`–`J08048`; numbers `J08035`–`J08039` are unused holes): 42
 `Error`-level codes and 1 `Warning`-level code (`J08012`, in javac lint
 category `lossy-conversions`, off by default), matching
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 The Fixtures column counts distinct files across `tests/diagnostics/`
 that explicitly name a condition for the code in an annotation or a
@@ -116,60 +116,61 @@ that explicitly name a condition for the code in an annotation or a
 code, even when it targets several conditions. For `J08001`, 216 files
 in theme `08` and 11 files in other themes target the rule.
 
-| Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates               |
-| -------- | ----------------------------------------------- | ------- | ------------------- | -------- | ----------------------------- |
-| `J08001` | `TypeMismatch`                                  | Error   | —                   | 227      | `vlie-infer`, `vlie-analysis` |
-| `J08002` | `LossyConversion`                               | Error   | —                   | 15       | `vlie-infer`                  |
-| `J08003` | `CannotDereference`                             | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08004` | `ArrayRequired`                                 | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08005` | `IncomparableTypes`                             | Error   | —                   | 8        | `vlie-infer`                  |
-| `J08006` | `UnexpectedType`                                | Error   | —                   | 10       | `vlie-infer`, `vlie-parser`   |
-| `J08007` | `InconvertibleCast`                             | Error   | —                   | 20       | `vlie-infer`                  |
-| `J08008` | `OperatorNotApplicable`                         | Error   | —                   | 7        | `vlie-infer`                  |
-| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 18       | `vlie-infer`                  |
-| `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 6        | `vlie-infer`                  |
-| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 8        | `vlie-infer`                  |
-| `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 15       | `vlie-infer`                  |
-| `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 4        | `vlie-infer`                  |
-| `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08011` | `ReferenceTypeRequired`                         | Error   | —                   | 7        | `vlie-infer`, `vlie-parser`   |
-| `J08012` | `CompoundAssignmentNarrowing`                   | Warning | `lossy-conversions` | 6        | `vlie-infer`                  |
-| `J08013` | `IllegalInitializerForType`                     | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08014` | `ForeachNotApplicable`                          | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08015` | `ResourceNotAutoCloseable`                      | Error   | —                   | 4        | `vlie-infer`                  |
-| `J08016` | `DeconstructionPatternOnlyRecords`              | Error   | —                   | 3        | `vlie-infer`                  |
-| `J08017` | `DeconstructionPatternVarNotAllowed`            | Error   | —                   | 2        | `vlie-infer`                  |
-| `J08018` | `IncorrectNumberOfNestedPatterns`               | Error   | —                   | 4        | `vlie-infer`                  |
-| `J08019` | `LambdaBodyNotStatementExpression`              | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08020` | `NotAFunctionalInterface`                       | Error   | —                   | 6        | `vlie-infer`                  |
-| `J08021` | `FunctionalInterfaceWithoutAbstractMethod`      | Error   | —                   | 4        | `vlie-infer`                  |
-| `J08022` | `FunctionalInterfaceWithSeveralAbstractMethods` | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08023` | `IncompatibleFunctionDescriptors`               | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08024` | `GenericLambdaTarget`                           | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08025` | `IntersectionTargetComponentNotInterface`       | Error   | —                   | 4        | `vlie-infer`                  |
-| `J08026` | `LambdaParameterTypesMismatch`                  | Error   | —                   | 9        | `vlie-infer`                  |
-| `J08027` | `MethodReferenceReturnIncompatible`             | Error   | —                   | 6        | `vlie-infer`                  |
-| `J08028` | `NoFunctionalInterfaceInstance`                 | Error   | —                   | 5        | `vlie-infer`                  |
-| `J08029` | `BadForEachVariable`                            | Error   | —                   | 3        | `vlie-parser`                 |
-| `J08030` | `PrimitiveTypeArgument`                         | Error   | —                   | 3        | `vlie-analysis`               |
-| `J08031` | `TypeVariableWithTypeArguments`                 | Error   | —                   | 4        | `vlie-analysis`               |
-| `J08032` | `VariableRequired`                              | Error   | —                   | 2        | `vlie-analysis`               |
-| `J08033` | `TooManyArrayDimensions`                        | Error   | —                   | 2        | `vlie-analysis`               |
-| `J08034` | `MethodReferenceArityMismatch`                  | Error   | —                   | 7        | `vlie-infer`                  |
-| `J08040` | `ConstantStringTooLong`                         | Error   | —                   | 13       | `vlie-analysis`               |
-| `J08041` | `ConstantStringEncodingTooLong`                 | Error   | —                   | 8        | `vlie-analysis`               |
+| Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates                               |
+| -------- | ----------------------------------------------- | ------- | ------------------- | -------- | --------------------------------------------- |
+| `J08001` | `TypeMismatch`                                  | Error   | —                   | 227      | `vlie-inference-bodies`, `vlie-analysis`      |
+| `J08002` | `LossyConversion`                               | Error   | —                   | 15       | `vlie-inference-bodies`                       |
+| `J08003` | `CannotDereference`                             | Error   | —                   | 5        | `vlie-inference-bodies`                       |
+| `J08004` | `ArrayRequired`                                 | Error   | —                   | 5        | `vlie-inference-bodies`                       |
+| `J08005` | `IncomparableTypes`                             | Error   | —                   | 8        | `vlie-inference-bodies`                       |
+| `J08006` | `UnexpectedType`                                | Error   | —                   | 10       | `vlie-inference-bodies`, `vlie-parse-queries` |
+| `J08007` | `InconvertibleCast`                             | Error   | —                   | 20       | `vlie-inference-bodies`                       |
+| `J08008` | `OperatorNotApplicable`                         | Error   | —                   | 7        | `vlie-inference-bodies`                       |
+| `J08009` | `LambdaReturnNotConvertible`                    | Error   | —                   | 18       | `vlie-inference-bodies`                       |
+| `J08042` | `LambdaReturnLossyConversion`                   | Error   | —                   | 3        | `vlie-inference-bodies`                       |
+| `J08043` | `LambdaReturnsValueForVoid`                     | Error   | —                   | 6        | `vlie-inference-bodies`                       |
+| `J08044` | `LambdaMissingReturnValue`                      | Error   | —                   | 8        | `vlie-inference-bodies`                       |
+| `J08048` | `LambdaConditionalBodyForVoid`                  | Error   | —                   | 3        | `vlie-inference-bodies`                       |
+| `J08010` | `MethodReferenceNotApplicable`                  | Error   | —                   | 15       | `vlie-inference-bodies`                       |
+| `J08045` | `MethodReferenceAmbiguous`                      | Error   | —                   | 3        | `vlie-inference-bodies`                       |
+| `J08046` | `BoundMethodReferenceToStatic`                  | Error   | —                   | 4        | `vlie-inference-bodies`                       |
+| `J08047` | `MethodReferenceInaccessible`                   | Error   | —                   | 3        | `vlie-inference-bodies`                       |
+| `J08011` | `ReferenceTypeRequired`                         | Error   | —                   | 7        | `vlie-inference-bodies`, `vlie-parse-queries` |
+| `J08012` | `CompoundAssignmentNarrowing`                   | Warning | `lossy-conversions` | 6        | `vlie-inference-bodies`                       |
+| `J08013` | `IllegalInitializerForType`                     | Error   | —                   | 3        | `vlie-inference-bodies`                       |
+| `J08014` | `ForeachNotApplicable`                          | Error   | —                   | 3        | `vlie-inference-bodies`                       |
+| `J08015` | `ResourceNotAutoCloseable`                      | Error   | —                   | 4        | `vlie-inference-bodies`                       |
+| `J08016` | `DeconstructionPatternOnlyRecords`              | Error   | —                   | 3        | `vlie-inference-bodies`                       |
+| `J08017` | `DeconstructionPatternVarNotAllowed`            | Error   | —                   | 2        | `vlie-inference-bodies`                       |
+| `J08018` | `IncorrectNumberOfNestedPatterns`               | Error   | —                   | 4        | `vlie-inference-bodies`                       |
+| `J08019` | `LambdaBodyNotStatementExpression`              | Error   | —                   | 5        | `vlie-inference-bodies`                       |
+| `J08020` | `NotAFunctionalInterface`                       | Error   | —                   | 6        | `vlie-inference-bodies`                       |
+| `J08021` | `FunctionalInterfaceWithoutAbstractMethod`      | Error   | —                   | 4        | `vlie-inference-bodies`                       |
+| `J08022` | `FunctionalInterfaceWithSeveralAbstractMethods` | Error   | —                   | 5        | `vlie-inference-bodies`                       |
+| `J08023` | `IncompatibleFunctionDescriptors`               | Error   | —                   | 5        | `vlie-inference-bodies`                       |
+| `J08024` | `GenericLambdaTarget`                           | Error   | —                   | 5        | `vlie-inference-bodies`                       |
+| `J08025` | `IntersectionTargetComponentNotInterface`       | Error   | —                   | 4        | `vlie-inference-bodies`                       |
+| `J08026` | `LambdaParameterTypesMismatch`                  | Error   | —                   | 9        | `vlie-inference-bodies`                       |
+| `J08027` | `MethodReferenceReturnIncompatible`             | Error   | —                   | 6        | `vlie-inference-bodies`                       |
+| `J08028` | `NoFunctionalInterfaceInstance`                 | Error   | —                   | 5        | `vlie-inference-bodies`                       |
+| `J08029` | `BadForEachVariable`                            | Error   | —                   | 3        | `vlie-parse-queries`                          |
+| `J08030` | `PrimitiveTypeArgument`                         | Error   | —                   | 3        | `vlie-analysis`                               |
+| `J08031` | `TypeVariableWithTypeArguments`                 | Error   | —                   | 4        | `vlie-analysis`                               |
+| `J08032` | `VariableRequired`                              | Error   | —                   | 2        | `vlie-analysis`                               |
+| `J08033` | `TooManyArrayDimensions`                        | Error   | —                   | 2        | `vlie-analysis`                               |
+| `J08034` | `MethodReferenceArityMismatch`                  | Error   | —                   | 7        | `vlie-inference-bodies`                       |
+| `J08040` | `ConstantStringTooLong`                         | Error   | —                   | 13       | `vlie-analysis`                               |
+| `J08041` | `ConstantStringEncodingTooLong`                 | Error   | —                   | 8        | `vlie-analysis`                               |
 
-- **Emitting stages**: `vlie-parser`
-  (`parser/java/statements/02_statement_parsers.rs`,
-  `analysis/java/structure.rs`), `vlie-infer` (`walk/flow.rs`,
+- **Emitting stages**: `vlie-parser-java`
+  (`statements/02_statement_parsers.rs`), `vlie-syntax-check-java`
+  (`structure.rs`), `vlie-inference-bodies` (`walk/flow.rs`,
   `walk/call.rs`, `walk/resolve.rs`, `walk/expr.rs`,
   `walk/kind_check.rs`, `walk/func.rs`, `walk/functional.rs`,
-  `walk/overload.rs`, `walk/lint.rs`), and `vlie-analysis`
-  (`semantic/java/checked.rs`, `semantic/java/generics.rs`,
-  `semantic/java/compatibility.rs`, `hir/java/string_limits.rs`).
+  `walk/overload.rs`, `walk/lint.rs`), and
+  `vlie-analysis-declarations-java` (`checked.rs`, `generics.rs`),
+  `vlie-analysis-annotations-java` (`compatibility.rs`),
+  `vlie-analysis-hir-java` (`java/string_limits.rs`).
 
 ## Scope
 
@@ -187,12 +188,12 @@ class-file constant string limits.
 ## Boundary
 
 - Emission spans three stages:
-- `vlie-parser` emits `J08029` during parsing
+- `vlie-parse-queries` emits `J08029` during parsing
   (`02_statement_parsers.rs`, `stage = Parser`) and emits `J08006`
   (primitive/array types standing as values) and `J08011` (`int::new`)
   during syntax analysis (`analysis/java/structure.rs`,
   `stage = Attribution`).
-- `vlie-infer` emits `J08001`–`J08011`, `J08012` (warning),
+- `vlie-inference-bodies` emits `J08001`–`J08011`, `J08012` (warning),
   `J08013`–`J08028`, `J08034`, and `J08042`–`J08048` during body
   inference, overload selection, functional-expression checking, and
   lint post-passes.
@@ -230,34 +231,34 @@ class-file constant string limits.
 ### Shared typing rules
 
 - **Operator typing**: Each Java operator is typed by one static table
-  in `vlie-types`, keyed by operator and operand types after unboxing,
-  returning either the result type or "not applicable" (REQ-9734). The
-  table applies unary numeric promotion (JLS 5.6) to unary `+`, `-`,
-  `~`, and each shift operand independently, and binary numeric
-  promotion to arithmetic, bitwise, comparison, and numeric conditional
-  operators. Conditional `? :` is classified from its operand types
-  alone per JLS 15.25—independent of any surrounding target type, so
-  `return` and local-initializer positions agree—rather than falling
-  back to reference LUB (which would type mixed primitive/wrapper pairs
-  like `boolean` and `Boolean` as `Object` and trigger spurious `J08001`
-  mismatches): equal operand types keep that type, and two operands of
-  the same wrapper class (`Boolean` and `Boolean`, `Integer` and
-  `Integer`) have that wrapper type without unboxing, whether or not
-  their nullability agrees (a `Boolean` narrowed non-null by `b == null`
-  beside an unannotated `Boolean.FALSE`; the result is `Nullable` if
-  either operand is). The results of a standalone switch expression
-  follow the same rule; mixed boolean conditionals (`boolean`/`Boolean`)
-  yield `boolean` (JLS 15.25.1); numeric conditionals preserve equal
-  narrow types, widen `byte`+`short` to `short`, keep a narrow
-  `byte`/`short`/`char` (primitive or boxed) paired with a fitting `int`
-  constant (JLS 15.29), and otherwise apply binary numeric promotion
-  after unboxing (JLS 15.25.2); only reference conditionals box
-  primitive/literal operands and compute JLS 4.10.4 `lub` (or check each
-  arm against the target in a poly assignment/invocation context, JLS
-  15.25.3) (REQ-4501). Unresolved operands or type variables that may
-  unbox through bounds raise no operator error; literal arithmetic
-  preserves literal typing so constant expressions such as `1 + 2`
-  remain narrowable.
+  in `vlie-type-model`, keyed by operator and operand types after
+  unboxing, returning either the result type or "not applicable"
+  (REQ-9734). The table applies unary numeric promotion (JLS 5.6) to
+  unary `+`, `-`, `~`, and each shift operand independently, and binary
+  numeric promotion to arithmetic, bitwise, comparison, and numeric
+  conditional operators. Conditional `? :` is classified from its
+  operand types alone per JLS 15.25—independent of any surrounding
+  target type, so `return` and local-initializer positions agree—rather
+  than falling back to reference LUB (which would type mixed
+  primitive/wrapper pairs like `boolean` and `Boolean` as `Object` and
+  trigger spurious `J08001` mismatches): equal operand types keep that
+  type, and two operands of the same wrapper class (`Boolean` and
+  `Boolean`, `Integer` and `Integer`) have that wrapper type without
+  unboxing, whether or not their nullability agrees (a `Boolean`
+  narrowed non-null by `b == null` beside an unannotated
+  `Boolean.FALSE`; the result is `Nullable` if either operand is). The
+  results of a standalone switch expression follow the same rule; mixed
+  boolean conditionals (`boolean`/`Boolean`) yield `boolean` (JLS
+  15.25.1); numeric conditionals preserve equal narrow types, widen
+  `byte`+`short` to `short`, keep a narrow `byte`/`short`/`char`
+  (primitive or boxed) paired with a fitting `int` constant (JLS 15.29),
+  and otherwise apply binary numeric promotion after unboxing (JLS
+  15.25.2); only reference conditionals box primitive/literal operands
+  and compute JLS 4.10.4 `lub` (or check each arm against the target in
+  a poly assignment/invocation context, JLS 15.25.3) (REQ-4501).
+  Unresolved operands or type variables that may unbox through bounds
+  raise no operator error; literal arithmetic preserves literal typing
+  so constant expressions such as `1 + 2` remain narrowable.
 - **String conversion**: Applies only to an operand of `+` whose other
   operand is `String` and to the right operand of `+=` on `String` (JLS
   5.4, 15.18.1, 15.26.2); any non-`void` operand converts, including
@@ -297,28 +298,28 @@ class-file constant string limits.
   `"Incompatible types: '{0}' cannot be converted to '{1}'. Convert the value, or change the declared type."`,
   where `{0}` is the found type and `{1}` is the expected type.
 
-Fires when `check_java_assignment` (`vlie-infer/src/walk/flow.rs`)
-cannot unify a value's inferred type with its target and
-`is_assignable(actual, expected)` is false (REQ-4500, REQ-9776). Covers
-local and field initializers, assignments, compound assignments whose
-binary result cannot convert to the left-hand side (such as `i += "a"`
-on an `int`), `return` values against declared return types,
-array-initializer elements against component types, switch-expression
-results, reference conditional operands, non-`boolean`/`Boolean`
-conditions, non-`int`-promotable array indexes and array creation
-dimension expressions (`check_java_index` on `Expr::ArrayNew` in
-`vlie-infer/src/walk/expr.rs`), boxed switch case labels that fail
-conversion (REQ-9780), and wildcard-lambda ground-target mismatches
-(`functional.rs`). In-scope type variables are rigid (JLS 4.10.2), so
-`return "x";` fires `J08001` in `<S> S make`. Rigidity also applies
-inside invariant array type arguments: `List<T[]>` cannot be returned as
-`List<String[]>`, `List<int[]>`, `List<String[][]>`, or `List<T[][]>`,
-and `List<T>` cannot be returned as `List<String[]>` (SPC-0510). A
-method reached through a raw type returns the erasure of its declared
-return type (JLS 4.8, REQ-2347), resolving a generic method's own type
-parameters under their method owner ahead of the declaring class's type
-parameters so a shadowing method type parameter erases to its own bound
-(JLS 6.4.1).
+Fires when `check_java_assignment`
+(`vlie-inference-bodies/src/walk/flow.rs`) cannot unify a value's
+inferred type with its target and `is_assignable(actual, expected)` is
+false (REQ-4500, REQ-9776). Covers local and field initializers,
+assignments, compound assignments whose binary result cannot convert to
+the left-hand side (such as `i += "a"` on an `int`), `return` values
+against declared return types, array-initializer elements against
+component types, switch-expression results, reference conditional
+operands, non-`boolean`/`Boolean` conditions, non-`int`-promotable array
+indexes and array creation dimension expressions (`check_java_index` on
+`Expr::ArrayNew` in `vlie-inference-bodies/src/walk/expr.rs`), boxed
+switch case labels that fail conversion (REQ-9780), and wildcard-lambda
+ground-target mismatches (`functional.rs`). In-scope type variables are
+rigid (JLS 4.10.2), so `return "x";` fires `J08001` in `<S> S make`.
+Rigidity also applies inside invariant array type arguments: `List<T[]>`
+cannot be returned as `List<String[]>`, `List<int[]>`,
+`List<String[][]>`, or `List<T[][]>`, and `List<T>` cannot be returned
+as `List<String[]>` (SPC-0510). A method reached through a raw type
+returns the erasure of its declared return type (JLS 4.8, REQ-2347),
+resolving a generic method's own type parameters under their method
+owner ahead of the declaring class's type parameters so a shadowing
+method type parameter erases to its own bound (JLS 6.4.1).
 
 Assignment and return contexts leave a signature-polymorphic
 invocation's declared `Object` result intact. Both
@@ -327,9 +328,9 @@ method therefore report `J08001`. A direct cast supplies the erased
 result type instead (`SPC-0580`).
 
 At the declaration level, `CatchParameterTypeCheck`
-(`crates/vlie-analysis/src/semantic/java/checked.rs`) also emits
-`J08001` when a `catch` parameter's type is not `Throwable` or a subtype
-of `Throwable` (JLS 14.20).
+(`crates/analysis/vlie-analysis-declarations-java/src/checked.rs`) also
+emits `J08001` when a `catch` parameter's type is not `Throwable` or a
+subtype of `Throwable` (JLS 14.20).
 
 For a thrown value the range covers the value, and
 `Diagnostic::reported_at` holds the start of the `throw` statement,
@@ -346,9 +347,9 @@ projected against its current declaration base in `type_diagnostics`.
   `"Possible lossy conversion from '{0}' to '{1}'. Add an explicit '({1})' cast if the narrowing is intended."`,
   where `{0}` is the source type and `{1}` is the narrower target type.
 
-Fires in `vlie-infer/src/walk/flow.rs` when an implicit narrowing
-primitive conversion occurs without a cast: a constant expression of
-type `byte`, `short`, `char`, or `int` (folded by
+Fires in `vlie-inference-bodies/src/walk/flow.rs` when an implicit
+narrowing primitive conversion occurs without a cast: a constant
+expression of type `byte`, `short`, `char`, or `int` (folded by
 `vlie_resolve::constant`) is accepted when its value fits `byte`,
 `short`, or `char` and reported as `J08002` otherwise; non-constant
 narrowing conversions and `long`, `float`, or `double` array indexes or
@@ -365,9 +366,9 @@ narrowing is warning `J08012` instead.
   `"'{0}' cannot be dereferenced. Use a wrapper type, or a static helper."`,
   where `{0}` is the primitive type.
 
-Fires in `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`) when a
-`.member` field access or method call receiver infers to a primitive
-type (REQ-4503).
+Fires in `vlie-inference-member-attribution` (`call.rs`),
+`vlie-inference-receiver-lookup` (`lib.rs`) when a `.member` field
+access or method call receiver infers to a primitive type (REQ-4503).
 
 ### J08004 ArrayRequired
 
@@ -377,8 +378,9 @@ type (REQ-4503).
   `"Array required, but '{0}' found. Index an array type, or use an accessor method."`,
   where `{0}` is the found type.
 
-Fires in `infer_index` (`vlie-infer/src/walk/resolve.rs`) when the
-indexed expression in `a[i]` infers to a non-array type (REQ-4504).
+Fires in `infer_index` (`vlie-inference-bodies/src/walk/resolve.rs`)
+when the indexed expression in `a[i]` infers to a non-array type
+(REQ-4504).
 
 ### J08005 IncomparableTypes
 
@@ -388,11 +390,11 @@ indexed expression in `a[i]` infers to a non-array type (REQ-4504).
   `"Incomparable types: '{0}' and '{1}' can never be equal with '=='. Use '.equals(...)', or compare compatible types."`,
   where `{0}` and `{1}` are the operand types.
 
-Fires in `vlie-infer/src/walk/flow.rs` when `==` or `!=` compares two
-reference types (neither `Error` nor `null`) with no casting conversion
-in either direction, rewriting captures in type-argument positions to
-their wildcards as javac's `Types.rewriteQuantifiers` does (REQ-4505,
-REQ-4505).
+Fires in `vlie-inference-bodies/src/walk/flow.rs` when `==` or `!=`
+compares two reference types (neither `Error` nor `null`) with no
+casting conversion in either direction, rewriting captures in
+type-argument positions to their wildcards as javac's
+`Types.rewriteQuantifiers` does (REQ-4505, REQ-4505).
 
 ### J08006 UnexpectedType
 
@@ -406,17 +408,19 @@ REQ-4505).
 
 Emitted by two stages:
 
-- `vlie-infer` (`walk/kind_check.rs`, `check_unexpected_type`): flags a
-  `Path` resolved to `ResolvedName::Type` standing in a value position
-  other than a static-access receiver (`System.out`, `Math.max(..)`,
-  `Type::ref`), such as `return Foo;`, `Object o = Foo;`, `g(Foo)`, or
-  `arr[Foo]`, matching javac's `compiler.err.cant.resolve.location`
-  (REQ-4506). The name's type is an error value, so the call, assignment
-  or operator around it reports nothing about it.
-- `vlie-parser` (`analysis/java/structure.rs`, `stage = Attribution`):
-  flags a primitive type or array type standing directly as an
-  expression (`Object c = int;`, `String[] + 3`), reported alongside
-  `J01089`, matching javac's `compiler.err.unexpected.type`.
+- `vlie-inference-bodies` (`walk/kind_check.rs`,
+  `check_unexpected_type`): flags a `Path` resolved to
+  `ResolvedName::Type` standing in a value position other than a
+  static-access receiver (`System.out`, `Math.max(..)`, `Type::ref`),
+  such as `return Foo;`, `Object o = Foo;`, `g(Foo)`, or `arr[Foo]`,
+  matching javac's `compiler.err.cant.resolve.location` (REQ-4506). The
+  name's type is an error value, so the call, assignment or operator
+  around it reports nothing about it.
+- `vlie-parse-queries` (`analysis/java/structure.rs`,
+  `stage = Attribution`): flags a primitive type or array type standing
+  directly as an expression (`Object c = int;`, `String[] + 3`),
+  reported alongside `J01089`, matching javac's
+  `compiler.err.unexpected.type`.
 
 ### J08007 InconvertibleCast
 
@@ -427,9 +431,9 @@ Emitted by two stages:
   `"Inconvertible types: '{0}' cannot be cast to '{1}'. Cast to a related type, or convert the value."`,
   where `{0}` is the operand type and `{1}` is the target type.
 
-Fires in `vlie-infer/src/walk/flow.rs` when a cast has no casting
-conversion between the operand and target types — no subtype relation in
-either direction and no boxing/unboxing path (REQ-4507).
+Fires in `vlie-inference-bodies/src/walk/flow.rs` when a cast has no
+casting conversion between the operand and target types — no subtype
+relation in either direction and no boxing/unboxing path (REQ-4507).
 
 A `void` invocation has no value to cast. Among primitive types,
 `boolean` casts only to itself and numeric types cast to one another.
@@ -446,16 +450,16 @@ class (so casting `null`, an array, `String`, `Integer` to `byte`, or
 whenever either side is primitive (`REQ-9753`). This rule also checks
 the fixed return types of `VarHandle.compareAndSet` and `VarHandle.set`.
 
-Also fires via `vlie_infer::castability` when the operand and target
-have supertypes that are provably distinct parameterizations of the same
-generic class (JLS 4.5, 5.5.1, REQ-4507), including disjoint enclosing
-type arguments, wildcard bounds excluding the other side, type-variable
-bounds resolved up the chain (`skipTypeVars`), and `final` classes cast
-to unimplemented or disjointly parameterized interfaces. Captured types
-on member reads through wildcard receivers (REQ-6845) are preserved so
-`Cache<?, ?>`'s `Listener<CAP1, CAP2>` is compared as `Listener<?, ?>`,
-while a capture against an in-scope type variable (such as
-`List<? extends T>` to `List<T>`) remains an unchecked cast.
+Also fires via `vlie_inference_bodies::castability` when the operand and
+target have supertypes that are provably distinct parameterizations of
+the same generic class (JLS 4.5, 5.5.1, REQ-4507), including disjoint
+enclosing type arguments, wildcard bounds excluding the other side,
+type-variable bounds resolved up the chain (`skipTypeVars`), and `final`
+classes cast to unimplemented or disjointly parameterized interfaces.
+Captured types on member reads through wildcard receivers (REQ-6845) are
+preserved so `Cache<?, ?>`'s `Listener<CAP1, CAP2>` is compared as
+`Listener<?, ?>`, while a capture against an in-scope type variable
+(such as `List<? extends T>` to `List<T>`) remains an unchecked cast.
 
 ### J08008 OperatorNotApplicable
 
@@ -466,12 +470,12 @@ while a capture against an in-scope type variable (such as
   `"Operator '{0}' cannot be applied to {1}. Convert the operand, or use an operator its type has."`,
   where `{0}` is the operator and `{1}` describes the operand type(s).
 
-Fires in `vlie-infer/src/walk/flow.rs` at the operator token when the
-operator table answers "not applicable" for a unary, binary, compound
-assignment, or increment/decrement operator and its operand types,
-typing the expression as `TypeKind::Error` so downstream checks do not
-cascade (REQ-9735). Compound assignment `E1 op= E2` checks `E1 op E2`
-followed by the implicit JLS 15.26.2 narrowing cast. String
+Fires in `vlie-inference-bodies/src/walk/flow.rs` at the operator token
+when the operator table answers "not applicable" for a unary, binary,
+compound assignment, or increment/decrement operator and its operand
+types, typing the expression as `TypeKind::Error` so downstream checks
+do not cascade (REQ-9735). Compound assignment `E1 op= E2` checks
+`E1 op E2` followed by the implicit JLS 15.26.2 narrowing cast. String
 concatenation under `+=` accepts a result that can cast to the left-hand
 type, including `Object` and `CharSequence`; `i += "a"` on `int` reports
 `J08001`. The operators `++`/`--` require a numeric operand after
@@ -596,11 +600,12 @@ A method reference to a method that is not accessible (`REQ-5635`,
 
 Emitted by two stages:
 
-- `vlie-infer` (`walk/expr.rs`): fires at a `synchronized` lock
+- `vlie-inference-bodies` (`expr.rs`): fires at a `synchronized` lock
   expression whose inferred type is primitive, recording `reported_at`
   on the `synchronized` keyword (REQ-4508, JLS 14.19).
-- `vlie-parser` (`analysis/java/structure.rs`, `stage = Attribution`):
-  fires on a primitive constructor reference such as `int::new`.
+- `vlie-parse-queries` (`analysis/java/structure.rs`,
+  `stage = Attribution`): fires on a primitive constructor reference
+  such as `int::new`.
 
 ### J08012 CompoundAssignmentNarrowing
 
@@ -611,11 +616,12 @@ Emitted by two stages:
   where `{0}` is the right-operand primitive type and `{1}` is the
   left-operand primitive type.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at the right
-operand of a compound assignment when its primitive type converts to the
-left operand's primitive type by neither identity, widening (JLS 5.1.2),
-nor constant narrowing of an `int`, `short`, `char`, or `byte` constant
-that fits `byte`, `short`, or `char` (JLS 5.2, 15.26.2, REQ-4510).
+Emitted by `vlie-inference-bodies` (`walk/lint.rs` post-pass). Fires at
+the right operand of a compound assignment when its primitive type
+converts to the left operand's primitive type by neither identity,
+widening (JLS 5.1.2), nor constant narrowing of an `int`, `short`,
+`char`, or `byte` constant that fits `byte`, `short`, or `char` (JLS
+5.2, 15.26.2, REQ-4510).
 
 ### J08013 IllegalInitializerForType
 
@@ -625,9 +631,10 @@ that fits `byte`, `short`, or `char` (JLS 5.2, 15.26.2, REQ-4510).
   `"An array initializer can't initialize a '{0}'. Use an array type, or give a single value."`,
   where `{0}` is the target type.
 
-Fires in `check_java_assignment` (`vlie-infer/src/walk/flow.rs`) at a
-bare array initializer `{...}` (including nested initializers) whose
-resolved target type is not an array type (REQ-5402, JLS 10.6).
+Fires in `check_java_assignment`
+(`vlie-inference-bodies/src/walk/flow.rs`) at a bare array initializer
+`{...}` (including nested initializers) whose resolved target type is
+not an array type (REQ-5402, JLS 10.6).
 
 ### J08014 ForeachNotApplicable
 
@@ -637,9 +644,10 @@ resolved target type is not an array type (REQ-5402, JLS 10.6).
   `"An enhanced 'for' can't iterate over '{0}', which is neither an array nor an 'Iterable'. Iterate over an array or a collection."`,
   where `{0}` is the expression's type.
 
-Fires in `vlie-infer/src/walk/call.rs` at the iterable expression of an
-enhanced `for` when its synthetic `iterator` call finds no method on a
-known non-array type, replacing `J06005` (REQ-5403, JLS 14.14.2).
+Fires in `vlie-inference-bodies/src/walk/call.rs` at the iterable
+expression of an enhanced `for` when its synthetic `iterator` call finds
+no method on a known non-array type, replacing `J06005` (REQ-5403, JLS
+14.14.2).
 
 ### J08015 ResourceNotAutoCloseable
 
@@ -650,12 +658,12 @@ known non-array type, replacing `J06005` (REQ-5403, JLS 14.14.2).
   `"A resource of a 'try' must be an 'AutoCloseable', and '{0}' isn't. Declare an 'AutoCloseable' resource, or close it in a 'finally'."`,
   where `{0}` is the resource type.
 
-Fires in `vlie-infer/src/walk/call.rs` at a `try`-with-resources
-resource whose known type is no subtype of `AutoCloseable`, even when it
-declares a `close` method of its own. A primitive or array type is none,
-and a type variable is one when one of its bounds is. It replaces
-`J06005` for the synthetic `close` call that finds no method (REQ-5404,
-JLS 14.20.3).
+Fires in `vlie-inference-bodies/src/walk/call.rs` at a
+`try`-with-resources resource whose known type is no subtype of
+`AutoCloseable`, even when it declares a `close` method of its own. A
+primitive or array type is none, and a type variable is one when one of
+its bounds is. It replaces `J06005` for the synthetic `close` call that
+finds no method (REQ-5404, JLS 14.20.3).
 
 ### J08016 DeconstructionPatternOnlyRecords
 
@@ -665,9 +673,9 @@ JLS 14.20.3).
   `"Only a record can be deconstructed, and '{0}' isn't one. Use a type pattern, or a record type."`,
   where `{0}` is the non-record type.
 
-Fires in `infer_pat` (`vlie-infer/src/walk/flow.rs`) at a record
-deconstruction pattern whose resolved type is a class, interface, enum,
-or annotation type rather than a record (REQ-5405, JLS 14.30.1).
+Fires in `infer_pat` (`vlie-inference-bodies/src/walk/flow.rs`) at a
+record deconstruction pattern whose resolved type is a class, interface,
+enum, or annotation type rather than a record (REQ-5405, JLS 14.30.1).
 Unresolved types and local classes are skipped.
 
 ### J08017 DeconstructionPatternVarNotAllowed
@@ -677,8 +685,8 @@ Unresolved types and local classes are skipped.
 - **Message**:
   `"A record pattern can't name its type 'var'. Name the record type."`
 
-Fires in `infer_pat` (`vlie-infer/src/walk/flow.rs`) at a record
-deconstruction pattern whose type is written `var` (REQ-5406, JLS
+Fires in `infer_pat` (`vlie-inference-bodies/src/walk/flow.rs`) at a
+record deconstruction pattern whose type is written `var` (REQ-5406, JLS
 14.30.1).
 
 ### J08018 IncorrectNumberOfNestedPatterns
@@ -690,9 +698,9 @@ deconstruction pattern whose type is written `var` (REQ-5406, JLS
   where `{0}` lists the record's component types and `{1}` is the
   provided pattern count.
 
-Fires in `infer_pat` (`vlie-infer/src/walk/flow.rs`) at a record
-deconstruction pattern whose nested pattern count differs from the
-resolved record's declared component count (REQ-5407, JLS 14.30.1).
+Fires in `infer_pat` (`vlie-inference-bodies/src/walk/flow.rs`) at a
+record deconstruction pattern whose nested pattern count differs from
+the resolved record's declared component count (REQ-5407, JLS 14.30.1).
 
 ### J08019 LambdaBodyNotStatementExpression
 
@@ -702,11 +710,12 @@ resolved record's declared component count (REQ-5407, JLS 14.30.1).
 - **Message**:
   `"A lambda for a 'void' function type needs a statement expression as its body, such as a call or an assignment. Use a block body, or drop the value."`
 
-Fires in `vlie-infer/src/walk/func.rs` at an expression lambda targeting
-a `void` function type whose body is not a statement expression
-(including a parenthesized statement expression) (REQ-5408, JLS 15.27.3,
-14.8). Conditional and `switch` expression bodies against `void` report
-`J08009`. A missing body is not checked; the parser reports it.
+Fires in `vlie-inference-bodies/src/walk/func.rs` at an expression
+lambda targeting a `void` function type whose body is not a statement
+expression (including a parenthesized statement expression) (REQ-5408,
+JLS 15.27.3, 14.8). Conditional and `switch` expression bodies against
+`void` report `J08009`. A missing body is not checked; the parser
+reports it.
 
 ### J08020 NotAFunctionalInterface
 
@@ -717,10 +726,10 @@ a `void` function type whose body is not a statement expression
   `"'{0}' is no functional interface, so a lambda or method reference can't implement it. Target an interface with one abstract method that isn't sealed."`,
   where `{0}` is the target type.
 
-Fires in `vlie-infer/src/walk/functional.rs` (`report_not_functional`)
-at a lambda or method reference whose target type is a class, enum,
-record, annotation interface, or interface declared `sealed` (REQ-5464,
-JLS 9.8, 15.13.2, 15.27.3).
+Fires in `vlie-inference-bodies/src/walk/functional.rs`
+(`report_not_functional`) at a lambda or method reference whose target
+type is a class, enum, record, annotation interface, or interface
+declared `sealed` (REQ-5464, JLS 9.8, 15.13.2, 15.27.3).
 
 ### J08021 FunctionalInterfaceWithoutAbstractMethod
 
@@ -731,9 +740,9 @@ JLS 9.8, 15.13.2, 15.27.3).
   `"'{0}' has no abstract method, so it is no functional interface for a lambda or method reference. Target an interface with exactly one abstract method."`,
   where `{0}` is the target interface.
 
-Fires in `vlie-infer/src/walk/functional.rs` (`report_not_functional`)
-at a lambda or method reference whose target interface declares and
-inherits no abstract method (REQ-5465, JLS 9.8).
+Fires in `vlie-inference-bodies/src/walk/functional.rs`
+(`report_not_functional`) at a lambda or method reference whose target
+interface declares and inherits no abstract method (REQ-5465, JLS 9.8).
 
 ### J08022 FunctionalInterfaceWithSeveralAbstractMethods
 
@@ -744,9 +753,10 @@ inherits no abstract method (REQ-5465, JLS 9.8).
   `"'{0}' has more than one abstract method, so it is no functional interface for a lambda or method reference. Target an interface with exactly one abstract method."`,
   where `{0}` is the target interface or intersection.
 
-Fires in `vlie-infer/src/walk/functional.rs` (`report_not_functional`)
-at a lambda or method reference whose target interface or intersection
-has abstract methods of more than one signature (REQ-5466, JLS 9.8).
+Fires in `vlie-inference-bodies/src/walk/functional.rs`
+(`report_not_functional`) at a lambda or method reference whose target
+interface or intersection has abstract methods of more than one
+signature (REQ-5466, JLS 9.8).
 
 ### J08023 IncompatibleFunctionDescriptors
 
@@ -757,10 +767,10 @@ has abstract methods of more than one signature (REQ-5466, JLS 9.8).
   `"The abstract methods '{0}' inherits have one signature but incompatible return types, so it has no function type. Override the method in '{0}' with one return type."`,
   where `{0}` is the target interface or intersection.
 
-Fires in `vlie-infer/src/walk/functional.rs` (`report_not_functional`)
-at a lambda or method reference whose target inherits
-override-equivalent abstract methods with no return type substitutable
-for every other's (REQ-5467, JLS 9.9).
+Fires in `vlie-inference-bodies/src/walk/functional.rs`
+(`report_not_functional`) at a lambda or method reference whose target
+inherits override-equivalent abstract methods with no return type
+substitutable for every other's (REQ-5467, JLS 9.9).
 
 ### J08024 GenericLambdaTarget
 
@@ -771,8 +781,8 @@ for every other's (REQ-5467, JLS 9.9).
   `"The method of '{0}' is generic, which a lambda can't implement. Use a method reference, or make the method non-generic."`,
   where `{0}` is the target functional interface.
 
-Fires in `vlie-infer/src/walk/functional.rs` (`check_lambda`) at a
-lambda whose target functional interface's single abstract method
+Fires in `vlie-inference-bodies/src/walk/functional.rs` (`check_lambda`)
+at a lambda whose target functional interface's single abstract method
 declares type parameters (REQ-5468, JLS 15.27.3).
 
 ### J08025 IntersectionTargetComponentNotInterface
@@ -784,9 +794,10 @@ declares type parameters (REQ-5468, JLS 15.27.3).
   `"A lambda or method reference cast to an intersection needs every component to be an interface, and '{0}' isn't one. Remove it from the cast."`,
   where `{0}` is the non-interface component.
 
-Fires in `vlie-infer/src/walk/functional.rs` (`report_not_functional`)
-at a lambda or method reference cast to an intersection containing a
-non-interface component other than `Object` (REQ-5469, JLS 9.9, 15.16).
+Fires in `vlie-inference-bodies/src/walk/functional.rs`
+(`report_not_functional`) at a lambda or method reference cast to an
+intersection containing a non-interface component other than `Object`
+(REQ-5469, JLS 9.9, 15.16).
 
 ### J08026 LambdaParameterTypesMismatch
 
@@ -798,14 +809,15 @@ non-interface component other than `Object` (REQ-5469, JLS 9.9, 15.16).
   `"The parameters of this lambda don't match those of '{0}''s function type. Declare one parameter per parameter of the method, of its type."`,
   where `{0}` is the target functional interface.
 
-Fires in `vlie-infer` (`walk/functional.rs` and `walk/overload.rs`) at a
-lambda whose parameter count or explicit (non-`var`) parameter types
-differ from its target function type, compared by mutual subtyping
-(REQ-5470, JLS 15.27.3). Dimensions after a Java lambda parameter's name
-are part of its declared array type (JLS 10.2), so `int x[]` matches
-`int[]`. Also fires during overload selection when a lambda argument's
-arity mismatches the function type of the sole candidate taking the
-call's argument count (REQ-5683, `SPC-1240`).
+Fires in `vlie-type-relations` (`functional.rs`),
+`vlie-inference-member-attribution` (`overload.rs`) at a lambda whose
+parameter count or explicit (non-`var`) parameter types differ from its
+target function type, compared by mutual subtyping (REQ-5470, JLS
+15.27.3). Dimensions after a Java lambda parameter's name are part of
+its declared array type (JLS 10.2), so `int x[]` matches `int[]`. Also
+fires during overload selection when a lambda argument's arity
+mismatches the function type of the sole candidate taking the call's
+argument count (REQ-5683, `SPC-1240`).
 
 ### J08027 MethodReferenceReturnIncompatible
 
@@ -817,11 +829,11 @@ call's argument count (REQ-5683, `SPC-1240`).
   where `{0}` is the referenced method's return type and `{1}` is the
   function type's return type.
 
-Fires in `vlie-infer/src/walk/functional.rs` at an exact method
-reference (qualifier declaring a single method of that name) targeting a
-non-`void` function type when the referenced method returns `void` or a
-concrete type not convertible to the target result in an assignment
-context (REQ-5471, JLS 15.13.2).
+Fires in `vlie-inference-bodies/src/walk/functional.rs` at an exact
+method reference (qualifier declaring a single method of that name)
+targeting a non-`void` function type when the referenced method returns
+`void` or a concrete type not convertible to the target result in an
+assignment context (REQ-5471, JLS 15.13.2).
 
 ### J08028 NoFunctionalInterfaceInstance
 
@@ -832,8 +844,8 @@ context (REQ-5471, JLS 15.13.2).
   `"No parameterization of '{0}' takes this lambda's parameter types within its type parameters' bounds. Declare parameter types within the bounds."`,
   where `{0}` is the wildcard-parameterized target interface.
 
-Fires in `vlie-infer/src/walk/functional.rs` (`check_lambda`) when JLS
-18.5.3 inference for an explicitly typed lambda against a
+Fires in `vlie-inference-bodies/src/walk/functional.rs` (`check_lambda`)
+when JLS 18.5.3 inference for an explicitly typed lambda against a
 wildcard-parameterized functional interface infers a type argument
 outside its type parameter's bounds or conflicts with a fixed parameter
 type (REQ-5472).
@@ -846,7 +858,7 @@ type (REQ-5472).
   `"An enhanced 'for' declares its variable with a type, and this one has none. Write its type, or 'var', before the name."`
 
 Emitted by the Java parser
-(`vlie-parser/src/parser/java/statements/02_statement_parsers.rs`).
+(`vlie-parse-queries/src/parser/java/statements/02_statement_parsers.rs`).
 Fires at a bare variable name with no preceding type before `:` in an
 enhanced `for` header (REQ-5473, JLS 14.14.2).
 
@@ -858,7 +870,7 @@ enhanced `for` header (REQ-5473, JLS 14.14.2).
   `"A type argument must be a reference type, and '{0}' is primitive. Use its box, such as 'Integer' for 'int'."`,
   where `{0}` is the primitive type.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires at a
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires at a
 primitive type written as a type argument or a wildcard bound (REQ-5474,
 JLS 4.5.1).
 
@@ -870,7 +882,7 @@ JLS 4.5.1).
   `"'{0}' is a type variable, which takes no type arguments. Remove them."`,
   where `{0}` is the type variable name.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires at a
+Emitted by `vlie-analysis-declarations-java` (`generics.rs`). Fires at a
 type reference naming an in-scope type variable by simple name with type
 arguments (REQ-5475, JLS 4.5). A type of the name that a nearer
 declaration declares, such as the class's own member class, shadows the
@@ -885,8 +897,8 @@ report from the redeclaration check (SPC-1280).
 - **Message**:
   `"A variable is required here, but this is a value. Assign to a variable, a field or an array element."`
 
-Emitted by `vlie-analysis` (`semantic/java/compatibility.rs`). Fires on
-an assignment, compound assignment, increment, or decrement whose
+Emitted by `vlie-analysis-annotations-java` (`compatibility.rs`). Fires
+on an assignment, compound assignment, increment, or decrement whose
 operand (unwrapping parentheses) is a non-variable expression: a
 literal, invocation, operator result, object or array creation, cast,
 `instanceof`, class literal, or `switch` expression (REQ-5476, JLS
@@ -899,10 +911,10 @@ literal, invocation, operator result, object or array creation, cast,
 - **Message**:
   `"This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions."`
 
-Emitted by `vlie-analysis` (`semantic/java/compatibility.rs`). Fires on
-a field, local variable, parameter, or array creation whose array type
-exceeds 255 dimensions, counting brackets after a declarator name and
-varargs `...` (REQ-5477, JVMS 4.3.2). Carries `stage = Flow` because
+Emitted by `vlie-analysis-annotations-java` (`compatibility.rs`). Fires
+on a field, local variable, parameter, or array creation whose array
+type exceeds 255 dimensions, counting brackets after a declarator name
+and varargs `...` (REQ-5477, JVMS 4.3.2). Carries `stage = Flow` because
 javac reports it during bytecode generation only when attribution
 succeeds.
 
@@ -916,11 +928,11 @@ succeeds.
   where `{0}` is the method name and `{1}` is the function type's
   parameter count.
 
-Fires in `vlie-infer/src/walk/overload.rs` at an inexact method
-reference passed to an invocation with one applicable-arity candidate
-when none of the qualifier's methods (none varargs) matches the
-candidate function type's parameter count, counting an unbound receiver
-(REQ-5634, JLS 15.12.2.1). Multiple candidates ruled out report
+Fires in `vlie-inference-bodies/src/walk/overload.rs` at an inexact
+method reference passed to an invocation with one applicable-arity
+candidate when none of the qualifier's methods (none varargs) matches
+the candidate function type's parameter count, counting an unbound
+receiver (REQ-5634, JLS 15.12.2.1). Multiple candidates ruled out report
 `J11002`.
 
 ### J08040 ConstantStringTooLong
@@ -930,24 +942,24 @@ candidate function type's parameter count, counting an unbound receiver
 - **Message**:
   `"This constant string is 65,535 characters or longer, which a class file can't hold. Split it, or read it from a resource."`
 
-Emitted by `vlie-analysis` (`hir/java/string_limits.rs`), a file check
-of the HIR tier, because whether an addition concatenates strings is an
-inferred type. Inspects the outermost folded constant string expressions
-a class writes to its constant pool (`Gen.checkStringConstant`,
-REQ-6806) and reports the first string of 65,535 or more UTF-16 code
-units per class, anonymous class, or enum constant body (JVMS 4.4.7),
-however long it is. Checks constant `static` field values, then
-methods/constructors and instance initializers (ordered by source
-position), then `static` initializers. Carries `stage = Flow` because
-javac emits it during bytecode generation only when no earlier error
-exists. The range of a constant in parentheses starts at the outermost
-one, where javac reports it.
+Emitted by `vlie-analysis-hir-java` (`java/string_limits.rs`), a file
+check of the HIR tier, because whether an addition concatenates strings
+is an inferred type. Inspects the outermost folded constant string
+expressions a class writes to its constant pool
+(`Gen.checkStringConstant`, REQ-6806) and reports the first string of
+65,535 or more UTF-16 code units per class, anonymous class, or enum
+constant body (JVMS 4.4.7), however long it is. Checks constant `static`
+field values, then methods/constructors and instance initializers
+(ordered by source position), then `static` initializers. Carries
+`stage = Flow` because javac emits it during bytecode generation only
+when no earlier error exists. The range of a constant in parentheses
+starts at the outermost one, where javac reports it.
 
 A string a class never loads isn't checked: an operand of a constant
 expression such as `==`, whose own value is loaded, and code that a
 constant keeps from running (`Lower`, `Gen`). The flow graph finds this
-code (`vlie_cfg::never_run_exprs`, SPC-0620) whatever operators the
-condition has: `!`, `&&` and `||` at any depth, with the constant on
+code (`vlie_cfg_queries::never_run_exprs`, SPC-0620) whatever operators
+the condition has: `!`, `&&` and `||` at any depth, with the constant on
 either side, `?:`, a loop's test, and what follows a statement that
 always leaves. A local class there still has a class file of its own and
 is checked. The body of a lambda there isn't, because only some versions
@@ -976,10 +988,10 @@ bootstrap method, which only `J08041` limits.
   `"A constant string starting '{0}' takes more than 65,535 bytes in the class file. Split it, or read it from a resource."`,
   where `{0}` is the string's first 20 characters.
 
-Emitted by `vlie-analysis` (`hir/java/string_limits.rs`). Fires at the
-class header when a class has no `J08040` but holds a constant string or
-a concatenation's recipe whose modified UTF-8 encoding exceeds 65,535
-bytes (`ClassWriter.StringOverflow`, REQ-6807, JVMS 4.4.7). For a
+Emitted by `vlie-analysis-hir-java` (`java/string_limits.rs`). Fires at
+the class header when a class has no `J08040` but holds a constant
+string or a concatenation's recipe whose modified UTF-8 encoding exceeds
+65,535 bytes (`ClassWriter.StringOverflow`, REQ-6807, JVMS 4.4.7). For a
 recipe, `{0}` starts at its first constant operand. Fires for the first
 such class of a file, in the order javac generates them, a class after
 the classes inside it, and not after a `J08040` on an earlier one.
@@ -1602,10 +1614,10 @@ that target under both kinds when it covers both properties.
 | Code                         | Recovery                                                                                                                             |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `J08001`                     | pin the value to `TypeKind::Error` while keeping the target type as expected so completion, hover, and inlay hints work; report once |
-| `J08002`                     | keep the target's declared type; quick-fix inserts the explicit narrowing cast                                                       |
+| `J08002`                     | keep the target's declared type; `quickfix` code action inserts the explicit narrowing cast                                          |
 | `J08003`                     | type the member access `TypeKind::Error`                                                                                             |
 | `J08004`                     | type the element access `TypeKind::Error`                                                                                            |
-| `J08005`                     | type the result `boolean`; quick-fix switches to `.equals(...)`                                                                      |
+| `J08005`                     | type the result `boolean`; `quickfix` code action switches to `.equals(...)`                                                         |
 | `J08006`                     | resolve to `TypeKind::Error` and suppress cascading member errors                                                                    |
 | `J08007`                     | type the cast result as the declared target type                                                                                     |
 | `J08008`                     | type the operation `TypeKind::Error` so nothing cascades                                                                             |

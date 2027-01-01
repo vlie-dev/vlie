@@ -1,0 +1,51 @@
+[package]
+name = "vlie-ide-symbol-queries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Symbol identity, references, usage indexes, monikers, implementation and hierarchy queries, source structure, and navigation primitives."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+rkyv = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+smol_str = { workspace = true }
+tracing = { workspace = true }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-analysis-symbols = { path = "../../analysis/vlie-analysis-symbols" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-ide-invalidation = { path = "../vlie-ide-invalidation" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+
+[dev-dependencies]
+tempfile = "3"
+vlie-analysis = { path = "../../analysis/vlie-analysis", features = ["reference-test-probes"] }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

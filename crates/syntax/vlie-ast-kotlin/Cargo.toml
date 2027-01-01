@@ -1,0 +1,20 @@
+[package]
+name = "vlie-ast-kotlin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Salsa-free generated typed Kotlin AST wrappers and builders."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
+rowan = "0.17"
+smol_str = { workspace = true }
+vlie-parser-kotlin = { path = "../vlie-parser-kotlin" }
+vlie-syntax = { path = "../vlie-syntax" }
+vlie-syntax-kind = { path = "../vlie-syntax-kind" }

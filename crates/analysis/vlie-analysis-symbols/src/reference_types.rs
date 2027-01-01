@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Type queries used by reference resolution and completion contexts.
+
+use std::collections::VecDeque;
+
+use rustc_hash::FxHashSet;
+use vlie_salsa::{Db, TypeId};
+use vlie_type_model::{Type, TypeKind};
+
+/// The class a type names, looking through arrays, platform types and
+/// captures.
+pub fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
+    // A capture has its upper bound's class (JLS 4.9).
+    let mut ty = ty;
+    let mut seen: FxHashSet<Type<'db>> = FxHashSet::default();
+    while seen.insert(ty) {
+        match ty.capture_upper_bound(db).kind(db) {
+            TypeKind::Applied { base, .. } => return Some(*base),
+            TypeKind::Array(element) => ty = *element,
+            TypeKind::Flexible { lower, .. } => ty = *lower,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Every supertype of `tid`, at any depth, nearest first, as `view` reads a
+/// library class.
+pub fn all_supertypes<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    closure(tid, |class| {
+        vlie_inference_bodies::direct_supertypes(db, view, class)
+    })
+}
+
+/// Every class `tid` takes members from, at any depth: [`all_supertypes`],
+/// and for a Kotlin `view` the mapped Kotlin class of each Java class as well
+/// ([`vlie_name_resolution::kotlin_side`]), which no clause states.
+pub fn member_supertypes<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    closure(tid, |class| {
+        let mut above = vlie_inference_bodies::direct_supertypes(db, view, class);
+        above.extend(vlie_name_resolution::kotlin_side(db, view, class));
+        above
+    })
+}
+
+/// Every class reached from `tid` through `direct` in breadth-first order,
+/// `tid` itself left out unless a cycle reaches it.
+fn closure<'db>(
+    tid: TypeId<'db>,
+    direct: impl Fn(TypeId<'db>) -> Vec<TypeId<'db>>,
+) -> Vec<TypeId<'db>> {
+    let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
+    let mut queue = VecDeque::from([tid]);
+    let mut out = Vec::new();
+    while let Some(next) = queue.pop_front() {
+        for sup in direct(next) {
+            if seen.insert(sup) {
+                out.push(sup);
+                queue.push_back(sup);
+            }
+        }
+    }
+    out
+}

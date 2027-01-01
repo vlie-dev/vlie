@@ -13,7 +13,7 @@ use vlie_fuzz::on_analysis_stack;
 
 fuzz_target!(|data: &[u8]| {
     on_analysis_stack(data, |bytes| {
-        let _ = vlie_stubs::parse_class_from_bytes(bytes);
-        let _ = vlie_stubs::module_descriptor_from_class_bytes(bytes);
+        let _ = vlie_class_file::parse_class_from_bytes(bytes);
+        let _ = vlie_binary_archives::module_descriptor_from_class_bytes(bytes);
     });
 });

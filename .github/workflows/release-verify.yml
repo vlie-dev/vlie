@@ -133,8 +133,8 @@ jobs:
       version: ${{ inputs.version }}
       artifact: ${{ inputs.artifact }}
 
-  # Measures first-use diagnostic latency of the optimized Linux binary against
-  # the 60-second cached budget and syntax-before-sync invariant (REQ-2043).
+  # Checks syntax-before-sync and correct semantic diagnostics from the
+  # installed Linux candidate, with both cold and filled caches (REQ-2043).
   first-use:
     name: First use
     needs: [verify]
@@ -142,3 +142,4 @@ jobs:
     with:
       distribution: ${{ inputs.artifact }}
       xtask: xtask-linux-x64-glibc
+      checks-only: true

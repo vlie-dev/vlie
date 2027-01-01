@@ -1,0 +1,17 @@
+[package]
+name = "vlie-lsp-build-state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Build-input observations, model freshness generation ordering, and per-folder sync lifecycle for LSP workspaces."
+
+[lints]
+workspace = true
+
+[dependencies]
+rustc-hash = { workspace = true }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }

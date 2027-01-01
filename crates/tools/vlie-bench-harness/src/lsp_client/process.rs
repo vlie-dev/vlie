@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The benchmark client's ownership of a child language server.
+
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use serde_json::Value;
+use sysinfo::{Pid, ProcessRefreshKind, RefreshKind, Signal, System};
+
+use super::tree::{Tree, refresh};
+use super::{Client, Responder, WaitError};
+
+/// A server's process, which ends with everything it started when this is
+/// dropped.
+pub(super) struct Server {
+    child: Child,
+    started: Instant,
+}
+
+impl Server {
+    /// Start `command` with its standard streams, writing its error output
+    /// to `stderr` when one is given and nowhere otherwise, so no output
+    /// ever waits for a reader.
+    fn start(
+        mut command: Command,
+        input: Stdio,
+        output: Stdio,
+        stderr: Option<&Path>,
+    ) -> Result<Self> {
+        let errors = match stderr {
+            Some(path) => Stdio::from(
+                std::fs::File::create(path)
+                    .with_context(|| format!("creating {}", path.display()))?,
+            ),
+            None => Stdio::null(),
+        };
+        command.stdin(input).stdout(output).stderr(errors);
+        let started = Instant::now();
+        let child = command
+            .spawn()
+            .with_context(|| format!("starting {:?}", command.get_program()))?;
+        Ok(Self { child, started })
+    }
+
+    pub(super) fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// The instant before the process was spawned.
+    pub(super) fn started(&self) -> Instant {
+        self.started
+    }
+
+    /// The process's exit status, once it has exited.
+    pub(super) fn status(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        self.child.try_wait()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // Once the process has exited and was waited for, its number can be
+        // another process's.
+        if !matches!(self.status(), Ok(Some(_))) {
+            end_tree(&mut self.child);
+            let _ = self.child.wait();
+        }
+    }
+}
+
+/// How often [`end_tree`] looks for processes it hasn't seen yet, for each
+/// signal: a tree that keeps growing can't hold the benchmark up.
+const LOOKS: usize = 8;
+
+/// End `child`, which wasn't waited for yet, and every process it started,
+/// directly or not.
+///
+/// The tree is stopped before it is killed, because what a process started
+/// gets another parent as soon as it ends and can't be found from it any
+/// more. Each signal goes to a process that has the number and the start
+/// time it was found with. A process whose own parent had already exited
+/// isn't found, and Windows has no stop signal, so there one started between
+/// the look and the kill is found only while its parent's number is unused.
+fn end_tree(child: &mut Child) {
+    let root = Pid::from_u32(child.id());
+    if let Ok(mut system) = System::new_with_specifics(RefreshKind::nothing()) {
+        let mut tree = None;
+        for signal in [Signal::Stop, Signal::Kill] {
+            let mut everything = signal == Signal::Kill;
+            for _ in 0..LOOKS {
+                let running = refresh(&mut system, ProcessRefreshKind::nothing());
+                let mut new = Vec::new();
+                if tree.is_none() {
+                    // It wasn't waited for, so its number is still its own.
+                    let start = running.iter().find(|p| p.pid == root).map(|p| p.start);
+                    new.extend(start.map(|_| root));
+                    tree = start.map(|start| Tree::new(root, start));
+                }
+                let Some(tree) = &mut tree else {
+                    break;
+                };
+                new.extend(tree.grow(&running));
+                if new.is_empty() && !everything {
+                    break;
+                }
+                for (pid, start) in tree.members() {
+                    if (everything || new.contains(&pid))
+                        && pid.as_u32() != std::process::id()
+                        && let Some(process) = system.process(pid)
+                        && process.start_time() == start
+                    {
+                        process.kill_with(signal);
+                    }
+                }
+                everything = false;
+            }
+        }
+    }
+    let _ = child.kill();
+}
+
+impl Client {
+    /// Start `command` and talk to it over its standard streams, writing its
+    /// error output to `stderr` when one is given.
+    pub fn spawn(command: Command, stderr: Option<&Path>, responder: Responder) -> Result<Self> {
+        let mut server = Server::start(command, Stdio::piped(), Stdio::piped(), stderr)?;
+        let stdin = server.child.stdin.take().context("the server's stdin")?;
+        let stdout = server.child.stdout.take().context("the server's stdout")?;
+        let mut client = Self::over(stdout, stdin, responder);
+        client.server = Some(server);
+        Ok(client)
+    }
+
+    /// Start `command`, which connects back to `listener`, and talk to it over
+    /// the accepted socket (REQ-3977). Waits up to `timeout` for the
+    /// connection, and ends the server when it doesn't come.
+    pub fn spawn_socket(
+        command: Command,
+        stderr: Option<&Path>,
+        listener: std::net::TcpListener,
+        timeout: Duration,
+        responder: Responder,
+    ) -> Result<Self> {
+        listener.set_nonblocking(true)?;
+        let mut server = Server::start(command, Stdio::null(), Stdio::null(), stderr)?;
+        let deadline = Instant::now() + timeout;
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if server.status()?.is_some() {
+                        return Err(WaitError::Exited.into());
+                    }
+                    if Instant::now() > deadline {
+                        return Err(WaitError::Timeout.into());
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => return Err(e.into()),
+            }
+        };
+        // The client takes one connection, so stop listening once it is made.
+        drop(listener);
+        stream.set_nonblocking(false)?;
+        stream.set_nodelay(true)?;
+        let mut client = Self::over(stream.try_clone()?, stream, responder);
+        client.server = Some(server);
+        Ok(client)
+    }
+
+    /// Ask the server to shut down and exit, and wait up to ten seconds for
+    /// its process to end before killing it.
+    pub fn finish(mut self) {
+        let timeout = Duration::from_secs(10);
+        let _ = self.request("shutdown", Value::Null, timeout);
+        let _ = self.notify("exit", Value::Null);
+        let _ = self.wait_for_exit(timeout);
+    }
+
+    /// Validate the shutdown response and process exit for a gating run.
+    pub fn finish_checked(mut self, timeout: Duration) -> Result<()> {
+        self.request("shutdown", Value::Null, timeout)?
+            .result
+            .map_err(|error| anyhow::anyhow!("LSP shutdown failed: {error}"))?;
+        self.notify("exit", Value::Null)?;
+        self.wait_for_exit(timeout)
+    }
+
+    fn wait_for_exit(&mut self, timeout: Duration) -> Result<()> {
+        let Some(server) = self.server.as_mut() else {
+            return Ok(());
+        };
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if let Some(status) = server.status()? {
+                anyhow::ensure!(status.success(), "LSP server exited with {status}");
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        anyhow::bail!("LSP server did not exit after shutdown");
+    }
+}

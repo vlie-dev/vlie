@@ -25,13 +25,14 @@ states:
 ## Status
 
 - **Implemented codes:** 19 descriptors in
-  `crates/vlie-common/src/diagnostics/kind.rs` (`K13001`–`K13019`), all
-  `Error` and `Counterpart::Kotlinc`. All 19 are actively emitted and
-  covered by gold fixtures under `tests/diagnostics/kotlin/`, mostly in
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
+  (`K13001`–`K13019`), all `Error` and `Counterpart::Kotlinc`. All 19
+  are actively emitted and covered by gold fixtures under
+  `tests/diagnostics/kotlin/`, mostly in
   `13-overriding-and-inheritance/`.
 - **Emitting crate:** `vlie-analysis`
-  (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs` and the
-  `inheritance/` modules).
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance.rs`
+  and the `inheritance/` modules).
 
 ## Scope
 
@@ -68,12 +69,12 @@ are implemented.
 
 ## Override table
 
-`vlie_infer::override_table` is a Salsa query over one class and a
-Kotlin class view. `KotlinOverrideRulesCheck`, the data class facets
-(`SPC-1650`), the `fun interface` count, the cycle check and the `super`
-call check read it, and none of them walks supertypes itself. Java
-signature enhancement also reads matching overridden members from the
-table, with Kotlin qualifiers already substituted through the owner
+`vlie_inference_bodies::override_table` is a Salsa query over one class
+and a Kotlin class view. `KotlinOverrideRulesCheck`, the data class
+facets (`SPC-1650`), the `fun interface` count, the cycle check and the
+`super` call check read it, and none of them walks supertypes itself.
+Java signature enhancement also reads matching overridden members from
+the table, with Kotlin qualifiers already substituted through the owner
 (SPC-0530).
 
 - **Sources.** Every supertype is read from its `TypeDecl`, from source
@@ -145,27 +146,27 @@ table, with Kotlin qualifiers already substituted through the owner
 
 Every descriptor in theme `13` has severity `Error`.
 
-| Code     | Name                                        | Severity | Counterpart                                                                                                                                                                          | Stage                                                             |
-| -------- | ------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `K13001` | `KCyclicInheritance`                        | Error    | `kotlinc["CYCLIC_INHERITANCE_HIERARCHY"]`                                                                                                                                            | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13002` | `KSupertypeInitializedInInterface`          | Error    | `kotlinc["SUPERTYPE_INITIALIZED_IN_INTERFACE"]`                                                                                                                                      | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13013` | `KNullableSupertype`                        | Error    | `kotlinc["NULLABLE_SUPERTYPE"]`                                                                                                                                                      | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13014` | `KSingletonInSupertype`                     | Error    | `kotlinc["SINGLETON_IN_SUPERTYPE"]`                                                                                                                                                  | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13015` | `KSupertypeNotAClassOrInterface`            | Error    | `kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"]`                                                                                                                                      | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13016` | `KFinalSupertype`                           | Error    | `kotlinc["FINAL_SUPERTYPE"]`                                                                                                                                                         | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13017` | `KManyClassesInSupertypeList`               | Error    | `kotlinc["MANY_CLASSES_IN_SUPERTYPE_LIST"]`                                                                                                                                          | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13018` | `KSupertypeAppearsTwice`                    | Error    | `kotlinc["SUPERTYPE_APPEARS_TWICE"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                |
-| `K13003` | `KNothingToOverride`                        | Error    | `kotlinc["NOTHING_TO_OVERRIDE", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"]`                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13011` | `KDefaultValueInOverride`                   | Error    | `kotlinc["DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE"]`                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) |
-| `K13012` | `KSuperCallWithDefaultParameters`           | Error    | `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]`                                                                                                                                      | `vlie-analysis` (`semantic/kotlin/inheritance/super_calls.rs`)    |
-| `K13019` | `KPrimaryConstructorDelegationCallExpected` | Error    | `kotlinc["PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED"]`                                                                                                                            | `vlie-analysis` (`semantic/kotlin/inheritance/super_calls.rs`)    |
+| Code     | Name                                        | Severity | Counterpart                                                                                                                                                                          | Stage                                                                         |
+| -------- | ------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `K13001` | `KCyclicInheritance`                        | Error    | `kotlinc["CYCLIC_INHERITANCE_HIERARCHY"]`                                                                                                                                            | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13002` | `KSupertypeInitializedInInterface`          | Error    | `kotlinc["SUPERTYPE_INITIALIZED_IN_INTERFACE"]`                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13013` | `KNullableSupertype`                        | Error    | `kotlinc["NULLABLE_SUPERTYPE"]`                                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13014` | `KSingletonInSupertype`                     | Error    | `kotlinc["SINGLETON_IN_SUPERTYPE"]`                                                                                                                                                  | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13015` | `KSupertypeNotAClassOrInterface`            | Error    | `kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"]`                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13016` | `KFinalSupertype`                           | Error    | `kotlinc["FINAL_SUPERTYPE"]`                                                                                                                                                         | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13017` | `KManyClassesInSupertypeList`               | Error    | `kotlinc["MANY_CLASSES_IN_SUPERTYPE_LIST"]`                                                                                                                                          | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13018` | `KSupertypeAppearsTwice`                    | Error    | `kotlinc["SUPERTYPE_APPEARS_TWICE"]`                                                                                                                                                 | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
+| `K13003` | `KNothingToOverride`                        | Error    | `kotlinc["NOTHING_TO_OVERRIDE", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"]`                                                                                                                 | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13011` | `KDefaultValueInOverride`                   | Error    | `kotlinc["DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE"]`                                                                                                                                   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/override_rules.rs`) |
+| `K13012` | `KSuperCallWithDefaultParameters`           | Error    | `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]`                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/super_calls.rs`)    |
+| `K13019` | `KPrimaryConstructorDelegationCallExpected` | Error    | `kotlinc["PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED"]`                                                                                                                            | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance/super_calls.rs`)    |
 
 ### K13001 CyclicInheritance
 

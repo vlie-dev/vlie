@@ -1,0 +1,16 @@
+[package]
+name = "vlie-syntax-kind-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public syntax token taxonomy and classification tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }

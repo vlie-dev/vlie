@@ -1,0 +1,32 @@
+[package]
+name = "vlie-extension-wasm-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "WebAssembly extension admission, deterministic execution, cancellation, and resource-limit contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+salsa = "0.28"
+scoped-tls-hkt = "0.1.5"
+semver = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-wasm = { path = "../../../crates/ext/vlie-extension-wasm" }
+vlie-test-support = { path = "../vlie-test-support" }
+wasmparser = { version = "0.264", default-features = false, features = ["std", "component-model"] }
+wasmtime = { version = "52.0.1", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wat = "1"
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

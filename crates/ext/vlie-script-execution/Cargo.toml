@@ -1,0 +1,40 @@
+[package]
+name = "vlie-script-execution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Script execution state, snapshot analysis, resource limits and staged transaction validation."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-script-api = { path = "../vlie-script-api" }
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-invalidation = { path = "../../ide/vlie-ide-invalidation" }
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
+globset = "0.4"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde_json = { workspace = true }
+smol_str = { workspace = true }
+starlark = { workspace = true }
+thiserror = "2"
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-extension-abi = { path = "../vlie-extension-abi" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-extension-starlark = { path = "../vlie-extension-starlark" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }

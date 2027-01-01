@@ -10,44 +10,45 @@ states: [REQ-1525, REQ-9000, REQ-6215]
 
 ## Status
 
-| Attribute      | Value                                                                                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented (Java and Kotlin)** — Java and Kotlin lexers, event parsers, lossless Rowan CST, generated typed AST wrappers, Salsa parse queries, and CST validators are live          |
-| Owning crates  | `vlie-parser` (`src/lexer/`, `src/token_cache/`, `src/parser/`, `src/ast/`, `src/analysis/`, `src/queries.rs`), `vlie-common` (`src/syntax_kind/`, `src/diagnostics/`, `src/depth.rs`) |
+| Attribute      | Value                                                                                                                                                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented (Java and Kotlin)** — Java and Kotlin lexers, event parsers, lossless Rowan CST, generated typed AST wrappers, Salsa parse queries, and CST validators are live                                                                      |
+| Owning crates  | `vlie-syntax` (`lexer/`, `token_cache/`, `analysis/`), `vlie-parse-queries` (`src/parser/`, `src/queries.rs`), `vlie-ast-java` (`src/`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/`), `vlie-runtime` (`depth.rs`) |
 
 ## Scope
 
-This is the parent specification for the syntax layer of `vlie-parser`:
-how Java and Kotlin source text becomes tokens, parser events, a
-lossless Rowan CST, generated typed AST wrappers, and phase-0 syntax
-diagnostics. It owns the `SyntaxKind` range layout shared across the
-syntax layer (`REQ-1525`, `REQ-9000`) and indexes the nine child
-specifications that detail each subsystem. Whole-pipeline entry points,
-parse modes, and cross-stage invariants (`REQ-1185`–`REQ-1191`) live in
-`SPC-0190`; name resolution, type inference, flow analysis, and
+This is the parent specification for the syntax layer of
+`vlie-parse-queries`: how Java and Kotlin source text becomes tokens,
+parser events, a lossless Rowan CST, generated typed AST wrappers, and
+phase-0 syntax diagnostics. It owns the `SyntaxKind` range layout shared
+across the syntax layer (`REQ-1525`, `REQ-9000`) and indexes the nine
+child specifications that detail each subsystem. Whole-pipeline entry
+points, parse modes, and cross-stage invariants (`REQ-1185`–`REQ-1191`)
+live in `SPC-0190`; name resolution, type inference, flow analysis, and
 `ItemTree` construction are out of scope and consume this layer's
 outputs.
 
 ### Child specifications
 
-| Spec       | Subsystem                                           | Owning modules                                                               |
-| ---------- | --------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/vlie-parser/src/lexer/`, `src/line_index.rs`                         |
-| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/vlie-parser/src/token_cache/`                                        |
-| `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/vlie-parser/src/parser/`                                             |
-| `SPC-0440` | Parser error recovery and budgets                   | `crates/vlie-parser/src/parser/core.rs`, `parser/java/recovery.rs`           |
-| `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/vlie-parser/src/parser/tree_sink.rs`, `vlie-common/src/syntax_kind/` |
-| `SPC-0460` | Typed AST wrappers and Java/Kotlin CST construction | `crates/vlie-parser/src/ast/`                                                |
-| `SPC-0470` | Salsa parse and syntax-diagnostic queries           | `crates/vlie-parser/src/queries.rs`                                          |
-| `SPC-0480` | CST validator (syntax analysis)                     | `crates/vlie-parser/src/analysis/`                                           |
-| `SPC-0490` | Language-version gates in the CST validator         | `crates/vlie-parser/src/analysis/{java,kotlin}/version_gates.rs`             |
+| Spec       | Subsystem                                           | Owning modules                                                                                                             |
+| ---------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/syntax/vlie-lexing/src/lexer/`, `crates/syntax/vlie-syntax/src/line_index.rs`                                      |
+| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/syntax/vlie-lexing/src/token_cache/`                                                                               |
+| `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/syntax/vlie-parse-queries/src/parser/`                                                                             |
+| `SPC-0440` | Parser error recovery and budgets                   | `crates/syntax/vlie-syntax/src/parser/core.rs`, `parser/java/recovery.rs`                                                  |
+| `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/syntax/vlie-syntax/src/parser/tree_sink.rs`, `vlie-syntax-kind/src/syntax_kind/`                                   |
+| `SPC-0460` | Typed AST wrappers and Java/Kotlin CST construction | `crates/syntax/vlie-ast-java/src/`                                                                                         |
+| `SPC-0470` | Salsa parse and syntax-diagnostic queries           | `crates/syntax/vlie-parse-queries/src/queries.rs`                                                                          |
+| `SPC-0480` | CST validator (syntax analysis)                     | `crates/syntax/vlie-syntax/src/analysis/`                                                                                  |
+| `SPC-0490` | Language-version gates in the CST validator         | `crates/syntax/vlie-syntax-check-java/src/version_gates.rs`, `crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs` |
 
 ## Boundary
 
 Input is a `SourceFile`'s UTF-8 text (`Arc<str>`) and `Language`.
-Through the Salsa queries in `crates/vlie-parser/src/queries.rs`
-(`SPC-0470`), the syntax layer produces `ParseResult` (`Arc<GreenNode>`
-plus `Arc<[Diagnostic]>`) in `Diet` or `Full` mode along with
+Through the Salsa queries in
+`crates/syntax/vlie-parse-queries/src/queries.rs` (`SPC-0470`), the
+syntax layer produces `ParseResult` (`Arc<GreenNode>` plus
+`Arc<[Diagnostic]>`) in `Diet` or `Full` mode along with
 `lexer_diagnostics`, `parser_diagnostics`, `syntax_check_diagnostics`,
 and `syntax_diagnostics`. A Java file's path picks the grammar entry
 point: the file named `module-info.java` is parsed by the
@@ -56,14 +57,15 @@ compilation unit (`SPC-0190`, `SPC-0470`). Unsupported languages
 (`Unknown`, `Scala`, `Groovy`, `Clojure`) return `ParseResult::empty`
 and empty diagnostic slices.
 
-Downstream readers are `vlie-def` (`ItemTree`, reading `diet_cst` only),
-`vlie-hir` (`full_cst`), `vlie-analysis` (`module_graph` via `diet_cst`,
-`syntax_diagnostics`, `full_cst`), `vlie-service` (declaration hashes
-via `diet_cst`, IDE features over CST and semantic queries), and
-`vlie-lsp`. Every offset inside the syntax layer is a UTF-8 byte offset;
-`vlie-lsp/src/position.rs` (`PositionCodec`) converts byte offsets at
-the protocol boundary into the client's negotiated encoding (`UTF-8`,
-`UTF-32`, or `UTF-16`, defaulting to `UTF-16`).
+Downstream readers are `vlie-item-tree` (`ItemTree`, reading `diet_cst`
+only), `vlie-hir-queries` (`full_cst`), `vlie-analysis` (`module_graph`
+via `diet_cst`, `syntax_diagnostics`, `full_cst`),
+`vlie-ide-invalidation` (declaration hashes via `diet_cst`, IDE features
+over CST and semantic queries), and `vlie-lsp`. Every offset inside the
+syntax layer is a UTF-8 byte offset; `vlie-lsp/src/position.rs`
+(`PositionCodec`) converts byte offsets at the protocol boundary into
+the client's negotiated encoding (`UTF-8`, `UTF-32`, or `UTF-16`,
+defaulting to `UTF-16`).
 
 ## Behaviour
 
@@ -78,13 +80,13 @@ its component upholds them.
 
 ### `SyntaxKind` layout
 
-`SyntaxKind` (`crates/vlie-common/src/syntax_kind/mod.rs`) is a single
-shared `#[repr(u16)]` enum in `vlie-common` (2 bytes, 473 variants) used
-across tokens and composite CST nodes rather than per-crate
-discriminants, avoiding explicit cross-crate conversion layers between
-lexer, parser, and AST consumers. The `syntax_kinds!` macro generates
-`SyntaxKind::from_raw(u16) -> Option<SyntaxKind>` from the same variant
-table so gaps between hex-aligned blocks return `None`.
+`SyntaxKind` (`crates/syntax/vlie-syntax-kind/src/syntax_kind/mod.rs`)
+is a single shared `#[repr(u16)]` enum in `vlie-syntax-kind` (2 bytes,
+473 variants) used across tokens and composite CST nodes rather than
+per-crate discriminants, avoiding explicit cross-crate conversion layers
+between lexer, parser, and AST consumers. The `syntax_kinds!` macro
+generates `SyntaxKind::from_raw(u16) -> Option<SyntaxKind>` from the
+same variant table so gaps between hex-aligned blocks return `None`.
 
 | Range           | Purpose                                             | Current variants / status                                                                                         |
 | --------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -128,7 +130,7 @@ Rowan and the typed AST adopt separate per-language kind enums or
 namespaces so Java and Kotlin names cannot collide.
 
 Classification helpers in
-`crates/vlie-common/src/syntax_kind/kind_impl.rs`:
+`crates/syntax/vlie-syntax-kind/src/syntax_kind/kind_impl.rs`:
 
 - `is_trivia`: matches `WHITESPACE`, `NEWLINE`, `LINE_COMMENT`,
   `BLOCK_COMMENT`, and `DOC_COMMENT` (not `BOM` or `SHEBANG`).

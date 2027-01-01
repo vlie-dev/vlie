@@ -1,0 +1,35 @@
+[package]
+name = "vlied-watch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Watch-mode diagnostic updates, source change batches, and interruption of the watch loop."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlied-check = { path = "../vlied-check" }
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+rustc-hash = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+vlie = { path = "../../.." }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlied-output = { path = "../vlied-output" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }

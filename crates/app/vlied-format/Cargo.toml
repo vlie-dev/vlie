@@ -1,0 +1,35 @@
+[package]
+name = "vlied-format"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Daemon formatting and import organization for workspace documents."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
+globset = "0.4"
+rustc-hash = { workspace = true }
+similar = "3"
+thiserror = "2"
+tracing = { workspace = true }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }

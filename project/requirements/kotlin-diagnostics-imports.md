@@ -102,7 +102,7 @@ OperatorRenamedOnImport.
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_duplicate_source_class.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/AmbiguousImport_duplicate_source_class_with_alias.kt,
-  tests/it/kotlin_source_sets.rs]
+  tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs]
 
 When a named Kotlin import resolves to more than one distinct top-level
 source type with the same package and simple name, the import map MUST

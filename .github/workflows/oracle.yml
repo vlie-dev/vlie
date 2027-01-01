@@ -1,6 +1,6 @@
 # Runs `vlie-oracle` against the upstream compiler diagnostic tests, downloaded on
 # demand: OpenJDK's `javac` examples, and Kotlin's
-# `compiler/testData/diagnostics`, pure Kotlin and mixed with Java (REQ-9713).
+# `compiler/testData/diagnostics`, pure Kotlin and mixed with Java (REQ-6044).
 name: "Test: Compiler oracle"
 
 on:
@@ -63,7 +63,9 @@ jobs:
       tools: true
 
   select:
-    name: List shards
+    name: List compiler subjects
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -75,18 +77,46 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
       - uses: ./.github/actions/setup-xtask
+      - if: inputs.suite != 'javac' && inputs.subpath == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-binaries-Linux
+          path: target/release
+      - name: Plan pinned Kotlin diagnostic subjects
+        if: inputs.suite != 'javac' && inputs.subpath == ''
+        env:
+          ATTEMPT_LIMIT: 600
+        run: |
+          chmod +x target/release/vlie*
+          tools/attempt.sh "Kotlin compiler tests" "$VLIE_CORPUS" corpus download kotlin
+          diag_root="tests/.cache/kotlin/compiler/testData/diagnostics"
+          "$VLIE_ORACLE" oracle --kotlin-testdata --subject-plan "$RUNNER_TEMP/compiler-subjects" \
+            "$diag_root/tests" "$diag_root/testsWithStdLib" "$diag_root/testsWithJvmBackend"
+      - if: inputs.suite != 'javac' && inputs.subpath == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiler-subjects
+          path: ${{ runner.temp }}/compiler-subjects
+          overwrite: true
+          retention-days: 1
+          if-no-files-found: error
       - id: select
         env:
           SUITE: ${{ inputs.suite }}
           SUBPATH: ${{ inputs.subpath }}
-        run: mise run ci:oracle-matrix
+        run: |
+          if [ -f "$RUNNER_TEMP/compiler-subjects/include.json" ]; then
+            mise run ci:oracle-matrix --subjects "$RUNNER_TEMP/compiler-subjects/include.json"
+          else
+            mise run ci:oracle-matrix
+          fi
 
   oracle:
-    name: ${{ matrix.suite }} (${{ matrix.shard }})
+    name: ${{ matrix.name }}
     needs: [binaries, select]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +127,11 @@ jobs:
         with:
           name: release-binaries-Linux
           path: target/release
+      - if: matrix.only != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler-subjects
+          path: ${{ runner.temp }}/compiler-subjects
       - run: chmod +x target/release/vlie*
       - uses: ./.github/actions/setup-mise
         with:
@@ -118,6 +153,7 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           SHARD: ${{ matrix.shard }}
+          ONLY: ${{ matrix.only }}
           TAG: ${{ matrix.tag }}
           SUBPATH: ${{ inputs.subpath }}
         run: |
@@ -144,8 +180,12 @@ jobs:
                 "$diag_root/testsWithJvmBackend"
               )
             fi
+            selection=()
+            if [ -n "${ONLY:-}" ]; then
+              selection=(--only-tests "$RUNNER_TEMP/compiler-subjects/$ONLY")
+            fi
             "$VLIE_ORACLE" oracle --kotlin-testdata --suite "$SUITE" \
-              --shard "$SHARD" \
+              --shard "$SHARD" "${selection[@]}" \
               "${targets[@]}" \
               --vlie target/release/vlie \
               --out "oracle-out/report-${TAG}.json" 2>&1 | tee "oracle-out/oracle-${TAG}.log"
@@ -153,13 +193,12 @@ jobs:
       - name: Summarize the run
         if: ${{ !cancelled() }}
         env:
-          SUITE: ${{ matrix.suite }}
-          SHARD: ${{ matrix.shard }}
+          SUBJECT: ${{ matrix.name }}
           TAG: ${{ matrix.tag }}
         run: |
           [ -f "oracle-out/oracle-${TAG}.log" ] || exit 0
           {
-            echo "## Oracle ($SUITE, shard $SHARD)"
+            echo "## $SUBJECT"
             echo '```text'
             tail -n 20 "oracle-out/oracle-${TAG}.log"
             echo '```'

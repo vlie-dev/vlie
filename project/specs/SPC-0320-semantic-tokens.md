@@ -25,10 +25,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                          |
-| Owning crates / modules | `crates/vlie-service/src/semantic_tokens.rs`, `crates/vlie-lsp/src/semantic.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/refresh.rs` |
+| Field                   | Value                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Implemented**                                                                                                                                                                            |
+| Owning crates / modules | `crates/ide/vlie-ide-semantic-tokens/src/lib.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs`, `crates/app/vlie-lsp-delivery/src/refresh.rs` |
 
 The service returns no tokens at `Lexical`. Full, delta and range
 requests receive lexical classification at `OpenFilesParsed`, outline
@@ -43,9 +43,9 @@ LSP 3.18 wire definitions:
 
 This specification defines Java and Kotlin semantic highlighting: the
 LSP legend (`tokenTypes` and `tokenModifiers`), lexical and semantic
-classification in `vlie_service::semantic_tokens`, and relative 5-tuple
-encoding, `full/delta` diffing, `range` filtering, and refresh triggers
-in `vlie_lsp::semantic`.
+classification in `vlie_ide_semantic_tokens::semantic_tokens`, and
+relative 5-tuple encoding, `full/delta` diffing, `range` filtering, and
+refresh triggers in `vlie_lsp::semantic`.
 
 LSP framing belongs to `SPC-0260`, shared reference indexing
 (`file_references`) belongs to `SPC-0290`, and library document
@@ -57,15 +57,16 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 ### Legend and LSP options
 
 `vlie_lsp::semantic::options` advertises `"full": {"delta": true}`,
-`"range": true`, and the legend from `vlie_service::TOKEN_TYPES` and
-`vlie_service::TOKEN_MODIFIERS`:
+`"range": true`, and the legend from
+`vlie_ide_semantic_tokens::TOKEN_TYPES` and
+`vlie_ide_semantic_tokens::TOKEN_MODIFIERS`:
 
 | Index | Token type      | Current use                                                                 | Source fact                                           |
 | ----- | --------------- | --------------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -123,26 +124,27 @@ flowchart TD
  SORT --> ENC["vlie-lsp: encode 5-tuples / range split / SemanticCache delta"]
 ```
 
-`vlie_service::semantic_tokens(db, document, within)` is a plain
-(non-Salsa) function returning non-overlapping `Vec<SemanticToken>` in
-source order: those that overlap `within`, or all of them. A token
-overlaps when it shares text with `within`, and it is returned whole, so
-the result for a range equals the full result restricted to such tokens,
-and an empty range gets none. The passes cover the whole tokens at the
-range's edges and the result is filtered after ordering, so a short
-template entry, `"$name"`, splits the same way as in a full result. For
-a range, the lexical pass walks only the CST subtrees that share text
-with it, the outline overlays only the declarations whose selection
-range does, `def_class` runs only for symbols with a reference range
-that does and for the functions an operator calls, because a closing
-bracket is written outside the range its call is recorded at, and the
-finality query runs only for bodies with a local named there, so a range
-request builds no control-flow graph for any other body. `file_symbols`,
-`file_references` and a library document's `document_symbols` outline
-still cover the whole file, so Salsa dependencies are the same with and
-without a range. Splitting lexical CST classification from the semantic
-overlay enables progressive highlighting as soon as `full_cst` exists
-while letting resolved semantic facts refine identifiers after indexing.
+`vlie_ide_semantic_tokens::semantic_tokens(db, document, within)` is a
+plain (non-Salsa) function returning non-overlapping
+`Vec<SemanticToken>` in source order: those that overlap `within`, or
+all of them. A token overlaps when it shares text with `within`, and it
+is returned whole, so the result for a range equals the full result
+restricted to such tokens, and an empty range gets none. The passes
+cover the whole tokens at the range's edges and the result is filtered
+after ordering, so a short template entry, `"$name"`, splits the same
+way as in a full result. For a range, the lexical pass walks only the
+CST subtrees that share text with it, the outline overlays only the
+declarations whose selection range does, `def_class` runs only for
+symbols with a reference range that does and for the functions an
+operator calls, because a closing bracket is written outside the range
+its call is recorded at, and the finality query runs only for bodies
+with a local named there, so a range request builds no control-flow
+graph for any other body. `file_symbols`, `file_references` and a
+library document's `document_symbols` outline still cover the whole
+file, so Salsa dependencies are the same with and without a range.
+Splitting lexical CST classification from the semantic overlay enables
+progressive highlighting as soon as `full_cst` exists while letting
+resolved semantic facts refine identifiers after indexing.
 
 1. **Pass 1 — Lexical (`lexical`)**: walks every token in
    `document.root(db)` (with `within`, every token that overlaps it)
@@ -194,10 +196,11 @@ while letting resolved semantic facts refine identifiers after indexing.
   carry. A local is `readonly` or else `mutable`: a Kotlin one as it is
   declared, a Java one when it is declared `final` or is effectively
   final (JLS 4.12.4), which
-  `vlie_cfg::not_effectively_final_locals(db, body_owner)` (`SPC-0620`)
-  decides. A local function takes `async` and `extension` as it writes
-  them. A record component's name keeps its property class. A Kotlin use
-  whose binding names no syntax node gets no semantic class.
+  `vlie_cfg_queries::not_effectively_final_locals(db, body_owner)`
+  (`SPC-0620`) decides. A local function takes `async` and `extension`
+  as it writes them. A record component's name keeps its property class.
+  A Kotlin use whose binding names no syntax node gets no semantic
+  class.
 - **Resolved references**: at `FullSemantic`, iterates
   `file_references(db, file)` (`SPC-0290`) and classifies each resolved
   `DefKind` via `def_class`, including `DefKind::Package` as
@@ -243,7 +246,7 @@ while letting resolved semantic facts refine identifiers after indexing.
 
 ### LSP encoding, delta caching, range splitting, and refresh
 
-- **Registration (`crates/vlie-lsp/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-protocol/src/registration.rs`)**:
   `textDocument/semanticTokens` registers dynamically at
   `OpenFilesParsed` with full, delta, and range support. An explicit
   `textDocument.semanticTokens.formats` list without `relative` leaves
@@ -255,7 +258,7 @@ while letting resolved semantic facts refine identifiers after indexing.
   `semantic tokens <result_id> computed in <n> us` at `debug` under the
   target `vlie_lsp::semantic`. The time covers classification and
   encoding, not the wait for the request or the protocol.
-- **Relative 5-tuple encoding (`crates/vlie-lsp/src/semantic.rs`)**:
+- **Relative 5-tuple encoding (`crates/app/vlie-lsp/src/semantic.rs`)**:
   converts each token into
   `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in
   the negotiated position encoding, each `length` being the code units
@@ -286,7 +289,7 @@ while letting resolved semantic facts refine identifiers after indexing.
   larger single-edit payloads on scattered edits (such as a rename or
   type change reclassifying identifiers across a file). An unknown or
   stale `previous_result_id` returns a full `SemanticTokens` payload.
-- **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-delivery/src/refresh.rs`)**: sends
   `workspace/semanticTokens/refresh` (coalesced over 50 ms) on
   `Cause::LevelReached`, `Indexed`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares

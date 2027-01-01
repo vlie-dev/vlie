@@ -1,0 +1,44 @@
+[package]
+name = "vlie-workspace-extensions-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public workspace extension, rule, script, and composite host discovery tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+salsa = "0.28"
+semver = "1"
+sha2 = "0.10"
+smol_str = { workspace = true }
+tempfile = "3"
+tracing = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
+vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
+vlie-extension-wasm = { path = "../../../crates/ext/vlie-extension-wasm" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
+walkdir = "2"
+wat = "1"
+zip = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

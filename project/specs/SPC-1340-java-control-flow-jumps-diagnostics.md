@@ -25,9 +25,9 @@ states:
   (`J19001`–`J19006`, `J19008`, `J19009`) and 1 `Warning` diagnostic
   (`J19007`, lint `fallthrough`, off by default).
 - **Emitting crates**:
-- `vlie-parser` (`analysis/java/control_flow.rs`): `J19001`–`J19006`,
+- `vlie-syntax-check-java` (`control_flow.rs`): `J19001`–`J19006`,
   `J19008`, `J19009`.
-- `vlie-cfg` (`flow_diagnostics.rs`): `J19007`.
+- `vlie-cfg-queries` (`flow_diagnostics.rs`): `J19007`.
 
 ## Scope
 
@@ -38,7 +38,7 @@ fall-through (`J19007`), totaling 9 implemented codes (`J19001` through
 
 ## Boundary
 
-- **Structural jump checks (`vlie-parser`)**: `J19001`–`J19006`,
+- **Structural jump checks (`vlie-parse-queries`)**: `J19001`–`J19006`,
   `J19008`, and `J19009` are purely structural and depend only on
   syntactic ancestry (enclosing loop, switch statement, switch
   expression, method/constructor/lambda boundary, or labeled statement),
@@ -54,15 +54,15 @@ fall-through (`J19007`), totaling 9 implemented codes (`J19001` through
   `CONSTRUCTOR_DECL`, or `LAMBDA_EXPR`; a class body (including an
   anonymous class) starts a fresh frame that no jump leaves and where
   `return` is not allowed.
-- **Flow-analysis fall-through check (`vlie-cfg`)**: Flow analysis emits
-  no diagnostic for misplaced jumps (it only routes stray jumps during
-  CFG lowering). It emits `J19007` (`CaseFallThrough`), which depends on
-  whether a colon-form switch group can complete normally under JLS
-  14.22.
+- **Flow-analysis fall-through check (`vlie-cfg-queries`)**: Flow
+  analysis emits no diagnostic for misplaced jumps (it only routes stray
+  jumps during CFG lowering). It emits `J19007` (`CaseFallThrough`),
+  which depends on whether a colon-form switch group can complete
+  normally under JLS 14.22.
 - **Related label rules**: Duplicate labels belong to theme `05`
   (`J05004` `DuplicateLabel`) and undefined labels belong to theme `06`
   (`J06002` `UndefinedLabel`); both are emitted by syntax analysis
-  (`crates/vlie-parser/src/analysis/java/label.rs`).
+  (`crates/syntax/vlie-syntax-check-java/src/label.rs`).
 
 ## Behaviour
 
@@ -95,7 +95,7 @@ An unlabeled `break` (no `NAME`, `NAME_REF`, or `IDENT` label child)
 with no enclosing loop, switch statement, or switch expression in its
 frame reports `J19001` (REQ-4900, JLS 14.15).
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.break.outside.switch.loop`
 - Message: `"'break' outside switch or loop"`
 
@@ -110,7 +110,7 @@ expression lies between the `break` and its labeled target statement (so
 fires). A `break` targeting a loop or switch statement nested inside the
 switch expression is valid.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.break.outside.switch.expression`
 - Message: `"'break' outside switch expression"`
 
@@ -121,7 +121,7 @@ expression in its frame reports `J19003` (REQ-4902, JLS 14.16). A
 `continue` inside a switch statement (with no enclosing loop) also fires
 `J19003`.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.cont.outside.loop`
 - Message: `"'continue' outside loop"`
 
@@ -135,7 +135,7 @@ the loop its label names (so an outer loop around the switch expression
 does not make `continue;` valid). A `continue` targeting a loop nested
 inside the switch expression is valid.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.continue.outside.switch.expression`
 - Message: `"'continue' outside switch expression"`
 
@@ -149,7 +149,7 @@ parenthesized `yield(...)` is treated as an unqualified method call
 parenthesized (such as `yield(1 + 1);`) and
 `compiler.err.no.switch.expression` otherwise.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.no.switch.expression`,
   `compiler.err.no.switch.expression.qualify`
 - Message: `"'yield' outside switch expression"`
@@ -162,7 +162,7 @@ no method, constructor, or lambda frame is active, reports `J19006`
 `return` inside an initializer of an anonymous or local class inside a
 method also reports `J19006`.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.ret.outside.meth`
 - Message: `"'return' outside method"`
 
@@ -183,7 +183,7 @@ because javac checks only switch statements. A comment noting intended
 fall-through does not suppress it, matching javac.
 
 - Level: `Warning` | Lint: `fallthrough` (default off) | Stage: flow
-  analysis (`vlie-cfg`)
+  analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.warn.possible.fall-through.into.case`
 - Message:
   `"Control can fall through from the previous group into this label. End that group with 'break', or say the fall-through is intended."`
@@ -198,7 +198,7 @@ expression sits in a new frame and is valid. A `return` inside a switch
 expression within an initializer reports `J19006`, matching javac's
 check order.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.return.outside.switch.expression`
 - Message:
   `"'return' cannot leave a switch expression. Give the arm's value with 'yield', or move the 'return' out of the switch."`
@@ -214,7 +214,7 @@ checking for an intervening switch expression, so `continue L;` in a
 switch expression inside `L: { ... }` reports `J19009`, not `J19004`. A
 label matching no enclosing statement is reported by `J06002`.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.not.loop.label`
 - Message:
   `"'{0}' labels no loop, so 'continue {0}' has nothing to continue. Label the loop instead, or use 'break'."`

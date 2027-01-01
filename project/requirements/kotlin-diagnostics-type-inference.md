@@ -12,7 +12,7 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-infer/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_values-are-called-through-their-invoke.kt,
@@ -42,7 +42,7 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_object-mutual-recursion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_self-recursion.kt,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_unknown-callee.kt,
-  crates/vlie-analysis/tests/it/jobs_invariance.rs]
+  tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs]
 
 When computing an omitted Kotlin return type depends on that same
 declaration's inferred return type, directly or through mutual
@@ -153,8 +153,9 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/UnknownArgumentReportsNoMissingInformation.kt,
   tests/diagnostics/kotlin/10-type-inference/UnknownFunctionValueReportsNoMissingInformation.kt,
   tests/diagnostics/kotlin/11-call-application/ReviewReceiverCallFailures.kt,
-  crates/vlie-infer/src/infer/kotlin/tests.rs,
-  crates/vlie-infer/src/infer/kotlin/completion.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
   tests/diagnostics/kotlin/10-type-inference/LeakCanaryReceiverConstructors.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,
@@ -172,7 +173,7 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/OperatorAssignmentValueTargets.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
-  crates/vlie-infer/src/walk/tests.rs,
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/kotlin/10-type-inference/PclaCommittedCallsReject.kt]
 
 When a Kotlin generic call with no expected-type context, whose
@@ -199,9 +200,11 @@ including compound generic vararg element types.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/src/infer/forks.rs,
-  crates/vlie-infer/src/infer/kotlin/tests.rs,
-  crates/vlie-infer/src/infer/kotlin/readiness.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_fixation_readiness.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversRegistration.kt,
   tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
@@ -231,7 +234,7 @@ including compound generic vararg element types.
   tests/diagnostics/kotlin/10-type-inference/PclaUpperUnitCallbackResult.kt,
   tests/diagnostics/kotlin/10-type-inference/LambdaReturnOverloadIntegerContext.kt,
   tests/diagnostics/kotlin/10-type-inference/PclaNestedRevisableCallbackResult.kt,
-  crates/vlie-infer/src/walk/tests.rs]
+  tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 When the bounds on a Kotlin inference variable for a call with only
 concrete argument types have no consistent instantiation, the type
@@ -243,7 +246,7 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/src/walk/tests.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/kotlin/10-type-inference/ActualOverrideGenericBoundsInPlatformView.kt,
   tests/diagnostics/kotlin/10-type-inference/UnitContextualCompletion.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_argument-outside-class-bound.kt,
@@ -262,11 +265,13 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/diagnostics/kotlin/10-type-inference/NullableLambdaResultOfJavaCallIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableReceiverSelectsNullableTransformIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
-  crates/vlie-infer/src/subtype_checker/tests.rs,
-  crates/vlie-infer/src/infer/kotlin/capture/tests.rs,
-  crates/vlie-infer/src/infer/kotlin/tests.rs,
-  crates/vlie-infer/src/infer/kotlin/bounds_check.rs,
-  crates/vlie-infer/src/infer/forks.rs]
+  tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_capture_approximation.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_solved_bounds.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs]
 
 When a solved Kotlin type argument is not a subtype of its type
 parameter's concrete resolved declared bound, the type inference MUST

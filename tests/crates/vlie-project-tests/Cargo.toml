@@ -1,0 +1,49 @@
+[package]
+name = "vlie-project-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Project model, build input tracking, and Gradle, Maven, Bazel and sync dispatch contract tests."
+
+[package.metadata.vlie]
+# Subject jobs in .config/test-jobs.toml install the relevant subset.
+test-tools = ["android", "bazel", "gradle", "gradle-5", "jdk", "jdk-11", "maven"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+roxmltree = "0.21.1"
+rustc-hash = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+toml = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model", features = ["test-utils"] }
+vlie-config = { path = "../../../crates/base/vlie-config" }
+serde = { version = "1", features = ["derive"] }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-sync-bazel = { path = "../../../crates/workspace/vlie-sync-bazel" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-sync-inputs = { path = "../../../crates/workspace/vlie-sync-inputs" }
+vlie-sync-gradle = { path = "../../../crates/workspace/vlie-sync-gradle" }
+vlie-sync-maven = { path = "../../../crates/workspace/vlie-sync-maven" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
+which = "8"
+zip = { workspace = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes"] }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

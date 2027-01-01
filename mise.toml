@@ -33,7 +33,7 @@ sublime = "editors/sublime"
 xtask = "{{ get_env(name='VLIE_XTASK', default='cargo --locked xtask') }}"
 # The programs of the corpora, the oracle, and the benchmarks, the same way: a
 # job of the nightly run names those that `binaries.yml` built.
-corpus = "{{ get_env(name='VLIE_CORPUS', default='cargo run --locked --release -p vlie-corpus --') }}"
+corpus = "{{ get_env(name='VLIE_CORPUS', default='cargo run --locked --release -p vlie-source-conformance-corpus --') }}"
 oracle = "{{ get_env(name='VLIE_ORACLE', default='cargo run --locked --release -p vlie-oracle --') }}"
 bench = "{{ get_env(name='VLIE_BENCH', default='cargo run --locked --release -p vlie-bench --') }}"
 # The nightly Rust of the fuzz targets, whose sanitizers need it.
@@ -178,17 +178,17 @@ description = "Run all tests: nextest, the doctests, the combined layer gold sui
 
 [tasks.maven-test-repository]
 run = "{{vars.xtask}} maven-test-repository"
-description = "Download the Maven plugins the offline Maven sync tests of vlie-project build with"
+description = "Download the Maven plugins the offline Maven sync tests of vlie-sync-dispatch build with"
 
 [tasks.gradle-test-store]
 usage = 'arg "<output>" help="Directory to populate with the prepared read-only Gradle store"'
 run = '{{vars.xtask}} gradle-test-store "$usage_output"'
-description = "Prepare a read-only Gradle store of derived caches for vlie-project tests"
+description = "Prepare a read-only Gradle store of derived caches for Gradle sync tests"
 
 [tasks.doc]
-run = "cargo doc --locked --workspace --no-deps"
+run = "cargo doc --locked --workspace --no-deps --keep-going"
 env = { RUSTDOCFLAGS = "-D warnings" }
-description = "Build the API docs, failing on any rustdoc warning, as CI does"
+description = "Build all independent API docs, failing on any rustdoc warning"
 
 [tasks.codegen-check]
 run = "{{vars.xtask}} codegen --check"
@@ -212,7 +212,7 @@ description = "Check the crates of the Zed extension and the fuzz targets agains
 [tasks.audit-npm]
 run = '''
 set -e
-for directory in .github/actions/upload-files editors/vim/coc-vlie editors/vscode grammars; do
+for directory in editors/vim/coc-vlie editors/vscode grammars; do
   tools/attempt.sh "npm audit of $directory" npm audit --prefix "$directory" --package-lock-only --audit-level=high
 done
 '''
@@ -298,7 +298,7 @@ run = "{{vars.xtask}} corpus download kotlin"
 description = "Download Kotlin source corpus"
 
 [tasks.fixtures-jar]
-run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file crates/vlie-stubs/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
+run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
 description = "Rebuild the committed Java test library jar from tools/test-fixtures/java-lib"
 
 [tasks.corpus-dump]
@@ -382,18 +382,18 @@ description = "Download each check-corpus project at its pinned commit and run v
 
 [tasks.check-corpus]
 usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
-run = 'cargo run --locked -p vlie-corpus -- check-corpus ${usage_project:+--project "$usage_project"}'
+run = 'cargo run --locked -p vlie-source-conformance-corpus -- check-corpus ${usage_project:+--project "$usage_project"}'
 description = "Run vlie check against real-world project snapshots and compare to baselines"
 
 [tasks.check-corpus-update-baseline]
 usage = 'arg "[project]" help="One check-corpus project by name; every project when omitted"'
-run = 'cargo run --locked -p vlie-corpus -- check-corpus --update-baseline ${usage_project:+--project "$usage_project"}'
+run = 'cargo run --locked -p vlie-source-conformance-corpus -- check-corpus --update-baseline ${usage_project:+--project "$usage_project"}'
 description = "Regenerate check-corpus baselines from the current vlie check output"
 
 [tasks.corpus-oracle]
 usage = 'arg "[project]" help="One check-corpus project by name; every Java corpus project, smallest first, when omitted"'
 run = [
-  "cargo build --locked --release -p vlie -p vlied -p vlie-oracle -p vlie-corpus",
+  "cargo build --locked --release -p vlie -p vlied -p vlie-oracle -p vlie-source-conformance-corpus",
   'dirs=$(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}) || exit 1; status=0; for dir in $dirs; do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
 ]
 description = "Compare javac 27 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"
@@ -457,10 +457,6 @@ description = "Fail unless every selected job of a CI run succeeded"
 run = "{{vars.xtask}} ci prepare-env"
 description = "Collect the JDKs and the Kotlin libraries of the test jobs"
 
-[tasks."ci:test-crates"]
-run = "{{vars.xtask}} ci test-crates"
-description = "Run the archived tests of the crates of one CI job"
-
 [tasks."ci:prepare-hikaricp"]
 run = "{{vars.xtask}} ci prepare-hikaricp"
 description = "Prepare the project that the determinism check reads"
@@ -482,7 +478,7 @@ description = "Minimize the corpus of a fuzz target"
 
 [tasks."ci:oracle-matrix"]
 run = "{{vars.xtask}} ci oracle-matrix"
-description = "List the shards of a compiler oracle run"
+description = "List named subjects of a compiler oracle run"
 
 [tasks."ci:coverage"]
 run = "{{vars.xtask}} ci coverage"
@@ -491,6 +487,10 @@ description = "Measure and report what the unit tests and the gold fixtures cove
 [tasks."ci:report"]
 run = "{{vars.xtask}} ci report"
 description = "Write report.json and summary.md of a CI run"
+
+[tasks."ci:job-durations"]
+run = "{{vars.xtask}} ci job-durations"
+description = "Report completed jobs that exceeded the ten-minute target"
 
 # The steps of the nightly run, and of its channel of pre-releases.
 [tasks."nightly:gate"]

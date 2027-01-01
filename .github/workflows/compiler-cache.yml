@@ -1,0 +1,81 @@
+# Cache maintenance follows completion of all CI jobs that may publish a
+# delta. Replacing pending maintenance cannot cancel the CI of that commit.
+name: "Maintenance: Compiler cache"
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Consolidate the compiler cache from the builds already performed for this
+  # commit. Only main and its trusted merge group supply objects. Retire the
+  # older cache keys after the new ones are saved.
+  retire-caches:
+    name: Adopt and retire caches
+    concurrency:
+      group: ci-main-compiler-cache
+      cancel-in-progress: false
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.id == github.repository_id &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check that the source commit is still main
+        id: current
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main" == "$SOURCE_COMMIT" ]]; then echo "current=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.current.outputs.current == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        if: steps.current.outputs.current == 'true'
+      - uses: ./.github/actions/setup-xtask
+        if: steps.current.outputs.current == 'true'
+      - name: Adopt the debug compiler cache
+        if: steps.current.outputs.current == 'true'
+        uses: ./.github/actions/adopt-compiler-cache
+        continue-on-error: true
+        with:
+          family: debug
+          source-run: ${{ github.event.workflow_run.id }}
+          source-commit: ${{ github.event.workflow_run.head_sha }}
+          family-bytes: ${{ vars.VLIE_COMPILER_CACHE_FAMILY_BYTES }}
+          local-bytes: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
+          budget-bytes: ${{ vars.VLIE_CACHE_BUDGET_BYTES || '45000000000' }}
+      - name: Adopt the instrumented compiler cache
+        if: steps.current.outputs.current == 'true'
+        uses: ./.github/actions/adopt-compiler-cache
+        continue-on-error: true
+        with:
+          family: coverage
+          source-run: ${{ github.event.workflow_run.id }}
+          source-commit: ${{ github.event.workflow_run.head_sha }}
+          family-bytes: ${{ vars.VLIE_COMPILER_CACHE_FAMILY_BYTES }}
+          local-bytes: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
+          budget-bytes: ${{ vars.VLIE_CACHE_BUDGET_BYTES || '45000000000' }}
+      - run: mise run ci:retire-caches --commit "$(git rev-parse HEAD)"
+        if: steps.current.outputs.current == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VLIE_CACHE_BUDGET_BYTES: ${{ vars.VLIE_CACHE_BUDGET_BYTES || '45000000000' }}

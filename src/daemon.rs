@@ -11,7 +11,7 @@
 //! standard input the call took. It sends the call's output as stream chunks,
 //! and one response, an [`Outcome`].
 
-mod os_text;
+pub mod os_text;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use vlie_ipc::{DIRECTORY_VAR, TOKEN_FILE_VAR, TOKEN_VAR};
 use vlie_ipc::{Endpoint, Message, Token};
 
 /// Maximum byte length of a validated [`RequestId`].
@@ -93,25 +94,6 @@ pub const CHUNK: usize = 64 * 1024;
 /// queues that many, so input a call doesn't read never keeps it from hearing
 /// an interrupt or a lost client. More would only buffer more.
 pub const INPUT_WINDOW: usize = 8;
-
-/// Names the directory that holds the run directory, in place of the
-/// platform's. Callers that set it have a daemon of their own.
-pub const DIRECTORY_VAR: &str = "VLIE_DAEMON_DIR";
-
-/// Holds the daemon address in place of the local per-user endpoint.
-pub const ADDRESS_VAR: &str = "VLIE_DAEMON_ADDRESS";
-
-/// Alias of [`ADDRESS_VAR`], read when [`ADDRESS_VAR`] is unset.
-pub const ADDRESS_ALIAS_VAR: &str = "VLIE_DAEMON_ADDR";
-
-/// Holds the bearer token of a `tcp://` address.
-pub const TOKEN_VAR: &str = "VLIE_DAEMON_TOKEN";
-
-/// Holds the path to a file containing the bearer token of a `tcp://` address.
-pub const TOKEN_FILE_VAR: &str = "VLIE_DAEMON_TOKEN_FILE";
-
-/// Holds semicolon-separated client-to-daemon path mappings.
-pub const PATH_MAP_VAR: &str = "VLIE_PATH_MAP";
 
 /// The ID of the one request on a connection.
 pub const CALL_ID: u64 = 1;
@@ -465,7 +447,7 @@ pub fn log_path(endpoint: &Endpoint) -> PathBuf {
 
 /// The log's file name. A character that can't be in a file name everywhere
 /// is replaced, so a build ID never leaves the log directory.
-fn log_name(build_id: &str) -> String {
+pub fn log_name(build_id: &str) -> String {
     let id: String = build_id
         .chars()
         .map(|c| {
@@ -479,10 +461,14 @@ fn log_name(build_id: &str) -> String {
     format!("vlied-{id}.log")
 }
 
+/// Platforms with distinct user state/log directory conventions.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Platform {
+pub enum Platform {
+    /// XDG state directory conventions.
     Linux,
+    /// User Library/Logs conventions.
     MacOs,
+    /// Local application data conventions.
     Windows,
 }
 
@@ -501,7 +487,10 @@ impl Platform {
 /// The directory that holds Vlie's `vlie` log directory. Relative and empty
 /// values name none, because the client and the daemon run in different
 /// directories.
-fn log_directory(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+pub fn log_directory(
+    platform: Platform,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
     let set = |key: &str| {
         var(key)
             .map(PathBuf::from)
@@ -642,212 +631,20 @@ pub fn set_umask(mask: u32) {
     let _ = mask;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Arguments, paths and variables needn't be Unicode.
-    #[cfg(unix)]
-    #[test]
-    fn a_call_keeps_bytes_that_are_not_unicode() {
-        use std::os::unix::ffi::OsStringExt as _;
-
-        let odd = || OsString::from_vec(vec![b'/', 0xff, 0xfe]);
-        let call = Call {
-            request_id: RequestId::generate(),
-            client_pid: 42,
-            engine: odd(),
-            args: vec!["check".into(), odd()],
-            directory: odd(),
-            path_map: vec!["/workspace:/host/workspace".into()],
-            environment: vec![(odd(), odd())],
-            umask: Some(0o027),
-            stdout_terminal: true,
-            stderr_terminal: true,
-            one_stream: false,
-            no_release_check: true,
-        };
-        let payload = to_payload(&call).unwrap();
-        assert_eq!(from_payload::<Call>(&payload).unwrap(), call);
-    }
-
-    #[test]
-    fn the_log_is_in_the_platform_state_directory() {
-        let root = if cfg!(windows) { r"C:\" } else { "/" };
-        let at = |path: &str| PathBuf::from(format!("{root}{path}"));
-        let find = |platform, set: &[(&str, &str)]| {
-            log_directory(platform, |key| {
-                set.iter()
-                    .find(|(name, _)| *name == key)
-                    .map(|(_, value)| match *value {
-                        "" | "relative" => OsString::from(*value),
-                        path => at(path).into_os_string(),
-                    })
-            })
-        };
-        let home = [("HOME", "h")];
-        assert_eq!(
-            find(Platform::Linux, &home),
-            Some(at("h").join(".local/state"))
-        );
-        assert_eq!(
-            find(Platform::MacOs, &home),
-            Some(at("h").join("Library/Logs"))
-        );
-        let state = [("HOME", "h"), ("XDG_STATE_HOME", "state")];
-        assert_eq!(find(Platform::Linux, &state), Some(at("state")));
-        let relative = [("HOME", "h"), ("XDG_STATE_HOME", "relative")];
-        assert_eq!(
-            find(Platform::Linux, &relative),
-            Some(at("h").join(".local/state"))
-        );
-        let local = [("LOCALAPPDATA", "local"), ("USERPROFILE", "u")];
-        assert_eq!(find(Platform::Windows, &local), Some(at("local")));
-        assert_eq!(
-            find(Platform::Windows, &local[1..]),
-            Some(at("u").join("AppData/Local"))
-        );
-        let own = [("HOME", "h"), (DIRECTORY_VAR, "own")];
-        assert_eq!(find(Platform::Linux, &own), Some(at("own")));
-        assert_eq!(find(Platform::Linux, &[("HOME", "")]), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_status_keeps_a_log_path_that_is_not_unicode() {
-        use std::os::unix::ffi::OsStringExt as _;
-
-        let log = OsString::from_vec(vec![b'/', 0xff, b'l']);
-        let status = ControlReply::Status(Status {
-            pid: 1,
-            uptime_secs: 0,
-            rss_bytes: None,
-            stub_memo_size: 0,
-            sessions: Vec::new(),
-            connected_clients: 0,
-            log: Some(log.clone()),
-            reconnects: 1,
-        });
-        let payload = to_payload(&status).unwrap();
-        let ControlReply::Status(read) = from_payload(&payload).unwrap() else {
-            panic!("another reply");
-        };
-        assert_eq!(read.log, Some(log));
-        assert_eq!(read.reconnects, 1);
-    }
-
-    #[test]
-    fn a_build_id_names_one_file() {
-        assert_eq!(
-            log_name("1.0+a-b.dist.store2"),
-            "vlied-1.0+a-b.dist.store2.log"
-        );
-        assert_eq!(log_name("../a\\b"), "vlied-.._a_b.log");
-    }
-
-    #[test]
-    fn a_payload_with_trailing_bytes_is_refused() {
-        let mut payload = to_payload(&Outcome::Exited(1)).unwrap();
-        payload.push(0);
-        assert!(from_payload::<Outcome>(&payload).is_err());
-    }
-
-    #[test]
-    fn request_id_validates_ascii_tokens_and_length() {
-        let generated = RequestId::generate();
-        assert_eq!(RequestId::parse(generated.as_str()), Some(generated));
-        assert!(RequestId::parse("").is_none());
-        assert!(RequestId::parse("has space").is_none());
-        assert!(RequestId::parse("has\nnewline").is_none());
-        assert!(RequestId::parse(&"a".repeat(MAX_REQUEST_ID_LEN + 1)).is_none());
-        assert!(RequestId::parse(&"a".repeat(MAX_REQUEST_ID_LEN)).is_some());
-    }
-
-    /// The lock keeps a second holder out, and a wait for it ends.
-    #[test]
-    fn the_startup_lock_admits_one_holder() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
-        let id = format!("test-lock-{}", std::process::id());
-        let endpoint = Endpoint::for_build(&id).unwrap();
-        let second = runtime
-            .block_on(while_locked(&endpoint, Duration::ZERO, async || {
-                while_locked(&endpoint, Duration::from_millis(30), async || ())
-                    .await
-                    .unwrap()
-            }))
-            .unwrap();
-        assert_eq!(second, Some(None), "the lock was free or taken twice");
-        let released = runtime
-            .block_on(while_locked(&endpoint, Duration::ZERO, async || ()))
-            .unwrap();
-        assert_eq!(released, Some(()));
-        std::fs::remove_file(endpoint.lock_path()).unwrap();
-    }
-
-    #[test]
-    fn token_precedence_prefers_flag_then_token_file_var_then_token_var() {
-        let dir = tempfile::tempdir().unwrap();
-        let valid_file = dir.path().join("valid.token");
-        let missing_file = dir.path().join("missing.token");
-        std::fs::write(&valid_file, "secret-token\n").unwrap();
-
-        // Explicit --token-file takes precedence over VLIE_DAEMON_TOKEN_FILE.
-        let flag_wins = token_with(Some(&missing_file), |key| match key {
-            TOKEN_FILE_VAR => Some(valid_file.as_os_str().to_owned()),
-            TOKEN_VAR => Some(OsString::from("from-env-var")),
-            _ => None,
-        });
-        assert!(flag_wins.is_err());
-
-        // VLIE_DAEMON_TOKEN_FILE takes precedence over VLIE_DAEMON_TOKEN.
-        let env_file_wins = token_with(None, |key| match key {
-            TOKEN_FILE_VAR => Some(missing_file.as_os_str().to_owned()),
-            TOKEN_VAR => Some(OsString::from("from-env-var")),
-            _ => None,
-        });
-        assert!(env_file_wins.is_err());
-
-        // Valid VLIE_DAEMON_TOKEN_FILE loads a token without VLIE_DAEMON_TOKEN.
-        let from_env_file = token_with(None, |key| match key {
-            TOKEN_FILE_VAR => Some(valid_file.as_os_str().to_owned()),
-            _ => None,
-        })
-        .unwrap();
-        assert!(from_env_file.is_some());
-
-        // Empty VLIE_DAEMON_TOKEN_FILE falls back to VLIE_DAEMON_TOKEN.
-        let from_env_var = token_with(None, |key| match key {
-            TOKEN_FILE_VAR => Some(OsString::new()),
-            TOKEN_VAR => Some(OsString::from("from-env-var")),
-            _ => None,
-        })
-        .unwrap();
-        assert!(from_env_var.is_some());
-    }
-
-    #[test]
-    fn method_names_and_log_generations_round_trip() {
-        for method in [Method::Command, Method::Lsp, Method::LspReconnect] {
-            assert_eq!(Method::from_name(method.name()), Some(method));
-            assert_eq!(method.is_lsp(), !matches!(method, Method::Command));
-        }
-        assert_eq!(Method::from_name("unknown"), None);
-
-        let base = Path::new("/tmp/vlied.log");
-        assert_eq!(log_generation(base, 0), PathBuf::from("/tmp/vlied.log"));
-        assert_eq!(log_generation(base, 1), PathBuf::from("/tmp/vlied.log.1"));
-        assert_eq!(log_generation(base, 2), PathBuf::from("/tmp/vlied.log.2"));
-
-        let missing = tempfile::tempdir().unwrap().path().join("absent/vlied.log");
-        assert!(share_log(&missing).unwrap().is_none());
-
-        let Message::Progress { id, payload } = input_credit(INPUT_WINDOW).unwrap() else {
-            panic!("expected progress message");
-        };
-        assert_eq!(id, CALL_ID);
-        assert_eq!(from_payload::<usize>(&payload).unwrap(), INPUT_WINDOW);
+/// Parses `VLIE_PATH_MAP` into semicolon-separated client:daemon root mappings.
+///
+/// # Errors
+/// Refuses a value that is not Unicode.
+pub fn parse_env_path_map(raw: Option<&std::ffi::OsStr>) -> Result<Vec<String>, &'static str> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let Some(value) = raw.to_str() else {
+        return Err("VLIE_PATH_MAP must be Unicode");
+    };
+    if value.is_empty() {
+        Ok(Vec::new())
+    } else {
+        Ok(value.split(';').map(str::to_owned).collect())
     }
 }

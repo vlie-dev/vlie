@@ -1,0 +1,35 @@
+
+        name = "Example"
+        version = "1.0.0"
+        license = "EPL-2.0"
+        jvm = true
+        diagnostics_delay = "none stated"
+
+        [install]
+        kind = "archive"
+        url = "https://example.org/example-1.0.0.tar.gz"
+        sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+        entry = "lib/example-*.jar"
+
+        [launch]
+        args = ["{jdk}/bin/java", "-Xmx{heap}", "{collector}", "-jar", "{entry}",
+            "-data", "{state}/data"]
+        env = { EXAMPLE_HOME = "{install}" }
+
+        [transport]
+        kind = "stdio"
+
+        [settings]
+        initialization_options = { telemetry = false }
+        configuration = { java = { telemetry = { enabled = false } }, "java.home" = "/jdk" }
+
+        [state]
+        persists = true
+        paths = ["{state}", "{project}/.example"]
+
+        [import]
+        kind = "self"
+
+        [readiness]
+        indexed = [{ method = "language/status", pointer = "/type", equals = "ProjectStatus" }]
+    

@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Low-level atomic filesystem primitives for [`crate::write`]: sibling
+//! temporary paths, encoding-aware hashing and round-trip encoding, exclusive
+//! file creation, atomic renames with Windows `MOVEFILE_WRITE_THROUGH` and
+//! sharing-violation retries, and Unix directory flushes.
+
+use std::ffi::OsString;
+use std::fs::{self, File, Permissions};
+use std::io::{self, Read as _, Write as _};
+use std::path::{Path, PathBuf};
+#[cfg(any(windows, feature = "test-utils"))]
+use std::thread;
+#[cfg(any(windows, feature = "test-utils"))]
+use std::time::{Duration, Instant};
+
+use vlie_core::ContentHash;
+use vlie_runtime::filesystem;
+use vlie_vfs::{EditableSource, SourceEncoding};
+
+/// How long Windows retries a rename that hits `ERROR_SHARING_VIOLATION`.
+#[cfg(windows)]
+pub(crate) const SHARING_VIOLATION_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Pause between Windows sharing-violation retry attempts.
+#[cfg(windows)]
+pub(crate) const SHARING_VIOLATION_POLL: Duration = Duration::from_millis(25);
+
+/// Windows `ERROR_SHARING_VIOLATION` raw OS error code (32).
+#[cfg(any(windows, feature = "test-utils"))]
+pub const ERROR_SHARING_VIOLATION: i32 = 32;
+
+/// Compute the sibling temporary path `.<name>.vlie-tmp` for `target`.
+pub fn sibling_temp_path(target: &Path) -> io::Result<PathBuf> {
+    let file_name = target.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("path has no file name: {}", target.display()),
+        )
+    })?;
+    let mut tmp_name = OsString::from(".");
+    tmp_name.push(file_name);
+    tmp_name.push(".vlie-tmp");
+    Ok(target.with_file_name(tmp_name))
+}
+
+/// Compute a sibling temporary path `.<name>.vlie-restore-tmp` used when
+/// restoring a backup copy so it never collides with a leftover write temp.
+fn sibling_restore_temp_path(target: &Path) -> io::Result<PathBuf> {
+    let file_name = target.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("path has no file name: {}", target.display()),
+        )
+    })?;
+    let mut tmp_name = OsString::from(".");
+    tmp_name.push(file_name);
+    tmp_name.push(".vlie-restore-tmp");
+    Ok(target.with_file_name(tmp_name))
+}
+
+/// Read a file through an authorized workspace handle and compute its hash
+/// under `encoding`, matching `DiskReader::read` (including BOM handling),
+/// falling back to raw bytes when the file cannot be decoded cleanly.
+pub(crate) fn hash_file_on_disk(path: &Path, encoding: &SourceEncoding) -> io::Result<ContentHash> {
+    let mut bytes = Vec::new();
+    filesystem::open_workspace_read(path)?.read_to_end(&mut bytes)?;
+    Ok(hash_bytes_with_encoding(&bytes, encoding))
+}
+
+/// Hash `bytes` decoded with `encoding`, matching `DiskReader::read`.
+pub(crate) fn hash_bytes_with_encoding(bytes: &[u8], encoding: &SourceEncoding) -> ContentHash {
+    let decoded = encoding.decode(bytes);
+    if decoded.undecodable.is_some() {
+        ContentHash::of_bytes(bytes)
+    } else {
+        ContentHash::of(&decoded.text)
+    }
+}
+
+/// Encode `new_text` for replacing a file whose verified on-disk bytes are
+/// `orig_bytes`, preserving its original disk encoding and byte order mark via
+/// [`EditableSource`].
+pub(crate) fn encode_replacement_bytes(
+    orig_bytes: &[u8],
+    encoding: &SourceEncoding,
+    new_text: &str,
+) -> io::Result<Vec<u8>> {
+    let editable = EditableSource::decode(encoding.clone(), orig_bytes)?;
+    editable.encode(new_text)
+}
+
+/// Encode `text` for a brand-new file using `encoding`.
+pub(crate) fn encode_create(encoding: &SourceEncoding, text: &str) -> io::Result<Vec<u8>> {
+    EditableSource::for_new(encoding.clone())?.encode(text)
+}
+
+/// If `path` is a symbolic link, return its link target; otherwise `Ok(None)`.
+/// Returns `Ok(None)` if `path` does not exist.
+pub(crate) fn symlink_target(path: &Path) -> io::Result<Option<PathBuf>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Ok(Some(fs::read_link(path)?)),
+        Ok(_) => Ok(None),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// Open a brand-new sibling temporary file with `create_new(true)` so an
+/// existing file at `temp_path` is never overwritten.
+pub fn open_exclusive_temp(temp_path: &Path) -> io::Result<File> {
+    filesystem::create_new(temp_path)
+}
+
+/// Write `bytes` to an already-opened temporary file with `permissions` and
+/// flush it to disk.
+pub fn write_and_sync_temp(
+    file: &mut File,
+    bytes: &[u8],
+    permissions: &Permissions,
+) -> io::Result<()> {
+    file.set_permissions(permissions.clone())?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Open a brand-new target file with `create_new(true)` semantics (`REQ-0677`).
+pub fn open_create_new(path: &Path) -> io::Result<File> {
+    filesystem::create_new(path)
+}
+
+/// Write `bytes` to an already-opened file and flush it to disk.
+pub(crate) fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Atomically replace `to` with `from` using authorized workspace parents.
+/// Windows sharing violations retain the existing bounded retry policy.
+pub fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        retry_on_sharing_violation(
+            || filesystem::rename_workspace_file(from, to),
+            SHARING_VIOLATION_TIMEOUT,
+            SHARING_VIOLATION_POLL,
+        )
+    }
+    #[cfg(not(windows))]
+    filesystem::rename_workspace_file(from, to)
+}
+
+/// Atomically move `from` to a destination `to` that must not already exist
+/// (`REQ-0677`), using authorized workspace parents when confined. Returns
+/// [`io::ErrorKind::AlreadyExists`] if `to` exists.
+pub fn atomic_move_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        retry_on_sharing_violation(
+            || filesystem::rename_workspace_file_no_replace(from, to),
+            SHARING_VIOLATION_TIMEOUT,
+            SHARING_VIOLATION_POLL,
+        )
+    }
+    #[cfg(not(windows))]
+    filesystem::rename_workspace_file_no_replace(from, to)
+}
+
+/// Retry `op` while it fails with `ERROR_SHARING_VIOLATION`, up to `timeout`.
+#[cfg(any(windows, feature = "test-utils"))]
+pub fn retry_on_sharing_violation<F>(mut op: F, timeout: Duration, poll: Duration) -> io::Result<()>
+where
+    F: FnMut() -> io::Result<()>,
+{
+    let deadline = Instant::now() + timeout;
+    loop {
+        match op() {
+            Ok(()) => return Ok(()),
+            Err(err) if err.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    return Err(err);
+                }
+                let remaining = deadline.saturating_duration_since(now);
+                thread::sleep(poll.min(remaining));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+/// Flush a directory's metadata on Unix so completed renames, creates, and
+/// deletes are durable. No-op on Windows, where `MOVEFILE_WRITE_THROUGH`
+/// flushes each rename directly.
+#[cfg(unix)]
+pub(crate) fn flush_dir(dir: &Path) -> io::Result<()> {
+    let handle = filesystem::open_workspace_directory(dir)?;
+    handle.sync_all()
+}
+
+/// No-op on non-Unix platforms (Windows uses `MOVEFILE_WRITE_THROUGH`).
+#[cfg(not(unix))]
+pub(crate) fn flush_dir(_dir: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+/// Copy `backup` to `target` via a sibling temp file and atomic rename so a
+/// backup restore never leaves a truncated target file on disk.
+pub(crate) fn restore_copy(backup: &Path, target: &Path) -> io::Result<()> {
+    let mut backup = filesystem::open_workspace_read(backup)?;
+    let perms = backup.metadata()?.permissions();
+    let mut bytes = Vec::new();
+    backup.read_to_end(&mut bytes)?;
+    if let Some(parent) = target.parent() {
+        filesystem::create_directories(parent)?;
+    }
+    let tmp = sibling_restore_temp_path(target)?;
+    match filesystem::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    let mut file = open_exclusive_temp(&tmp)?;
+    if let Err(err) = write_and_sync_temp(&mut file, &bytes, &perms) {
+        drop(file);
+        let _ = filesystem::remove_file(&tmp);
+        return Err(err);
+    }
+    drop(file);
+    if let Err(err) = atomic_rename(&tmp, target) {
+        let _ = filesystem::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(())
+}

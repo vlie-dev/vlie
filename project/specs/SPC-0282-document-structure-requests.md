@@ -10,10 +10,10 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/structure.rs`, `crates/vlie-service/src/structure/selection.rs`, `crates/vlie-service/src/structure/labels.rs`, `crates/vlie-service/src/structure/links.rs`, `crates/vlie-analysis/src/documentation.rs`, `crates/vlie-service/src/document.rs`, `crates/vlie-lsp/src/structure.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/document.rs` |
-| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                   |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates     | `crates/ide/vlie-ide-symbol-queries/src/structure.rs`, `crates/ide/vlie-ide-symbol-queries/src/structure/selection.rs`, `crates/ide/vlie-ide-symbol-queries/src/structure/labels.rs`, `crates/ide/vlie-ide-navigation-targets/src/structure_links.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/ide/vlie-ide-symbol-queries/src/document.rs`, `crates/app/vlie-lsp/src/structure.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs`, `crates/app/vlie-lsp-editor-state/src/document.rs` |
+| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                                                                                                                                                           |
 
 ## Scope
 
@@ -28,12 +28,12 @@ single document's syntax tree: `textDocument/selectionRange`,
 `textDocument/linkedEditingRange`, `textDocument/documentLink`, and
 `documentLink/resolve`.
 
-Although `vlie-service/src/structure.rs` and `vlie-lsp/src/structure.rs`
-also host `textDocument/documentSymbol`, `textDocument/foldingRange`,
-and `textDocument/documentHighlight`, those requests are specified by
-`SPC-0260` and `SPC-0270`. Request execution, Salsa snapshot
-cancellation, position encoding (`PositionCodec`), and latency budgets
-are specified by `SPC-0260`.
+Although `vlie-ide-symbol-queries/src/structure.rs` and
+`vlie-lsp/src/structure.rs` also host `textDocument/documentSymbol`,
+`textDocument/foldingRange`, and `textDocument/documentHighlight`, those
+requests are specified by `SPC-0260` and `SPC-0270`. Request execution,
+Salsa snapshot cancellation, position encoding (`PositionCodec`), and
+latency budgets are specified by `SPC-0260`.
 
 ## Boundary
 
@@ -41,16 +41,16 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 ### Registration and document resolution
 
 All three provider capabilities register at `AvailabilityLevel::Lexical`
-in `crates/vlie-lsp/src/registration.rs`, so the server always
-advertises them in the `initialize` result rather than waiting for
-workspace indexing:
+in `crates/app/vlie-lsp-protocol/src/registration.rs`, so the server
+always advertises them in the `initialize` result rather than waiting
+for workspace indexing:
 
 | LSP method                        | Server capability            | Advertised value                   |
 | --------------------------------- | ---------------------------- | ---------------------------------- |
@@ -61,10 +61,10 @@ workspace indexing:
 
 Every handler runs through `vlie_lsp::executor::on_document` on a Salsa
 snapshot and adapts the resolved `vlie_lsp::document::Document` into a
-`vlie_service::document::SyntaxDocument`:
+`vlie_ide_symbol_queries::document::SyntaxDocument`:
 
 - For a workspace `SourceFile`, `SyntaxDocument::root` reads
-  `vlie_parser::queries::full_cst(db, file)`.
+  `vlie_parse_queries::queries::full_cst(db, file)`.
 - For a read-only `LibraryDocument` (opened via a `vlie-lib:` URI or an
   extracted copy under `library_root`), `SyntaxDocument::root` parses
   the document text on demand with `ParseMode::Full` for the document's
@@ -78,21 +78,21 @@ flowchart LR
  Exec --> Doc["vlie_lsp::document::Document::resolve"]
  Doc --> WS["Workspace SourceFile (full_cst)"]
  Doc --> Lib["LibraryDocument (on-demand Full parse)"]
- WS --> SD["vlie_service::document::SyntaxDocument"]
+ WS --> SD["vlie_ide_symbol_queries::document::SyntaxDocument"]
  Lib --> SD
- SD --> Svc["vlie_service::structure"]
+ SD --> Svc["vlie_ide_symbol_queries::structure"]
  Svc --> Codec["PositionCodec (UTF-8 / UTF-16 / UTF-32)"]
 ```
 
 ### Selection range (`textDocument/selectionRange`)
 
-`vlie_service::selection_ranges` computes one strictly nested chain of
-`TextRange` values per requested offset (`REQ-9846`):
+`vlie_ide_symbol_queries::selection_ranges` computes one strictly nested
+chain of `TextRange` values per requested offset (`REQ-9846`):
 
 1. Each LSP position converts to a UTF-8 byte offset via
    `PositionCodec`.
 2. The service looks up
-   `vlie_parser::positioning::token_at_offset(root, offset).right_biased`.
+   `vlie_parse_queries::positioning::token_at_offset(root, offset).right_biased`.
 
    - If the token is non-trivia or a comment (`LINE_COMMENT`,
      `BLOCK_COMMENT`, `DOC_COMMENT`), its range is pushed as the

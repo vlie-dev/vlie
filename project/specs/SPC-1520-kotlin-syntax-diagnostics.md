@@ -84,15 +84,15 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                     |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **73** (`72 Error`, `1 Warning` default / feature-gated `K01066`, `0 Information`, `0 Hint`): `K01001`–`K01073`                           |
-| Emitting crate                | `vlie-parser` (`parser/kotlin/` and `parser/core/errors.rs` for 69 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
+| Field                         | Value                                                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implemented codes (`kind.rs`) | **73** (`72 Error`, `1 Warning` default / feature-gated `K01066`, `0 Information`, `0 Hint`): `K01001`–`K01073`                                  |
+| Emitting crate                | `vlie-parse-queries` (`parser/kotlin/` and `parser/core/errors.rs` for 69 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
 
 All 73 descriptors are declared in
-`crates/vlie-common/src/diagnostics/kind.rs` with `Counterpart::Kotlinc`
-(`SYNTAX` for grammar-recovery codes and named FIR factories for
-`K01064`–`K01067` and `K01071`). Seventy-two use
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
+`Counterpart::Kotlinc` (`SYNTAX` for grammar-recovery codes and named
+FIR factories for `K01064`–`K01067` and `K01071`). Seventy-two use
 `LevelRule::Fixed(Severity::Error)`, and `K01066` uses
 `LevelRule::Gated`
 (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`).
@@ -109,7 +109,7 @@ lives in `SPC-1500`.
 
 - Sixty-nine codes (`K01001`–`K01063`, `K01068`–`K01073`) are model
   by-products of the recursive-descent Kotlin parser
-  (`crates/vlie-parser/src/parser/kotlin/`), recorded into the parse
+  (`crates/syntax/vlie-parser-kotlin/src/`), recorded into the parse
   result as the CST is built, carried in `parser_diagnostics` and
   `full_cst.errors`, and surfaced by `syntax_diagnostics`.
 - Body-level parser diagnostics such as `K01021`
@@ -117,16 +117,17 @@ lives in `SPC-1500`.
   `syntax_diagnostics`; diet parses (`parser_diagnostics`) stub
   non-inline function bodies.
 - Four syntactic-shape codes (`K01064`–`K01067`) are emitted by syntax
-  analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`)
-  over the green tree without resolution or CFG construction, and
-  grouped in theme `01` by subject.
+  analysis
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) over
+  the green tree without resolution or CFG construction, and grouped in
+  theme `01` by subject.
 - `kotlinc` collapses most parser errors into generic
   `expecting '<tok>'` or `SYNTAX` reports; Vlie emits one
-  context-specific code per grammar position so quick-fixes, editor
-  tooling, and AI consumers receive exact syntactic context without
-  parsing diagnostic text. The trade-off is that parser codes do not map
-  1-to-1 to `kotlinc` keys. Java (`J`) and Kotlin (`K`) catalogs are
-  separate (`SPC-0780`).
+  context-specific code per grammar position so `quickfix` code actions,
+  editor tooling, and AI consumers receive exact syntactic context
+  without parsing diagnostic text. The trade-off is that parser codes do
+  not map 1-to-1 to `kotlinc` keys. Java (`J`) and Kotlin (`K`) catalogs
+  are separate (`SPC-0780`).
 
 ## Behaviour
 
@@ -144,12 +145,12 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
   identifier or body. When `kt_expect` or `kt_expect_in` fails, it
   reports the context diagnostic as a point at the preceding token’s
   end, or at the current token’s start when there is no preceding token
-  (`crates/vlie-parser/src/parser/core/errors.rs`). A missing typealias
-  `=` points at the current token, matching kotlinc. Block-close
-  recovery, the trailing `while` header of a `do` loop, and a missing
-  member name after `.` or `?.`, label name, package name, import path,
-  constructor delegation call, `catch` or `finally` clause and `when`
-  body use the same preceding-token anchor.
+  (`crates/syntax/vlie-syntax/src/parser/core/errors.rs`). A missing
+  typealias `=` points at the current token, matching kotlinc.
+  Block-close recovery, the trailing `while` header of a `do` loop, and
+  a missing member name after `.` or `?.`, label name, package name,
+  import path, constructor delegation call, `catch` or `finally` clause
+  and `when` body use the same preceding-token anchor.
 - A required delimiter or keyword names its own code, so the code of an
   enclosing block or construct never stands in for it.
 - A `:` that introduces a declared type calls for one: every such
@@ -248,8 +249,8 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
   `throw`, such as before `}`, a declaration, or `else`). Anchored at
   the current token after `throw` (or EOF when nothing follows `throw`),
   wrapping an empty `ERROR` node. Message:
-  `"'throw' requires an expression"`. No evident quick fix: the missing
-  thrown expression cannot be inferred.
+  `"'throw' requires an expression"`. No evident `quickfix` code action:
+  the missing thrown expression cannot be inferred.
 - **`K01069` `EmptyCallArgument`** (`REQ-5619`): The value-argument-list
   parser (`expressions/06_helpers.rs`) reaches `,` or `)` with no
   expression in the current slot; each empty slot is reported
@@ -284,17 +285,17 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
 
 ### Syntax-analysis shape codes
 
-Emitted by `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`
+Emitted by `crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`
 during `syntax_check_diagnostics`:
 
 - **`K01064` `SuperIsNotAnExpression`** (`REQ-5614`): A `KT_SUPER_EXPR`
   node, in any number of parentheses, is not the receiver of a member
   call. A receiver is the first child of a `KT_DOT_EXPR`
   (`super.member`) or `KT_SAFE_ACCESS_EXPR` (`super?.member`, which
-  defers to `K12003` in `vlie-infer`) with a member after it (`super.`
-  has none), of an index or range expression, or of an arithmetic or
-  ordering binary expression; the operand of a unary operator; or the
-  right operand of `in` and `!in`. Message:
+  defers to `K12003` in `vlie-inference-bodies`) with a member after it
+  (`super.` has none), of an index or range expression, or of an
+  arithmetic or ordering binary expression; the operand of a unary
+  operator; or the right operand of `in` and `!in`. Message:
   `"'super' cannot be used as a value. Only member access such as 'super.member' is allowed."`;
   `kotlinc` `SUPER_IS_NOT_AN_EXPRESSION`.
 - **`K01065` `AssignmentInExpressionContext`** (`REQ-5615`): A
@@ -866,9 +867,10 @@ annotation or a body (`REQ-3435`):
 - Single-token `ERROR` nodes and a 256-unit fuel guard support recovery.
   A `package` directive in statement position is recovered as one
   `ERROR` node through the end of the statement (`SPC-0190`).
-  `context_kind` in `crates/vlie-parser/src/parser/core/errors.rs`
-  asserts in debug builds if `context_error_code` is unset. In release
-  builds the expectation reports `K01020` as a catch-all (`REQ-7600`).
+  `context_kind` in
+  `crates/syntax/vlie-syntax/src/parser/core/errors.rs` asserts in debug
+  builds if `context_error_code` is unset. In release builds the
+  expectation reports `K01020` as a catch-all (`REQ-7600`).
 - `K01001`, `K01002`, `K01003`, `K01005`, `K01008`, `K01011`: the
   diagnostic is recorded without skipping a token; the node completes at
   the current offset and the enclosing rule resumes under the fuel

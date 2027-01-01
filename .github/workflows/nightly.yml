@@ -1,14 +1,15 @@
 # The one scheduled workflow. It runs the full CI and everything the
 # merge queue doesn't: fuzzing, the editors on three systems, the corpora, the
-# compiler oracle and the latency budgets. Each part is its own workflow, which
+# compiler oracle and the memory and correctness checks. Each part is its own workflow, which
 # can be started by hand.
 #
 # `binaries.yml` builds every program once, and the parts behind it download
 # them. On `main`, the release builds are packaged and published as the
 # pre-release `nightly-YYYYMMDD`, unless a part failed that has to pass. The
-# comparisons with the compilers, the performance measurements, the coverage
-# reports and the fuzzing may fail, and the text of the release names them. `mise run nightly:decide` holds the list
-# (`crates/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
+# comparisons with the compilers, the memory and work checks, the coverage
+# reports and the fuzzing may fail, and the text of the release names them.
+# `mise run nightly:decide` holds the list
+# (`crates/tools/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
 # open.
 name: Nightly
 
@@ -81,9 +82,18 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/binaries.yml
     with:
-      tests: true
       release: all
       tools: true
+
+  # This is needed by determinism, server-backed editor checks, and the
+  # nightly publication tools. Release-only jobs can start independently.
+  debug-binaries:
+    name: Debug build
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/binaries.yml
+    with:
+      tests: true
 
   # The layers that the tests and the coverage read, filled once for both.
   test-environment:
@@ -95,30 +105,45 @@ jobs:
   # A system whose build fails doesn't stop the parts that don't need it.
   build-and-test:
     name: Tests
-    needs: [gate, binaries, test-environment]
-    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    needs: [gate, test-environment]
+    if: ${{ !failure() && !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: true
 
+  determinism:
+    name: Parallel determinism
+    needs: [gate, debug-binaries, test-environment]
+    if: ${{ !failure() && !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/parallel-determinism.yml
+
   editors:
     name: Editors
-    needs: [gate, binaries]
+    needs: [gate]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/editors.yml
     with:
-      editors: all
+      editors: emacs helix sublime zed
+
+  server-editors:
+    name: Editors with a server
+    needs: [gate, binaries, debug-binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/editors.yml
+    with:
+      editors: vscode neovim vim
       systems: all
       neovim-nightly: true
 
   # Everything is measured, and compared with the last night.
   coverage:
     name: Coverage
-    needs: [gate, test-environment]
-    if: ${{ !failure() && !cancelled() && needs.gate.outputs.run == 'true' }}
+    needs: [gate, build-and-test]
+    if: ${{ always() && !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/coverage.yml
     with:
       mode: full
+      collect-only: true
       baseline: coverage-nightly
       baseline-event: schedule
       keep: coverage-nightly
@@ -142,10 +167,12 @@ jobs:
     uses: ./.github/workflows/platforms.yml
 
   lsp-budgets:
-    name: "Performance: language server"
+    name: "Language server correctness and memory"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/lsp-budgets.yml
+    with:
+      checks-only: true
 
   memory:
     name: "Performance: memory"
@@ -154,22 +181,26 @@ jobs:
     uses: ./.github/workflows/memory.yml
 
   kotlin-probes:
-    name: "Performance: Kotlin probes"
+    name: "Kotlin probe memory and counters"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/kotlin-probes.yml
+    with:
+      checks-only: true
 
   first-use:
-    name: "Performance: first use"
+    name: "Installed first-use diagnostics"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/first-use.yml
+    with:
+      checks-only: true
 
   # The long parts run one after another, so they leave runners for the merge
   # queue.
   corpora:
     name: Corpora
-    needs: [gate, build-and-test]
+    needs: [gate, binaries, build-and-test]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/corpora.yml
 
@@ -189,9 +220,12 @@ jobs:
       - coverage
       - fuzz
       - binaries
+      - debug-binaries
       - test-environment
       - build-and-test
+      - determinism
       - editors
+      - server-editors
       - grammars
       - guide
       - platforms
@@ -214,8 +248,20 @@ jobs:
       - name: Download what the parts measured
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{corpus-report-*,oracle-*,lsp-ubuntu-*,kotlin-probes-*,memory-*,first-use-timings,release-binaries-*,cache-use*}"
+          pattern: "{corpus-report-*,oracle-*,lsp-ubuntu-*,kotlin-probes-*,memory-*,first-use-checks,release-binaries-*}"
           path: ${{ runner.temp }}/artifacts
+      - name: Download compiler cache statistics
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cache-use-*
+          path: ${{ runner.temp }}/artifacts
+      - name: Download the compiling subjects
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-plan
+          path: ${{ runner.temp }}/artifacts/coverage-plan
       # By name: a pattern that matches one artifact alone unpacks it without
       # its folder.
       - name: Download the coverage reports
@@ -270,9 +316,12 @@ jobs:
       - coverage
       - fuzz
       - binaries
+      - debug-binaries
       - test-environment
       - build-and-test
+      - determinism
       - editors
+      - server-editors
       - grammars
       - guide
       - platforms
@@ -402,8 +451,8 @@ jobs:
   # whether there is a build to publish.
   prune-nightly:
     name: "Nightly build: delete old ones"
-    needs: [gate, binaries, publish-nightly]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' && needs.binaries.result == 'success' }}
+    needs: [gate, debug-binaries, publish-nightly]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' && needs.debug-binaries.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -427,9 +476,12 @@ jobs:
       - coverage
       - fuzz
       - binaries
+      - debug-binaries
       - test-environment
       - build-and-test
+      - determinism
       - editors
+      - server-editors
       - grammars
       - guide
       - platforms

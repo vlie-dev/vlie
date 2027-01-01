@@ -25,17 +25,17 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                              |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs`, `crates/vlie-service/src/diagnostics/cache.rs`, `crates/vlie-lsp/src/delivery.rs`, `delivery/`, `diagnostics.rs`, `diagnostics/`, `refresh.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                  |
+| Owning modules | `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/cache.rs`, `crates/app/vlie-lsp-delivery/src/`, `crates/app/vlie-lsp-session/src/delivery.rs`, `delivery/`, `refresh.rs`, `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `diagnostics/` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
 `workspace/diagnostic/refresh`), debounced push diagnostics
 (`textDocument/publishDiagnostics`), save-triggered recomputation
 (`willSave`/`didSave`), Markdown code-span messages, multi-compilation
 view merging, and build-descriptor compilation diagnostics are all
-implemented in `crates/vlie-lsp`.
+implemented in `crates/app/vlie-lsp`.
 
 ## Scope
 
@@ -58,7 +58,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -66,7 +66,7 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ```mermaid
 flowchart LR
- ANA["vlie_analysis driver & compilation_diagnostics"] --> SVC["vlie_service::diagnostics (shared reporting)"]
+ ANA["vlie_analysis driver & compilation_diagnostics"] --> SVC["vlie_ide_diagnostic_reports (shared reporting)"]
  SVC --> DIAG["vlie_lsp::diagnostics (file_diagnostics_from_reports, descriptor_reports)"]
  DIAG --> PULL["Pull mode (textDocument/diagnostic, workspace/diagnostic)"]
  DIAG --> PUSH["Push mode (200 ms debounced publishDiagnostics)"]
@@ -97,22 +97,22 @@ flowchart LR
   fewer than two (`SPC-0260`). `Schedule::PriorityFirst` places the most
   recently opened, edited or saved document's views before other open
   views. Push publishes, closed-file ticks and workspace pulls run the
-  batch on `diagnostics_resuming` as resuming work (`delivery/batch.rs`,
-  `SPC-0260`): the plan is made on the run's first snapshot, a round a
-  change cancels requeues the whole batch on a newer snapshot the
-  executor grants within the same Salsa storage under the run's rerun
-  rules, and the diagnostic stages whose dependencies retain valid
-  values and durability come back as Salsa memo hits (`REQ-9887`,
-  SPC-0110). A storage rebuild ends the run's snapshot sequence, so an
-  allowed outer rerun prepares its own plan. A push or closed-file
-  batch's `Reruns::AFTER_INTERNAL` grants a round after an internal
-  change. A workspace pull is server-cancellable, so its `Reruns::NEVER`
-  grants none: a change ends the pull with `-32802 ServerCancelled`, and
-  the client's next pull finds the stages the cancelled one finished
-  memoized. Every report is rendered on the snapshot of the round that
-  produced it, and build descriptors on the snapshot of the round that
-  finished. Document pulls and save warm-ups use
-  `diagnostics_for_streaming_at` with `Schedule::Given` and
+  batch on `diagnostics_resuming` as resuming work
+  (`vlie-lsp-delivery/src/batch.rs`, `SPC-0260`): the plan is made on
+  the run's first snapshot, a round a change cancels requeues the whole
+  batch on a newer snapshot the executor grants within the same Salsa
+  storage under the run's rerun rules, and the diagnostic stages whose
+  dependencies retain valid values and durability come back as Salsa
+  memo hits (`REQ-9887`, SPC-0110). A storage rebuild ends the run's
+  snapshot sequence, so an allowed outer rerun prepares its own plan. A
+  push or closed-file batch's `Reruns::AFTER_INTERNAL` grants a round
+  after an internal change. A workspace pull is server-cancellable, so
+  its `Reruns::NEVER` grants none: a change ends the pull with
+  `-32802 ServerCancelled`, and the client's next pull finds the stages
+  the cancelled one finished memoized. Every report is rendered on the
+  snapshot of the round that produced it, and build descriptors on the
+  snapshot of the round that finished. Document pulls and save warm-ups
+  use `diagnostics_for_streaming_at` with `Schedule::Given` and
   `Jobs::Serial` on the request's own snapshot.
 - **Rendering**. `file_diagnostics_from_reports` merges precomputed
   diagnostics, resolves each diagnostic's level before configuration per
@@ -126,8 +126,9 @@ flowchart LR
   index once even when many findings refer to it. Tags, code-description
   links and related information pass through the client capability
   filter.
-- **Internal-error logging (`delivery.rs::log_internal_errors`,
-  `REQ-9822`)** checks the outgoing codes against
+- **Internal-error logging
+  (`vlie-lsp-delivery/src/lib.rs::log_internal_errors`, `REQ-9822`)**
+  checks the outgoing codes against
   `DiagnosticKind::JInternalError.code()` (`J90001`) and
   `DiagnosticKind::KInternalError.code()` (`K90001`). Push and pull
   delivery log each matching message with its document URI through
@@ -187,13 +188,13 @@ module is in the working set (`ServerState::file_in_working_set`,
   background permit can't analyze a file that has since left it.
   Document pulls and warm-ups take their views from the server state at
   each start. A batch records how often a close had withdrawn a file
-  when it was planned (`delivery/batch.rs::Admission`) and ends, before
-  its first round or a resumed one, when that count moved. The close
-  that moved it publishes the open documents again in push mode, which
-  also queues the closed files anew, and a workspace pull answers
-  `-32802 ServerCancelled`. A round already running on the closing
-  revision is not stopped, and its report for the closed document is
-  discarded.
+  when it was planned (`vlie-lsp-delivery/src/batch.rs::Admission`) and
+  ends, before its first round or a resumed one, when that count moved.
+  The close that moved it publishes the open documents again in push
+  mode, which also queues the closed files anew, and a workspace pull
+  answers `-32802 ServerCancelled`. A round already running on the
+  closing revision is not stopped, and its report for the closed
+  document is discarded.
 
 ### Pull mode
 
@@ -211,7 +212,7 @@ module is in the working set (`ServerState::file_in_working_set`,
   files in workspace order) and closed files in workspace order, merging
   cached and uncached reports into that exact sequence. Workspace pulls
   retain complete (`!report.partial`) per-file reports in the shared
-  `vlie_service::diagnostics::DiagnosticCache` on `WorkspaceData`,
+  `vlie_ide_diagnostic_reports::DiagnosticCache` on `WorkspaceData`,
   guarded by a monotonic generation and the database's
   `AvailabilityLevel`. On a single-file `didChange` edit whose
   `CrossFileSurface` (declaration hash plus Kotlin `contract { ... }`
@@ -242,20 +243,20 @@ module is in the working set (`ServerState::file_in_working_set`,
   already streamed, and the client pulls again.
 - **`workspace/diagnostic/refresh` (`REQ-9857`)**: For a connection that
   supports any declaration-related refresh, `refresh.rs` keeps the open
-  document's `vlie_service::file_declaration_hash` (which excludes block
-  bodies and positions). Edits and saves mark the document dirty. At the
-  end of the 50 ms refresh window the dispatcher compares each dirty
-  document's current hash against its baseline once. A change or an
-  absent baseline after renumbering queues `DeclarationsChanged`.
-  `Refresh` coalesces declaration changes with `Cause::Indexed`,
-  `Cause::ConfigurationChanged`, `Cause::FilesChanged`,
-  `Cause::DocumentPoisoned` (a document change that didn't finish,
-  `REQ-9942`), or `Cause::LeftWorkingSet` (a document outside the
-  working set closed, `REQ-9907`) over the window and sends
-  `workspace/diagnostic/refresh` if `mode == Mode::Pull` and the client
-  declares `workspace.diagnostics.refreshSupport`. The daemon bridge
-  also requests a diagnostic refresh from a supporting editor after
-  restoring its session on daemon loss (SPC-0755).
+  document's `vlie_ide_invalidation::file_declaration_hash` (which
+  excludes block bodies and positions). Edits and saves mark the
+  document dirty. At the end of the 50 ms refresh window the dispatcher
+  compares each dirty document's current hash against its baseline once.
+  A change or an absent baseline after renumbering queues
+  `DeclarationsChanged`. `Refresh` coalesces declaration changes with
+  `Cause::Indexed`, `Cause::ConfigurationChanged`,
+  `Cause::FilesChanged`, `Cause::DocumentPoisoned` (a document change
+  that didn't finish, `REQ-9942`), or `Cause::LeftWorkingSet` (a
+  document outside the working set closed, `REQ-9907`) over the window
+  and sends `workspace/diagnostic/refresh` if `mode == Mode::Pull` and
+  the client declares `workspace.diagnostics.refreshSupport`. The daemon
+  bridge also requests a diagnostic refresh from a supporting editor
+  after restoring its session on daemon loss (SPC-0755).
 
 ### Push mode, open, and save hooks
 
@@ -327,10 +328,10 @@ module is in the working set (`ServerState::file_in_working_set`,
 ### Multi-compilation views and build descriptors
 
 - **Multi-compilation merging
-  (`vlie_service::diagnostics::merge_reported_views`)**: When a physical
-  file belongs to multiple compilations, each view resolves its own
-  per-file base level (`vlie_salsa::diagnostic_level`) and configured
-  severity (`FileDiagnosticsConfig::resolve`, with the view's
+  (`vlie_ide_diagnostic_reports::merge_reported_views`)**: When a
+  physical file belongs to multiple compilations, each view resolves its
+  own per-file base level (`vlie_salsa::diagnostic_level`) and
+  configured severity (`FileDiagnosticsConfig::resolve`, with the view's
   `vlie_salsa::source_origin`) before diagnostics are merged across
   views (keeping the most severe level when two views report the same
   diagnostic at different feature-gated levels); diagnostics reported by
@@ -348,8 +349,8 @@ module is in the working set (`ServerState::file_in_working_set`,
 - **Compilation-level diagnostics
   (`diagnostics/descriptors.rs::compilation_reports`, `REQ-9997`,
   `REQ-9907`)**: Position-less module diagnostics from
-  `vlie_service::diagnostics::report_compilations` are delivered on each
-  module's build descriptor (`pom.xml`, Gradle build file, or
+  `vlie_ide_diagnostic_reports::report_compilations` are delivered on
+  each module's build descriptor (`pom.xml`, Gradle build file, or
   `.vlie/project.json`) with an empty range at `0:0`, at the level the
   files of the compilation give them (`SPC-0250`). When a workspace
   folder has an active working set (`REQ-9907`), descriptor

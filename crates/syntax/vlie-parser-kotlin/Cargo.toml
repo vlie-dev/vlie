@@ -1,0 +1,19 @@
+[package]
+name = "vlie-parser-kotlin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Salsa-free lossless recursive-descent Kotlin CST parser."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax = { path = "../vlie-syntax" }
+vlie-syntax-kind = { path = "../vlie-syntax-kind" }

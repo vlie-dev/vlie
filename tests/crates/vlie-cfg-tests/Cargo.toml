@@ -1,0 +1,43 @@
+[package]
+name = "vlie-cfg-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Control-flow graph model, query, and flow diagnostic contract tests."
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+expect-test = "1"
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smallvec = "1"
+smol_str = { workspace = true }
+vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
+vlie-cfg-model = { path = "../../../crates/analysis/vlie-cfg-model", features = ["test-utils"] }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
+vlie-declaration-resolution = { path = "../../../crates/frontend/vlie-declaration-resolution" }
+vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-gold = { path = "../vlie-gold" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
+
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }

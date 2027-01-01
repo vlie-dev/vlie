@@ -63,10 +63,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin postponed-atom completion and scope-level candidate resolution)                                                                                                                      |
-| Owning crate and modules | `vlie-infer`: `walk/candidate.rs`, `walk/overload.rs`, `walk/kotlin_call.rs`, `walk/kotlin_call/postponed.rs`, `walk/java_call.rs`, `walk/solve.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/entry.rs`, `walk/drive.rs`, `context.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                   |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin postponed-atom completion and scope-level candidate resolution)                                                                                                                                 |
+| Owning crate and modules | `vlie-inference-bodies`: `walk/candidate.rs`, `walk/overload.rs`, `walk/kotlin_call.rs`, `walk/kotlin_call/postponed.rs`, `walk/java_call.rs`, `walk/solve.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/entry.rs`, `walk/drive.rs`, `context.rs` |
 
 Java phased applicability, most-specific selection, origin-independent
 `Candidate` modeling, JLS §5.1.10 capture conversion
@@ -191,7 +191,7 @@ fixed.
   applicable overload. Local and anonymous classes remain body-scoped
   (with no global `DeclProvider` entry, preserving the Salsa query
   boundary), with `declared_methods_named` enumerating them via
-  `vlie_hir::local_or_anon_methods` and feeding them into
+  `vlie_hir_queries::local_or_anon_methods` and feeding them into
   `Candidate::of`. `Candidate` holds `name`, `method_name`,
   `type_params` (`OwnTypeParams`), receiver-substituted `params` and
   `result`, `varargs`, `throws`/`thrown`, `accessible`, `is_abstract`,
@@ -294,14 +294,15 @@ fixed.
   `(origin, fqn)`, location-keyed origins keep unrelated same-named
   declarations distinct and allow `type_decl` to answer their bounds;
   flattening `(file, top_level, nesting, member_index)` into
-  `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to `vlie-hir`
-  dependency, mirroring `Anonymous` and `Local`.
+  `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to
+  `vlie-hir-queries` dependency, mirroring `Anonymous` and `Local`.
 - `vlie_def::method_type_param_owner` and
   `vlie_def::method_type_param_owner_in_view` (for source, facade, and
-  bytecode classes), `vlie_hir::method_type_param_owner` and
-  `vlie_hir::method_type_param_owner_in_view` (validating local and
-  anonymous members via `local_or_anon_members` above `vlie-def` before
-  calling `vlie_def::inner_method_type_param_owner`),
+  bytecode classes), `vlie_hir_queries::method_type_param_owner` and
+  `vlie_hir_queries::method_type_param_owner_in_view` (validating local
+  and anonymous members via `local_or_anon_members` above
+  `vlie-declaration-index` before calling
+  `vlie_def::inner_method_type_param_owner`),
   `walk::resolve::own_type_param_owner`, and
   `walk::resolve::declaring_method_type_param_owner` all validate the
   member slot and kind (`Method`, `Constructor`, or `Property`) against
@@ -316,13 +317,13 @@ fixed.
   and generic property accessors resolve back to their canonical Kotlin
   source declaration name so caller and body owners match across Java
   and Kotlin.
-- Both `vlie_hir::method_type_param_owner` (callers) and
+- Both `vlie_hir_queries::method_type_param_owner` (callers) and
   `walk::resolve::own_type_param_owner` (body walk) mint the same
   `DeclOrigin::InnerMethodTypeParams { class_origin, member_index }` for
   Java local/anonymous classes and Kotlin local classes/object
   expressions by mapping `InnerMember::Method`, `InnerMember::Property`,
   and `InnerMember::Accessor` to the collector's `member_index` via
-  `vlie_hir::inner_method_member` (matching the same-numbered
+  `vlie_hir_queries::inner_method_member` (matching the same-numbered
   document-order declaration of matching name and kind, accounting for
   Kotlin primary-constructor `val`/`var` properties via
   `vlie_def::kotlin_primary_constructor_property_names`, and relying on
@@ -342,17 +343,18 @@ fixed.
   `BytecodeMethodTypeParamsDecl` serve `vlie_def::type_decl` (with
   `TypeDecl` equality comparing `type_index` and the declaration kind
   structurally, so a bound edit changes the value and invalidates its
-  readers). Because `vlie-def` sits below `vlie-hir` and `type_decl`
-  returns `ErrorDecl` for body-declared origins, all bound consumers
-  (`SubtypeChecker`, `member_parameters::erasure`,
-  `infer::java::reduce_type_variable`,
+  readers). Because `vlie-declaration-index` sits below
+  `vlie-hir-queries` and `type_decl` returns `ErrorDecl` for
+  body-declared origins, all bound consumers (`SubtypeChecker`,
+  `member_parameters::erasure`, `infer::java::reduce_type_variable`,
   `walk::call::resolve_type_param_bounds`) read bounds through
   `declared_bounds::type_param_bound_classes` and
   `type_param_bound_siblings` (routing `Local` and
   `InnerMethodTypeParams` through `declared_bounds_as_written`, which
-  resolves inner-member bounds via `vlie_hir::inner_method_type_params`
-  and `supertypes::body_class_signature_name`, and all other origins
-  through `type_decl`). `declared_bounds_as_written` resolves source and
+  resolves inner-member bounds via
+  `vlie_hir_queries::inner_method_type_params` and
+  `supertypes::body_class_signature_name`, and all other origins through
+  `type_decl`). `declared_bounds_as_written` resolves source and
   class-file upper bounds with their type arguments intact. Binary
   bounds use `resolve_classfile_type_ref` in the reading class view; a
   method's variables resolve ahead of the enclosing class variables of
@@ -474,8 +476,8 @@ bounds name, each variable read once: a `D` for
 
 Capture conversion is implemented using
 `TypeKind::Captured { owner, index, upper, lower, site, siblings }`
-(`vlie-types`, `SPC-0500`) and `capture_java_type`
-(`crates/vlie-infer/src/walk/resolve.rs`,
+(`vlie-type-model`, `SPC-0500`) and `capture_java_type`
+(`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`,
 `walk/mod.rs::capture_at_expression`):
 
 - `TypeKind::Captured` values are strictly body-local inference
@@ -961,8 +963,8 @@ and `switch` leaves) propagates its `NestedCall` context via
   creation expressions (`new T[n]`) get `Nullability::NotNull`
   (`REQ-2461`), while initialized array creation expressions
   (`new T[]{...}`) receive `Nullability::Unknown` in `Expr::ArrayNew`
-  (`crates/vlie-infer/src/walk/expr.rs`) because `dimensions` is empty
-  after lowering.
+  (`crates/infer/vlie-inference-bodies/src/lib.rs`) because `dimensions`
+  is empty after lowering.
 
 ## Failure paths
 

@@ -12,7 +12,8 @@ revised: 2026-12-25
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlied/src/workspace_session.rs]
+- tests:
+  [tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs]
 
 After a `.star` file, an extension manifest, or the extension lock file
 changes in a workspace, the next request the `vlied` daemon answers for
@@ -29,9 +30,11 @@ daemon-backed calls to diverge from standalone runs.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
-  tests/it/daemon/mcp.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
 
 The user MUST be able to stop the running `vlied` daemon, or unload a
 single workspace hosted by it, with one command.
@@ -47,12 +50,17 @@ down the daemon cleanly without manually locating and killing processes.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon.rs, tests/it/daemon/ends.rs,
-  crates/vlied/src/daemon/host.rs,
-  crates/vlie-salsa/src/cancellation.rs,
-  crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-stubs/src/queries.rs, tests/it/daemon/mcp.rs,
-  crates/vlied/src/daemon/mcp/stream.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
+  crates/base/vlie-salsa/src/cancellation.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  tests/crates/vlied-tests/tests/it/daemon_mcp_stream_contract.rs]
 
 Vlie MUST offer a multiplexed daemon (`vlied`) that keeps workspace
 analysis warm in memory across CLI, MCP, and script calls.
@@ -69,13 +77,23 @@ resolve every candidate file from scratch.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon.rs, tests/it/lsp_process.rs,
-  tests/it/lsp_process/recovery.rs, src/daemon.rs,
-  src/client/relay/lsp.rs, src/client/relay/mirror.rs,
-  crates/vlie-ipc/tests/it/local.rs, crates/vlied/src/daemon.rs,
-  crates/vlied/src/daemon/listen.rs, crates/vlied/src/invocation.rs,
-  crates/vlied/tests/it/main.rs, tests/it/daemon/upgrade.rs,
-  tests/it/daemon/mcp.rs, tests/it/daemon/management.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
+  tests/crates/vlie-tests/tests/it/daemon_log_paths.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs,
+  src/client/relay/lsp.rs,
+  tests/crates/vlie-tests/tests/it/editor_replay.rs,
+  tests/crates/vlie-ipc-tests/tests/it/local.rs,
+  tests/crates/vlied-tests/tests/it/daemon_lifecycle_contract.rs,
+  tests/crates/vlied-tests/tests/it/logging_contract.rs,
+  tests/crates/vlied-tests/tests/it/transport_listening.rs,
+  tests/crates/vlied-tests/tests/it/transport_listen.rs,
+  tests/crates/vlied-tests/tests/it/daemon_invocation_contract.rs,
+  tests/crates/vlied-tests/tests/it/main.rs,
+  tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  tests/crates/vlie-tests/tests/it/daemon/management.rs]
 
 When no daemon serves a workspace, the first call that can use one MUST
 start it with no action from the user. An established LSP bridge MUST
@@ -96,10 +114,13 @@ The owner wants an agent never to think about the daemon's lifecycle
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/daemon.rs, src/client.rs,
-  crates/vlie-config/src/lib.rs,
-  crates/vlie-testsuite/tests/it/crate_graph.rs, tests/it/engine.rs,
-  crates/vlied/tests/it/main.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/client_forwarding.rs,
+  tests/crates/vlie-tests/tests/it/environment_public.rs,
+  tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
+  tests/crates/vlie-tests/tests/it/engine.rs,
+  tests/crates/vlied-tests/tests/it/main.rs]
 
 A caller MUST be able to run any command without connecting to a daemon
 and without spawning one.
@@ -114,8 +135,9 @@ that leave no background daemon process running after the command exits.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon.rs, crates/vlie-config/src/lib.rs,
-  tests/it/daemon/upgrade.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-config-tests/tests/it/configuration.rs,
+  tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 A daemon (`vlied`) that has served no call for its configured idle
 timeout MUST exit, with ten minutes as the default idle timeout unless
@@ -132,10 +154,15 @@ have been loaded.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon/management.rs, tests/it/daemon/log.rs,
-  tests/it/daemon/ends.rs, tests/it/lsp_process.rs,
-  tests/it/lsp_process/recovery.rs, src/daemon.rs,
-  crates/vlied/src/daemon/log.rs, crates/vlied/src/logging.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  tests/crates/vlie-tests/tests/it/daemon/log.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
+  tests/crates/vlie-tests/tests/it/daemon_log_paths.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs,
+  tests/crates/vlied-tests/tests/it/rotating_log.rs,
+  tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 The user MUST be able to list the workspaces currently served by the
 daemon (`vlied`), such as through `vlie daemon status`. Status MUST
@@ -152,8 +179,12 @@ are loaded and consuming resources.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon/memory.rs,
-  crates/vlied/src/daemon/pressure.rs, crates/vlied/src/daemon.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon/memory.rs,
+  tests/crates/vlied-tests/tests/it/daemon_pressure_linux_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_pressure_macos_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_pressure_other_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_lifecycle_contract.rs,
+  tests/crates/vlied-tests/tests/it/logging_contract.rs]
 
 On Linux and macOS, an idle daemon (`vlied`) MUST exit when the
 operating system reports memory pressure; a daemon actively serving a
@@ -170,11 +201,15 @@ requests.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/daemon.rs, crates/vlied/src/workspace_session.rs,
-  crates/vlied/src/workspace_session/tests.rs,
-  crates/vlied/src/workspace_session/script/tests/sharing.rs,
-  tests/it/daemon/mcp.rs, tests/it/daemon/management.rs,
-  crates/vlie-lsp/src/session/tests/refresh.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
+  tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
+  tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_command_refresh.rs]
 
 A daemon's answer about a file no editor holds unsaved MUST reflect
 every change to it written to disk before the call was sent, including
@@ -192,17 +227,25 @@ unsaved overlay is open.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/backpressure.rs,
-  tests/it/lsp_process/recovery.rs, tests/it/lsp_process/overlays.rs,
-  src/client/relay/lsp/tests.rs, src/client/relay/mirror.rs,
-  crates/vlie-lsp/src/session.rs, crates/vlied/src/daemon/editors.rs,
-  crates/vlied/src/output/tests.rs, crates/vlied/src/worker_client.rs,
-  crates/vlied/src/mcp.rs, tests/it/daemon_e2e.rs,
-  crates/vlie-mcp/tests/it/conformance.rs,
-  crates/vlie-mcp/tests/it/bounded_results.rs,
-  crates/vlie-mcp/tests/it/wire_metadata.rs,
-  crates/vlie-mcp/src/result/tests.rs, tests/it/navigation_cli.rs,
-  tests/it/unsaved_buffers/transactions.rs]
+- tests: [tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/overlays.rs,
+  tests/crates/vlie-tests/tests/it/editor_bridge.rs,
+  tests/crates/vlie-tests/tests/it/editor_replay.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
+  tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
+  tests/crates/vlied-tests/tests/it/worker_request_contract.rs,
+  tests/crates/vlied-tests/tests/it/worker_client_engine.rs,
+  tests/crates/vlied-tests/tests/it/mcp_provenance_contract.rs,
+  tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
+  tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
+  tests/crates/vlie-mcp-tests/tests/it/bounded_results.rs,
+  tests/crates/vlie-mcp-tests/tests/it/wire_metadata.rs,
+  tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
+  tests/crates/vlie-tests/tests/it/navigation_cli.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs]
 
 An answer about a file an editor holds with unsaved changes MUST state
 whether it reflects the editor's unsaved text or the text on disk. An
@@ -220,13 +263,19 @@ text version produced the answer.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-common/src/filesystem/publish.rs,
-  tests/it/daemon/parity.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs, crates/vlied/src/daemon/host.rs,
-  tests/it/engine.rs, tests/it/build_id.rs,
-  crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs,
-  crates/vlie-ipc/tests/it/remote.rs, tests/it/daemon/address.rs,
-  tests/it/daemon/upgrade.rs]
+- tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+  tests/crates/vlie-runtime-tests/tests/it/publication.rs,
+  tests/crates/vlie-tests/tests/it/daemon/parity.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
+  tests/crates/vlie-tests/tests/it/engine.rs,
+  tests/crates/vlie-tests/tests/it/build_id.rs,
+  tests/crates/vlied-tests/tests/it/main.rs,
+  crates/base/vlie-ipc/src/lib.rs,
+  tests/crates/vlie-ipc-tests/tests/it/remote.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address.rs,
+  tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 A client whose binary version, store format, or launch options differ
 from a running daemon's MUST get its answer from a process that matches
@@ -253,8 +302,9 @@ engine file differ from the daemon's.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-ipc/tests/it/local.rs,
-  crates/vlie-ipc/src/sys/unix.rs]
+- tests: [tests/crates/vlie-ipc-tests/tests/it/local.rs,
+  tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs]
 
 The channel between a client and its daemon MUST work on macOS, Linux,
 and Windows for a workspace at any path depth.
@@ -271,10 +321,14 @@ named pipes on Windows.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-ipc/src/address.rs,
-  crates/vlie-ipc/src/sys/unix.rs, crates/vlie-ipc/src/sys/windows.rs,
-  tests/it/daemon/ends.rs, crates/vlie-ipc/tests/it/remote.rs,
-  tests/it/daemon/address.rs]
+- tests: [tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
+  crates/base/vlie-ipc/src/sys/unix.rs,
+  crates/base/vlie-ipc/src/sys/windows.rs,
+  tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/windows_endpoint_permissions.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs,
+  tests/crates/vlie-ipc-tests/tests/it/remote.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address.rs]
 
 A daemon MUST accept calls only from processes running as the user who
 started it. At a `tcp://` address it listens on by request, where the
@@ -293,9 +347,13 @@ descriptor with peer-SID verification on Windows named pipes.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon.rs, tests/it/lsp_process/recovery.rs,
-  src/client/relay/lsp.rs, crates/vlie-ipc/src/sys/unix.rs,
-  crates/vlie-ipc/tests/it/local.rs, crates/vlie-ipc/tests/it/remote.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
+  src/client/relay/lsp.rs, crates/base/vlie-ipc/src/sys/unix.rs,
+  tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
+  tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/local.rs,
+  tests/crates/vlie-ipc-tests/tests/it/remote.rs]
 
 A client MUST NOT treat a channel left behind by a terminated daemon as
 a live daemon, including when reconnecting an established editor
@@ -312,8 +370,11 @@ cleaning it up, and starting a live daemon.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-store/src/tests.rs,
-  crates/vlie-store/tests/it/processes.rs, tests/it/daemon/upgrade.rs]
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  tests/crates/vlie-store-tests/tests/it/processes.rs,
+  tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 Two Vlie binaries whose store formats differ MUST NOT clear or misread
 each other's stored data in the same workspace.
@@ -329,8 +390,11 @@ binary's cache and corrupt concurrent writes from a running process.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/usages/tests.rs, tests/it/lsp_process.rs,
-  tests/it/daemon/upgrade.rs, tests/it/daemon_e2e.rs]
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
+  tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
 One workspace MUST NOT run two background usage collections at the same
 time, whether an editor's language server, the daemon, or both serve it.
@@ -345,7 +409,7 @@ to return inconsistent query results for the same workspace state.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/daemon.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 On each of the five daemon benchmark projects (`disruptor`, `hikaricp`,
 `vavr`, `jackson-databind`, and `pmd`), a call answered by a warm daemon
@@ -366,8 +430,10 @@ millisecond budgets are established.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon/trace.rs, crates/vlied/src/daemon/trace.rs,
-  src/daemon.rs]
+- tests: [tests/crates/vlie-tests/tests/it/daemon/trace.rs,
+  tests/crates/vlied-tests/tests/it/trace_recording.rs,
+  tests/crates/vlie-tests/tests/it/daemon_log_paths.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs]
 
 Each request handled by the `vlied` daemon MUST carry one correlation
 identifier recorded by the client, the daemon, and any worker process

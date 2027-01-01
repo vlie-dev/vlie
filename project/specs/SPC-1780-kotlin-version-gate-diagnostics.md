@@ -30,14 +30,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| Theme             | `27` (`version-gates`, compiler rule)                                                                        |
-| Implemented codes | `10` (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`; severity: `10` errors, `0` warnings)        |
-| Reserved codes    | `0`                                                                                                          |
-| Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
-| Gold fixtures     | `52` fixtures in the theme directory                                                                         |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`kotlin_jumps.rs`, `K27013`) |
+| Metric            | Value                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `27` (`version-gates`, compiler rule)                                                                                       |
+| Implemented codes | `10` (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`; severity: `10` errors, `0` warnings)                       |
+| Reserved codes    | `0`                                                                                                                         |
+| Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                           |
+| Gold fixtures     | `52` fixtures in the theme directory                                                                                        |
+| Emitting crates   | `vlie-parse-queries` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`, `K27013`) |
 
 ## Scope
 
@@ -61,11 +61,11 @@ never reused (`REQ-0800`).
 - The Kotlin parser accepts every gated construct unconditionally
   regardless of target version (`REQ-1172`). Each check emits its error
   only when `SyntaxContext::kotlin_version`
-  (`crates/vlie-parser/src/analysis/mod.rs`) is strictly below the
-  construct's stable-release threshold (`REQ-7220`).
+  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) is strictly below
+  the construct's stable-release threshold (`REQ-7220`).
 - `K27005`, `K27006`, `K27009` and `K27018` run in syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/version_gates.rs`) as direct
-  `SyntaxCheck` implementations matched on a dedicated CST node,
+  (`crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`) as
+  direct `SyntaxCheck` implementations matched on a dedicated CST node,
   anchored on `node.text_range`; `K27018` anchors on `[` for bracket
   destructuring and on each component's `val`/`var` for full-form
   parenthesized destructuring.
@@ -141,7 +141,8 @@ never reused (`REQ-0800`).
 Every implemented code in this theme has default severity `Error` and no
 lint category. Every code carries
 `Counterpart::Kotlinc(&["UNSUPPORTED_FEATURE"])` (with `UNSUPPORTED` as
-well for `K27016`) in `crates/vlie-common/src/diagnostics/kind.rs`.
+well for `K27016`) in
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 ### Checks and thresholds
 
@@ -181,14 +182,14 @@ well for `K27016`) in `crates/vlie-common/src/diagnostics/kind.rs`.
 - `K27018`:
   `"Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses."`
 
-### Quick-fix decision for `K27018`
+### `quickfix` code action decision for `K27018`
 
-`K27018` offers no quick fix. Rewriting full-form name-based
-destructuring `(val a = x, var b = y) = p` to positional destructuring
-depends on the receiver's `componentN()` declaration order and can
-silently swap bindings or fail to compile when property order differs
-from names, while raising `languageVersion` to `2.5` is a build-file
-configuration change outside the Kotlin source file.
+`K27018` offers no `quickfix` code action. Rewriting full-form
+name-based destructuring `(val a = x, var b = y) = p` to positional
+destructuring depends on the receiver's `componentN()` declaration order
+and can silently swap bindings or fail to compile when property order
+differs from names, while raising `languageVersion` to `2.5` is a
+build-file configuration change outside the Kotlin source file.
 
 ### Conditions
 

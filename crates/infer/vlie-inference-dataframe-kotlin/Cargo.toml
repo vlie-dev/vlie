@@ -1,0 +1,30 @@
+[package]
+name = "vlie-inference-dataframe-kotlin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Kotlin DataFrame compiler plugin schema inference and generated column property lookup."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-hir-model = { path = "../../frontend/vlie-hir-model" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-type-views = { path = "../vlie-type-views" }
+vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
+vlie-type-relations = { path = "../vlie-type-relations" }
+vlie-inference-context = { path = "../vlie-inference-context" }
+vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }

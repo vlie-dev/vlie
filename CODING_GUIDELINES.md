@@ -1,8 +1,9 @@
 # Coding guidelines
 
 These rules say how Vlie's Rust code is written. They apply to every
-workspace crate: the thin `vlie` client in `src/`, its engine `vlied` in
-`crates/vlied` and the `vlie-<layer>` crates under `crates/`. Salsa
+workspace crate: the thin `vlie` client in `src/`, the grouped library
+and binary crates under `crates/<group>/` (including
+`crates/app/vlied`), and the test crates under `tests/crates/`. Salsa
 value rules live in SPC-0110, test conventions in
 `TESTING_GUIDELINES.md` and the verification tiers in
 [WORKFLOW.md](WORKFLOW.md). Use the
@@ -115,7 +116,7 @@ here, the rule here wins.
   surface only when the design requires it.
 - Prefer plain, explicit Rust to clever generic code.
 - Before you add a type for a concept, look for the one the workspace
-  already has, such as `vlie_common::Language`, `FileId` or
+  already has, such as `vlie_core::Language`, `FileId` or
   `SourceRootId`, and say in the commit why a second one is needed if
   you add it, because two types for one concept need a conversion at
   every boundary between them.
@@ -216,9 +217,9 @@ here, the rule here wins.
 - Implement Java and Kotlin character, number and string rules, such as
   identifier characters, whitespace, line terminators and literal
   ranges, with Vlie's own tables, such as
-  `crates/vlie-common/src/java_charset.rs`, and never with a Rust `std`
-  predicate or parser unless a fixture proves the two agree, because
-  Rust and the JDK follow different Unicode versions and literal
+  `crates/base/vlie-core/src/java_charset.rs`, and never with a Rust
+  `std` predicate or parser unless a fixture proves the two agree,
+  because Rust and the JDK follow different Unicode versions and literal
   grammars.
 
 ## Ownership
@@ -321,10 +322,11 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   diagnostic.
 - Inside a query or a pass, re-raise every `salsa::Cancelled` payload,
   `PropagatedPanic` included, with `resume_unwind` before you treat the
-  payload as a panic, as `crates/vlie-service/src/inlay_hints.rs` does,
-  because a caught cancellation becomes a stale answer memoized for a
-  revision that no longer exists. Only the outermost boundary decides
-  whether a `PropagatedPanic` echoed a cancellation, through
+  payload as a panic, as
+  `crates/ide/vlie-ide-decorations/src/inlay_hints.rs` does, because a
+  caught cancellation becomes a stale answer memoized for a revision
+  that no longer exists. Only the outermost boundary decides whether a
+  `PropagatedPanic` echoed a cancellation, through
   `vlie_lsp::cancellation::is_cancellation` and `is_propagated`.
 - Give every `AssertUnwindSafe` a comment saying why no state the
   closure captures is read after an unwind, because the wrapper turns
@@ -387,7 +389,7 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
 - Key a process-global memo on a fingerprint of everything that decides
   its value, and read no Salsa input inside it, because Salsa can't
   track a value it never sees. The stub memos in
-  `crates/vlie-stubs/src/queries.rs` are the model.
+  `crates/frontend/vlie-library-index/src/queries.rs` are the model.
 - Clone one database handle per worker on the parent thread and move it
   in, and never share `&db` with a worker, because the database is never
   `Sync`.
@@ -442,16 +444,16 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   `std::collections::{HashMap, HashSet}` and
   `std::sync::{Mutex, RwLock}`). Library crates, test harnesses and the
   library halves of the command-line packages satisfy `print_stdout` and
-  `print_stderr` with zero suppressions; only the four CLI binary crate
-  roots (the `main.rs` of `vlie-xtask`, `vlie-corpus`, `vlie-bench` and
-  `vlie-oracle`) declare crate-root
-  `#![expect(clippy::print_stdout, reason = "...")]` and
-  `#![expect(clippy::print_stderr, reason = "...")]`, so a module that
-  prints belongs to a binary, and a library returns what its caller must
-  show. `vlie` and `vlied` declare neither: they write through
-  `writeln!` and handle a failed write. Where an external protocol type
-  requires a banned `std` type at a wire boundary, annotate that exact
-  site with `#[expect(clippy::disallowed_types, reason = "...")]`.
+  `print_stderr` with zero suppressions; only the three CLI binary crate
+  roots (the `main.rs` of `vlie-xtask`, `vlie-bench` and `vlie-oracle`)
+  declare crate-root `#![expect(clippy::print_stdout, reason = "...")]`
+  and `#![expect(clippy::print_stderr, reason = "...")]`, so a module
+  that prints belongs to a binary, and a library returns what its caller
+  must show. `vlie`, `vlied`, and `vlie-source-conformance-corpus`
+  declare neither: they write through explicit I/O at command
+  boundaries. Where an external protocol type requires a banned `std`
+  type at a wire boundary, annotate that exact site with
+  `#[expect(clippy::disallowed_types, reason = "...")]`.
 - Never let the iteration order of an `FxHashMap` or `FxHashSet` reach
   output, a gold file, a diagnostic order or a winner chosen among
   equals: sort first, or use an `IndexMap`, because hash order then

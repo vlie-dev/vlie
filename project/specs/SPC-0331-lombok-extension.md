@@ -10,10 +10,10 @@ states: [REQ-1443, REQ-1446, REQ-1449, REQ-5869, REQ-6218]
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — Bundled in `vlie-starlark::BUNDLED` at version `1.5.0` (extension API `>=1.5, <2.0`), running on Java compilations where Lombok's annotation processor is active.                      |
-| Owning files   | `extensions/lombok/vlie-extension.toml`, `extensions/lombok/lombok.star`; listed by `StarlarkHost`, installed by `vlie-workspace`, and evaluated through `ExtensionHost` by `vlie-def/src/extensions.rs` |
+| Aspect         | Current state                                                                                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — Bundled in `vlie-extension-starlark::BUNDLED` at version `1.5.0` (extension API `>=1.5, <2.0`), running on Java compilations where Lombok's annotation processor is active.                          |
+| Owning files   | `extensions/lombok/vlie-extension.toml`, `extensions/lombok/lombok.star`; listed by `StarlarkHost`, installed by `vlie-workspace`, and evaluated through `ExtensionHost` by `vlie-declaration-index/src/extensions.rs` |
 
 ## Scope
 
@@ -31,7 +31,7 @@ query pipeline that execute it live in `SPC-0330`.
 | One Java class's `cls` struct and its `lombok.config` chain (`SPC-0330`) | Synthetic members, `modify` changes, facts, and `report`s | `vlie_def::extensions::java_declarations`, and every Java consumer |
 
 The extension lives in `extensions/lombok/` and is compiled into the
-`vlie` binary via `vlie_starlark::BUNDLED`. Its manifest
+`vlie` binary via `vlie_extension_starlark::BUNDLED`. Its manifest
 (`extensions/lombok/vlie-extension.toml`) declares:
 
 - `id = "lombok"`, `version = "1.5.0"`, `api = ">=1.5, <2.0"`,
@@ -156,11 +156,11 @@ the class's type parameters.
 
 Constructors added by `@NoArgsConstructor`, `@AllArgsConstructor`,
 `@RequiredArgsConstructor`, `@Builder`, `@Value`, and `@Data` pass
-`assigns` and `origin` (API 1.3) so `vlie-cfg` checks blank `final`
-field assignment (`J21001`/`J21002`) at the originating annotation:
-`@NoArgsConstructor` assigns no fields unless `force = true` (which
-assigns all non-static fields), and the other constructors assign their
-parameter fields. `@UtilityClass`, `@StandardException`,
+`assigns` and `origin` (API 1.3) so `vlie-cfg-queries` checks blank
+`final` field assignment (`J21001`/`J21002`) at the originating
+annotation: `@NoArgsConstructor` assigns no fields unless `force = true`
+(which assigns all non-static fields), and the other constructors assign
+their parameter fields. `@UtilityClass`, `@StandardException`,
 `@SuperBuilder`, and `extraPrivate` constructors leave `assigns = None`.
 
 ### Builders and `@Jacksonized`

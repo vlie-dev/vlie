@@ -12,8 +12,9 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs,
   tests/layers/cst/java/it_wildcard_annotation_1.java,
   tests/layers/cst/java/it_wildcard_annotation_2.java,
   tests/layers/cst/java/query_diet_parse_java_simple.java,
@@ -27,7 +28,7 @@ revised: 2026-12-29
   tests/layers/cst/kotlin/it_annotation_package_recovery.kt,
   tests/layers/cst/kotlin/query_diet_parse_kotlin_simple.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_lossless_round_trip.kt,
-  crates/vlie-parser/tests/it/parser_properties.rs]
+  tests/crates/vlie-parser-tests/tests/it/parser_properties.rs]
 
 For every input and in both `Full` and `Diet` mode, the text of the
 parsed tree MUST equal the source text.
@@ -38,11 +39,12 @@ parsed tree MUST equal the source text.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs,
-  crates/vlie-parser/tests/it/parser_properties.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
   tests/layers/cst/java/unit_no_panic_on_garbage.java,
   tests/layers/cst/java/unit_no_panic_set_wildcard_return.java,
-  crates/vlie-parser/src/parser/mod.rs]
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 For any valid UTF-8 source string, the parsing pipeline MUST produce
 tokens, a tree, and diagnostics without panicking.
@@ -53,7 +55,8 @@ tokens, a tree, and diagnostics without panicking.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 Lexing and parsing MUST terminate in finite time for every input.
 
@@ -63,7 +66,8 @@ Lexing and parsing MUST terminate in finite time for every input.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 The same source, language, and parse mode MUST produce the same tokens,
 tree, and diagnostics.
@@ -74,7 +78,8 @@ tree, and diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 Every lexer, parser, and syntax-analysis diagnostic MUST carry a stable
 `DiagnosticKind` code.
@@ -85,7 +90,8 @@ Every lexer, parser, and syntax-analysis diagnostic MUST carry a stable
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 The syntax layers MUST NOT call semantic queries or infer types.
 
@@ -95,8 +101,9 @@ The syntax layers MUST NOT call semantic queries or infer types.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs,
-  crates/vlie-parser/src/parser/mod.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs,
   tests/diagnostics/kotlin/01-syntax/DoWhileMissingRParen.kt,
   tests/layers/cst/kotlin/unit_missing_unary_operand.kt,
   tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt]
@@ -111,7 +118,7 @@ expected position.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/src/parser/mod.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 The parser MUST NOT allocate tree nodes; it emits a flat event list that
 `TreeSink` turns into the tree.
@@ -138,7 +145,7 @@ every declaration in full.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/layers/cst/java/unit_module_entry_point.java,
-  crates/vlie-parser/src/queries/module_dispatch_tests.rs]
+  tests/crates/vlie-parser-tests/tests/it/query_api/module_dispatch.rs]
 
 `parse_java_module` MUST parse `module-info.java` in `Full` mode
 regardless of the requested mode.
@@ -149,7 +156,7 @@ regardless of the requested mode.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/main.rs]
 
 Every parser error emission MUST name a specific `DiagnosticKind`
 variant rather than a string message.
@@ -160,7 +167,7 @@ variant rather than a string message.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 Every parser `Marker` MUST be completed or abandoned before it is
 dropped; debug builds panic on a dropped open marker.
@@ -227,8 +234,8 @@ arithmetic operators, or brackets as newline continuation operators.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/layers/cst/kotlin/NameBasedDestructuring.kt]
 
 When `val (a, b)` is followed by an identifier on a new line or by `by`,
@@ -280,7 +287,7 @@ an expression statement rather than a yield statement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/reparse.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs]
 
 On a text edit, incremental reparse MUST re-parse only the smallest
 reparse-boundary node whose text range contains the whole edit range.
@@ -295,7 +302,7 @@ reparse-boundary node whose text range contains the whole edit range.
   tests/layers/cst/kotlin/it_missing_parameter_1.kt,
   tests/layers/cst/java/it_missing_lambda_parameter.java,
   tests/layers/cst/java/it_missing_declarator_1.java,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 The parser MUST NOT insert synthetic tokens into the tree during
 recovery.
@@ -320,12 +327,12 @@ for it.
 - verification: behavioural
 - tests:
   [tests/pipeline/kotlin/01-expressions/expr_keyword_as_dot_member.kt,
-  crates/vlie-parser/src/parser/mod.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs,
   tests/layers/cst/kotlin/it_missing_parameter_1.kt,
   tests/layers/cst/kotlin/RecoverLists.kt,
   tests/layers/cst/java/it_wildcard_annotation_1.java,
   tests/layers/cst/java/it_module_package_recovery.java,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 When recovery skips tokens, the parser MUST wrap every skipped token in
 an `ERROR` node.
@@ -336,8 +343,8 @@ an `ERROR` node.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 One recovery skip MUST skip at most 50 tokens (`MAX_RECOVERY_TOKENS`)
 before it stops, so recovery never swallows the rest of a file.
@@ -348,7 +355,7 @@ before it stops, so recovery never swallows the rest of a file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 When the parser calls `current()` 256 times without consuming a token,
 `current()` MUST return `EOF`, so a stuck parse terminates without
@@ -360,7 +367,8 @@ panicking.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 After the parser has emitted 100 errors in one file, the parser MUST
 suppress every further error in the same file.
@@ -371,7 +379,7 @@ suppress every further error in the same file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 The parser MUST emit at most one error at a given byte offset, keeping
 the first.
@@ -394,7 +402,8 @@ loop and report exactly one error for the missing operand.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 Two independent parses of the same source text MUST produce equal
 `ParseResult` values, so Salsa can backdate and skip recomputation.
@@ -405,9 +414,12 @@ Two independent parses of the same source text MUST produce equal
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/declarations.rs,
-  crates/vlie-resolve/src/subtype_edges.rs, crates/vlie-lsp/src/idle.rs,
-  crates/vlie-parser/src/parser/kotlin/stubs.rs]
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/declaration_hash_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
+  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_stub_expansion.rs]
 
 Background indexing MUST NOT trigger a full parse; it reads `diet_cst`
 and never `full_cst`.
@@ -427,7 +439,8 @@ and never `full_cst`.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 The `full_cst` query MUST retain at most
 `max(64, 4 * workers) * max(scale, 1)` entries (LRU), which is 64 up to
@@ -441,7 +454,8 @@ use.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 `syntax_diagnostics` MUST return the lexer, parser, and syntax-check
 diagnostics of a file sorted by `(range.start(), code)`.
@@ -452,9 +466,10 @@ diagnostics of a file sorted by `(range.start(), code)`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [ crates/vlie-parser/src/queries.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/diagnostics.rs, ]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs]
 
 `syntax_diagnostics` MUST run only for open or explicitly requested
 files, never for every file during background indexing.
@@ -465,9 +480,10 @@ files, never for every file during background indexing.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [ crates/vlie-parser/src/queries.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/diagnostics.rs, ]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs]
 
 `syntax_check_diagnostics` MUST run only for open or explicitly
 requested files.
@@ -478,7 +494,8 @@ requested files.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 `syntax_diagnostics` MUST take its parser diagnostics from the parse
 errors of `full_cst`, so syntax errors inside the method bodies of an
@@ -490,12 +507,13 @@ open file appear in it.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs,
-  crates/vlie-parser/src/queries/token_cache_tests.rs,
-  crates/vlie-lsp/src/document/tests.rs,
-  crates/vlie-testsuite/tests/counts.rs,
-  crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/token_cache.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
+  tests/crates/vlie-testsuite/tests/counts.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 The Java and Kotlin parsing pipelines MUST wire the incremental token
 cache into reparse paths without re-lexing unchanged ranges, avoid
@@ -508,7 +526,7 @@ strictly on syntax-only checks without ad-hoc semantic scope resolution.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/parser.rs]
 
 When a Kotlin grammar rule fails a token expectation without setting a
 context error code, the parser MUST emit a catch-all diagnostic in
@@ -520,9 +538,9 @@ release builds. Debug builds MUST assert that the context is set.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/fault_recovery.rs,
-  crates/vlie-parser/tests/it/parser_properties.rs,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/fault_recovery.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/java/01-syntax/CreationArgumentsExpected_primitive_without_dimension.java,
   tests/diagnostics/java/01-syntax/CreationArgumentsExpected_primitive_without_dimension_negative.java,
   tests/diagnostics/java/01-syntax/ExpectedDot_super_without_member.java,
@@ -581,8 +599,9 @@ the failure silently.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 Incremental relexing of a language other than Java or Kotlin MUST return
 empty or `ERROR` output instead of aborting the process.
@@ -595,7 +614,7 @@ empty or `ERROR` output instead of aborting the process.
 - verification: behavioural
 - tests: [tests/layers/cst/java/it_type_argument_continuations.java,
   tests/layers/cst/java/TypeArgumentContinuations.java,
-  crates/vlie-parser/src/parser/java/types.rs]
+  crates/syntax/vlie-parser-java/src/types.rs]
 
 The Java parser MUST split `>>` and `>>>` into closing `>` tokens in a
 generic context, including triple-nested generics such as `A<B<C<D>>>`,
@@ -607,7 +626,7 @@ and keep them as shift operators in a shift context.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/main.rs]
 
 Every Java and Kotlin composite `SyntaxKind` variant MUST carry a doc
 comment.
@@ -618,7 +637,8 @@ comment.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-common/src/syntax_kind/tests.rs]
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/reserved_ranges.rs,
+  tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
 
 Java composite node kinds MUST lie in the range 0x1000 to 0x1FFF and
 Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
@@ -630,7 +650,8 @@ Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/codegen/mod.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
 
 Running the typed-CST code generator twice on the same `java.ungram` and
 `kotlin.ungram` MUST produce identical output.
@@ -641,9 +662,9 @@ Running the typed-CST code generator twice on the same `java.ungram` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/ast_accessors.rs,
-  crates/vlie-parser/tests/it/java_make.rs,
-  crates/vlie-parser/tests/it/kotlin_make.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
+  tests/crates/vlie-parser-tests/tests/it/java_make.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs]
 
 Every generated typed CST node for Java and Kotlin MUST cast from a
 `SyntaxNode` of its kind and expose its grammar fields as typed
@@ -871,7 +892,7 @@ body and as an identifier elsewhere.
 - verification: behavioural
 - tests: [tests/layers/cst/java/it_missing_lambda_parameter.java,
   tests/layers/cst/java/it_missing_declarator_1.java,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 When a Java statement fails to parse, the parser MUST skip to a
 statement recovery set without destroying the structure around the
@@ -911,7 +932,8 @@ contextual keyword.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/query_api/module_dispatch.rs,
   tests/layers/cst/java/ModuleInfo.java,
   tests/layers/cst/java/unit_module_entry_point.java,
   tests/layers/cst/java/unit_module_dispatch_by_name.java,
@@ -928,7 +950,7 @@ directives.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/parse.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 The Java and Kotlin parsers SHOULD reach a cold throughput of at least
 200 MB/s, a hot throughput of at least 400 MB/s, and parse a 50 KB file
@@ -940,7 +962,7 @@ in under 0.5 ms.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 When a pull request changes how many events the parsers emit, or how
 many speculative parses and events they discard, on the counting
@@ -954,8 +976,8 @@ local goal, measured with `cargo xtask bench`.
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-corpus/tests/it/cli.rs,
-  crates/vlie-corpus/src/corpus/check/javac.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/it/cli.rs,
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 The Java parser MUST report no parse error on any file of the OpenJDK
 corpus that `javac` accepts in parse-only mode.
@@ -966,7 +988,7 @@ corpus that `javac` accepts in parse-only mode.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 The lossless invariant MUST hold for every file of the OpenJDK and
 Kotlin compiler corpora.
@@ -977,9 +999,8 @@ Kotlin compiler corpora.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/javac.rs,
-  crates/vlie-corpus/src/corpus/check/mod.rs,
-  crates/vlie-corpus/src/corpus/dump.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The Java parser conformance check MUST report false positives, false
 negatives, and error-position mismatches greater than 50 bytes against
@@ -991,7 +1012,7 @@ the `javac` parse-only manifest.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/reparse.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs]
 
 For any edit to a Java or Kotlin file, an incremental reparse MUST
 produce a tree identical to a full reparse of the edited text.
@@ -1032,7 +1053,8 @@ stale inline and file snapshot.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/java/01-syntax/ExtraneousSemicolon_semicolon_before_module.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
@@ -1347,7 +1369,7 @@ The Kotlin parser MUST parse type aliases, secondary constructors, and
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/kotlin_annotations.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_annotations.rs,
   tests/diagnostics/kotlin/01-syntax/AnnotationShapesBeforeDeclarationsAreClean.kt,
   tests/layers/cst/kotlin/unit_annotation_with_type_arg_no_wrapper_node.kt,
   tests/layers/cst/kotlin/unit_annotation_qualified_with_type_arg_flat.kt,
@@ -1408,7 +1430,8 @@ statements such as `+=` and `-=`.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/kotlin_destructuring.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_destructuring.rs,
   tests/diagnostics/kotlin/01-syntax/DestructuringEntriesAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/DestructuringEntryErrors.kt,
   tests/diagnostics/kotlin/01-syntax/DestructuringInBodiesIsClean.kt,
@@ -1489,8 +1512,7 @@ elsewhere, including local statement bodies.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/mod.rs,
-  crates/vlie-corpus/src/corpus/download.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 The source corpus download MUST pin each source to a full commit hash
 and verify what it receives against it, so a repeated download leaves
@@ -1505,7 +1527,7 @@ that source holding exactly the files of the new commit.
 - verification: evaluation
 - tests: [tests/layers/cst/kotlin/it_where_clause_terminators.kt,
   tests/layers/cst/kotlin/it_get_after_local_property.kt,
-  crates/vlie-corpus/src/corpus/check/unit.rs]
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 Every valid Kotlin corpus file MUST parse without `ERROR` nodes unless
 it carries a documented known limitation.
@@ -1528,8 +1550,8 @@ chains, and `return` termination.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/core/speculation.rs,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+- tests: [crates/syntax/vlie-syntax/src/parser/core/speculation.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/kotlin/01-syntax/SoftKeywordEntryNamesAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/SoftKeywordParameterNamesAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/VarargParameterNamedAsSoftKeywordIsClean.kt,
@@ -1545,7 +1567,8 @@ diagnostic.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_unclosed_list.kt,
   tests/layers/cst/kotlin/RecoverUnclosedHeaders.kt,
   tests/layers/cst/kotlin/it_newline_recovery.kt,
@@ -1562,7 +1585,7 @@ diagnostic.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt,
   tests/diagnostics/kotlin/01-syntax/UnclosedHeaders.kt,
   tests/diagnostics/kotlin/01-syntax/MissingMemberNameAfterDot.kt,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 Kotlin parser recovery MUST NOT swallow valid code across a line break.
 
@@ -1582,7 +1605,7 @@ results compare directly.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 Backtracking SHOULD account for less than 5% of Kotlin parse work,
 counted as the parser events that speculative parses discard out of all
@@ -1628,7 +1651,7 @@ block or expression-body stub node found by a brace-balanced skip.
   tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,
   tests/layers/cst/java/unit_diet_constructor_body_becomes_block_stub.java,
   tests/layers/cst/java/unit_diet_abstract_method_no_stub.java,
-  crates/vlie-def/src/collector/mod.rs]
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs]
 
 In Java diet parse mode, the parser MUST skip method, constructor, and
 initializer bodies while keeping annotation arguments and static final
@@ -1640,7 +1663,8 @@ field initializers.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   tests/layers/cst/kotlin/unit_kotlin_diet_secondary_constructor_body_becomes_stub.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_property_setter_becomes_stub.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_property_initializer_becomes_stub.kt,
@@ -1670,7 +1694,8 @@ field initializers.
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_03.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_02.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_01.kt,
-  crates/vlie-def/src/queries.rs]
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 
 In Kotlin diet parse mode, the parser MUST keep the bodies of inline
 functions and the initializers of `const val` properties while skipping
@@ -1682,7 +1707,8 @@ other function bodies and property initializers.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
   tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_01.java,
   tests/layers/cst/java/unit_diet_preserves_class_structure.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_expression_accessor_stops_at_its_sibling_01.kt,
@@ -1691,8 +1717,8 @@ other function bodies and property initializers.
   tests/layers/cst/kotlin/unit_kotlin_diet_initializer_ends_where_the_full_parser_ends_it.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_preserves_class_structure.kt,
   tests/layers/items/kotlin/AnnotatedAccessor.kt,
-  crates/vlie-def/src/collector/mod.rs,
-  crates/vlie-def/src/decl_queries/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/layers/items/java/OpenMethodBody.java,
   tests/layers/items/java/AnnotatedOpenMethodBody.java]
 
@@ -1706,7 +1732,7 @@ declaration even when the preceding accessor has an expression body.
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/parse.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 A diet parse SHOULD be measurably faster than a full parse on real
 files.
@@ -1721,7 +1747,7 @@ files.
   [tests/layers/items/kotlin/declaration_views/ConstructorProperties.kt,
   tests/layers/items/kotlin/collector_headers/Declarations.kt,
   tests/layers/items/java/collector_headers/Declarations.java,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The ItemTree collector MUST extract every class, interface, enum,
 record, annotation type, function, property, and type alias from a
@@ -1742,7 +1768,7 @@ diet-parsed Java or Kotlin file.
   tests/layers/items/kotlin/AnnotatedNullableType.kt,
   tests/layers/items/java/query_headers/GenericHeaders.java,
   tests/layers/items/java/collector_headers/RecordMembers.java,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The ItemTree collector MUST attach each declaration's modifiers, type
 parameters, and annotations to that declaration.
@@ -1755,7 +1781,7 @@ parameters, and annotations to that declaration.
 - verification: behavioural
 - tests: [tests/layers/items/kotlin/collector_headers/Imports.kt,
   tests/layers/items/java/collector_headers/Imports.java,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The ItemTree collector MUST extract the package declaration and every
 import statement of a file.
@@ -1766,7 +1792,7 @@ import statement of a file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/items/java/query_headers/ModuleDirectives.java,
   tests/layers/items/java/ModuleInfo.java]
 
@@ -1779,7 +1805,7 @@ directives of a `module-info.java` file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 HIR body lowering MUST register the methods of Java anonymous classes
 and Kotlin object literals.
@@ -1790,7 +1816,7 @@ and Kotlin object literals.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 HIR body lowering MUST register local classes and local functions
 declared in a body.
@@ -1801,9 +1827,10 @@ declared in a body.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs,
-  crates/vlie-hir/tests/it/lower_misc_tests.rs,
-  crates/vlie-hir/tests/it/main.rs]
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
+  tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/main.rs]
 
 HIR body lowering MUST record a source map from each HIR node to its CST
 node and from each lowered CST node back to its HIR node.
@@ -1828,7 +1855,7 @@ script-file root node.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/main.rs]
 
 Common Gradle build scripts such as `build.gradle.kts` and
 `settings.gradle.kts` MUST parse without errors.
@@ -1900,7 +1927,8 @@ file, range, severity, code, and message.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 When `lexer_diagnostics`, the `full_cst` parse errors, and
 `syntax_check_diagnostics` return unchanged values, the Salsa cache MUST
@@ -1912,7 +1940,7 @@ reuse the previous `syntax_diagnostics` result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Every CST validator check MUST receive the file's target language
 version, resolved per file through the project model.
@@ -1923,8 +1951,8 @@ version, resolved per file through the project model.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/pipeline/kotlin/03-declarations/decl_bracket_destructuring_forms.kt,
   tests/pipeline/kotlin/03-declarations/decl_unclosed_bracket_lambda_destructuring.kt]
 
@@ -1938,12 +1966,12 @@ declarations.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/mod.rs,
-  crates/vlie-parser/tests/it/kotlin_annotations.rs,
-  crates/vlie-parser/tests/it/kotlin_destructuring.rs,
-  crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_annotations.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_destructuring.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/01-syntax/AnnotatedFullFormDestructuringIsClean.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/pipeline/kotlin/03-declarations/decl_full_form_destructuring_declarations.kt,
   tests/layers/cst/kotlin/NameBasedDestructuring.kt]
 
@@ -1956,8 +1984,8 @@ The Kotlin parser SHOULD accept the parenthesized
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/pipeline/kotlin/03-declarations/decl_name_based_destructuring_components.kt,
   tests/pipeline/kotlin/02-statements/DestructuringForms.kt]
 
@@ -1970,7 +1998,7 @@ destructuring patterns.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check_common.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 Corpus extraction MUST recognize `// MODULE:`, `// FILE:` and `//FILE:`
 sections, assign each unit a distinct name and its own language, and
@@ -1985,7 +2013,7 @@ strip diagnostic markers from Kotlin source.
 - tests: [tests/layers/cst/kotlin/it_newline_recovery.kt,
   tests/layers/cst/kotlin/it_missing_operand.kt,
   tests/layers/cst/java/it_missing_operand.java,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+  tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 Every new syntax error code MUST come with a useful recovery: an ERROR
 node, a synchronization point (newline-aware for Kotlin), or a synthetic
@@ -2071,7 +2099,8 @@ the glued identifier run without an unrelated cascade.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_full_form_local_val.kt,
@@ -2094,8 +2123,8 @@ outside the 2.5 obligation.
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-parser/tests/it/parser_properties.rs,
-  crates/vlie-corpus/src/corpus/check/mod.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 The Java and Kotlin parsers MUST NOT panic on any file of the OpenJDK or
 Kotlin compiler corpora.
@@ -2106,8 +2135,10 @@ Kotlin compiler corpora.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/syntax_kind/tests.rs,
-  crates/vlie-parser/src/queries.rs]
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/reserved_ranges.rs,
+  tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs,
+  crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 The `SyntaxKind` values of one language MUST occupy a range that no
 other language's `SyntaxKind` values use.
@@ -2118,7 +2149,7 @@ other language's `SyntaxKind` values use.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/main.rs]
 
 The build MUST NOT depend on running the typed-CST codegen in CI.
 
@@ -2128,8 +2159,8 @@ The build MUST NOT depend on running the typed-CST codegen in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/tests/it/warm_types.rs,
-  crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/module_dispatch.rs,
   tests/layers/cst/java/ModuleInfoTwoDeclarations.java,
   tests/layers/cst/java/ModuleInfoPackageAndImport.java,
   tests/layers/cst/java/ModuleInfoWithoutModule.java,
@@ -2151,7 +2182,7 @@ with the module-declaration grammar entry point.
 - verification: behavioural
 - elaborates: SPC-0450
 - imposed: the owner's instruction of 2026-12-07
-- tests: [crates/vlie-common/src/syntax_kind/tests.rs]
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
 
 Converting a raw `u16` syntax kind into a `SyntaxKind` MUST fail for any
 value that does not match a defined `SyntaxKind` variant discriminant.
@@ -2168,12 +2199,12 @@ undefined behavior.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/reparse.rs,
-  crates/vlie-service/src/hover/tests.rs,
-  crates/vlie-service/src/structure.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
-  crates/vlie-def/src/collector/mod.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
   tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_03.java,
   tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_02.java,
@@ -2211,8 +2242,8 @@ navigation for the rest of the class.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/01-syntax/ScriptStatementsAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/ScriptSyntaxErrors.kt,
   tests/layers/cst/kotlin/unit_a_script_recovers_after_an_unmatched_brace.kts,
