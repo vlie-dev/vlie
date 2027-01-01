@@ -18,5 +18,6 @@ mod network_settings;
 mod options;
 mod redact;
 mod resolve;
+mod run_contract;
 mod selection;
 mod tool_execution;

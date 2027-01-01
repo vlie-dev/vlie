@@ -1047,6 +1047,7 @@ a build whose javac reported nothing.
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-core/src/run.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/run_contract.rs,
   tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
   crates/app/vlie-lsp-session/src/workspace/settings.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
