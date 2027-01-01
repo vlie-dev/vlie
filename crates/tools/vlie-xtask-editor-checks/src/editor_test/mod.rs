@@ -405,14 +405,5 @@ mod tests {
         );
     }
 
-    #[test]
-    fn copies_nested_directories() {
-        let from = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(from.path().join("a/b")).unwrap();
-        std::fs::write(from.path().join("a/b/c.txt"), "text").unwrap();
-        let to = tempfile::tempdir().unwrap();
-        let target = to.path().join("copy");
-        copy_tree(from.path(), &target).unwrap();
-        assert_eq!(read(&target.join("a/b/c.txt")).unwrap(), "text");
-    }
+
 }

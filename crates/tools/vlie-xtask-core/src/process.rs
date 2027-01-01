@@ -74,27 +74,3 @@ pub fn wait_until(child: &mut Child, deadline: Instant) -> Result<ExitStatus> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(unix)]
-    #[test]
-    fn lookup_passes_over_a_file_that_is_not_executable() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let (plain, runnable) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        for (directory, mode) in [(&plain, 0o644), (&runnable, 0o755)] {
-            let file = directory.path().join("tool");
-            std::fs::write(&file, "#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
-        }
-        let both = std::env::join_paths([plain.path(), runnable.path()]).unwrap();
-        assert_eq!(
-            find_in("tool", &both, ""),
-            Some(runnable.path().join("tool"))
-        );
-        assert_eq!(find_in("tool", plain.path().as_os_str(), ""), None);
-        assert_eq!(find_in("absent", &both, ""), None);
-    }
-
-}

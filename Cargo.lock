@@ -6253,7 +6253,6 @@ dependencies = [
  "rustc-hash 2.1.4",
  "salsa",
  "smol_str",
- "tempfile",
  "thiserror",
  "vlie-analysis",
  "vlie-binary-archives",
@@ -6263,7 +6262,6 @@ dependencies = [
  "vlie-declarations-kotlin",
  "vlie-diagnostics",
  "vlie-extension-declarations",
- "vlie-fixtures",
  "vlie-formatter",
  "vlie-hir-queries",
  "vlie-ide-core",
@@ -6277,7 +6275,6 @@ dependencies = [
  "vlie-name-resolution",
  "vlie-parse-queries",
  "vlie-salsa",
- "vlie-service-tests",
  "vlie-source-index",
  "vlie-syntax-kind",
  "vlie-test-support",
@@ -8957,19 +8954,14 @@ name = "vlie-xtask-editor-checks"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
- "base64",
  "clap",
- "percent-encoding",
  "regex",
- "serde",
  "serde_json",
  "tempfile",
  "toml",
- "url",
  "vlie-test-support",
  "vlie-xtask-core",
  "vlie-xtask-test-stores",
- "which",
 ]
 
 [[package]]
@@ -8984,10 +8976,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "toml",
  "vlie-test-support",
  "vlie-xtask-core",
- "which",
 ]
 
 [[package]]
@@ -9001,7 +8991,6 @@ dependencies = [
  "jiff",
  "oneyaml",
  "percent-encoding",
- "pulldown-cmark",
  "regex",
  "rustix",
  "semver",
@@ -9026,10 +9015,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
  "clap",
- "serde",
- "serde_json",
  "tempfile",
- "toml",
  "vlie-test-support",
  "vlie-xtask-core",
 ]
