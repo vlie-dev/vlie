@@ -13,7 +13,7 @@ use vlie_type_model::{TypeArg, TypeKind};
 #[test]
 fn java_method_reference_projects_wildcard_result_before_fixup() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let _library_cache = vlie_library_index::open_stub_cache();
@@ -77,7 +77,7 @@ fn java_method_reference_projects_wildcard_result_before_fixup() {
 #[test]
 fn java_overloaded_method_reference_unboxes_and_widens() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let _library_cache = vlie_library_index::open_stub_cache();

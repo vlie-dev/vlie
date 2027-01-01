@@ -651,7 +651,7 @@ fn compiled_bytecode_dsl_markers_handle_plain_nested_literal_dollar_and_java_cla
     {
         Ok(status) => status,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            vlie_fixtures::testing::lacks("kotlinc", false);
+            vlie_test_support::lacks("kotlinc", false);
             return;
         }
         Err(err) => panic!("failed to run kotlinc: {err}"),
@@ -688,7 +688,7 @@ fn compiled_bytecode_dsl_markers_handle_plain_nested_literal_dollar_and_java_cla
     {
         Ok(status) => status,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            vlie_fixtures::testing::lacks("javac", false);
+            vlie_test_support::lacks("javac", false);
             return;
         }
         Err(err) => panic!("failed to run javac: {err}"),

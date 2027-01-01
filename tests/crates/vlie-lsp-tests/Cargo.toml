@@ -65,7 +65,7 @@ vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 xxhash-rust = { workspace = true }

@@ -228,7 +228,7 @@ fn jdk_unknown_path_is_none() {
 #[test]
 fn list_jdk_entries_includes_named_nested_types() {
     let jdk = detect_jdk();
-    if vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", jdk.is_known()) {
+    if vlie_test_support::lacks("a JDK (JAVA_HOME)", jdk.is_known()) {
         return;
     }
     let entries = list_jdk_entries(&jdk).expect("list JDK entries");

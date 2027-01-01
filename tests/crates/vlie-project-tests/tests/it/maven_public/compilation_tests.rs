@@ -52,7 +52,7 @@ fn captured_build(java_home: &Path, generated: GeneratedClass) -> Option<Capture
                 "Maven plugins of the test build (run `mise run maven-test-repository`): {}",
                 failure.report
             );
-            vlie_fixtures::testing::lacks(&what, false);
+            vlie_test_support::lacks(&what, false);
             None
         }
         Err(failure) => panic!("{}", failure.report),
@@ -209,11 +209,11 @@ pub(super) fn write_processor_project(root: &Path, java_home: &Path, generated: 
 /// generated is recorded as one javac reads in its next round.
 #[test]
 fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
-    if vlie_fixtures::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
+    if vlie_test_support::lacks("mvn on PATH", which::which("mvn").is_ok()) {
         return;
     }
     let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let Some(CapturedBuild {
@@ -264,11 +264,11 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
 /// prerequisite.
 #[test]
 fn an_offline_sync_names_a_repository_without_the_plugins() {
-    if vlie_fixtures::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
+    if vlie_test_support::lacks("mvn on PATH", which::which("mvn").is_ok()) {
         return;
     }
     let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let tmp = tempfile::TempDir::new().unwrap();
@@ -332,11 +332,11 @@ fn sync_in(
 /// that it compiled nothing, and never leaves the record of capture off.
 #[test]
 fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
-    if vlie_fixtures::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
+    if vlie_test_support::lacks("mvn on PATH", which::which("mvn").is_ok()) {
         return;
     }
     let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     // Toggle capture on the same successfully compiled project. Keep the

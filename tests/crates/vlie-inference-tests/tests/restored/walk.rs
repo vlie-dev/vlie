@@ -6161,7 +6161,7 @@ fn kotlin_script_string_template_types_as_kotlin_string() {
 #[test]
 fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
@@ -6304,7 +6304,7 @@ fn reified_type_parameters_are_wired_from_source_and_bytecode_into_solver() {
     // Bytecode `reified` wiring from `kotlin-stdlib` (`filterIsInstanceTo` has
     // `<reified R, C : MutableCollection<in R>>`).
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut std_db = TestDb::new();

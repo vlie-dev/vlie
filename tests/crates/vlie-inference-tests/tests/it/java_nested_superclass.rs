@@ -13,7 +13,7 @@ use vlie_type_model::{PrimitiveType, TypeKind};
 #[test]
 fn super_in_nested_class_resolves_generic_shadowed_and_private_superclasses() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let _library_cache = vlie_library_index::open_stub_cache();

@@ -244,7 +244,7 @@ impl Drop for BazelShutdown {
 #[test]
 fn syncs_and_bootstraps_real_bazel_workspace() {
     let bazel = find_bazel_on_path();
-    if vlie_fixtures::testing::lacks("bazel on PATH", bazel.is_some()) {
+    if vlie_test_support::lacks("bazel on PATH", bazel.is_some()) {
         return;
     }
     let bazel = bazel.expect("checked above");

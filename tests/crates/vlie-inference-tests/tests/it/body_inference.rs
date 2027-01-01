@@ -537,7 +537,7 @@ fn a_test_compilation_reads_main_signatures_through_its_platform() {
     use vlie_salsa::{Compilation, CompilationId, FileCompilations};
 
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();
@@ -5777,7 +5777,7 @@ fn type_param_solvable_only_from_a_callback_arguments_return_type() {
 /// classpath entry. `None` when either is absent.
 fn over_stdlib(db: &mut TestDb, stdlib: std::path::PathBuf) -> Option<()> {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return None;
     };
     let jars: Arc<[vlie_salsa::JarEntry]> =
@@ -5790,7 +5790,7 @@ fn over_stdlib(db: &mut TestDb, stdlib: std::path::PathBuf) -> Option<()> {
 
 fn stdlib_jar() -> Option<std::path::PathBuf> {
     let jar = vlie_binary_archives::detect_kotlin_stdlib();
-    if vlie_fixtures::testing::lacks("the Kotlin standard library jar", jar.is_some()) {
+    if vlie_test_support::lacks("the Kotlin standard library jar", jar.is_some()) {
         return None;
     }
     jar
@@ -6291,14 +6291,14 @@ fn bytecode_supertype_suspend_function_type_arguments_surface_as_suspend_functio
         return;
     };
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let has_kotlinc = std::process::Command::new("kotlinc")
         .arg("-version")
         .output()
         .is_ok_and(|out| out.status.success());
-    if vlie_fixtures::testing::lacks("kotlinc", has_kotlinc) {
+    if vlie_test_support::lacks("kotlinc", has_kotlinc) {
         return;
     }
     let dir = tempfile::tempdir().expect("tempdir");

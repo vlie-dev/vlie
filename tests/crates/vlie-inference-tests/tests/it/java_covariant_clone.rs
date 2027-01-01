@@ -9,7 +9,7 @@ use vlie_salsa::{ClasspathInput, TestDb, WellKnownType};
 #[test]
 fn covariant_clone_on_recursively_bounded_wildcard_receiver() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let _library_cache = vlie_library_index::open_stub_cache();

@@ -82,11 +82,11 @@ fn directory_service_changes_select_a_new_jar_identity() {
 #[test]
 fn ct_sym_stubs_clear_host_class_file_version() {
     let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let Some(ct_sym) = jdk_release_view(&image, 8) else {
-        vlie_fixtures::testing::lacks("a JDK whose ct.sym serves release 8", false);
+        vlie_test_support::lacks("a JDK whose ct.sym serves release 8", false);
         return;
     };
     let db = vlie_salsa::VlieDatabase::new();
@@ -112,7 +112,7 @@ fn release_signatures_preserve_native_handle_methods_only() {
         .path()
         .and_then(|image| jdk_release_view(image, 8))
     else {
-        vlie_fixtures::testing::lacks("a JDK whose ct.sym serves release 8", false);
+        vlie_test_support::lacks("a JDK whose ct.sym serves release 8", false);
         return;
     };
     let db = vlie_salsa::VlieDatabase::new();

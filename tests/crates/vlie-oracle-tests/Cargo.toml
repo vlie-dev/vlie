@@ -34,6 +34,6 @@ vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 walkdir = "2"
 zip = { workspace = true }

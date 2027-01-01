@@ -8,11 +8,11 @@ use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 #[test]
 fn java_star_import_does_not_shadow_kotlin_list() {
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let hash = vlie_runtime::hash_file(&stdlib).expect("standard library jar");

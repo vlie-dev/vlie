@@ -4,7 +4,7 @@
 //! Integration tests for exporting consumer-visible JVM API classpaths from
 //! Kotlin Multiplatform Gradle producers (`jvmMain` / `jvmApiElements`).
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 use super::sync_gradle;
 use vlie_sync_core::SyncOptions;

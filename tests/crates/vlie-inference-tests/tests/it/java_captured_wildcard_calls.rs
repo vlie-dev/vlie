@@ -9,7 +9,7 @@ use vlie_salsa::{ClasspathInput, TestDb};
 #[test]
 fn captured_wildcard_arguments_apply_to_overloaded_generic_calls() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let _library_cache = vlie_library_index::open_stub_cache();
@@ -40,7 +40,7 @@ fn captured_wildcard_arguments_apply_to_overloaded_generic_calls() {
 #[test]
 fn recursive_capture_bound_projects_into_implicit_java_lambda_parameter() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let _library_cache = vlie_library_index::open_stub_cache();
@@ -84,7 +84,7 @@ class RecursiveCaptureLambda {
 #[test]
 fn an_exact_capture_is_its_bound_for_the_parameters_declared_after_it() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let _library_cache = vlie_library_index::open_stub_cache();

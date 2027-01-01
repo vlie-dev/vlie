@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_sync_core::config::ModuleConfig;
 
 /// REQ-9761: an archive another project builds for a compile classpath,

@@ -257,7 +257,7 @@ fn only_an_archive_that_holds_a_facade_is_read_for_callables() {
     match vlie_binary_archives::jdk_jar_entry() {
         Some(jdk) => assert!(of(jdk).is_none()),
         None => {
-            vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+            vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         }
     }
     assert_eq!(builds(), before);

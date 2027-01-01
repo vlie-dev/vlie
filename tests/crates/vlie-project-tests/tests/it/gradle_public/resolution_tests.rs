@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 use super::sync_gradle;
 use vlie_sync_core::SyncOptions;

@@ -123,7 +123,7 @@ fn write_test_jar(dir: &Path, file_name: &str, entries: &[(&str, &[u8])]) -> Jar
 #[test]
 fn companion_type_id_in_reads_view_archive() {
     let Some(stdlib_path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut stdlib = zip::ZipArchive::new(std::fs::File::open(&stdlib_path).unwrap()).unwrap();

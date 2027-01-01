@@ -18,7 +18,7 @@ use super::*;
 #[test]
 fn a_files_projection_keeps_the_requires_of_its_limit_modules() {
     let Some(jdk) = vlie_gold::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = vlie_salsa::TestDb::new();

@@ -1038,7 +1038,7 @@ fn java_to_kotlin_override_references_and_implementations_in_shared_platform_com
     use std::collections::BTreeMap;
 
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let java = "package p;\nclass Caller { void invoke(Runnable r) { r.run(); } }\n";

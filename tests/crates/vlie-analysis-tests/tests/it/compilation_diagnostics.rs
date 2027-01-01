@@ -599,13 +599,13 @@ fn limit_modules_not_found(main_release: u8, test_release: u8) -> Vec<Vec<SmolSt
 #[test]
 fn each_release_of_one_option_set_reads_its_own_jdk_modules() {
     let Some(image) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if vlie_library_index::jdk_release_view(&image.path, 10).is_none()
         || vlie_library_index::jdk_release_view(&image.path, 17).is_none()
     {
-        vlie_fixtures::testing::lacks("ct.sym serving releases 10 and 17", false);
+        vlie_test_support::lacks("ct.sym serving releases 10 and 17", false);
         return;
     }
     let not_found = [vec![

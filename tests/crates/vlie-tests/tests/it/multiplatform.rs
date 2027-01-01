@@ -1256,11 +1256,11 @@ fn common_fun_interface_local_and_anonymous_supertypes_match_platform_stdlib() {
 #[test]
 fn common_types_stay_compatible_in_js_and_wasm_stdlib_views() {
     let Some(js_stdlib) = kotlinc_lib("kotlin-stdlib-js.klib") else {
-        vlie_fixtures::testing::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
+        vlie_test_support::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
         return;
     };
     let Some(wasm_stdlib) = kotlinc_lib("kotlin-stdlib-wasm-js.klib") else {
-        vlie_fixtures::testing::lacks("a kotlinc distribution's kotlin-stdlib-wasm-js.klib", true);
+        vlie_test_support::lacks("a kotlinc distribution's kotlin-stdlib-wasm-js.klib", true);
         return;
     };
     let sets: &[(&str, &str, &[&str])] = &[
@@ -1365,7 +1365,7 @@ fn common_types_stay_compatible_in_js_and_wasm_stdlib_views() {
 #[test]
 fn common_metadata_klib_types_stay_compatible_with_platform_stdlib() {
     let Some(js_stdlib) = kotlinc_lib("kotlin-stdlib-js.klib") else {
-        vlie_fixtures::testing::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
+        vlie_test_support::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
         return;
     };
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");

@@ -6,7 +6,7 @@
 use super::sync_gradle;
 use vlie_sync_core::SyncOptions;
 use std::path::Path;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_sync_core::config::ClasspathItem;
 
 /// Syncs a producer and a consumer that both use the Kotlin plugin's model

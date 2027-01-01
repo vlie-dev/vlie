@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Zero-dependency shared test helpers, isolated settings, executable
-//! fixtures, and Gradle store seeding.
+//! Shared test setup, isolated settings, executable fixtures, optional
+//! prerequisite reporting, and Gradle store seeding.
 //!
 //! What the tests of several crates share: a configuration root of its own
 //! for each test process, writing a program that a test then runs, and seeding
@@ -34,6 +34,11 @@
 //! | Tools that mise manages keep their versions when the root changes | configuration | — | `config_home::tests::mise_keeps_the_configuration_the_caller_had` |
 
 mod config_home;
+#[cfg(feature = "prerequisites")]
+mod prerequisites;
+
+#[cfg(feature = "prerequisites")]
+pub use prerequisites::lacks;
 
 use std::ffi::OsString;
 use std::fs;

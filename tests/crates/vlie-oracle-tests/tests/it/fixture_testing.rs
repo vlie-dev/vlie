@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod tests {
-    use vlie_fixtures::testing::lacks;
+    use vlie_test_support::lacks;
 
     #[test]
     fn a_present_prerequisite_never_skips() {

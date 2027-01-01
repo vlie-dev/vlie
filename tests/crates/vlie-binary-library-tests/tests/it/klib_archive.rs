@@ -14,7 +14,7 @@ fn kotlinc_lib(name: &str) -> Option<std::path::PathBuf> {
 #[test]
 fn a_stdlib_klib_declares_its_core_types_and_top_level_functions() {
     let Some(path) = kotlinc_lib("kotlin-stdlib-js.klib") else {
-        vlie_fixtures::testing::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
+        vlie_test_support::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
         return;
     };
     let file = std::fs::File::open(&path).unwrap();

@@ -1159,7 +1159,7 @@ fn maven_daemon_selection_and_model_parity() {
         };
         assert_eq!(captured(false, "mvn"), captured(true, "mvnd"));
     } else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
     }
     std::fs::write(bin.join("parity-complete"), "done").unwrap();
 }

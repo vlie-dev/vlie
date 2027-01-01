@@ -9,7 +9,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 use super::capture::{CapturedModel, load_captured};
 use super::options::{BuildTool, SyncOptions};

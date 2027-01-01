@@ -496,7 +496,7 @@ fn a_mapped_pair_reduces_at_the_kotlin_class_variance() {
     // list's `out E`, and a Java list against an invariant
     // `MutableList<α>` is an equality.
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut db = TestDb::new();

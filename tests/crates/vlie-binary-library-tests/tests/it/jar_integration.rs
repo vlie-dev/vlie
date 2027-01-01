@@ -13,7 +13,7 @@
 
 use std::path::PathBuf;
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_class_file::parse_class_from_bytes;
 use vlie_binary_declarations::{ClassKind, KotlinClassInfo, KotlinClassKind, MemberKind, Modality, Visibility};
 use vlie_binary_archives::{JarClassIndex, JarReader, detect_jdk, detect_kotlin_stdlib, list_jdk_entries, read_jdk_class};

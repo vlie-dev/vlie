@@ -750,7 +750,7 @@ fun <H : MessageHandler> ambiguousDual(host: OverloadHost, dual: DualSpec<H>) {
 #[test]
 fn kotlin_handler_spec_beats_applicable_any_service_and_bounded_function_param() {
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut db = TestDb::new();

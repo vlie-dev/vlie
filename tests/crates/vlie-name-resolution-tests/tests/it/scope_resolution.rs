@@ -2051,7 +2051,7 @@ fn kotlin_visible_types_list_builtins_ahead_of_default_imports() {
         );
     }
     if jdk.is_none() {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
     }
 }
 
@@ -2122,7 +2122,7 @@ fn kotlin_default_named_imports_bring_in_only_visible_declarations() {
 #[test]
 fn module_import_lists_jdk_types_below_explicit_imports() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();

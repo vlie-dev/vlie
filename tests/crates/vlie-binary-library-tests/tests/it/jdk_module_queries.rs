@@ -275,13 +275,13 @@ fn selects_jdk_module_descriptors_per_file_release_and_platform() {
     use vlie_salsa::{ClasspathInput, JarEntry, LanguageVersions, TestDb};
 
     let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if jdk_release_view(&path, 17).is_none()
         || jdk_release_view(&path, 25).is_none()
     {
-        vlie_fixtures::testing::lacks("ct.sym serving releases 17 and 25", false);
+        vlie_test_support::lacks("ct.sym serving releases 17 and 25", false);
         return;
     }
 

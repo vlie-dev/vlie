@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_sync_dispatch::{
     CaptureMode, DownloadFailureKind, SyncEnvironment, SyncError, SyncOptions, sync,
 };

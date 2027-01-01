@@ -43,6 +43,6 @@ vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../base/vlie-store" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
 zip = { workspace = true }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

@@ -50,7 +50,7 @@ vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-testsuite = { path = "../vlie-testsuite" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }

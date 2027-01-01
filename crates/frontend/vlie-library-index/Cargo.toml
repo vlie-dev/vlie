@@ -40,6 +40,6 @@ vlie-binary-archives = { path = "../vlie-binary-archives" }
 tracing-subscriber = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 xxhash-rust.workspace = true
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
 tempfile = "3"
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

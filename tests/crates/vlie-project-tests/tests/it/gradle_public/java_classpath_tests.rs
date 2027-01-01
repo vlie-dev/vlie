@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::sync_gradle;
 use vlie_sync_core::SyncOptions;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_sync_core::config::ClasspathItem;
 use vlie_sync_core::config::CompilationConfig;
 

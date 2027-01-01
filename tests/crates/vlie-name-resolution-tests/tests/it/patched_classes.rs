@@ -282,7 +282,7 @@ fn a_dollar_named_source_class_reads_the_patchs_member_class() {
 #[test]
 fn platform_class_wins_over_main_output_when_compiling_tests() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut fixture = TestDb::new();

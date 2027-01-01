@@ -18,7 +18,7 @@ use vlie_salsa::{Db, FileId, TestDb};
 /// none is installed.
 fn with_stdlib(source: &str) -> Option<(TestDb, FileId)> {
     let Some(path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return None;
     };
     let mut db = TestDb::new();

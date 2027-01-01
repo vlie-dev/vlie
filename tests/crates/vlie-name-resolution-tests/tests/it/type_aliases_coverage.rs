@@ -177,7 +177,7 @@ public class Sub extends Outer<TagA>.Parent<TagB> {
 
     // 2. Compiled bytecode JAR hierarchy (if `javac` is available).
     let Some(javac) = find_tool("javac", &[]) else {
-        vlie_fixtures::testing::lacks("javac", false);
+        vlie_test_support::lacks("javac", false);
         return;
     };
     let dir = tempfile::tempdir().expect("tempdir");
@@ -293,7 +293,7 @@ fn compiled_kotlin_metadata_jar_lowers_context_receiver_suspend_outer_and_param_
         "kotlinc",
         &["/home/worker/.local/share/mise/installs/kotlin/2.4.20/kotlinc/bin/kotlinc"],
     ) else {
-        vlie_fixtures::testing::lacks("kotlinc", false);
+        vlie_test_support::lacks("kotlinc", false);
         return;
     };
     let dir = tempfile::tempdir().expect("tempdir");

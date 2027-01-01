@@ -141,7 +141,7 @@ fn classpath_scan_transfers_library_lease_across_snapshot_rebuild_and_drop() {
 #[test]
 fn an_unreadable_toolchain_image_falls_back_to_the_detected_jdk() {
     let detected = platform_view(Some(11));
-    if vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", detected.is_some()) {
+    if vlie_test_support::lacks("a JDK (JAVA_HOME)", detected.is_some()) {
         return;
     }
     let (view, view_release) = detected.unwrap();
@@ -390,7 +390,7 @@ fn scan_classpath_lists_platform_then_stdlib_then_dependencies_in_order() {
         .unwrap();
 
     let last_platform = jars.iter().rposition(|jar| jar.jdk_platform);
-    if vlie_fixtures::testing::lacks("a JDK", last_platform.is_some()) {
+    if vlie_test_support::lacks("a JDK", last_platform.is_some()) {
         return;
     }
     let last_platform = last_platform.unwrap();
@@ -400,7 +400,7 @@ fn scan_classpath_lists_platform_then_stdlib_then_dependencies_in_order() {
     );
     assert!(last_platform < first_dependency);
     let stdlib = vlie_binary_archives::detect_kotlin_stdlib();
-    if vlie_fixtures::testing::lacks("the Kotlin standard library jar", stdlib.is_some()) {
+    if vlie_test_support::lacks("the Kotlin standard library jar", stdlib.is_some()) {
         return;
     }
     let stdlib = position(&stdlib.unwrap()).expect("the stdlib is listed");

@@ -30,7 +30,7 @@ fn implicit_java_lang_import_sees_only_the_files_own_release() {
     // `lib.IO`, so its `extends IO` names `lib.IO`, while a release-25
     // file sees both and its `extends IO` names neither.
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();
@@ -53,7 +53,7 @@ fn implicit_java_lang_import_sees_only_the_files_own_release() {
     );
     db.db_mut().set_language_versions(versions);
     let db = db.db();
-    if vlie_fixtures::testing::lacks(
+    if vlie_test_support::lacks(
         "a JDK 25 or newer, which declares java.lang.IO",
         vlie_declaration_index::resolve_type_id(db, "java.lang", "IO").is_some(),
     ) {
@@ -70,7 +70,7 @@ fn a_class_files_supertype_is_the_classpaths_class_not_a_same_named_source() {
     // become a JDK class's supertype: `ArrayList extends AbstractList`
     // names the JDK's `AbstractList`, as javac reads the class file.
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();
@@ -127,7 +127,7 @@ fn a_library_class_supertype_of_a_jdk_class_stays_on_the_classpath() {
     // Object`) must keep resolving the JDK supertype on the classpath even
     // when workspace super-source declares a same-named `java.lang.Object`.
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();

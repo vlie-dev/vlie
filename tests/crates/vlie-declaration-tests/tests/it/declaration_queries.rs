@@ -345,7 +345,7 @@ fn workspace_type_index_includes_bytecode_types_from_classpath() {
     use vlie_salsa::{ClasspathInput, FileId, JarEntry, VlieDatabase, Workspace};
 
     let Some(jar_path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
 
@@ -386,7 +386,7 @@ fn workspace_type_index_jdk_includes_java_lang_string() {
 
     let jdk = vlie_binary_archives::detect_jdk();
     let Some(jdk_path) = jdk.path() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
 

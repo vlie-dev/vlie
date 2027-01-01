@@ -102,7 +102,7 @@ fn a_module_path_edit_reads_its_modules_again_and_changes_visibility() {
     use salsa::Setter;
 
     let Some(jdk) = vlie_gold::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let fixture = "// ===== file: modulepath/api/module-info.java =====\n\
@@ -191,7 +191,7 @@ fn a_patch_placement_edit_recomputes_the_compilations_module() {
     use salsa::Setter;
 
     let Some(jdk) = vlie_gold::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));

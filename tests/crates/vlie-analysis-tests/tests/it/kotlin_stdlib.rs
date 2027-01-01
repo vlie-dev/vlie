@@ -137,7 +137,7 @@ fn stdlib_callees(jar: &std::path::Path) -> FxHashSet<StdlibCallee> {
 #[test]
 fn every_entry_resolves_against_the_stdlib() {
     let jar = vlie_binary_archives::detect_kotlin_stdlib();
-    if vlie_fixtures::testing::lacks("the Kotlin standard library jar", jar.is_some()) {
+    if vlie_test_support::lacks("the Kotlin standard library jar", jar.is_some()) {
         return;
     }
     let declared = stdlib_callees(&jar.expect("checked above"));
@@ -176,11 +176,11 @@ fn jar_entry(jar: std::path::PathBuf) -> vlie_salsa::JarEntry {
 /// `source`, which is compiled over the real standard library.
 fn stdlib_calls_in(source: &str, top_level: u32) -> Option<(usize, Vec<&'static str>)> {
     let stdlib = vlie_binary_archives::detect_kotlin_stdlib();
-    if vlie_fixtures::testing::lacks("the Kotlin standard library jar", stdlib.is_some()) {
+    if vlie_test_support::lacks("the Kotlin standard library jar", stdlib.is_some()) {
         return None;
     }
     let jdk = vlie_binary_archives::jdk_jar_entry();
-    if vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", jdk.is_some()) {
+    if vlie_test_support::lacks("a JDK (JAVA_HOME)", jdk.is_some()) {
         return None;
     }
     let (mut db, file) = vlie_salsa::TestDb::single_kotlin(source);

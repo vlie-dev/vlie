@@ -386,7 +386,7 @@ fn a_file_created_later_belongs_to_the_module_a_bootstrap_file_does() {
 #[test]
 fn unattributed_file_in_named_module_workspace_preserves_missing_fact_rule() {
     let Some(jdk) = vlie_gold::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = vlie_salsa::TestDb::new();
@@ -437,7 +437,7 @@ fn unattributed_file_in_named_module_workspace_preserves_missing_fact_rule() {
 #[test]
 fn a_files_own_compilation_and_path_decide_its_module() {
     let Some(jdk) = vlie_gold::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     const USE: &str = "import sun.nio.ch.DirectBuffer;\nclass Use { DirectBuffer b; }\n";

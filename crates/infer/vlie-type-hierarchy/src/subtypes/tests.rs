@@ -273,7 +273,7 @@ fn a_sealed_library_class_lists_what_it_permits() {
 #[test]
 fn a_sealed_library_class_without_a_permitted_list_is_open() {
     let jar = vlie_binary_archives::detect_kotlin_stdlib();
-    if vlie_fixtures::testing::lacks("the Kotlin standard library jar", jar.is_some()) {
+    if vlie_test_support::lacks("the Kotlin standard library jar", jar.is_some()) {
         return;
     }
     let Some(jar) = jar else { return };

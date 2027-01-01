@@ -35,7 +35,7 @@ pub(super) enum Typing {
 /// `CI` and skips the run with it elsewhere.
 pub(super) fn jdk_modes() -> Vec<Jdk> {
     let found = vlie_binary_archives::detect_jdk().path().is_some();
-    if vlie_fixtures::testing::lacks("a JDK", found) {
+    if vlie_test_support::lacks("a JDK", found) {
         vec![Jdk::Absent]
     } else {
         vec![Jdk::Absent, Jdk::Present]

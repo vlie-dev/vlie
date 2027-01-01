@@ -59,7 +59,7 @@ fn facts() -> Option<&'static Facts> {
     FACTS
         .get_or_init(|| {
             let Some(home) = jdk_home() else {
-                vlie_fixtures::testing::lacks("a JDK 21 or newer in JAVA_HOME or on PATH", false);
+                vlie_test_support::lacks("a JDK 21 or newer in JAVA_HOME or on PATH", false);
                 return None;
             };
             let cache = std::env::temp_dir().join("vlie-bench-facts-tests");

@@ -26,7 +26,7 @@ fn require_host_jdk_16_with_release_8() -> Option<HostJdkFixture> {
         .and_then(vlie_runtime::jdk_feature_version)
         .filter(|&v| v >= 16);
     let release_8_view = platform_view(Some(8));
-    if vlie_fixtures::testing::lacks(
+    if vlie_test_support::lacks(
         "a JDK 16+ with ct.sym release 8 (JAVA_HOME)",
         feature.is_some() && release_8_view.as_ref().is_some_and(|(_, r)| *r == Some(8)),
     ) {

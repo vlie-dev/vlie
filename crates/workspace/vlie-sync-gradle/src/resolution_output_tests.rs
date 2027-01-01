@@ -4,7 +4,7 @@
 //! Raw Gradle init-script model and graph probes.
 
 use super::*;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 fn assert_gradle_writes_model(mut gradle: Command) {
     let project = tempfile::tempdir().unwrap();

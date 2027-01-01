@@ -548,7 +548,7 @@ test inventory.
 | `vlie-sync-inputs-tests` | Public build input discovery, content snapshot, and model freshness tests. |
 | `vlie-syntax-kind-tests` | Public syntax token taxonomy and classification tests. |
 | `vlie-test-mocks` | Shared in-memory test substitutes and contract tests for Vlie outside-system ports. |
-| `vlie-test-support` | Zero-dependency shared test helpers, isolated settings, executable fixtures, and Gradle store seeding. |
+| `vlie-test-support` | Shared test setup, isolated settings, executable fixtures, optional prerequisite reporting, and Gradle store seeding. |
 | `vlie-tests` | Public client CLI, daemon relay, integration, and workspace command tests. |
 | `vlie-testsuite` | Diagnostics and layer gold suites, counting checks, and workspace governance tests. |
 | `vlie-type-tests` | Public type model, type display, and Java and Kotlin type view tests. |

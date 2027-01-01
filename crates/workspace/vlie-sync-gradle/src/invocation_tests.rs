@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use super::test_support::{empty_project_config, fake_gradle_build, module};
 use super::*;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 /// Two syncs get two init scripts, and each is gone once dropped.
 #[test]

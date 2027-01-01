@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn a_plugin_that_turns_itself_off_is_reported() {
         let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
-            vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+            vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
             return;
         };
         let options = SyncOptions::new(PathBuf::new());

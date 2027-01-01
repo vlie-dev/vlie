@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_sync_dispatch::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
 use vlie_sync_dispatch::{
     ClasspathItem, Freshness, ProjectConfig, SyncError, SyncOptions, TrustPolicy,

@@ -9,11 +9,11 @@ use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 
 fn analyze_with_companion_jar(source: &str) -> Option<Arc<[vlie_diagnostics::Diagnostic]>> {
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return None;
     };
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return None;
     };
     let library = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -111,11 +111,11 @@ fun subclassQualifierDoesNotSeeCompanion() = Sub.LIMIT
 #[test]
 fn java_reads_erased_companion_field_and_kotlin_reads_java_field() {
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let library = Path::new(env!("CARGO_MANIFEST_DIR"))

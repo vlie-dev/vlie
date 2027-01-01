@@ -374,7 +374,7 @@ fn a_facade_two_archives_hold_is_found_in_the_copy_that_is_read() {
 #[test]
 fn a_receiver_finds_the_extensions_on_its_jvm_names() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry().cloned() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();

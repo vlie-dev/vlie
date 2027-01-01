@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_binary_archives::{JdkSource, list_jdk_entries, read_jdk_class};
 
 use crate::mutation::{apply, edits};

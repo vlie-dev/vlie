@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn a_cold_load_is_written_off_thread_and_reloaded_from_the_store() {
         let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
-            vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+            vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
             return;
         };
         let tmp = tempfile::TempDir::new().unwrap();

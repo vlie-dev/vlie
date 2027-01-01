@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use super::sync_gradle;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_sync_core::SyncOptions;
 
 #[test]

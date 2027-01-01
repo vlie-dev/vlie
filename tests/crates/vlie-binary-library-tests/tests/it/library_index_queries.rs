@@ -187,7 +187,7 @@ fn separate_databases_share_jar_and_jdk_stubs() {
     assert!(Arc::ptr_eq(&first_stub, &second_stub));
     assert_eq!(parse_count(&bytes), 1);
     let jdk = vlie_binary_archives::jdk_jar_entry();
-    if vlie_fixtures::testing::lacks("JDK", jdk.is_some()) {
+    if vlie_test_support::lacks("JDK", jdk.is_some()) {
         return;
     }
     if let Some(jdk) = jdk {

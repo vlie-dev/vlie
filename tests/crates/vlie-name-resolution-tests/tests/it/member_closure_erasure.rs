@@ -138,7 +138,7 @@ fn member_closure_shadows_kotlin_function_named_function_and_definitely_non_null
 #[test]
 fn member_closure_shadows_bytecode_override_while_keeping_sibling_overload() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();

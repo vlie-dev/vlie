@@ -17,5 +17,4 @@ serde_json = { workspace = true, features = ["unbounded_depth"] }
 smol_str = { workspace = true }
 thiserror = "2"
 toml = "1"
-tracing = { workspace = true }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }

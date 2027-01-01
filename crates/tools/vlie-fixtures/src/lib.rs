@@ -16,7 +16,6 @@ mod fixture;
 pub mod inferred_types;
 pub mod kotlin_testdata;
 mod reference;
-pub mod testing;
 mod verdict;
 
 pub use fixture::{

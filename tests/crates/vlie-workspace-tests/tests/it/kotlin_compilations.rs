@@ -254,11 +254,11 @@ fn kotlin_jvm_target_8_reads_toolchain_jdk_not_java_release() {
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
     let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if vlie_library_index::jdk_release_view(&image, 8).is_none() {
-        vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
+        vlie_test_support::lacks("JDK ct.sym for release 8", false);
         return;
     }
     let Some(java_home) = image
@@ -266,7 +266,7 @@ fn kotlin_jvm_target_8_reads_toolchain_jdk_not_java_release() {
         .find(|dir| dir.join("release").is_file())
         .map(Path::to_path_buf)
     else {
-        vlie_fixtures::testing::lacks("a JDK home with a release file", false);
+        vlie_test_support::lacks("a JDK home with a release file", false);
         return;
     };
 
@@ -391,13 +391,13 @@ fn kotlin_jdk_release_restricts_kotlin_without_affecting_java() {
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
     let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if vlie_library_index::jdk_release_view(&image, 8).is_none()
         || vlie_library_index::jdk_release_view(&image, 17).is_none()
     {
-        vlie_fixtures::testing::lacks("JDK ct.sym for releases 8 and 17", false);
+        vlie_test_support::lacks("JDK ct.sym for releases 8 and 17", false);
         return;
     }
     let Some(java_home) = image
@@ -405,7 +405,7 @@ fn kotlin_jdk_release_restricts_kotlin_without_affecting_java() {
         .find(|dir| dir.join("release").is_file())
         .map(Path::to_path_buf)
     else {
-        vlie_fixtures::testing::lacks("a JDK home with a release file", false);
+        vlie_test_support::lacks("a JDK home with a release file", false);
         return;
     };
 
@@ -507,11 +507,11 @@ fn kotlin_nested_supertype_absent_at_java_release_resolves_through_kotlin_platfo
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
     let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if vlie_library_index::jdk_release_view(&image, 8).is_none() {
-        vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
+        vlie_test_support::lacks("JDK ct.sym for release 8", false);
         return;
     }
     let Some(java_home) = image
@@ -519,11 +519,11 @@ fn kotlin_nested_supertype_absent_at_java_release_resolves_through_kotlin_platfo
         .find(|dir| dir.join("release").is_file())
         .map(Path::to_path_buf)
     else {
-        vlie_fixtures::testing::lacks("a JDK home with a release file", false);
+        vlie_test_support::lacks("a JDK home with a release file", false);
         return;
     };
     if vlie_runtime::jdk_feature_version(&java_home).is_none_or(|v| v < 21) {
-        vlie_fixtures::testing::lacks("JDK 21+ for Thread.ofVirtual()", false);
+        vlie_test_support::lacks("JDK 21+ for Thread.ofVirtual()", false);
         return;
     }
 
@@ -600,11 +600,11 @@ fn kotlin_missing_java_home_release_falls_back_to_host_platform_in_pool() {
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
     let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if vlie_library_index::jdk_release_view(&image, 8).is_none() {
-        vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
+        vlie_test_support::lacks("JDK ct.sym for release 8", false);
         return;
     }
 
@@ -713,11 +713,11 @@ fn kotlin_alternate_toolchain_jdk_resolves_api_above_java_release() {
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
     let Some(host_image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if vlie_library_index::jdk_release_view(&host_image, 8).is_none() {
-        vlie_fixtures::testing::lacks("JDK ct.sym for release 8", false);
+        vlie_test_support::lacks("JDK ct.sym for release 8", false);
         return;
     }
     let Some(host_home) = host_image
@@ -725,11 +725,11 @@ fn kotlin_alternate_toolchain_jdk_resolves_api_above_java_release() {
         .find(|dir| dir.join("release").is_file())
         .map(Path::to_path_buf)
     else {
-        vlie_fixtures::testing::lacks("a JDK home with a release file", false);
+        vlie_test_support::lacks("a JDK home with a release file", false);
         return;
     };
     let Some(host_feature) = vlie_runtime::jdk_feature_version(&host_home) else {
-        vlie_fixtures::testing::lacks("host JDK feature version", false);
+        vlie_test_support::lacks("host JDK feature version", false);
         return;
     };
 
@@ -755,7 +755,7 @@ fn kotlin_alternate_toolchain_jdk_resolves_api_above_java_release() {
             .is_some_and(|feature| feature >= 11 && feature != host_feature)
             && vlie_binary_archives::jdk_at(path).path().is_some()
     }) else {
-        vlie_fixtures::testing::lacks("an alternate JDK 11+ toolchain beside JAVA_HOME", false);
+        vlie_test_support::lacks("an alternate JDK 11+ toolchain beside JAVA_HOME", false);
         return;
     };
     let expected_image = vlie_binary_archives::jdk_at(&toolchain_home)

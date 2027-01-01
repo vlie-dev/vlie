@@ -77,7 +77,7 @@ fn repeated_pool_names_cannot_expand_a_module_descriptor_without_bound() {
 #[test]
 fn decodes_opens_uses_and_provides_from_jdk_descriptors() {
     let JdkSource::JImage { path } = detect_jdk() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let hash = archive_version_fingerprint(&path);

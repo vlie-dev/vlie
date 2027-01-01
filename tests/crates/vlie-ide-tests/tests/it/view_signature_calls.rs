@@ -557,8 +557,8 @@ fn a_jdk_class_has_the_names_of_the_kotlin_type() {
         .path()
         .map(std::path::Path::to_path_buf);
     let library = vlie_binary_archives::detect_kotlin_stdlib();
-    if vlie_fixtures::testing::lacks("a JDK", image.is_some())
-        || vlie_fixtures::testing::lacks("the Kotlin standard library", library.is_some())
+    if vlie_test_support::lacks("a JDK", image.is_some())
+        || vlie_test_support::lacks("the Kotlin standard library", library.is_some())
     {
         return;
     }

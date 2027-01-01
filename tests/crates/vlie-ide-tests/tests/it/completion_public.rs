@@ -1219,7 +1219,7 @@ fn a_doc_comment_line_starting_with_at_offers_the_block_tags() {
 /// test under `CI` instead.
 fn with_jdk(text: &str) -> Option<(TestDb, SourceFile)> {
     let image = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf());
-    if vlie_fixtures::testing::lacks("a JDK", image.is_some()) {
+    if vlie_test_support::lacks("a JDK", image.is_some()) {
         return None;
     }
     let image = image?;

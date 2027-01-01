@@ -10,7 +10,7 @@ use vlie_metadata_kotlin::kotlin_builtins::{parse_builtins_classes, synthetic_fu
 
 fn stdlib_resource(name: &str) -> Option<Vec<u8>> {
     let Some(jar_path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return None;
     };
     let file = std::fs::File::open(&jar_path).expect("open stdlib jar");
@@ -111,7 +111,7 @@ fn empty_and_truncated_inputs_are_safe() {
 #[test]
 fn all_core_builtins_are_extracted() {
     let Some(jar) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let file = std::fs::File::open(&jar).unwrap();

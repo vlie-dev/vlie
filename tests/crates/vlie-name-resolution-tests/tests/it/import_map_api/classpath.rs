@@ -287,7 +287,7 @@ fn a_compilation_reads_only_its_own_platform() {
 #[test]
 fn each_compilation_reads_ct_sym_at_its_own_release() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let Some(ct_sym) = jdk
@@ -296,7 +296,7 @@ fn each_compilation_reads_ct_sym_at_its_own_release() {
         .map(|lib| lib.join("ct.sym"))
         .filter(|ct_sym| ct_sym.is_file())
     else {
-        vlie_fixtures::testing::lacks("a JDK with a ct.sym", false);
+        vlie_test_support::lacks("a JDK with a ct.sym", false);
         return;
     };
     let (_patch_tmp, patch) = jar_with_class("java/util/SequencedCollection.class", &gate_class());

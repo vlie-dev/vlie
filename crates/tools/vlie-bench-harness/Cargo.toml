@@ -36,4 +36,4 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 [dev-dependencies]
 tempfile = "3"
 vlie-fixtures = { path = "../vlie-fixtures" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }

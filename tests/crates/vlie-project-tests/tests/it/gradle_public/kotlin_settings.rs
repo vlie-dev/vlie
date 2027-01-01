@@ -4,7 +4,7 @@
 //! Integration tests for Kotlin source-set `languageSettings` extraction,
 //! opt-in deduplication, and module-default isolation in Gradle sync.
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 use super::sync_gradle;
 use vlie_sync_core::SyncOptions;

@@ -357,7 +357,7 @@ fn kotlin_compiled_kotlin_internal_and_private_class_imports_respect_metadata_vi
     {
         Ok(status) => status,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            vlie_fixtures::testing::lacks("kotlinc", false);
+            vlie_test_support::lacks("kotlinc", false);
             return;
         }
         Err(err) => panic!("failed to run kotlinc: {err}"),

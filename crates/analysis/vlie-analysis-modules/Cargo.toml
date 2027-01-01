@@ -42,7 +42,7 @@ vlie-analysis-semantic-context = { path = "../vlie-analysis-semantic-context" }
 
 [dev-dependencies]
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
 tempfile = "3"
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 vlie-gold = { path = "../../../tests/crates/vlie-gold" }

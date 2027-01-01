@@ -55,7 +55,7 @@ vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declar
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-type-views = { path = "../../../crates/infer/vlie-type-views", features = ["test-utils"] }
 vlie-type-hierarchy = { path = "../../../crates/infer/vlie-type-hierarchy" }
 vlie-type-overrides = { path = "../../../crates/infer/vlie-type-overrides" }

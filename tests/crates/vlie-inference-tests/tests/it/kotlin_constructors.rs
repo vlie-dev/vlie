@@ -10,11 +10,11 @@ fn qualified_binary_classifiers_and_implicit_receivers() {
     use vlie_salsa::{ClasspathInput, JarEntry};
 
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let library = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -40,11 +40,11 @@ fn shaded_relocated_kotlin_class_resolves_without_ambiguity() {
     use vlie_salsa::{ClasspathInput, JarEntry};
 
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let library = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -74,11 +74,11 @@ fn package_qualified_call_selects_binary_factory() {
     use vlie_binary_declarations::kotlin_model::KotlinClassifier;
 
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let hash = vlie_runtime::hash_file(&stdlib).expect("standard library jar");

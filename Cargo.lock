@@ -5862,7 +5862,6 @@ dependencies = [
  "smol_str",
  "thiserror",
  "toml",
- "tracing",
  "vlie-core",
 ]
 
@@ -6164,7 +6163,6 @@ dependencies = [
 name = "vlie-ide-declaration-rendering"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "parking_lot 0.13.0",
  "pulldown-cmark",
  "rowan",
  "rustc-hash 2.1.4",
@@ -6182,9 +6180,6 @@ dependencies = [
  "vlie-extension-abi",
  "vlie-extension-declarations",
  "vlie-hir-queries",
- "vlie-ide-decorations",
- "vlie-ide-navigation-targets",
- "vlie-ide-signature",
  "vlie-ide-symbol-queries",
  "vlie-ide-tests",
  "vlie-ide-text-search",
@@ -6193,7 +6188,6 @@ dependencies = [
  "vlie-library-index",
  "vlie-name-resolution",
  "vlie-parse-queries",
- "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
  "vlie-test-support",
@@ -6587,7 +6581,6 @@ dependencies = [
  "vlie-ide-symbol-queries",
  "vlie-item-tree",
  "vlie-library-index",
- "vlie-runtime",
  "vlie-salsa",
  "vlie-store",
  "vlie-test-support",
@@ -6621,6 +6614,7 @@ dependencies = [
  "vlie-declaration-index",
  "vlie-diagnostics",
  "vlie-extension-abi",
+ "vlie-extension-declarations",
  "vlie-extension-starlark",
  "vlie-fixtures",
  "vlie-formatter",
@@ -6642,6 +6636,7 @@ dependencies = [
  "vlie-ide-signature",
  "vlie-ide-symbol-queries",
  "vlie-ide-symbol-search",
+ "vlie-ide-text-search",
  "vlie-ide-workspace-indexes",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -8770,6 +8765,7 @@ name = "vlie-test-support"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "tempfile",
+ "tracing",
 ]
 
 [[package]]

@@ -32,5 +32,5 @@ which = "8"
 tempfile = "3"
 toml = "1"
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
 zip = { workspace = true }

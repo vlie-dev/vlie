@@ -76,7 +76,7 @@ fn stdlib_less_list_standin_has_collections_fqn() {
 #[test]
 fn sequence_resolves_to_stdlib_declaration() {
     let Some(jar_path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut db = TestDb::new();

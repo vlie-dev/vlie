@@ -14,7 +14,7 @@ use vlie_salsa::{ClasspathInput, TestDb, WellKnownType};
 /// JDK, whose `Object` the overloads take.
 fn call_types(source: &str, name: &str) -> Option<Vec<Option<String>>> {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return None;
     };
     let _library_cache = vlie_library_index::open_stub_cache();

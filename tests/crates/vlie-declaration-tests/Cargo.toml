@@ -40,7 +40,7 @@ vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-class-file = { path = "../../../crates/frontend/vlie-class-file" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 zip = { workspace = true }
 

@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 use super::*;
 

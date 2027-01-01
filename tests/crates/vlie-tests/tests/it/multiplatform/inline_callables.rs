@@ -13,7 +13,7 @@ fn compile_kotlin_jar(dir: &Path, name: &str, source: &str) -> Option<PathBuf> {
         .arg("-version")
         .output()
         .is_ok_and(|out| out.status.success());
-    if vlie_fixtures::testing::lacks("kotlinc", has_kotlinc) {
+    if vlie_test_support::lacks("kotlinc", has_kotlinc) {
         return None;
     }
     let src = dir.join(format!("{name}.kt"));
@@ -39,7 +39,7 @@ struct DistinctArchiveProject {
 
 fn distinct_archive_project(source: &str) -> Option<DistinctArchiveProject> {
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("kotlin-stdlib", false);
+        vlie_test_support::lacks("kotlin-stdlib", false);
         return None;
     };
     let dir = tempfile::tempdir().unwrap();

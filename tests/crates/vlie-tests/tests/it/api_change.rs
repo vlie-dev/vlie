@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::{Value, json};
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_testsuite::McpClient;
 
 use crate::script_cli::{run, stderr, vlie, write};

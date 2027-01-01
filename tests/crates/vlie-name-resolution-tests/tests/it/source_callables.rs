@@ -100,7 +100,7 @@ fn a_receiver_erases_to_its_class() {
 #[test]
 fn a_mapped_jvm_receiver_has_the_kotlin_key() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry().cloned() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();

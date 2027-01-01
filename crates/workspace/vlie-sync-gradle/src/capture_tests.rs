@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 
 use vlie_sync_core::capture::{CaptureKit, CapturedModel, load_captured};
 use vlie_sync_core::options::SyncOptions;

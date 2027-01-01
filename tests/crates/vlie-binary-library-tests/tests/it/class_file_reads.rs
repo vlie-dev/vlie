@@ -1118,7 +1118,7 @@ fn probe_bifunction_type_params() {
 fn classpath_enum_constants_parse_as_enum_constants() {
     let jdk = vlie_binary_archives::detect_jdk();
     let Some(jdk_path) = jdk.path() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let src = vlie_binary_archives::JdkSource::JImage {

@@ -720,7 +720,7 @@ mod tests {
     #[test]
     fn a_cached_kit_is_never_rewritten() {
         let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
-            vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+            vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
             return;
         };
         let options = SyncOptions::new(PathBuf::new());
@@ -868,8 +868,8 @@ mod tests {
     fn the_plugin_captures_on_either_side_of_jdk_26() {
         let own = std::env::var_os("JAVA_HOME").map(PathBuf::from);
         let new = vlie_test_support::installed_jdk(27, vlie_runtime::jdk_feature_version);
-        if vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", own.is_some())
-            || vlie_fixtures::testing::lacks("JDK 27 (VLIE_TEST_JDK_27)", new.is_some())
+        if vlie_test_support::lacks("a JDK (JAVA_HOME)", own.is_some())
+            || vlie_test_support::lacks("JDK 27 (VLIE_TEST_JDK_27)", new.is_some())
         {
             return;
         }
@@ -1044,7 +1044,7 @@ mod tests {
     #[test]
     fn each_jdks_javac_diagnostics_are_captured() {
         let jdks = environment_jdks();
-        if vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", !jdks.is_empty()) {
+        if vlie_test_support::lacks("a JDK (JAVA_HOME)", !jdks.is_empty()) {
             return;
         }
         for (_, home) in jdks {

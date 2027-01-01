@@ -17,7 +17,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_testsuite::{LspClient, RuntimeDir};
 
 use self::fixture::{

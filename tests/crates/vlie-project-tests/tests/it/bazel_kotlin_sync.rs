@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
-use vlie_fixtures::testing::lacks;
+use vlie_test_support::lacks;
 use vlie_sync_dispatch::{ClasspathItem, SyncOptions, TrustPolicy, sync_bazel};
 
 struct Shutdown {

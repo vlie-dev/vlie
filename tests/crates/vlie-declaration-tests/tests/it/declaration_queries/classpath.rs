@@ -11,7 +11,7 @@ use vlie_salsa::FileId;
 #[test]
 fn classpath_package_member_finds_a_stdlib_facade_member() {
     let Some(path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut db = TestDb::new();
@@ -38,7 +38,7 @@ fn classpath_package_member_finds_a_stdlib_facade_member() {
 #[test]
 fn stdlib_builtins_keep_their_kotlin_facts() {
     let Some(path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut db = TestDb::new();
@@ -93,7 +93,7 @@ fn stdlib_builtins_keep_their_kotlin_facts() {
 fn common_view_cannot_fall_back_to_the_jdk() {
     use std::collections::BTreeMap;
     let Some(mut jdk) = vlie_binary_archives::jdk_jar_entry().cloned() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     jdk.jdk_platform = true;
@@ -131,7 +131,7 @@ fn common_view_cannot_fall_back_to_the_jdk() {
 #[test]
 fn a_foreign_java_stub_yields_to_the_jdk_unless_it_patches_the_module() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();
@@ -258,7 +258,7 @@ fn handle_readings<'a>(stubs: &'a HandleStubs, name: &str) -> TypeId<'a> {
 #[test]
 fn another_module_reads_platform_handles_over_its_stubs() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let platform = vlie_salsa::PlatformArchive {
@@ -279,11 +279,11 @@ fn another_module_reads_platform_handles_over_its_stubs() {
 #[test]
 fn changing_the_readers_release_reconsiders_a_platform_collision() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     if vlie_library_index::jdk_release_view(&jdk.path, 8).is_none() {
-        vlie_fixtures::testing::lacks("a JDK whose ct.sym serves release 8", false);
+        vlie_test_support::lacks("a JDK whose ct.sym serves release 8", false);
         return;
     }
     let platform = vlie_salsa::PlatformArchive {
@@ -343,11 +343,11 @@ fn changing_the_readers_release_reconsiders_a_platform_collision() {
 #[test]
 fn a_release_eight_compilation_reads_classes_members_and_supertypes_at_eight() {
     let Some(image) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let Some(ct_sym) = vlie_library_index::jdk_release_view(&image.path, 8) else {
-        vlie_fixtures::testing::lacks("a JDK whose ct.sym serves release 8", false);
+        vlie_test_support::lacks("a JDK whose ct.sym serves release 8", false);
         return;
     };
     let fingerprint = vlie_binary_archives::archive_version_fingerprint(&ct_sym);
@@ -469,7 +469,7 @@ fn a_source_handle_follows_javac_signature_polymorphic_rule() {
 #[test]
 fn resolve_type_id_in_view_isolates_unrelated_module_source() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();
@@ -540,7 +540,7 @@ fn classpath_package_members_obey_binary_kotlin_api_availability() {
     use vlie_binary_declarations::kotlin_model::KotlinClassifier;
 
     let Some(path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let (mut db, java_file) = TestDb::single_java("class Reader {} ");

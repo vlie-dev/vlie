@@ -48,7 +48,7 @@ smol_str = { workspace = true }
 vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
 parking_lot = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 tempfile = "3"
 vlie-extension-starlark = { path = "../../ext/vlie-extension-starlark" }

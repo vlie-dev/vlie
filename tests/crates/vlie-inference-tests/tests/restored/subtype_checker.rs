@@ -2485,7 +2485,7 @@ fn a_mapped_pair_compares_arguments_at_the_kotlin_class_variance() {
     // Java `java.util.List<Animal>`. The invariant `MutableList<E>` relates
     // its parameterizations only when their arguments are equal.
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
     let mut db = new_db();

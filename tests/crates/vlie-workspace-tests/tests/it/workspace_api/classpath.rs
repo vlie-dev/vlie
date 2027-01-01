@@ -10,7 +10,7 @@ use vlie_workspace::bootstrap_classpath;
 #[test]
 fn bootstrap_classpath_includes_kotlin_stdlib_when_available() {
     let Some(stdlib_path) = vlie_binary_archives::detect_kotlin_stdlib() else {
-        vlie_fixtures::testing::lacks("the Kotlin standard library jar", false);
+        vlie_test_support::lacks("the Kotlin standard library jar", false);
         return;
     };
 

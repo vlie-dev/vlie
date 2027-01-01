@@ -300,14 +300,14 @@ fn reading(
 
 fn mixed_release_path() -> Option<std::path::PathBuf> {
     let Some(image) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK", false);
+        vlie_test_support::lacks("a JDK", false);
         return None;
     };
     let (Some(path), Some(_)) = (
         vlie_library_index::jdk_release_view(&image.path, 17),
         vlie_library_index::jdk_release_view(&image.path, 21),
     ) else {
-        vlie_fixtures::testing::lacks("ct.sym with Java 17 and 21", false);
+        vlie_test_support::lacks("ct.sym with Java 17 and 21", false);
         return None;
     };
     Some(path)

@@ -45,5 +45,5 @@ rustix = { version = "1", features = ["fs", "process"] }
 [dev-dependencies]
 tempfile = "3"
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
 zip = { workspace = true }

@@ -56,7 +56,7 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
-vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["analysis"] }

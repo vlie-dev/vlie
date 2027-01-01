@@ -507,7 +507,7 @@ fn cyclic_supertypes_and_companions_terminate_safely() {
 #[test]
 fn bytecode_same_package_nested_type_and_qualified_path() {
     let Some(jdk) = vlie_binary_archives::jdk_jar_entry() else {
-        vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", false);
+        vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
     let mut db = TestDb::new();
