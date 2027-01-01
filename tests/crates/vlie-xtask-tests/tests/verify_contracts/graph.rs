@@ -114,22 +114,14 @@ pub(super) mod cases {
 [package]
 name = "a"
 [package.metadata.vlie]
-test-tools = ["gradle", "jdk"]
-test-jobs = 2
-[package.metadata.vlie.test-group]
-name = "Bazel"
-filter = "test(/bazel/)"
-test-tools = ["bazel", "jdk"]
+test-tools = ["bazel", "gradle", "jdk"]
 "#;
         let package = Package::parse("crates/a", manifest).expect("a package");
         assert_eq!(
             package.tests.all_tools(),
             [TestTool::Bazel, TestTool::Gradle, TestTool::Jdk]
         );
-        let split = package.tests.split().expect("several jobs");
-        assert_eq!(split.jobs.get(), 2);
-        assert_eq!(split.tools, [TestTool::Gradle, TestTool::Jdk]);
-        let none = manifest.replace("test-jobs = 2", "test-jobs = 0");
-        assert!(Package::parse("crates/a", &none).is_err());
+        let unknown = manifest.replace("bazel", "unknown-tool");
+        assert!(Package::parse("crates/a", &unknown).is_err());
     }
 }

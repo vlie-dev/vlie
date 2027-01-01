@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 
 use super::combine::{CrateReport, Division, Gold, Merged, Report, Slice, UnitCrate};
 use super::model::{Figures, Files};
+use super::comparison::{self, unit_reports};
 
 /// The changed lines that hold code, and those that no unit test reaches.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -79,11 +80,13 @@ fn ranges(lines: &BTreeSet<u32>) -> String {
     ranges.join(", ")
 }
 
-/// The figures of a crate in the unit report, of the product or the tools.
-fn unit_of<'a>(report: &'a Report, name: &str) -> Option<&'a CrateReport> {
-    let unit = &report.unit;
-    let found = unit.crates.get(name).or_else(|| unit.test_crates.get(name));
-    found.map(|krate| &krate.report)
+/// Earlier values are shown beside the existing report figures only when its
+/// inventory agrees with the comparable unit-only figures.
+fn unit_of<'a>(now: &'a Report, before: &'a Report, name: &str) -> Option<&'a CrateReport> {
+    let (now_evidence, then_evidence) = unit_reports(now, Some(before), name)?;
+    let reported = |report: &'a Report| report.unit.crates.get(name)
+        .or_else(|| report.unit.test_crates.get(name)).map(|krate| &krate.report);
+    (reported(now)? == now_evidence && reported(before)? == then_evidence).then_some(then_evidence)
 }
 
 /// The most things that the warning names one by one.
@@ -111,36 +114,40 @@ fn lowered_crate(
     }
 }
 
-fn lowered_slice(lowered: &mut Vec<String>, of: &str, now: &Slice, then: &Slice) {
-    if now.total.is_lower_than(then.total) {
+fn lowered_slice(lowered: &mut Vec<String>, of: &str, now: &Slice, then: &Slice, report: &Report, before: &Report) {
+    if now.crates.keys().eq(then.crates.keys())
+        && now.crates.keys().all(|name| comparison::same_crate(report, before, name))
+        && now.total.is_lower_than(then.total) {
         lowered.push(format!("{of}, in total"));
     }
     for (name, now) in &now.crates {
-        if let Some(then) = then.crates.get(name) {
+        if comparison::same_crate(report, before, name) && let Some(then) = then.crates.get(name) {
             lowered_crate(lowered, of, name, now, then);
         }
     }
 }
 
-/// What is covered less than in `before`: every figure of every division.
+/// What is covered less by identical unit-test and gold fixture sets.
 fn lowered(report: &Report, before: &Report) -> Vec<String> {
     let mut lowered = Vec::new();
-    // The total of a run that measured some crates compares with nothing.
-    if report.mode == before.mode && report.unit.total.is_lower_than(before.unit.total) {
-        lowered.push("unit tests, in total".to_owned());
+    let matched = comparison::compare(report, Some(before));
+    if matched.current.is_lower_than(matched.baseline) {
+        lowered.push("unit tests, in comparable crates".to_owned());
     }
-    for (name, now) in report.unit.crates.iter().chain(&report.unit.test_crates) {
-        if let Some(then) = unit_of(before, name) {
-            lowered_crate(&mut lowered, "unit tests", name, &now.report, then);
+    for name in report.unit.crates.keys().chain(report.unit.test_crates.keys()) {
+        if let Some((now, then)) = unit_reports(report, Some(before), name) {
+            lowered_crate(&mut lowered, "unit tests", name, now, then);
         }
     }
-    if let (Some(now), Some(then)) = (&report.gold, &before.gold) {
-        lowered_slice(&mut lowered, "gold fixtures", &now.all, &then.all);
-        let groups = [(&now.kinds, &then.kinds), (&now.languages, &then.languages)];
-        for (now, then) in groups {
+    if let (Some(now_gold), Some(then_gold)) = (&report.gold, &before.gold) {
+        if comparison::gold_comparable(report, before, "all") {
+            lowered_slice(&mut lowered, "gold fixtures", &now_gold.all, &then_gold.all, report, before);
+        }
+        let groups = [("kind", &now_gold.kinds, &then_gold.kinds), ("language", &now_gold.languages, &then_gold.languages)];
+        for (kind, now, then) in groups {
             for (name, now) in now {
-                if let Some(then) = then.get(name) {
-                    lowered_slice(&mut lowered, &format!("{name} fixtures"), now, then);
+                if comparison::gold_comparable(report, before, &format!("{kind}:{name}")) && let Some(then) = then.get(name) {
+                    lowered_slice(&mut lowered, &format!("{name} fixtures"), now, then, report, before);
                 }
             }
         }
@@ -192,13 +199,14 @@ fn cells(name: &str, now: Figures, compared: bool, then: Option<Figures>) -> Vec
 fn unit_table(
     out: &mut String,
     crates: &BTreeMap<String, UnitCrate>,
+    report: &Report,
     before: Option<&Report>,
     total: Option<(Figures, Option<Figures>)>,
 ) {
     let compared = before.is_some();
     header(out, "Crate", compared, &["Tests", "Time"]);
     for (name, krate) in crates {
-        let then = before.and_then(|before| unit_of(before, name));
+        let then = before.and_then(|before| unit_of(report, before, name));
         let mut row_cells = cells(name, krate.report.total, compared, then.map(|c| c.total));
         row_cells.push(krate.tests.to_string());
         row_cells.push(format!("{:.1} s", krate.seconds));
@@ -228,9 +236,11 @@ fn table(
 fn crate_rows<'a>(
     now: &'a Division,
     then: Option<&'a Slice>,
+    report: &'a Report,
+    before: Option<&'a Report>,
 ) -> impl Iterator<Item = (String, Figures, Option<Figures>)> + 'a {
     now.iter().map(move |(name, krate)| {
-        let then = then.and_then(|then| then.crates.get(name));
+        let then = then.filter(|_| before.is_some_and(|before| comparison::same_crate(report, before, name))).and_then(|then| then.crates.get(name));
         (name.clone(), krate.total, then.map(|then| then.total))
     })
 }
@@ -276,6 +286,19 @@ pub fn brief(report: &Report, before: Option<&Report>, changed: Option<&Changed>
     } else {
         let _ = writeln!(out, "\nThere is no earlier report to compare with.");
     }
+    let matched = comparison::compare(report, before);
+    let _ = writeln!(out, "\n**{}**", matched.label());
+    if !matched.comparable.is_empty() {
+        let rows = matched.comparable.iter().map(|(name, (now, then))| (name.clone(), *now, Some(*then)));
+        let _ = writeln!(out, "\n### Comparable unit-test coverage");
+        table(&mut out, "Crate", true, rows.chain([("**Comparable crates**".to_owned(), matched.current, Some(matched.baseline))]));
+    }
+    if !matched.unavailable.is_empty() {
+        let _ = writeln!(out, "\nNot comparable:");
+        for (name, reason) in &matched.unavailable {
+            let _ = writeln!(out, "- `{name}` — {}.", reason.description());
+        }
+    }
     if let Some(changed) = changed {
         let lines = super::model::Count {
             covered: changed.covered,
@@ -298,48 +321,56 @@ pub fn brief(report: &Report, before: Option<&Report>, changed: Option<&Changed>
         let _ = writeln!(out, "\nNo crate changed, so none was measured.");
     } else {
         let full = report.mode == vlie_xtask_verify::verify::coverage_plan::Mode::Full;
-        let then = before
-            .filter(|b| b.mode == report.mode)
+        let matched = comparison::compare(report, before);
+        let then = before.filter(|b| b.mode == report.mode && matched.unavailable.is_empty()
+            && matched.comparable.len() == report.unit.crates.len()
+            && b.unit.crates.len() == report.unit.crates.len()
+            && matched.current == report.unit.total && matched.baseline == b.unit.total)
             .map(|b| b.unit.total);
         let total = full.then_some((report.unit.total, then));
-        unit_table(&mut out, &report.unit.crates, before, total);
+        unit_table(&mut out, &report.unit.crates, report, before, total);
     }
     if !report.unit.test_crates.is_empty() {
         let _ = writeln!(out, "\n#### Tools for tests, not part of the product");
-        unit_table(&mut out, &report.unit.test_crates, before, None);
+        unit_table(&mut out, &report.unit.test_crates, report, before, None);
     }
     let _ = writeln!(out, "\n### Gold fixtures");
     if let Some(gold) = &report.gold {
-        let then = before.and_then(|before| before.gold.as_ref());
-        let compared = then.is_some();
+        let before_gold = before.and_then(|before| before.gold.as_ref());
+        let compared = before_gold.is_some();
+        let then = before_gold.filter(|_| before.is_some_and(|before| comparison::gold_comparable(report, before, "all")));
         let workspace = (
-            "**Workspace**".to_owned(),
-            gold.all.total,
-            then.map(|then| then.all.total),
+            "**Workspace**".to_owned(), gold.all.total,
+            then.filter(|then| same_division(&gold.all, &then.all, report, before)).map(|then| then.all.total),
         );
-        let crates = crate_rows(&gold.all.crates, then.map(|then| &then.all));
+        let crates = crate_rows(&gold.all.crates, then.map(|then| &then.all), report, before);
         table(&mut out, "Crate", compared, crates.chain([workspace]));
-        let kinds = gold.kinds.iter().chain(&gold.languages);
-        let kinds = kinds.map(|(name, slice)| {
-            let then = then.and_then(|then| slice_of(then, name));
-            (name.clone(), slice.total, then.map(|then| then.total))
+        let kinds = [("kind", &gold.kinds), ("language", &gold.languages)].into_iter().flat_map(|(kind, slices)| {
+            slices.iter().map(move |(name, slice)| {
+                let then = before_gold.filter(|_| before.is_some_and(|before| comparison::gold_comparable(report, before, &format!("{kind}:{name}"))))
+                    .and_then(|then| slice_of(then, name))
+                    .filter(|then| same_division(slice, then, report, before));
+                (name.clone(), slice.total, then.map(|then| then.total))
+            })
         });
         table(&mut out, "Fixtures", compared, kinds);
     } else {
-        let _ = writeln!(
-            out,
-            "\nNot measured: this run takes only some of the fixtures."
-        );
+        let _ = writeln!(out, "\nNot measured: this run takes only some of the fixtures.");
     }
     let tests: u64 = report.integration_tests.values().sum();
     let crates = report.integration_tests.iter();
     let crates: Vec<_> = crates.map(|(name, n)| format!("{name} {n}")).collect();
     let _ = writeln!(
         out,
-        "\nIntegration tests of the measured crates, counted in neither report: {tests} ({}).",
+        "\nIntegration tests of the measured crates, included in unit coverage: {tests} ({}).",
         crates.join(", ")
     );
     out
+}
+
+/// Aggregate gold figures compare only for identical crate sets.
+fn same_division(now: &Slice, then: &Slice, report: &Report, before: Option<&Report>) -> bool {
+    now.crates.keys().eq(then.crates.keys()) && before.is_some_and(|before| now.crates.keys().all(|name| comparison::same_crate(report, before, name)))
 }
 
 /// The slice of a kind or a language of fixtures.
@@ -358,7 +389,7 @@ pub fn summary(report: &Report, before: Option<&Report>, brief: &str) -> String 
     ];
     for (title, crates) in sections {
         let crates = crates.iter().map(|(name, krate)| {
-            let then = before.and_then(|before| unit_of(before, name));
+            let then = before.and_then(|before| unit_of(report, before, name));
             (&krate.report, then)
         });
         modules(&mut out, title, compared, crates);
@@ -366,24 +397,20 @@ pub fn summary(report: &Report, before: Option<&Report>, brief: &str) -> String 
     let Some(gold) = &report.gold else {
         return out;
     };
-    let then = before.and_then(|before| before.gold.as_ref());
-    let compared = then.is_some();
-    let all = (
-        "Gold fixtures".to_owned(),
-        &gold.all,
-        then.map(|then| &then.all),
-    );
-    let slices = gold.kinds.iter().chain(&gold.languages);
-    let slices = slices.map(|(name, slice)| {
-        let then = then.and_then(|then| slice_of(then, name));
-        (format!("{name} fixtures"), slice, then)
+    let before_gold = before.and_then(|before| before.gold.as_ref());
+    let compared = before_gold.is_some();
+    let all = ("Gold fixtures".to_owned(), "all".to_owned(), &gold.all);
+    let slices = [("kind", &gold.kinds), ("language", &gold.languages)].into_iter().flat_map(|(kind, slices)| {
+        slices.iter().map(move |(name, slice)| (format!("{name} fixtures"), format!("{kind}:{name}"), slice))
     });
-    for (title, slice, then) in std::iter::once(all).chain(slices) {
+    for (title, key, slice) in std::iter::once(all).chain(slices) {
+        let then = before_gold.filter(|_| before.is_some_and(|before| comparison::gold_comparable(report, before, &key)))
+            .and_then(|then| if key == "all" { Some(&then.all) } else { key.split_once(':').and_then(|(_, name)| slice_of(then, name)) });
         let _ = writeln!(out, "\n<details><summary>{title} by crate</summary>");
-        table(&mut out, "Crate", compared, crate_rows(&slice.crates, then));
+        table(&mut out, "Crate", compared, crate_rows(&slice.crates, then, report, before));
         let _ = writeln!(out, "\n</details>");
         let crates = slice.crates.iter().map(|(name, krate)| {
-            let then = then.and_then(|then| then.crates.get(name));
+            let then = then.filter(|_| before.is_some_and(|before| comparison::same_crate(report, before, name))).and_then(|then| then.crates.get(name));
             (krate, then)
         });
         modules(&mut out, &format!("{title} by module"), compared, crates);

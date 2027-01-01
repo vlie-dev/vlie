@@ -9,15 +9,8 @@ publish = false
 description = "Project model, build input tracking, and Gradle, Maven, Bazel and sync dispatch contract tests."
 
 [package.metadata.vlie]
-# The real Gradle and Maven builds take most of the time, so several jobs share
-# them. The Bazel tests wait for their Android tools, so they have their own.
-test-tools = ["gradle", "gradle-5", "jdk", "jdk-11", "maven"]
-test-jobs = 3
-
-[package.metadata.vlie.test-group]
-name = "Bazel"
-filter = "test(/bazel/)"
-test-tools = ["android", "bazel", "jdk"]
+# Subject jobs in .config/test-jobs.toml install the relevant subset.
+test-tools = ["android", "bazel", "gradle", "gradle-5", "jdk", "jdk-11", "maven"]
 
 [lints]
 workspace = true

@@ -159,6 +159,10 @@ pub struct Part {
     /// The job of the plan that made the part.
     pub job: String,
     pub measured: Measured,
+    /// Exact executed unit-test identities, including their binary target.
+    /// An absent set is unknown, while an empty set means that no test ran.
+    #[serde(default)]
+    pub test_ids: Option<BTreeSet<String>>,
     pub files: Files,
 }
 

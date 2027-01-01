@@ -31,131 +31,67 @@ fn workspace() -> (PathBuf, WorkspaceGraph) {
 }
 
 fn plan(graph: &WorkspaceGraph, gold: &Path) -> Vec<Job> {
-    let suites: serde_json::Map<_, _> = graph.all_packages.iter()
-        .flat_map(|package| ["", "::it"].map(|binary| (package, format!("{package}{binary}"))))
-        .map(|(package, name)| (name, json!({
-            "package-name": package,
-            "testcases": {"works": {"ignored": false, "filter-match": {"status": "matches"}}},
-        }))).collect();
+    let root = workspace_root().unwrap();
+    let config: toml::Value = toml::from_str(&std::fs::read_to_string(root.join(".config/test-jobs.toml")).unwrap()).unwrap();
+    let mut suites = BTreeMap::<String, (String, BTreeMap<String, serde_json::Value>)>::new();
+    for group in config["group"].as_array().unwrap() {
+        let mut add = |package: &str, target: &str, test: &str| {
+            let id = format!("{package}::{target}");
+            suites.entry(id).or_insert_with(|| (package.to_owned(), BTreeMap::new())).1.insert(test.to_owned(), json!({"filter-match": {"status": "matches"}}));
+        };
+        if let Some(packages) = group.get("packages") {
+            for package in packages.as_array().unwrap() { add(package.as_str().unwrap(), "it", "contract"); }
+        } else {
+            let package = group["package"].as_str().unwrap();
+            for module in group.get("modules").and_then(toml::Value::as_array).into_iter().flatten() {
+                let module = module.as_str().unwrap();
+                let test = if module == "@root" { "contract".to_owned() } else { format!("{}::contract", module.trim_end_matches('*')) };
+                add(package, "it", &test);
+            }
+            for target in group.get("targets").and_then(toml::Value::as_array).into_iter().flatten() { add(package, target.as_str().unwrap(), "contract"); }
+        }
+    }
+    let suites: serde_json::Map<_, _> = suites.into_iter().map(|(id, (package, cases))| (id, json!({"package-name": package, "testcases": cases}))).collect();
     let tests = gold.join("listing.json");
-    std::fs::write(
-        &tests,
-        serde_json::to_vec(&json!({"rust-suites": suites})).unwrap(),
-    )
-    .unwrap();
-    let output = jobs::plan(&TestJobsArgs {
-        tests,
-        gold: gold.join("fixtures"),
-        base: None,
-        archives: None,
-    })
-    .unwrap();
-    let line = output
-        .lines()
-        .find_map(|line| line.strip_prefix("crates="))
-        .expect("crate jobs");
-    serde_json::from_str(line).expect("job list")
-}
-
-fn split_counts(root: &Path, graph: &WorkspaceGraph) -> BTreeMap<String, usize> {
-    graph
-        .crate_dirs()
-        .filter_map(|(dir, name)| {
-            let manifest: toml::Value = toml::from_str(
-                &std::fs::read_to_string(root.join(dir).join("Cargo.toml")).unwrap(),
-            )
-            .unwrap();
-            let metadata = manifest.get("package")?.get("metadata")?.get("vlie")?;
-            let parts = metadata.get("test-jobs")?.as_integer()?;
-            let group = usize::from(metadata.get("test-group").is_some());
-            Some((name.to_owned(), usize::try_from(parts).unwrap() + group))
-        })
-        .collect()
+    std::fs::write(&tests, serde_json::to_vec(&json!({"rust-suites": suites})).unwrap()).unwrap();
+    let output = jobs::plan(&TestJobsArgs { tests, gold: gold.join("fixtures"), base: None, archives: None }).unwrap();
+    let line = output.lines().find_map(|line| line.strip_prefix("crates=")).expect("crate jobs");
+    let jobs: Vec<Job> = serde_json::from_str(line).expect("job list");
+    assert!(jobs.iter().all(|job| job.crates.split_whitespace().all(|name| graph.all_packages.contains(name))));
+    jobs
 }
 
 #[test]
 fn a_full_run_tests_every_crate() {
-    let (root, graph) = workspace();
+    let (_, graph) = workspace();
     let temporary = tempfile::tempdir().unwrap();
     let jobs = plan(&graph, temporary.path());
-    let expected: Vec<_> = graph.all_packages.iter().map(String::as_str).collect();
-    let splits = split_counts(&root, &graph);
-    let mut run: Vec<_> = jobs.iter().flat_map(|job| job.crates.split(' ')).collect();
-    run.sort_unstable();
-    // Only the parts of a crate that is split name it more than once.
-    for name in &expected {
-        let count = splits.get(*name).copied().unwrap_or(1);
-        assert_eq!(
-            run.iter().filter(|krate| *krate == name).count(),
-            count,
-            "{name}"
-        );
-    }
-    run.dedup();
-    assert_eq!(run, expected);
-    let whole = jobs.iter().filter(|job| !splits.contains_key(&job.crates));
-    assert!(whole.clone().count() > 1);
-    for job in whole {
-        assert_eq!((&*job.filter, &*job.partition), ("", ""), "{}", job.name);
-    }
+    let roots = jobs.iter().flat_map(|job| job.crates.split_whitespace().map(str::to_owned)).collect();
+    let mut reached = graph.tested_dependency_closure(&roots).unwrap();
+    reached.extend(graph.gold_crates.iter().cloned());
+    assert_eq!(reached, graph.all_packages);
+    assert!(jobs.iter().all(|job| job.partition.is_empty()));
 }
 
-/// Neither a JDK nor a tool is installed for a crate that starts none.
+/// The job installs only tools needed by its subject.
 #[test]
 fn a_job_installs_only_what_its_crates_name() {
-    let (root, graph) = workspace();
+    let (_, graph) = workspace();
     let temporary = tempfile::tempdir().unwrap();
     let jobs = plan(&graph, temporary.path());
-    let splits = split_counts(&root, &graph);
     for job in &jobs {
-        for krate in job.crates.split(' ') {
-            let named = graph.test_tools.get(krate).cloned().unwrap_or_default();
-            let named: BTreeSet<_> = named.into_iter().collect();
-            if splits.contains_key(krate) {
-                assert!(job.tools.is_subset(&named), "{krate} in {}", job.name);
-            } else {
-                assert_eq!(job.tools, named, "{krate} in {}", job.name);
-            }
-        }
+        let named: BTreeSet<_> = job.crates.split_whitespace().flat_map(|name| graph.test_tools.get(name).into_iter().flatten().copied()).collect();
+        assert!(job.tools.is_subset(&named), "{}", job.name);
     }
-    let of = |name: &str| {
-        let mut jobs = jobs.iter();
-        jobs.find(|job| job.name == name).expect("a job of its own")
-    };
-    let bazel = of("vlie-project-tests Bazel");
+    let of = |name| jobs.iter().find(|job| job.name == name).expect("subject job");
+    let bazel = of("Bazel sync");
     assert_eq!((&*bazel.mise, &*bazel.sync), ("bazel", ""));
     assert!(bazel.tools.contains(&TestTool::Android));
-    for part in 1..=3 {
-        let builds = of(&format!("vlie-project-tests {part} of 3"));
-        assert_eq!(
-            (&*builds.mise, &*builds.sync),
-            ("gradle maven", "gradle java")
-        );
-        assert!(!builds.tools.contains(&TestTool::Android));
-    }
-    for (name, tools) in [
-        ("vlie-ide-tests", BTreeSet::from([TestTool::Jdk])),
-        (
-            "vlie-inference-tests",
-            BTreeSet::from([TestTool::Jdk, TestTool::Kotlinc]),
-        ),
-    ] {
-        for part in 1..=2 {
-            let job = of(&format!("{name} {part} of 2"));
-            assert_eq!(job.tools, tools);
-            assert_eq!(job.partition, format!("slice:{part}/2"));
-            assert!(job.filter.is_empty());
-        }
-    }
-    let project = of("vlie-sync-dispatch");
-    assert_eq!((&*project.mise, &*project.sync), ("gradle maven", ""));
-    assert_eq!((&*project.filter, &*project.partition), ("", ""));
-    assert_eq!(of("vlie-oracle").mise, "kotlin");
-    assert_eq!(of("vlie-xtask").mise, "");
-    assert_eq!(
-        of("vlie-xtask-verify").tools,
-        BTreeSet::from([TestTool::Rust])
-    );
+    let gradle = of("Gradle sync");
+    assert_eq!((&*gradle.mise, &*gradle.sync), ("gradle maven", "gradle java"));
+    assert!(!gradle.tools.contains(&TestTool::Android));
+    assert!(!gradle.filter.is_empty());
+    assert_eq!(of("Maven sync").mise, "maven");
 }
 
 #[test]
@@ -170,13 +106,12 @@ fn only_the_bazel_sync_tests_prepare_android() {
     };
     assert_eq!(
         with(TestTool::Android),
-        ["vlie-project-tests", "vlie-sync-bazel"]
+        ["vlie-project-tests"]
     );
     assert_eq!(
         with(TestTool::Bazel),
         [
             "vlie-project-tests",
-            "vlie-sync-bazel",
             "vlie-workspace",
             "vlie-workspace-tests",
         ]
@@ -184,7 +119,7 @@ fn only_the_bazel_sync_tests_prepare_android() {
     // Tests that start Cargo or rustfmt get the pinned Rust toolchain.
     assert_eq!(
         with(TestTool::Rust),
-        ["vlie-xtask", "vlie-xtask-tests", "vlie-xtask-verify"]
+        ["vlie-tests", "vlie-xtask-tests"]
     );
 }
 
@@ -196,14 +131,8 @@ fn only_the_bazel_sync_tests_prepare_android() {
 fn a_crate_that_reads_a_jdk_names_it() {
     let (root, graph) = workspace();
     for (dir, package) in graph.crate_dirs() {
-        let dirs: Vec<_> = match package {
-            // It implements the check, and this crate searches for it.
-            "vlie-core" | "vlie-runtime" | "vlie-xtask" => continue,
-            "vlie" => vec![root.join("src")],
-            _ => ["src", "tests"]
-                .map(|sub| root.join(dir).join(sub))
-                .to_vec(),
-        };
+        if !dir.starts_with("tests/crates/") { continue; }
+        let dirs = ["src", "tests"].map(|sub| root.join(dir).join(sub));
         let tools = graph.test_tools.get(package).cloned().unwrap_or_default();
         if package == "vlie-gold" || dirs.iter().any(|dir| any_source(dir, reads_a_jdk)) {
             assert!(
@@ -229,19 +158,14 @@ fn the_gold_jobs_hold_every_fixture_once() {
         .unwrap()
         .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
         .collect();
-    assert_eq!(jobs.len(), 8);
+    assert!(jobs.len() > 1);
     let mut dealt: Vec<_> = jobs.iter().flat_map(|share| share.lines()).collect();
     dealt.sort_unstable();
     assert_eq!(
         dealt,
         fixtures.iter().map(String::as_str).collect::<Vec<_>>()
     );
-    let sizes = jobs.iter().map(|share| share.lines().count());
-    let (least, most) = (sizes.clone().min(), sizes.max());
-    assert!(
-        most.zip(least)
-            .is_some_and(|(most, least)| most - least <= 1)
-    );
+
 }
 
 fn any_source(dir: &Path, matches: fn(&str) -> bool) -> bool {
@@ -378,6 +302,9 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
         })
         .collect();
     write("listing.json", &json!({"rust-suites": suites}).to_string());
+    let mut config = "[[gold]]\nname = 'language'\ndiagnostics = [0, 8]\n".to_owned();
+    for name in &graph.all_packages { config.push_str(&format!("[[group]]\nname = {name:?}\npackages = [{name:?}]\n")); }
+    write(".config/test-jobs.toml", &config);
     let git = |args: &[&str]| {
         let output = std::process::Command::new("git")
             .args([

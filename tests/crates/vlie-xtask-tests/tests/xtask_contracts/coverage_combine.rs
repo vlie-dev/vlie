@@ -21,6 +21,10 @@ mod cases {
             tools: BTreeSet::new(),
             filter: String::new(),
             partition: String::new(),
+            archive: String::new(),
+            test_ids: Default::default(),
+            gold_fixtures: Vec::new(),
+            edits: String::new(),
             save_cache: false,
         }
     }
@@ -88,6 +92,10 @@ mod cases {
             commit: "c".to_owned(),
             tree: "t".to_owned(),
             job: job.to_owned(),
+            test_ids: match &measured {
+                Measured::Unit { tests, .. } => Some((0..*tests).map(|test| format!("it::test_{test}")).collect()),
+                Measured::Gold { .. } => None,
+            },
             measured,
             files,
         }

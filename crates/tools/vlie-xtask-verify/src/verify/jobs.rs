@@ -32,8 +32,8 @@ use super::{EditScope, TESTSUITE, archives, selection};
 use vlie_xtask_core::workspace::workspace_root;
 
 pub mod split;
+pub mod subjects;
 
-use split::{TestSplit, crate_jobs};
 
 /// Arguments for `cargo xtask test-jobs`.
 #[derive(Args)]
@@ -81,14 +81,6 @@ pub enum TestTool {
 }
 
 impl TestTool {
-    /// Whether tests that start it run builds, which take minutes.
-    pub fn is_build_tool(self) -> bool {
-        match self {
-            Self::Android | Self::Bazel | Self::Gradle | Self::Gradle5 | Self::Maven => true,
-            Self::Gold | Self::Jdk | Self::Jdk11 | Self::Kotlinc | Self::Rust => false,
-        }
-    }
-
     /// The name of its pin in the root `mise.toml`, for one that has a pin.
     pub fn mise(self) -> Option<&'static str> {
         match self {
@@ -112,11 +104,6 @@ impl TestTool {
     }
 }
 
-/// The most jobs of the gold fixtures, and how many each gets before another
-/// one starts.
-const GOLD_JOBS: usize = 8;
-const FIXTURES_PER_JOB: usize = 150;
-
 /// A crate whose tests run, with what they need.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrateTests {
@@ -124,8 +111,6 @@ pub struct CrateTests {
     pub tools: Vec<TestTool>,
     /// The number of its tests, which stands for the time they take.
     pub tests: usize,
-    /// How its tests are spread over several jobs, if they are.
-    pub split: Option<TestSplit>,
 }
 
 /// The tests of the workspace, as nextest lists them.
@@ -192,6 +177,11 @@ impl TestList {
             }
         }
         crates
+    }
+
+    /// Package, runner binary ID and name of each test selected by the default filter.
+    pub fn runnable_tests(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.suites.iter().flat_map(|(id, suite)| suite.testcases.iter().filter(|(_, test)| !test.ignored && test.filter.status == "matches").map(move |(name, _)| (suite.package.as_str(), id.as_str(), name.as_str())))
     }
 
     /// The ids of the test binaries of the package `krate`.
@@ -279,23 +269,6 @@ pub fn tested_crates(
             krate: krate.to_owned(),
             tools: graph.test_tools.get(krate).cloned().unwrap_or_default(),
             tests,
-            split: graph.test_splits.get(krate).cloned(),
-        })
-        .collect()
-}
-
-/// The fixtures of each gold job, by the job's name. Fixtures that follow each
-/// other are about one rule and cost about the same, so they are dealt out in
-/// turn.
-pub fn gold_jobs(fixtures: &BTreeSet<String>) -> Vec<(String, Vec<&str>)> {
-    let count = fixtures.len().div_ceil(FIXTURES_PER_JOB).min(GOLD_JOBS);
-    (0..count)
-        .map(|index| {
-            let share = fixtures.iter().skip(index).step_by(count);
-            (
-                format!("{}-of-{count}", index + 1),
-                share.map(String::as_str).collect(),
-            )
         })
         .collect()
 }
@@ -391,7 +364,17 @@ pub fn plan_with_programs(
         None => (Selected::everything(&root, &list, &graph)?, EditScope::Full),
     };
 
-    let gold = gold_jobs(&selected.fixtures);
+    let topics = subjects::gold_topics(&root)?;
+    let mut gold = BTreeMap::<String, Vec<&str>>::new();
+    for fixture in &selected.fixtures {
+        let components: Vec<_> = fixture.split('/').collect();
+        let name = if components[1] == "diagnostics" {
+            format!("{}-{}", components[2], subjects::topic_for(&topics, fixture)?.replace(' ', "-"))
+        } else {
+            format!("{}-{}", components[1], components[2])
+        };
+        gold.entry(name).or_default().push(fixture);
+    }
     std::fs::create_dir_all(&args.gold)
         .with_context(|| format!("creating {}", args.gold.display()))?;
     for (name, share) in &gold {
@@ -407,7 +390,7 @@ pub fn plan_with_programs(
         serde_json::to_string(&gold)?,
         selected.layers,
         edits.as_env(),
-        serde_json::to_string(&crate_jobs(selected.crates))?,
+        serde_json::to_string(&subjects::jobs(&root, &list, &graph, &selected.crates.iter().map(|krate| krate.krate.clone()).collect())?)?,
     ))
 }
 

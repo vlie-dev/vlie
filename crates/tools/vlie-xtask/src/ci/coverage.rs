@@ -12,6 +12,7 @@
 //! to fill their compiler cache.
 
 pub mod combine;
+pub mod comparison;
 pub mod export;
 pub mod measure;
 pub mod model;
@@ -42,6 +43,8 @@ enum CoverageCommand {
     Build(measure::BuildArgs),
     /// Merge the parts into the reports.
     Combine(combine::CombineArgs),
+    /// Compare coverage of matched crate/test sets and publish a check label.
+    Compare(comparison::CompareArgs),
     /// Find an earlier run with the reports of this content.
     Find(reuse::FindArgs),
     /// Check downloaded reports, and set the output `hit`.
@@ -56,6 +59,7 @@ pub(super) fn run(args: &CoverageArgs) -> Result<()> {
         CoverageCommand::Measure(args) => measure::run(args),
         CoverageCommand::Build(args) => measure::build(args),
         CoverageCommand::Combine(args) => combine::run(args),
+        CoverageCommand::Compare(args) => comparison::run(args),
         CoverageCommand::Find(args) => reuse::find(args),
         CoverageCommand::Restore(args) => reuse::restore(args),
         CoverageCommand::Baseline(args) => reuse::baseline(args),

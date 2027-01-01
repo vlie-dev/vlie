@@ -11,6 +11,8 @@ mod caches;
 mod ci_select;
 #[path = "xtask_contracts/coverage_combine.rs"]
 mod coverage_combine;
+#[path = "xtask_contracts/coverage_comparison.rs"]
+mod coverage_comparison;
 #[path = "xtask_contracts/coverage_export.rs"]
 mod coverage_export;
 #[path = "xtask_contracts/coverage_measure.rs"]

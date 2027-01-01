@@ -21,7 +21,7 @@ use vlie_xtask_core::actions;
 use vlie_xtask_core::workspace::{git, workspace_root};
 use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan, Work};
 
-const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 #[derive(Args)]
 pub struct CombineArgs {
@@ -50,6 +50,12 @@ pub struct Report {
     pub gold: Option<Gold>,
     /// Tests run from integration-test targets, included in unit coverage.
     pub integration_tests: BTreeMap<String, u64>,
+    /// Exact unit-test contributors and unit-only figures by crate.
+    #[serde(default)]
+    pub comparison_crates: BTreeMap<String, CrateEvidence>,
+    /// Exact planned and executed gold fixtures per report division.
+    #[serde(default)]
+    pub gold_inputs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Report {
@@ -114,8 +120,21 @@ impl Report {
     }
 }
 
+/// Identity and measurement of the unit tests that could exercise a crate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrateEvidence {
+    /// Workspace-relative package directory, to detect moved crates.
+    pub dir: String,
+    /// Every supplier package and its executed test identities. `None` is
+    /// unknown, never equal evidence for comparison.
+    pub tests: BTreeMap<String, Option<BTreeSet<String>>>,
+    /// Unit-only instrumented and source-counted code. Gold-only inventory
+    /// isn't comparable with a PR that deliberately measures no gold.
+    pub report: CrateReport,
+}
+
 /// The figures of one crate, and of each of its modules.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CrateReport {
     pub total: Figures,
     pub modules: BTreeMap<String, Figures>,
@@ -231,6 +250,7 @@ pub fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
                 total.is_measured() || part.files.is_empty() && *tests == 0 || !counted.has_code(&info.prefix()),
                 "{krate} has code and no figure"
             );
+            ensure!(part.test_ids.as_ref().is_none_or(|ids| ids.len() as u64 == *tests), "{krate} has a different number of test identities than executed tests");
         }
         Measured::Gold { fixtures } => ensure!(
             *fixtures > 0
@@ -275,6 +295,7 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
     let mut merged = Merged::default();
     let mut unit_crates: BTreeMap<&str, (u64, f64)> = BTreeMap::new();
     let mut integration_tests = BTreeMap::new();
+    let mut test_sets: BTreeMap<String, Option<BTreeSet<String>>> = BTreeMap::new();
     let mut gold_parts = Vec::new();
     for part in parts {
         ensure!(
@@ -299,6 +320,13 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
                 seconds,
                 integration,
             } => {
+                let all = test_sets.entry(krate.clone()).or_insert_with(|| Some(BTreeSet::new()));
+                if let (Some(all_ids), Some(part_ids)) = (all.as_mut(), part.test_ids.as_ref()) {
+                    ensure!(all_ids.is_disjoint(part_ids), "a unit test of {krate} was executed twice");
+                    all_ids.extend(part_ids.iter().cloned());
+                } else {
+                    *all = None;
+                }
                 if *integration > 0 {
                     *integration_tests.entry(krate.clone()).or_default() += integration;
                 }
@@ -323,8 +351,35 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
         missing.join(", ")
     );
 
+    // Coverage supplied by a companion crate belongs to the actual product
+    // crate. A selected package may also own tests but no production code.
+    let owners: BTreeSet<&str> = merged.unit.keys().filter_map(|path| crate_of(plan, path)).collect();
+    for owner in owners {
+        unit_crates.entry(owner).or_default();
+    }
+    for (name, info) in &plan.crates {
+        let exercised = test_sets.keys().any(|supplier| plan.crates[supplier].test_dependencies.contains(name));
+        if !info.test_crate && (plan.mode == Mode::Full || exercised) {
+            unit_crates.entry(name).or_default();
+        }
+    }
     let measured =
         |path: &str| crate_of(plan, path).is_some_and(|krate| unit_crates.contains_key(krate));
+    let mut unit_only = merged.unit.clone();
+    counted.add_uninstrumented(&mut unit_only, measured);
+    let mut comparable = divide(plan, &unit_only).crates;
+    let mut comparison_crates = BTreeMap::new();
+    for &owner in unit_crates.keys() {
+        let tests = test_sets.iter().filter(|(supplier, _)| {
+            supplier.as_str() == owner || plan.crates[supplier.as_str()].test_dependencies.contains(owner)
+        }).map(|(supplier, tests)| (supplier.clone(), tests.clone())).collect();
+        comparison_crates.insert(owner.to_owned(), CrateEvidence {
+            dir: plan.crates[owner].dir.clone(),
+            tests,
+            report: comparable.remove(owner).unwrap_or_default(),
+        });
+    }
+
     // Both reports are about the same product: the code that either kind of
     // build instrumented, and the functions that only the sources show.
     if planned_gold {
@@ -359,6 +414,8 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
         unit,
         gold,
         integration_tests,
+        comparison_crates,
+        gold_inputs: gold_inputs(plan, &gold_parts),
     };
     report.ensure_whole(plan, counted)?;
     let (product, tools) = std::mem::take(&mut merged.unit)
@@ -367,6 +424,27 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
     merged.unit = product;
     merged.tools = tools;
     Ok((report, merged))
+}
+
+/// A gold division can compare only when every named fixture ran exactly once.
+fn gold_inputs(plan: &Plan, parts: &[&Part]) -> BTreeMap<String, BTreeSet<String>> {
+    let mut inputs: BTreeMap<String, Option<BTreeSet<String>>> = BTreeMap::new();
+    for part in parts {
+        let Some(job) = plan.jobs.iter().find(|job| job.name == part.job) else { continue };
+        let Work::Gold { suite, language, .. } = &job.work else { continue };
+        let Measured::Gold { fixtures } = &part.measured else { continue };
+        let ids: BTreeSet<_> = job.gold_fixtures.iter().map(|fixture| format!("{}:{language}:{fixture}", suite.name())).collect();
+        let known = ids.len() as u64 == *fixtures && !ids.is_empty();
+        for division in ["all".to_owned(), format!("kind:{}", suite.name()), format!("language:{language}")] {
+            let set = inputs.entry(division).or_insert_with(|| Some(BTreeSet::new()));
+            if let Some(set_ids) = set.as_mut().filter(|set_ids| known && set_ids.is_disjoint(&ids)) {
+                set_ids.extend(ids.iter().cloned());
+            } else {
+                *set = None;
+            }
+        }
+    }
+    inputs.into_iter().filter_map(|(name, ids)| ids.map(|ids| (name, ids))).collect()
 }
 
 /// The gold report of `all` that the parts cover. A share of the parts is
@@ -499,6 +577,7 @@ pub fn run(args: &CombineArgs) -> Result<()> {
     };
     let (before, changed) = (baseline.as_ref(), changed.as_ref());
     let summary = render::write(&root, &args.out, &report, &merged, before, changed)?;
+    super::comparison::publish(&super::comparison::compare(&report, before))?;
     actions::summary(&summary)
 }
 

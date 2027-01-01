@@ -213,7 +213,7 @@ fn ensure_files(directory: &Path, report: &Report) -> Result<()> {
 /// The plan and the sources that a whole report of the checkout answers to.
 fn expected() -> Result<(Plan, Counted)> {
     let root = workspace_root()?;
-    let plan = coverage_plan::from_checkout(&root, Mode::Full)?;
+    let plan = coverage_plan::inventory(&root, Mode::Full)?;
     let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
     let counted = Counted::read(&root, &dirs)?;
     Ok((plan, counted))

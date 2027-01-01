@@ -238,11 +238,10 @@ pub(super) mod cases {
 
     #[test]
     fn a_few_fixtures_get_one_job() {
-        let fixtures = BTreeSet::from(["a", "b"].map(str::to_owned));
-        assert_eq!(
-            gold_jobs(&fixtures),
-            [("1-of-1".to_owned(), vec!["a", "b"])]
-        );
-        assert!(gold_jobs(&BTreeSet::new()).is_empty());
+        let (root, _) = workspace();
+        let topics = subjects::gold_topics(&root).unwrap();
+        let left = subjects::topic_for(&topics, "tests/diagnostics/java/00-lexical/A.java").unwrap();
+        let right = subjects::topic_for(&topics, "tests/diagnostics/java/00-lexical/B.java").unwrap();
+        assert_eq!(left, right);
     }
 }

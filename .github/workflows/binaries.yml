@@ -13,11 +13,11 @@ on:
         default: false
         type: boolean
       tests:
-        description: "Build the debug binaries together with every test, and archive the tests of each crate"
+        description: "Include the normal determinism fixture tool, in addition to the debug binaries"
         default: false
         type: boolean
       full:
-        description: "Archive the tests of every crate, not only of those picked for the change"
+        description: "The associated gate selects the entire workspace"
         default: true
         type: boolean
       cache-only:
@@ -96,11 +96,6 @@ jobs:
         uses: ./.github/actions/setup-mise
         with:
           tools: sccache
-      - name: Install nextest
-        if: inputs.tests && steps.restored.outputs.hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: github:nextest-rs/nextest
       - name: Use the compiler cache
         if: steps.restored.outputs.hit != 'true'
         run: |
@@ -121,23 +116,14 @@ jobs:
         run: tools/attempt.sh "Rust packages" cargo fetch --locked
       - name: Fill the compiler cache
         if: inputs.cache-only
-        run: cargo test --locked --workspace --no-run
+        run: cargo build --locked --bins -p vlie -p vlied -p vlie-xtask -p vlie-source-conformance-corpus
       - name: Build the binaries
         if: steps.restored.outputs.hit != 'true' && !inputs.cache-only
         run: >-
           mise run ci:exact-build make
           --directory "$RUNNER_TEMP/binaries"
-          --archives "$RUNNER_TEMP/archives"
         env:
           BUILD_NAME: ${{ steps.exact.outputs.name }}
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
-      # The archives stay with the run that made them. A run that takes its build
-      # reads them from there.
-      - name: Upload the test archives
-        if: inputs.tests && steps.restored.outputs.hit != 'true' && !inputs.cache-only
-        uses: ./.github/actions/upload-files
-        with:
-          directory: ${{ runner.temp }}/archives
       - name: Upload the debug binaries
         if: ${{ !inputs.cache-only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

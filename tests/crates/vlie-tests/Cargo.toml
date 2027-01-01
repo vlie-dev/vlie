@@ -10,7 +10,6 @@ description = "Public client CLI, daemon relay, integration, and workspace comma
 
 [package.metadata.vlie]
 test-tools = ["gradle", "jdk", "kotlinc", "maven", "rust"]
-test-jobs = 3
 test-binaries = ["vlie", "vlied"]
 
 [lints]

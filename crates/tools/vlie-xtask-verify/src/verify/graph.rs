@@ -6,7 +6,6 @@
 //! before a toolchain is installed.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::num::NonZeroUsize;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -16,7 +15,6 @@ use toml::{Table, Value};
 use super::TESTSUITE;
 use super::inputs::Inputs;
 use super::jobs::TestTool;
-use super::jobs::split::{TestGroup, TestSplit};
 
 /// The crates that turn a fixture into its gold.
 const GOLD_RENDERERS: [&str; 2] = ["vlie-analysis", "vlie-gold"];
@@ -55,29 +53,12 @@ pub struct TestNeeds {
     /// The programs of other workspace crates that the crate's tests start.
     #[serde(default)]
     pub test_binaries: Vec<String>,
-    /// How many jobs share the crate's tests, if one isn't enough.
-    pub test_jobs: Option<NonZeroUsize>,
-    /// Tests that run in a job of their own, apart from the others.
-    pub test_group: Option<TestGroup>,
 }
 
 impl TestNeeds {
-    /// How the tests are spread over several jobs, if they are.
-    pub fn split(&self) -> Option<TestSplit> {
-        if self.test_jobs.is_none() && self.test_group.is_none() {
-            return None;
-        }
-        Some(TestSplit {
-            jobs: self.test_jobs.unwrap_or(NonZeroUsize::MIN),
-            tools: self.test_tools.clone(),
-            group: self.test_group.clone(),
-        })
-    }
-
     /// What any test of the crate starts.
     pub fn all_tools(&self) -> Vec<TestTool> {
-        let group = self.test_group.iter().flat_map(|group| &group.test_tools);
-        let tools: BTreeSet<_> = self.test_tools.iter().chain(group).copied().collect();
+        let tools: BTreeSet<_> = self.test_tools.iter().copied().collect();
         tools.into_iter().collect()
     }
 }
@@ -248,7 +229,6 @@ pub struct WorkspaceGraph {
     binary_owners: BTreeMap<String, BTreeSet<String>>,
     /// How the tests of a package are spread over several jobs, for those whose
     /// tests are.
-    pub(super) test_splits: BTreeMap<String, TestSplit>,
     /// The packages whose code the gold runners render a fixture with.
     pub gold_crates: BTreeSet<String>,
     /// The integration tests of [`TESTSUITE`] besides `GOLD_RUNNERS`.
@@ -290,7 +270,6 @@ impl WorkspaceGraph {
         let mut reverse_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut test_tools = BTreeMap::new();
         let mut test_binaries = BTreeMap::new();
-        let mut test_splits = BTreeMap::new();
         let mut testsuite_tests = Vec::new();
         let mut library_dependencies = BTreeMap::new();
         let mut all_dependencies = BTreeMap::new();
@@ -333,9 +312,6 @@ impl WorkspaceGraph {
             if !tools.is_empty() {
                 test_tools.insert(package.name.clone(), tools);
             }
-            if let Some(split) = package.tests.split() {
-                test_splits.insert(package.name.clone(), split);
-            }
             if !package.tests.test_binaries.is_empty() {
                 for name in &package.tests.test_binaries {
                     for owner in binary_owners.get(name).into_iter().flatten() {
@@ -375,7 +351,6 @@ impl WorkspaceGraph {
             all_dependencies,
             all_packages,
             test_tools,
-            test_splits,
             test_binaries,
             binary_owners,
             gold_crates,

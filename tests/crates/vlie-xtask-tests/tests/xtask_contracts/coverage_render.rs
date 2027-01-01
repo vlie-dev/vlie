@@ -5,7 +5,8 @@ mod cases {
     use vlie_xtask::ci::coverage::combine::Unit;
     use vlie_xtask::ci::coverage::model::{Count, FileCoverage};
     use vlie_xtask::ci::coverage::render::*;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
+    use vlie_xtask::ci::coverage::combine::{CrateEvidence, SCHEMA};
     use vlie_xtask::ci::coverage::{combine::{Report, UnitCrate, CrateReport, Merged, Gold, Slice}, model::{Files, Figures}};
     use vlie_xtask_verify::verify::coverage_plan::Mode;
 
@@ -25,8 +26,13 @@ mod cases {
             tests: 4,
             seconds: 1.25,
         };
+        let comparison = CrateEvidence {
+            dir: "crates/a".to_owned(),
+            tests: BTreeMap::from([("vlie-a-tests".to_owned(), Some((0..4).map(|n| format!("it::test_{n}")).collect()))]),
+            report: krate.report.clone(),
+        };
         Report {
-            schema: 1,
+            schema: SCHEMA,
             commit: format!("commit{covered}"),
             tree: "t".to_owned(),
             mode,
@@ -43,6 +49,8 @@ mod cases {
                 ..Gold::default()
             }),
             integration_tests: BTreeMap::new(),
+            comparison_crates: BTreeMap::from([("vlie-a".to_owned(), comparison)]),
+            gold_inputs: BTreeMap::from([("all".to_owned(), BTreeSet::from(["layers:kotlin:a.kt".to_owned()])), ("kind:layers".to_owned(), BTreeSet::from(["layers:kotlin:a.kt".to_owned()]))]),
         }
     }
 

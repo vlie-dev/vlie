@@ -170,6 +170,10 @@ mod cases {
                 tools: BTreeSet::new(),
                 filter: String::new(),
                 partition: String::new(),
+            archive: String::new(),
+            test_ids: Default::default(),
+            gold_fixtures: Vec::new(),
+            edits: String::new(),
                 save_cache: false,
             }],
             crates: BTreeMap::from([("a".to_owned(), info), ("t".to_owned(), tools)]),
@@ -192,7 +196,7 @@ mod cases {
             BTreeMap::from([(name.to_owned(), report)])
         };
         let report = Report {
-            schema: 2,
+            schema: vlie_xtask::ci::coverage::combine::SCHEMA,
             commit: "c".to_owned(),
             tree: "t".to_owned(),
             mode: Mode::Full,
@@ -209,6 +213,8 @@ mod cases {
                 ..Gold::default()
             }),
             integration_tests: BTreeMap::new(),
+            comparison_crates: BTreeMap::new(),
+            gold_inputs: BTreeMap::new(),
         };
         let files = Files::from([("crates/a/src/lib.rs".to_owned(), coverage.clone())]);
         let merged = Merged {

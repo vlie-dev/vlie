@@ -2,97 +2,43 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) mod cases {
-    use std::num::NonZeroUsize;
-    use vlie_xtask_verify::verify::jobs::{CrateTests, TestTool, split::*};
+    use std::collections::BTreeSet;
+    use serde_json::json;
+    use vlie_xtask_verify::verify::{graph::WorkspaceGraph, jobs::{TestList, subjects}};
+
+    fn fixture() -> (tempfile::TempDir, WorkspaceGraph) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = 'a'\n[workspace]\nmembers = []\n").unwrap();
+        std::fs::create_dir(dir.path().join(".config")).unwrap();
+        let graph = WorkspaceGraph::load(dir.path()).unwrap();
+        (dir, graph)
+    }
 
     #[test]
     fn crates_share_jobs_of_about_the_same_size() {
-        let krate = |name: &str, tests| CrateTests {
-            krate: name.to_owned(),
-            tools: Vec::new(),
-            tests,
-            split: None,
-        };
-        let list = [
-            krate("a", 900),
-            krate("b", 500),
-            krate("c", 400),
-            krate("d", 300),
-            krate("e", 200),
-        ];
-        let shares = |crates: &[CrateTests]| -> Vec<(String, String)> {
-            let jobs = crate_jobs(crates.to_vec());
-            jobs.into_iter().map(|job| (job.name, job.crates)).collect()
-        };
-        let expected = [
-            ("Crates 1 of 3", "a"),
-            ("Crates 2 of 3", "b e"),
-            ("Crates 3 of 3", "c d"),
-        ];
-        let expected = expected.map(|(name, crates)| (name.to_owned(), crates.to_owned()));
-        assert_eq!(shares(&list), expected);
-        // A few tests start one machine, not three.
-        let few = [krate("a", 20), krate("b", 30)];
-        assert_eq!(
-            shares(&few),
-            [("Crates 1 of 1".to_owned(), "a b".to_owned())]
-        );
-        assert!(shares(&[]).is_empty());
+        let (dir, graph) = fixture();
+        std::fs::write(dir.path().join(".config/test-jobs.toml"), "gold = []\n[[group]]\nname = 'Language'\npackages = ['a']\n").unwrap();
+        let list: TestList = serde_json::from_value(json!({"rust-suites": {"a": {"package-name": "a", "testcases": {"works": {"filter-match": {"status": "matches"}}}}}})).unwrap();
+        let jobs = subjects::jobs(dir.path(), &list, &graph, &BTreeSet::from(["a".to_owned()])).unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].name, "Language");
     }
 
     #[test]
     fn a_split_crate_runs_each_test_in_one_job() {
-        let split = TestSplit {
-            jobs: NonZeroUsize::new(2).expect("two jobs"),
-            tools: vec![TestTool::Gradle, TestTool::Jdk],
-            group: Some(TestGroup {
-                name: "Bazel".to_owned(),
-                filter: "test(/bazel/)".to_owned(),
-                test_tools: vec![TestTool::Bazel],
-            }),
-        };
-        let krate = |split| CrateTests {
-            krate: "a".to_owned(),
-            tools: vec![TestTool::Bazel, TestTool::Gradle, TestTool::Jdk],
-            tests: 10,
-            split: Some(split),
-        };
-        let shown = |split| -> Vec<[String; 5]> {
-            let jobs = crate_jobs(vec![krate(split)]);
-            jobs.into_iter()
-                .map(|job| [job.name, job.crates, job.mise, job.filter, job.partition])
-                .collect()
-        };
-        assert_eq!(
-            shown(split.clone()),
-            [
-                ["a Bazel", "a", "bazel", "test(/bazel/)", ""],
-                [
-                    "a 1 of 2",
-                    "a",
-                    "gradle",
-                    "not (test(/bazel/))",
-                    "slice:1/2"
-                ],
-                [
-                    "a 2 of 2",
-                    "a",
-                    "gradle",
-                    "not (test(/bazel/))",
-                    "slice:2/2"
-                ],
-            ]
-        );
-        let ungrouped = TestSplit {
-            group: None,
-            ..split
-        };
-        assert_eq!(
-            shown(ungrouped),
-            [
-                ["a 1 of 2", "a", "gradle", "", "slice:1/2"],
-                ["a 2 of 2", "a", "gradle", "", "slice:2/2"],
-            ]
-        );
+        let (dir, graph) = fixture();
+        let path = dir.path().join(".config/test-jobs.toml");
+        let config = "gold = []\n[[group]]\nname = 'Parsing'\npackage = 'a'\nmodules = ['parse']\n[[group]]\nname = 'Resolution'\npackage = 'a'\nmodules = ['resolve']\n";
+        std::fs::write(&path, config).unwrap();
+        let list: TestList = serde_json::from_value(json!({"rust-suites": {"a::it": {"package-name": "a", "testcases": {"parse::works": {"filter-match": {"status": "matches"}}, "resolve::works": {"filter-match": {"status": "matches"}}}}}})).unwrap();
+        let selected = BTreeSet::from(["a".to_owned()]);
+        let jobs = subjects::jobs(dir.path(), &list, &graph, &selected).unwrap();
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0].test_ids["a"], BTreeSet::from(["a::it::parse::works".to_owned()]));
+        assert_eq!(jobs[1].test_ids["a"], BTreeSet::from(["a::it::resolve::works".to_owned()]));
+        std::fs::write(&path, config.replace("['resolve']", "['parse', 'resolve']")).unwrap();
+        assert!(subjects::jobs(dir.path(), &list, &graph, &selected).is_err());
+        std::fs::write(&path, config.replace("['resolve']", "['other']")).unwrap();
+        assert!(subjects::jobs(dir.path(), &list, &graph, &selected).is_err());
     }
 }

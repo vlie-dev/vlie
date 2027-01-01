@@ -27,10 +27,8 @@ use sha2::{Digest as _, Sha256};
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
 use vlie_xtask_core::workspace::workspace_root;
-use vlie_xtask_verify::verify::graph::WorkspaceGraph;
-use vlie_xtask_verify::verify::jobs::{TestJobsArgs, plan_with_programs};
 
-pub const PREFIX: &str = "debug-build-v2-";
+pub const PREFIX: &str = "debug-build-v3-";
 /// What describes a build, in the artifact with its programs and in the one
 /// that proves that all of them were uploaded.
 pub const MANIFEST: &str = "build.json";
@@ -40,7 +38,6 @@ const PROGRAMS: [&str; 3] = ["vlie", "vlied", "xtask"];
 /// What a build with the tests adds: the gold runners, and the program that
 /// prepares the project of the determinism check.
 const TEST_PROGRAMS: [&str; 1] = ["vlie-corpus"];
-const GOLD_RUNNERS: [&str; 2] = ["layers", "diagnostics"];
 
 #[derive(Args)]
 pub struct ExactBuildArgs {
@@ -54,16 +51,16 @@ enum ExactBuildCommand {
     Find(FindArgs),
     /// Check a downloaded build, and set the output `hit`.
     Restore(RestoreArgs),
-    /// Build the programs, and with `--tests` the test archives and jobs.
+    /// Build the normal programs, including the determinism fixture tool when requested.
     Make(MakeArgs),
 }
 
 #[derive(Args)]
 struct FindArgs {
-    /// The build has the tests.
+    /// The build includes the normal determinism fixture tool.
     #[arg(long, env = "TESTS", action = clap::ArgAction::Set, default_value_t = false)]
     tests: bool,
-    /// The build has the tests of every crate.
+    /// The associated gate selects the entire workspace.
     #[arg(long, env = "FULL", action = clap::ArgAction::Set, default_value_t = false)]
     full: bool,
     #[command(flatten)]
@@ -107,17 +104,10 @@ struct MakeArgs {
     run: u64,
     #[arg(long, env = "TESTS", action = clap::ArgAction::Set, default_value_t = false)]
     tests: bool,
-    #[arg(long, env = "FULL", action = clap::ArgAction::Set, default_value_t = false)]
-    full: bool,
-    /// The commit that a change is compared with, unless the build is full.
-    #[arg(long, env = "BASE", default_value = "origin/main")]
-    base: String,
     /// The folder for the programs and the test jobs.
     #[arg(long)]
     directory: PathBuf,
-    /// The folder for the test archives.
-    #[arg(long)]
-    archives: PathBuf,
+
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -292,7 +282,7 @@ fn make_executable(_path: &Path) -> Result<()> {
 
 /// `cargo test` builds test harnesses. Build the ordinary executables that
 /// front ends, gold runners, and the separate integration test crates need.
-pub fn program_build_args(root: &Path, tests: bool) -> Result<Vec<String>> {
+pub fn program_build_args(_root: &Path, tests: bool) -> Result<Vec<String>> {
     let mut packages = BTreeSet::from([
         "vlie".to_owned(),
         "vlied".to_owned(),
@@ -301,10 +291,7 @@ pub fn program_build_args(root: &Path, tests: bool) -> Result<Vec<String>> {
     if tests {
         // The determinism job starts vlie-corpus even without a test archive.
         packages.insert("vlie-source-conformance-corpus".to_owned());
-        let graph = WorkspaceGraph::load(root)?;
-        for krate in &graph.all_packages {
-            packages.extend(graph.test_programs(krate)?.into_values().map(str::to_owned));
-        }
+
     }
     let mut args = vec![
         "build".to_owned(),
@@ -317,34 +304,6 @@ pub fn program_build_args(root: &Path, tests: bool) -> Result<Vec<String>> {
     Ok(args)
 }
 
-/// Builds the external executables needed by a separately instrumented test
-/// crate, leaving the measured crate's instrumentation to cargo llvm-cov.
-pub(in crate::ci) fn build_test_programs(
-    root: &Path,
-    programs: &BTreeMap<&str, &str>,
-) -> Result<BTreeMap<String, PathBuf>> {
-    let mut paths = BTreeMap::new();
-    for (&name, &package) in programs {
-        let mut cargo = Command::new("cargo");
-        cargo.args([
-            "build",
-            "--locked",
-            "-p",
-            package,
-            "--bin",
-            name,
-            "--message-format=json-render-diagnostics",
-        ]);
-        let built = Built::parse(&captured(cargo, root, "cargo build")?)?;
-        let path = built
-            .programs
-            .get(name)
-            .with_context(|| format!("the build made no {name}"))?;
-        paths.insert(name.to_owned(), path.clone());
-    }
-    Ok(paths)
-}
-
 fn make(args: &MakeArgs) -> Result<()> {
     let root = workspace_root()?;
     std::fs::create_dir_all(&args.directory)
@@ -352,18 +311,7 @@ fn make(args: &MakeArgs) -> Result<()> {
     let mut cargo = Command::new("cargo");
     cargo.args(program_build_args(&root, args.tests)?);
     cargo.arg("--message-format=json-render-diagnostics");
-    let mut built = Built::parse(&captured(cargo, &root, "cargo build")?)?;
-    if args.tests {
-        let mut cargo = Command::new("cargo");
-        cargo.args([
-            "test",
-            "--locked",
-            "--workspace",
-            "--no-run",
-            "--message-format=json-render-diagnostics",
-        ]);
-        built.extend(Built::parse(&captured(cargo, &root, "cargo test")?)?);
-    }
+    let built = Built::parse(&captured(cargo, &root, "cargo build")?)?;
     let mut files = Vec::new();
     let mut copy = |name: &str, paths: &BTreeMap<String, PathBuf>| -> Result<()> {
         let program = paths
@@ -381,36 +329,12 @@ fn make(args: &MakeArgs) -> Result<()> {
         for name in TEST_PROGRAMS {
             copy(name, &built.programs)?;
         }
-        for name in GOLD_RUNNERS {
-            copy(name, &built.runners)?;
-        }
     }
     actions::summary(&format!(
         "Workspace targets built, including compiler cache hits: {}; up to date: {}.",
         built.compiled, built.fresh
     ))?;
 
-    if args.tests {
-        let mut nextest = Command::new("cargo");
-        nextest.args(["nextest", "list", "--locked", "--workspace"]);
-        nextest.args(["--message-format", "json"]);
-        let list = tempfile::NamedTempFile::new().context("creating the test list")?;
-        std::fs::write(list.path(), captured(nextest, &root, "cargo nextest")?)
-            .context("writing the test list")?;
-        let jobs = args.directory.join("test-jobs");
-        let outputs = plan_with_programs(
-            &TestJobsArgs {
-                tests: list.path().to_owned(),
-                base: (!args.full).then(|| args.base.clone()),
-                gold: jobs.join("gold"),
-                archives: Some(args.archives.clone()),
-            },
-            &built.programs,
-        )?;
-        write!(std::io::stdout(), "{outputs}").expect("writing task output");
-        std::fs::write(jobs.join("outputs"), outputs).context("writing the test jobs")?;
-        files.push("test-jobs/outputs".to_owned());
-    }
     let manifest = Manifest {
         name: args.name.clone(),
         run: args.run,
@@ -498,7 +422,7 @@ impl Built {
         Ok(built)
     }
 
-    fn extend(&mut self, other: Self) {
+    pub(in crate::ci) fn extend(&mut self, other: Self) {
         self.programs.extend(other.programs);
         self.runners.extend(other.runners);
         self.compiled += other.compiled;

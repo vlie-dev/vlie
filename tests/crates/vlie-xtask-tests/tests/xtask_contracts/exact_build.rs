@@ -212,13 +212,9 @@ mod cases {
                 "-p",
                 "vlie",
                 "-p",
-                "vlie-oracle",
-                "-p",
                 "vlie-source-conformance-corpus",
                 "-p",
                 "vlie-xtask",
-                "-p",
-                "vlie-xtask-tests",
                 "-p",
                 "vlied"
             ]
