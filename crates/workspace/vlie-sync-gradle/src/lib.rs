@@ -206,9 +206,6 @@ mod capture_tests;
 #[cfg(test)]
 mod compiler_tests;
 
-#[cfg(all(test, unix))]
-mod failure_tests;
-
 #[cfg(test)]
 mod generation_integration_tests;
 

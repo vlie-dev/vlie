@@ -25,3 +25,36 @@ mod generation_integration_tests;
 mod output_tests;
 
 mod resolution_tests;
+
+#[cfg(unix)]
+mod failure_tests;
+
+#[cfg(unix)]
+struct GradleOnlyBackend;
+
+#[cfg(unix)]
+impl vlie_sync_core::SyncBackend for GradleOnlyBackend {
+    fn extract(
+        &self,
+        root: &Path,
+        options: &SyncOptions,
+        build_system: vlie_project_model::BuildSystem,
+        scope: ExtractionScope,
+        _input_hashes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<vlie_sync_core::Extracted, SyncError> {
+        match build_system {
+            vlie_project_model::BuildSystem::Gradle => vlie_sync_gradle::extract(root, options, scope),
+            _ => Err(SyncError::NoBuild),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn sync_gradle_full(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
+    vlie_sync_core::sync_locked(
+        root,
+        options,
+        Some(vlie_project_model::BuildSystem::Gradle),
+        &GradleOnlyBackend,
+    )
+}

@@ -8,17 +8,11 @@ use std::path::Path;
 use std::time::Duration;
 use vlie_sync_core::config::FailedBuild;
 
-use super::*;
+use super::{sync_gradle, sync_gradle_full};
+use vlie_sync_core::{BuildTool, Extracted, SyncError, SyncOptions};
+use vlie_sync_core::refinement::ExtractionScope;
 use vlie_sync_core::config::{ProjectConfig, SourceRootConfig};
 use vlie_sync_core::model_file::load_project_config;
-
-/// The JVMs of a host with nothing installed beyond the environment's own.
-fn no_jvms() -> Jvms {
-    Jvms {
-        default: String::new(),
-        installed: Vec::new(),
-    }
-}
 
 /// A model of one module `:app` whose roots are `paths`, as the init script
 /// writes it.
@@ -92,7 +86,7 @@ fn unplannable_classpath_producer_keeps_model_and_failure() {
     );
     let (_tmp, root) = build(&body);
     let options = SyncOptions::new(root.clone());
-    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &options).unwrap();
     assert!(!synced.is_complete());
     assert!(synced.failed_builds.iter().any(|failure| {
         failure.error.contains(":producer:prepareMetadata")
@@ -109,7 +103,7 @@ fn a_gradle_running_past_the_timeout_fails_the_sync() {
     let (_tmp, root) = build("exec sleep 60");
     let options = SyncOptions::new(root.clone()).timeout(Duration::from_secs(2));
     let started = std::time::Instant::now();
-    let synced = sync_gradle_on(&root, &options, &no_jvms());
+    let synced = sync_gradle(&root, &options);
     assert!(
         matches!(
             synced,
@@ -133,7 +127,7 @@ fn a_wrapper_that_is_not_executable_is_made_executable_and_synced() {
     let (_tmp, root) = build(&writes(&model(&[])));
     let wrapper = root.join("gradlew");
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert!(synced.is_complete());
     let mode = std::fs::metadata(&wrapper).unwrap().permissions().mode();
     assert_eq!(mode & 0o111, 0o111);
@@ -148,7 +142,7 @@ fn a_wrapper_without_a_jvm_asks_for_a_jdk() {
         "echo \"ERROR: JAVA_HOME is not set and no 'java' command could be found in your \
          PATH.\" >&2\nexit 1",
     );
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone()));
     let Err(error) = synced else {
         panic!("synced without a JVM");
     };
@@ -166,7 +160,7 @@ fn an_unreachable_repository_suggests_an_offline_sync() {
          echo '   > Could not GET https://repo/x. java.net.UnknownHostException: repo' >&2\n\
          exit 1",
     );
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone()));
     let Err(error) = synced else {
         panic!("synced without a network");
     };
@@ -191,7 +185,7 @@ fn a_failing_build_script_gives_what_went_wrong() {
          wrong:\nCould not find method implementatoin()\n\n* Try:\n> Run with --stacktrace.\n\n\
          BUILD FAILED in 2s\nEOF\nexit 1",
     );
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone()));
     let Err(SyncError::GradleFailed(lines)) = synced else {
         panic!("{synced:?}");
     };
@@ -213,7 +207,7 @@ fn a_model_from_a_failed_build_is_not_complete() {
          exit 1",
         writes(&model(&[]))
     ));
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert!(!synced.is_complete());
     assert_eq!(synced.failed_builds[0].path, ".");
     assert!(
@@ -243,7 +237,7 @@ fn a_recovered_model_is_post_processed_and_not_complete() {
         ]),
     )
     .unwrap();
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert_eq!(model_runs(&root), 0, "a recovery runs no Gradle");
     let roots: Vec<&str> = synced.modules[0]
         .source_roots
@@ -269,7 +263,7 @@ fn a_resync_discards_an_interrupted_model_and_runs_gradle() {
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/sync-output.json"), model(&["stale"])).unwrap();
     let options = SyncOptions::new(root.clone()).resync();
-    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &options).unwrap();
     assert_eq!(model_runs(&root), 1);
     assert!(synced.is_complete(), "{:?}", synced.failed_builds);
     assert_eq!(
@@ -290,7 +284,7 @@ fn a_truncated_interrupted_model_is_not_recovered() {
         r#"{"version": 2, "mod"#,
     )
     .unwrap();
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert_eq!(model_runs(&root), 1);
     assert!(synced.is_complete());
 }
@@ -307,7 +301,7 @@ fn an_invalid_interrupted_model_is_discarded_before_post_processing() {
         model(&["../generated-sources/kotlin-dsl"]),
     )
     .unwrap();
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert_eq!(model_runs(&root), 1);
     assert!(synced.is_complete());
     assert_eq!(
@@ -324,7 +318,7 @@ fn a_failed_run_reads_no_stale_output() {
     let (_tmp, root) = build("echo '* What went wrong:' >&2\necho 'broken' >&2\nexit 1");
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/sync-output.json"), "{").unwrap();
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone()));
     assert!(
         matches!(synced, Err(SyncError::GradleFailed(_))),
         "{synced:?}"
@@ -341,7 +335,7 @@ fn a_failed_build_with_truncated_output_reports_gradles_error() {
         "mkdir -p .vlie && printf '%s' '{\"version\": 2, \"mod' > .vlie/sync-output.json\n\
          echo '* What went wrong:' >&2\necho 'script blew up' >&2\nexit 1",
     );
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone()));
     let Err(SyncError::GradleFailed(lines)) = synced else {
         panic!("{synced:?}");
     };
@@ -360,7 +354,7 @@ fn a_built_model_breaking_a_rule_fails_the_sync_whatever_the_exit_code() {
             "{}\necho '* What went wrong:' >&2\necho 'late failure' >&2\nexit {code}",
             writes(&model(&["../outside/src"]))
         ));
-        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms());
+        let synced = sync_gradle(&root, &SyncOptions::new(root.clone()));
         let Err(SyncError::InvalidModel(violation)) = synced else {
             panic!("exit {code}: {synced:?}");
         };
@@ -383,7 +377,7 @@ fn a_gradle_sync_keeps_the_working_set() {
         r#"{"version": 2, "modules": [], "working_set": [":core"]}"#,
     )
     .unwrap();
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert_eq!(synced.working_set, [":core"]);
     let written = load_project_config(&root).unwrap().unwrap();
     assert_eq!(written.working_set, [":core"]);
@@ -406,7 +400,7 @@ fn a_failed_gradle_resync_leaves_no_model() {
         )
         .unwrap();
         let options = SyncOptions::new(root.clone()).resync_if(resync);
-        let synced = sync_gradle_on(&root, &options, &no_jvms());
+        let synced = sync_gradle(&root, &options);
         assert!(
             matches!(synced, Err(SyncError::GradleFailed(_))),
             "resync {resync}: {synced:?}"
@@ -431,7 +425,7 @@ fn a_gradle_resync_replaces_the_model_and_keeps_the_working_set() {
     )
     .unwrap();
     let options = SyncOptions::new(root.clone()).resync();
-    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &options).unwrap();
     assert_eq!(synced.working_set, [":core"]);
     let written = load_project_config(&root).unwrap().unwrap();
     assert_eq!(written.modules.len(), 1);
@@ -457,7 +451,7 @@ fn a_rejected_model_is_not_recovered_by_the_next_sync() {
             scope: ExtractionScope,
             _input_hashes: &std::collections::BTreeMap<String, String>,
         ) -> Result<Extracted, SyncError> {
-            let mut extracted = extract_on(root, options, &no_jvms(), scope)?;
+            let mut extracted = vlie_sync_gradle::extract(root, options, scope)?;
             assert!(root.join(".vlie/sync-output.json").exists());
             extracted.config.version = 0;
             Ok(extracted)
@@ -477,7 +471,7 @@ fn a_rejected_model_is_not_recovered_by_the_next_sync() {
     assert!(matches!(result, Err(SyncError::InvalidModel(violation)) if violation == rejected));
 
     assert!(!root.join(".vlie/sync-output.json").exists());
-    crate::sync_gradle_full(&root, &options).unwrap();
+    sync_gradle_full(&root, &options).unwrap();
     assert_eq!(model_runs(&root), 2);
 }
 
@@ -516,7 +510,7 @@ fn credentials_in_the_scripts_errors_reach_no_model() {
             std::fs::create_dir_all(root.join(".vlie")).unwrap();
             std::fs::write(root.join(".vlie/sync-output.json"), &said).unwrap();
         }
-        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
         assert_eq!(model_runs(&root), usize::from(!interrupted));
         let error = &synced.failed_builds[0].error;
         assert!(error.contains("repo.example"), "{error}");
@@ -535,7 +529,7 @@ fn credentials_in_the_scripts_errors_reach_no_model() {
 #[test]
 fn unresolved_dependencies_in_a_successful_run_make_the_model_incomplete() {
     let (_tmp, root) = build(&writes(&model_with_unresolved()));
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert!(!synced.is_complete());
     assert_eq!(synced.modules.len(), 1);
     assert_eq!(synced.failed_builds.len(), 1, "{:?}", synced.failed_builds);
@@ -557,7 +551,7 @@ fn a_failed_run_and_unresolved_dependencies_share_the_root_entry() {
         "{}\necho '* What went wrong:' >&2\necho 'a task failed' >&2\nexit 1",
         writes(&model_with_unresolved())
     ));
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert_eq!(synced.failed_builds.len(), 1, "{:?}", synced.failed_builds);
     assert!(!synced.failed_builds[0].unresolved_only);
     let error = &synced.failed_builds[0].error;
@@ -622,7 +616,7 @@ fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
 
     let options = SyncOptions::new(root.clone())
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    let synced = crate::sync_gradle_full(&root, &options).unwrap();
+    let synced = sync_gradle_full(&root, &options).unwrap();
     assert!(synced.is_complete(), "{:?}", synced.failed_builds);
     let conv = synced
         .modules
@@ -661,7 +655,7 @@ fn a_failed_buildsrc_preserves_the_outer_model_and_records_failure() {
         let (_tmp, root) = build(&body);
         std::fs::create_dir(root.join("buildSrc")).unwrap();
         std::fs::write(root.join("buildSrc/build.gradle"), "").unwrap();
-        let config = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        let config = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
         assert!(!config.is_complete());
         assert_eq!(config.modules.len(), if produces_model { 2 } else { 1 });
         assert!(config.modules.iter().any(|m| m.id == ":app"));
@@ -679,7 +673,7 @@ fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/sync-output.json"), model(&["stale"])).unwrap();
     std::fs::write(root.join(".vlie/sync-generation.json"), "{").unwrap();
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert_eq!(model_runs(&root), 1);
     assert!(synced.is_complete());
     assert_eq!(

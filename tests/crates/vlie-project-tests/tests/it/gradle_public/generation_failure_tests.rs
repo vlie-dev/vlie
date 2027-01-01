@@ -76,7 +76,7 @@ fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
     .unwrap();
 
     let options = SyncOptions::new(root.clone());
-    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &options).unwrap();
     assert!(
         !synced.is_complete(),
         "generator-only failure must make ProjectConfig::is_complete() false"
@@ -199,7 +199,7 @@ fn skipped_native_protoc_plugin_preserves_incomplete_mark_across_retries() {
     )
     .unwrap();
 
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert!(!synced.is_complete());
     let incomplete = synced.incomplete_compilations();
     assert!(incomplete.contains(&(":proto".into(), "main".into())));
@@ -260,7 +260,7 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
         )
         .unwrap();
 
-        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
         assert!(!synced.is_complete());
         assert!(synced.modules[0].compilations[0].generated_sources_incomplete);
         assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
@@ -283,7 +283,7 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
         )
         .unwrap();
 
-        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
         assert!(!synced.is_complete());
         assert!(!synced.modules[0].compilations[0].generated_sources_incomplete);
         assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
@@ -323,7 +323,7 @@ fn compile_task_failing_on_user_sources_does_not_mark_model_incomplete() {
             ),
         )
         .unwrap();
-        sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms())
+        sync_gradle(&root, &SyncOptions::new(root.clone()))
             .unwrap_or_else(|e| panic!("{label}: sync failed: {e}"))
     };
 
@@ -556,7 +556,7 @@ fn native_codegen_retry_ignoring_user_compile_error_keeps_skip_flag() {
     )
     .unwrap();
 
-    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    let synced = sync_gradle(&root, &SyncOptions::new(root.clone())).unwrap();
     assert!(!synced.is_complete());
     let incomplete = synced.incomplete_compilations();
     assert!(incomplete.contains(&(":proto".into(), "main".into())));
