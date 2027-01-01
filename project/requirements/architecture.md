@@ -363,7 +363,7 @@ duplicate import resolution or cyclic optional features.
   crates/base/vlie-core/src/path.rs,
   crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs,
-  crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
   crates/app/vlied/src/daemon/host.rs,
   crates/app/vlied-transport/src/listen.rs,

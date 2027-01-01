@@ -839,7 +839,7 @@ non-zero code; on success it writes `.vlie/project.json`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver/schedule.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_jobs_resolution.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -1526,7 +1526,7 @@ level with `--verbose`.
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
-  crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs]
 

@@ -253,7 +253,7 @@ introduced by the edit.
   crates/frontend/vlie-extension-declarations/src/extensions/tests.rs,
   tests/crates/vlie-script-tests/tests/it/cancellation.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
-  crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/base/vlie-salsa/src/cancellation.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,

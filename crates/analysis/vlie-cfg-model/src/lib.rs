@@ -11,9 +11,6 @@
 //! ([`definite_assignment()`]), liveness ([`liveness()`]), reachability
 //! ([`unreachable_code`]), and DOT graph formatting.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod bitset;
 pub mod builder;
 pub mod cfg;

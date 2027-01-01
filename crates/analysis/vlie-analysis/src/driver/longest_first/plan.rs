@@ -16,13 +16,14 @@ use super::super::{DriverError, Phase, Unwound, catch_unit, log_panic};
 
 /// One function body of a file: its static size, what it is called in the
 /// cost ledger, and its address.
-pub(super) struct BodyEstimate {
+pub struct BodyEstimate {
     /// The body's lowered expression count: the cost predicted for a body
     /// that no run has measured.
-    pub(super) exprs: usize,
+    pub exprs: usize,
     /// `None` for a body with no source text of its own.
-    pub(super) key: Option<CostKey>,
-    pub(super) func: BodyAddress,
+    pub key: Option<CostKey>,
+    /// Address of the body.
+    pub func: BodyAddress,
 }
 
 /// A file's function bodies, each with its static size.
@@ -33,7 +34,7 @@ pub(super) struct BodyEstimate {
 /// a run against inference's two thirds. The item tree records a body's source
 /// range only for inline and expression-bodied functions, so there is no
 /// cheaper number that covers every body.
-pub(super) fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
+pub fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
     let content = unit.content(db);
     vlie_hir_queries::file_functions(db, unit)
         .into_iter()
@@ -70,22 +71,25 @@ fn body_key(
 }
 
 /// One distinct file of the batch and every caller index that names it.
-pub(super) struct Slot {
-    pub(super) unit: SourceFile,
+pub struct Slot {
+    /// Source file for this slot.
+    pub unit: SourceFile,
     /// Never empty: a slot exists because some index names its file.
-    pub(super) indices: Vec<usize>,
+    pub indices: Vec<usize>,
 }
 
 /// One body to force, and the slot of the file that owns it.
-pub(super) struct Body {
-    pub(super) slot: usize,
-    pub(super) func: BodyAddress,
+pub struct Body {
+    /// Slot of the file that owns the body.
+    pub slot: usize,
+    /// Address of the body.
+    pub func: BodyAddress,
     /// What the ledger calls the body, if it has a name there.
-    pub(super) key: Option<CostKey>,
+    pub key: Option<CostKey>,
 }
 
 /// An owned HIR address, resolved in the worker's own database handle.
-pub(super) struct BodyAddress {
+pub struct BodyAddress {
     file: FileId,
     item: Option<ItemLoc>,
     owner: BodyOwner,
@@ -93,7 +97,8 @@ pub(super) struct BodyAddress {
 }
 
 impl BodyAddress {
-    fn new(db: &dyn Db, func: FunctionLoc<'_>) -> Self {
+    /// Construct an owned address from a function location.
+    pub fn new(db: &dyn Db, func: FunctionLoc<'_>) -> Self {
         Self {
             file: func.file(db),
             item: func.item_loc(db).cloned(),
@@ -102,7 +107,8 @@ impl BodyAddress {
         }
     }
 
-    pub(super) fn locate<'db>(&self, db: &'db dyn Db) -> FunctionLoc<'db> {
+    /// Resolve this address in the worker’s database handle.
+    pub fn locate<'db>(&self, db: &'db dyn Db) -> FunctionLoc<'db> {
         FunctionLoc::new(
             db,
             self.file,
@@ -115,7 +121,7 @@ impl BodyAddress {
 
 /// One claimable piece of work.
 #[derive(Copy, Clone)]
-pub(super) enum Task<'db> {
+pub enum Task<'db> {
     /// Force a body; collect its file if it was the file's last.
     Force(&'db Body),
     /// Collect a file that has no body to wait for.
@@ -130,7 +136,7 @@ pub(super) enum Task<'db> {
 /// claimed in is a function of the input alone, and a bug that depends on it
 /// reproduces. Body-less files go last because they wait on nothing and are
 /// the cheapest work there is.
-pub(super) struct Plan {
+pub struct Plan {
     /// The number of caller indices.
     pub(super) len: usize,
     pub(super) slots: Vec<Slot>,
@@ -145,6 +151,21 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    /// Number of caller units, including repeated files.
+    pub fn unit_count(&self) -> usize { self.len }
+
+    /// Distinct file slots in caller order.
+    pub fn slots(&self) -> &[Slot] { &self.slots }
+
+    /// Function bodies in scheduled order.
+    pub fn bodies(&self) -> &[Body] { &self.bodies }
+
+    /// The body count assigned to each slot.
+    pub fn body_counts(&self) -> &[usize] { &self.counts }
+
+    /// Whether costing panicked for each slot.
+    pub fn costing_panicked(&self) -> &[bool] { &self.panicked }
+
     /// Enumerate and cost every distinct file's bodies with `bodies_of`, and
     /// order them by what `ledger` recalls of them.
     ///
@@ -152,7 +173,10 @@ impl Plan {
     /// file whose costing panics is planned with no bodies and marked as
     /// panicked, which its collection reports for that file alone; the
     /// panic's message is logged.
-    pub(super) fn estimate(
+    ///
+    /// # Errors
+    /// Returns cancellation when the revision becomes stale during costing.
+    pub fn estimate(
         db: &dyn Db,
         units: &[SourceFile],
         bodies_of: impl Fn(SourceFile) -> Vec<BodyEstimate>,
@@ -235,12 +259,12 @@ impl Plan {
     }
 
     /// How many tasks the work list holds, which bounds useful parallelism.
-    pub(super) fn steps(&self) -> usize {
+    pub fn steps(&self) -> usize {
         self.bodies.len() + self.idle.len()
     }
 
     /// The task at `step` of the work list, or `None` past its end.
-    pub(super) fn task(&self, step: usize) -> Option<Task<'_>> {
+    pub fn task(&self, step: usize) -> Option<Task<'_>> {
         match self.bodies.get(step) {
             Some(body) => Some(Task::Force(body)),
             None => self
@@ -248,171 +272,5 @@ impl Plan {
                 .get(step - self.bodies.len())
                 .map(|&slot| Task::Collect(slot)),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
-        let mut db = TestDb::new();
-        let units = sources.iter().map(|src| db.add_java(src).0).collect();
-        db.seal_workspace();
-        (db, units)
-    }
-
-    /// Work is claimed most expensive body first, then body-less files,
-    /// with ties kept in enumeration order, so two runs over one input
-    /// claim work in the same sequence.
-    #[test]
-    fn the_work_list_is_a_function_of_the_input() {
-        let (db, units) = files(&[
-            "interface A { default int a() { return 1; } }",
-            "interface B {}",
-            concat!(
-                "interface C { default int c(int x) { int y = x + 1; return x + y; } ",
-                "default int d() { return 2; } }"
-            ),
-        ]);
-        let plan =
-            Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
-        let order = |plan: &Plan| {
-            (0..plan.steps())
-                .map(|step| match plan.task(step) {
-                    Some(Task::Force(body)) => format!("force {}", body.slot),
-                    Some(Task::Collect(slot)) => format!("collect {slot}"),
-                    None => "none".to_owned(),
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            order(&plan),
-            ["force 2", "force 0", "force 2", "collect 1"],
-            "costliest first, ties in enumeration order, body-less files last"
-        );
-        let again =
-            Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
-        assert_eq!(order(&again), order(&plan));
-        assert!(plan.task(plan.steps()).is_none());
-    }
-
-    /// A recalled cost orders a body against its static size, and a body no
-    /// run measured is priced at the measured rate: the small body that was
-    /// slow goes first, ahead of the large one that was fast, and the unseen
-    /// body is priced by its expression count at the rate those imply.
-    #[test]
-    fn recalled_cost_outranks_expression_count() {
-        use super::super::super::costs::MemoryCosts;
-
-        let (db, units) = files(&[
-            concat!(
-                "interface Big { default int big(int x) { int a = x + 1; int b = a + 2; ",
-                "int c = b + 3; return a + b + c; } }"
-            ),
-            "interface Small { default int small() { return 1; } }",
-            concat!(
-                "interface Unseen { default int unseen(int x) { int a = x + 1; ",
-                "return a + x; } }"
-            ),
-        ]);
-        let order = |plan: &Plan| plan.bodies.iter().map(|body| body.slot).collect::<Vec<_>>();
-        let plain =
-            Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
-        assert_eq!(
-            order(&plain)[0],
-            0,
-            "the largest body is first without a ledger"
-        );
-
-        let key = |slot: usize| {
-            plain
-                .bodies
-                .iter()
-                .find(|b| b.slot == slot)
-                .unwrap()
-                .key
-                .unwrap()
-        };
-        let ledger = MemoryCosts::default();
-        ledger
-            .0
-            .lock()
-            .insert(key(0), std::time::Duration::from_nanos(10));
-        ledger
-            .0
-            .lock()
-            .insert(key(1), std::time::Duration::from_micros(500));
-        let plan = Plan::estimate(
-            db.db(),
-            &units,
-            |unit| file_bodies(db.db(), unit),
-            Some(&ledger),
-        )
-        .unwrap();
-        assert_eq!(
-            order(&plan),
-            [1, 2, 0],
-            "slow small body, then the unseen one at the measured rate, then the fast large one"
-        );
-    }
-
-    /// A file named twice is one slot holding both of its indices.
-    #[test]
-    fn a_repeated_file_is_one_slot() {
-        let (db, units) = files(&["interface A { default void f() {} }", "interface B {}"]);
-        let batch = [units[0], units[1], units[0]];
-        let plan =
-            Plan::estimate(db.db(), &batch, |unit| file_bodies(db.db(), unit), None).unwrap();
-        assert_eq!(plan.len, 3);
-        assert_eq!(plan.slots.len(), 2);
-        assert_eq!(plan.slots[0].indices, [0, 2]);
-        assert_eq!(plan.counts, [1, 0]);
-    }
-
-    /// A file whose costing panics is planned with no bodies and marked,
-    /// and every other file keeps its bodies.
-    #[test]
-    fn a_panicking_estimate_plans_its_file_with_no_bodies() {
-        let (db, units) = files(&[
-            "interface A { default int a() { return 1; } }",
-            "interface B { default int b() { return 2; } }",
-        ]);
-        let plan = Plan::estimate(
-            db.db(),
-            &units,
-            |unit| {
-                if unit == units[0] {
-                    panic!("costing broke");
-                }
-                file_bodies(db.db(), unit)
-            },
-            None,
-        )
-        .unwrap();
-        assert_eq!(plan.counts, [0, 1]);
-        assert_eq!(plan.panicked, [true, false]);
-        assert_eq!(plan.steps(), 2);
-    }
-
-    /// A cancellation while costing abandons the batch before any work
-    /// runs. Costing is serial at every job count, so one case covers both.
-    #[test]
-    fn a_cancelled_estimate_abandons_the_batch() {
-        let (db, units) = files(&["class A {}", "class B {}"]);
-        let result = Plan::estimate(
-            db.db(),
-            &units,
-            |unit| {
-                if unit == units[1] {
-                    std::panic::resume_unwind(Box::new(salsa::Cancelled::Local));
-                }
-                file_bodies(db.db(), unit)
-            },
-            None,
-        );
-        assert!(matches!(result, Err(DriverError::Cancelled)));
     }
 }

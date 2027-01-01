@@ -247,7 +247,7 @@ NOT report a diagnostic the baseline records as pre-existing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/composition.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
@@ -284,7 +284,7 @@ reports `dc.invalid.uses` and `dc.service.not.found` at one position.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/composition.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs,
   crates/syntax/vlie-parse-queries/src/queries.rs,

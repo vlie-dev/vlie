@@ -15,3 +15,8 @@ mod flow_jumps;
 mod liveness;
 mod nullability_flow;
 mod single_write;
+mod dominance_algorithms;
+mod dataflow_solver;
+mod pattern_bindings;
+mod persistent_bitset;
+mod callback_assignment;

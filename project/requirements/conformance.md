@@ -1729,7 +1729,7 @@ show it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/composition.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,

@@ -58,8 +58,8 @@ requests, cancellation, and internal failures.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver/longest_first.rs,
-  crates/analysis/vlie-analysis/src/driver/unit.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/delivery/push.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
@@ -116,7 +116,7 @@ such as unknown types and missing methods on that type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/composition.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlied-engine/src/waves/tests.rs,

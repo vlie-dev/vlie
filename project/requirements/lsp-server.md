@@ -2281,7 +2281,7 @@ and today no benchmark runs one.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
   crates/app/vlie-lsp-session/src/executor/resuming.rs]
@@ -2314,9 +2314,9 @@ the workspace loads.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
-  crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs]
@@ -3225,7 +3225,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp-protocol/src/logging.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
-  crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/base/vlie-runtime/src/context.rs,
   tests/crates/vlie-runtime-tests/tests/it/context.rs,

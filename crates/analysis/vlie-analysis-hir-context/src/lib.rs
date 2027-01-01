@@ -27,12 +27,6 @@
 //! configuration enables a diagnostic it reports, so a check left off costs
 //! no walk (ADR-0862).
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-#[cfg(test)]
-mod tests;
-
 use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
 
@@ -89,17 +83,19 @@ pub struct OptInFacts<'db> {
     pub containers: FxHashMap<(TextRange, SyntaxKind, Option<SyntaxKind>), FxHashSet<TypeId<'db>>>,
 }
 
-type GraphProvider<'a, 'db> = fn(&HirContext<'a, 'db>) -> Arc<vlie_cfg_queries::Cfg<'db>>;
+/// Provider of the control-flow graph for a body check.
+pub type GraphProvider<'a, 'db> = fn(&HirContext<'a, 'db>) -> Arc<vlie_cfg_queries::Cfg<'db>>;
 
 /// Facts shared by the body walks of a single file query.
-struct HirFileContext<'db> {
+pub struct HirFileContext<'db> {
     file: SourceFile,
     language: Language,
     opt_in: RefCell<OptInFacts<'db>>,
 }
 
 impl HirFileContext<'_> {
-    fn new(db: &dyn Db, file: SourceFile) -> Self {
+    /// A shared context for the body walks of `file`.
+    pub fn new(db: &dyn Db, file: SourceFile) -> Self {
         Self {
             file,
             language: file.language(db),
@@ -127,7 +123,8 @@ pub struct HirContext<'a, 'db> {
 }
 
 impl<'a, 'db> HirContext<'a, 'db> {
-    fn new(
+    /// Construct a context over the supplied model and lazy graph provider.
+    pub fn new(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
         shared: &'a HirFileContext<'db>,
@@ -147,11 +144,13 @@ impl<'a, 'db> HirContext<'a, 'db> {
         }
     }
 
-    fn cached_graph(cx: &Self) -> Arc<vlie_cfg_queries::Cfg<'db>> {
+    /// Use the memoized body graph, building from the supplied model on a miss.
+    pub fn cached_graph(cx: &Self) -> Arc<vlie_cfg_queries::Cfg<'db>> {
         vlie_cfg_queries::body_flow_graph(cx.db, cx.func).unwrap_or_else(|| Self::input_graph(cx))
     }
 
-    fn input_graph(cx: &Self) -> Arc<vlie_cfg_queries::Cfg<'db>> {
+    /// Compute the graph from this context’s supplied body and inference.
+    pub fn input_graph(cx: &Self) -> Arc<vlie_cfg_queries::Cfg<'db>> {
         Arc::new(vlie_cfg_queries::body_cfg(
             cx.db,
             cx.func,
@@ -406,7 +405,7 @@ pub trait HirFileCheck: Send + Sync {
 /// (`builtin_hir_checks`) holds and configuration enables, over one
 /// function body in a single non-recursive walk, appending diagnostics to
 /// `out`.
-fn run_checks_on_body(
+pub fn run_checks_on_body(
     cx: &HirContext<'_, '_>,
     checks: &[&dyn HirCheck],
     out: &mut Vec<Diagnostic>,

@@ -54,7 +54,7 @@ down the daemon cleanly without manually locating and killing processes.
   crates/app/vlied/src/daemon/host.rs,
   crates/base/vlie-salsa/src/cancellation.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
-  crates/analysis/vlie-analysis/src/driver/longest_first.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,

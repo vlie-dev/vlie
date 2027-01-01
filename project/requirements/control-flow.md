@@ -124,7 +124,7 @@ liveness diagnostics `J50002`, `J50003` or `K29001` to `K29004`, or
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/analysis/vlie-cfg-model/src/dataflow.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/dataflow_solver.rs]
 
 The dataflow solver and the dominator computation MUST stop after at
 most 10,000 fixpoint rounds and return their last state.

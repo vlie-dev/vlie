@@ -76,7 +76,7 @@ pub fn warm_shared_queries(db: &dyn Db) {
 /// rate the recalled items imply, so the two kinds sort on one scale: a new
 /// body that is as large as a recalled slow one is as slow as it. With nothing
 /// recalled the rate is one, and the priority is the size itself.
-pub(super) fn priorities(sizes: &[u64], recalled: &[Option<Duration>]) -> Vec<u64> {
+pub fn priorities(sizes: &[u64], recalled: &[Option<Duration>]) -> Vec<u64> {
     let nanos = |cost: Duration| u64::try_from(cost.as_nanos()).unwrap_or(u64::MAX);
     let (mut seen_nanos, mut seen_size) = (0u64, 0u64);
     for (&size, cost) in sizes.iter().zip(recalled) {
@@ -120,59 +120,4 @@ pub fn order_by_cost(db: &dyn Db, units: &[SourceFile], ledger: &dyn CostLedger)
     let mut order: Vec<usize> = (0..units.len()).collect();
     order.sort_by_key(|&index| std::cmp::Reverse(costs[index]));
     order
-}
-
-/// A ledger that keeps its costs in memory, for tests that look at what a
-/// batch recalls and records.
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct MemoryCosts(
-    pub(super) parking_lot::Mutex<rustc_hash::FxHashMap<CostKey, Duration>>,
-);
-
-#[cfg(test)]
-impl CostLedger for MemoryCosts {
-    fn recall(&self, keys: &[CostKey]) -> Vec<Option<Duration>> {
-        let costs = self.0.lock();
-        keys.iter().map(|key| costs.get(key).copied()).collect()
-    }
-
-    fn record(&self, measured: &[(CostKey, Duration)]) {
-        self.0.lock().extend(measured.iter().copied());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const fn ns(nanos: u64) -> Option<Duration> {
-        Some(Duration::from_nanos(nanos))
-    }
-
-    /// With nothing recalled the priority is the static size, which is the
-    /// ordering a first run has always had.
-    #[test]
-    fn without_recalled_costs_the_size_is_the_priority() {
-        assert_eq!(priorities(&[3, 9, 1], &[None, None, None]), [3, 9, 1]);
-    }
-
-    /// A recalled cost wins over size, and an unseen body is priced at the
-    /// rate the recalled ones imply: 1000 ns over 10 expressions is 100 ns per
-    /// expression, so 4 and 7 unseen expressions are worth 400 and 700 ns.
-    #[test]
-    fn an_unseen_item_is_priced_at_the_recalled_rate() {
-        assert_eq!(
-            priorities(&[10, 4, 7], &[ns(1000), None, None]),
-            [1000, 400, 700]
-        );
-    }
-
-    /// A measured cost orders bodies against their static size: a small body
-    /// that was slow outranks a large one that was fast.
-    #[test]
-    fn a_slow_small_item_outranks_a_fast_large_one() {
-        let costs = priorities(&[2, 50], &[ns(9_000), ns(100)]);
-        assert!(costs[0] > costs[1]);
-    }
 }

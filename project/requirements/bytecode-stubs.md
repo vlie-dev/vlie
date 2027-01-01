@@ -392,7 +392,7 @@ value.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/frontend/vlie-library-index/src/prefetch.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs,
@@ -559,10 +559,10 @@ that depends on the same archive.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
-  crates/analysis/vlie-analysis/src/driver/longest_first.rs,
-  crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
   crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs]

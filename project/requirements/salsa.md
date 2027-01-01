@@ -81,7 +81,7 @@ lowering, formatting, or cursor lookup.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/composition.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 

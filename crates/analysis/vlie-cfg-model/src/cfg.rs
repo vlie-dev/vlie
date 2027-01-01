@@ -490,7 +490,7 @@ impl<'db> Traversal<'db> {
 
 /// Recompute `predecessors` from the blocks' terminators. Called by the builder
 /// once the graph is complete.
-pub(crate) fn compute_predecessors<'db>(
+pub fn compute_predecessors<'db>(
     blocks: &Arena<BasicBlock<'db>>,
 ) -> ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>> {
     let mut preds: ArenaMap<BasicBlockId<'db>, SmallVec<[BasicBlockId<'db>; 2]>> =

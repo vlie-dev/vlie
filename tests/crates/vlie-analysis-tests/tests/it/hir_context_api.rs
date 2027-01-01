@@ -5,7 +5,12 @@ use std::cell::Cell;
 
 use vlie_salsa::TestDb;
 
-use super::*;
+use std::sync::Arc;
+use vlie_analysis_hir_context::{HirCheck, HirVisitor, HirContext, HirFileContext, run_checks_on_body};
+use vlie_hir_queries::{HirNode, InferenceResult, file_functions, function_body};
+use vlie_inference_bodies::inference;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_type_model::Type;
 
 /// A toy check that counts how many nodes the walk enters, proving the
 /// framework wires a visitor through the non-recursive walk end to end.
@@ -48,7 +53,7 @@ fn walk_visits_every_node_of_a_body() {
     for func in file_functions(db.db(), sf) {
         let bwsm = function_body(db.db(), func);
         let infer = inference(db.db(), func);
-        let shared = crate::HirFileContext::new(db.db(), sf);
+        let shared = HirFileContext::new(db.db(), sf);
         let cx = HirContext::new(
             db.db(),
             func,
@@ -98,6 +103,11 @@ fn context_exposes_body_scopes_and_lazy_cfg() {
     struct InspectCheck;
     thread_local! {
         static SAW_SCOPES_AND_CFG: Cell<bool> = const { Cell::new(false) };
+        static GRAPH_BUILDS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn counted_cached_graph<'db>(cx: &HirContext<'_, 'db>) -> Arc<vlie_cfg_queries::Cfg<'db>> {
+        GRAPH_BUILDS.with(|builds| builds.set(builds.get() + 1));
+        HirContext::cached_graph(cx)
     }
     struct InspectVisitor;
     impl HirVisitor for InspectVisitor {
@@ -126,22 +136,23 @@ fn context_exposes_body_scopes_and_lazy_cfg() {
     let func = file_functions(db.db(), sf)[0];
     let bwsm = function_body(db.db(), func);
     let infer = inference(db.db(), func);
-    let shared = crate::HirFileContext::new(db.db(), sf);
+    let shared = HirFileContext::new(db.db(), sf);
     let cx = HirContext::new(
         db.db(),
         func,
         &shared,
         &bwsm,
         &infer,
-        HirContext::cached_graph,
+        counted_cached_graph,
     );
-    assert!(cx.cfg.get().is_none());
+    assert_eq!(GRAPH_BUILDS.with(Cell::get), 0);
     SAW_SCOPES_AND_CFG.with(|seen| seen.set(false));
     let mut out = Vec::new();
     run_checks_on_body(&cx, &[&InspectCheck], &mut out);
     assert!(SAW_SCOPES_AND_CFG.with(Cell::get));
     let cached = vlie_cfg_queries::body_flow_graph(db.db(), func).unwrap();
     assert!(std::ptr::eq(cx.cfg(), cached.as_ref()));
+    assert_eq!(GRAPH_BUILDS.with(Cell::get), 1);
 }
 
 #[test]
@@ -162,7 +173,7 @@ fn context_respects_explicit_graph_provider_and_caches_once() {
     let original_root = bwsm.body.body_expr.take().unwrap();
     let infer = inference(db.db(), func);
     BUILDS.with(|builds| builds.set(0));
-    let shared = crate::HirFileContext::new(db.db(), sf);
+    let shared = HirFileContext::new(db.db(), sf);
     let cx = HirContext::new(db.db(), func, &shared, &bwsm, &infer, supplied_graph);
     assert_eq!(BUILDS.with(Cell::get), 0);
     let graph = cx.cfg();
@@ -181,7 +192,7 @@ fn context_check_enabled_follows_file_configuration() {
         let func = file_functions(db.db(), sf)[0];
         let bwsm = function_body(db.db(), func);
         let infer = inference(db.db(), func);
-        let shared = crate::HirFileContext::new(db.db(), sf);
+        let shared = HirFileContext::new(db.db(), sf);
         let cx = HirContext::new(
             db.db(),
             func,
@@ -197,7 +208,7 @@ fn context_check_enabled_follows_file_configuration() {
     let func = file_functions(db.db(), sf)[0];
     let bwsm = function_body(db.db(), func);
     let infer = inference(db.db(), func);
-    let shared = crate::HirFileContext::new(db.db(), sf);
+    let shared = HirFileContext::new(db.db(), sf);
     let cx = HirContext::new(
         db.db(),
         func,

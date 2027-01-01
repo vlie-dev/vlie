@@ -61,7 +61,7 @@ every `Schedule`.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   crates/app/vlie-lsp-session/src/delivery/push.rs,
@@ -78,7 +78,7 @@ and cancellation.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs]
 
@@ -249,7 +249,7 @@ Kotlin stdlib.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/analysis/vlie-analysis-hir-context/src/tests.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs,
   tests/crates/vlie-analysis-tests/tests/it/java_hir_registry.rs]
 
 An analysis MUST NOT mutate a model it reads.
@@ -406,7 +406,7 @@ A syntax analysis check MUST read only the CST.
 - verification: behavioural
 - tests: [crates/tools/vlie-xtask-verify/src/check_jobs.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
-  crates/analysis/vlie-analysis/src/driver/longest_first.rs]
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs]
 
 `vlie check` MUST produce byte-identical output for every `jobs` value
 on the same input.
@@ -417,7 +417,7 @@ on the same input.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/app/vlie-lsp-session/src/executor/resuming.rs]
 
@@ -466,7 +466,7 @@ A parallel analysis API MUST NOT require its database type to be `Sync`.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
-  crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs]
 
 When any unit in a batch is cancelled, the analysis driver MUST abandon
@@ -1810,7 +1810,7 @@ the error type.
 - verification: evaluation
 - tests: [tests/crates/vlie-testsuite/tests/body_scaling.rs,
   tests/crates/vlie-parser-tests/tests/it/type_param_owners.rs,
-  crates/analysis/vlie-cfg-model/src/bitset.rs,
+  tests/crates/vlie-cfg-tests/tests/it/persistent_bitset.rs,
   tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
   crates/frontend/vlie-hir-model/src/scope_index.rs]
@@ -1936,8 +1936,8 @@ comments or literals unhighlighted.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver/unit.rs,
-  crates/analysis/vlie-analysis/src/driver/longest_first.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlied-logging/src/logging.rs]
 

@@ -1579,10 +1579,10 @@ in the analyzed workload., high)
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
-  crates/analysis/vlie-analysis/src/driver/costs.rs,
-  crates/analysis/vlie-analysis/src/driver/longest_first/plan.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_cost_priority.rs,
+  tests/crates/vlie-analysis-tests/tests/it/driver_longest_plan.rs,
   crates/app/vlied-engine/src/waves/tests.rs]
 
 Per-unit cost recorded for scheduling MUST be measured after the shared

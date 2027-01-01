@@ -79,7 +79,7 @@ pub fn compute_file_diagnostics(
 
 /// Select the file's effective availability outside Salsa. Full-parse execution
 /// records slow observations even if another feature forced the query first.
-pub(crate) fn file_availability(
+pub fn file_availability(
     db: &dyn Db,
     file: SourceFile,
     level: AvailabilityLevel,
@@ -103,16 +103,21 @@ pub(crate) fn file_availability(
     }
 }
 
-pub(crate) type StageQuery = fn(&dyn Db, SourceFile) -> Arc<[Diagnostic]>;
+/// A diagnostic query for one file.
+pub type StageQuery = fn(&dyn Db, SourceFile) -> Arc<[Diagnostic]>;
 
+/// One named diagnostic query and its availability boundary.
 #[derive(Clone, Copy)]
-pub(crate) struct DiagnosticStage {
-    pub(crate) name: &'static str,
+pub struct DiagnosticStage {
+    /// The stage’s stable name.
+    pub name: &'static str,
     available_at: AvailabilityLevel,
-    pub(crate) query: StageQuery,
+    /// Query that computes the stage’s findings.
+    pub query: StageQuery,
 }
 
-pub(crate) const DIAGNOSTIC_STAGES: [DiagnosticStage; 8] = {
+/// The stages that compose a file’s diagnostics.
+pub const DIAGNOSTIC_STAGES: [DiagnosticStage; 8] = {
     use AvailabilityLevel::{FullSemantic, FullyParsed, OpenFilesParsed};
     [
         DiagnosticStage {
@@ -158,7 +163,8 @@ pub(crate) const DIAGNOSTIC_STAGES: [DiagnosticStage; 8] = {
     ]
 };
 
-pub(crate) fn collect_diagnostics(
+/// Collect diagnostics using the supplied analysis stages.
+pub fn collect_diagnostics(
     db: &dyn Db,
     file: SourceFile,
     level: AvailabilityLevel,
@@ -297,50 +303,5 @@ fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
 
     if java {
         javac::keep_one_error_per_position(out);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn slow_parse_caps_only_untracked_composition() {
-        use std::time::Duration;
-        use vlie_salsa::AvailabilityLevel::*;
-        let mut db = TestDb::new();
-        let file = db.add_java("class A { int n = true; }").0;
-        db.seal_workspace();
-        let semantic = compute_file_diagnostics(db.db(), file, FullSemantic);
-        assert!(!semantic.diagnostics.is_empty());
-        let parse = vlie_parse_queries::queries::full_cst(db.db(), file);
-        let hash = file.content_hash(db.db());
-        let id = file.file_id(db.db());
-        let observations = db.db().full_parse_observations();
-        observations.record(id, hash, Duration::from_secs(5));
-        assert!(!compute_file_diagnostics(db.db(), file, FullSemantic).capped);
-        observations.record(id, hash, Duration::from_secs(6));
-        for _ in 0..2 {
-            let slow = compute_file_diagnostics(db.db(), file, FullSemantic);
-            assert!(slow.capped);
-            assert!(slow.diagnostics.is_empty());
-            assert!(!slow.partial);
-        }
-        observations.record(id, hash, Duration::ZERO);
-        assert!(compute_file_diagnostics(db.db(), file, FullSemantic).capped);
-        assert_eq!(vlie_parse_queries::queries::full_cst(db.db(), file), parse);
-        assert!(!vlie_inference_bodies::type_diagnostics(db.db(), file).is_empty());
-        let rebuilt = db.db().rebuild_into(vlie_salsa::VlieDatabase::new());
-        let rebuilt_file = rebuilt.lookup_file(id).unwrap();
-        assert!(compute_file_diagnostics(&rebuilt, rebuilt_file, FullSemantic).capped);
-        assert_eq!(
-            vlie_parse_queries::queries::full_cst(&rebuilt, rebuilt_file),
-            parse
-        );
-        drop(rebuilt);
-        db.set_file_text(file, "class A { int n = false; }");
-        assert!(!compute_file_diagnostics(db.db(), file, FullSemantic).capped);
-        assert_eq!(file_availability(db.db(), file, Lexical), Lexical);
     }
 }

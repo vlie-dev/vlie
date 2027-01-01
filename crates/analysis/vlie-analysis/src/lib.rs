@@ -38,7 +38,7 @@
 //! | Malformed links leave adjacent targets intact. | property over generated input | REQ-9843 | `tests/crates/vlie-analysis-tests/tests/it/documentation_references.rs::malformed_kdoc_links_leave_the_next_target_intact` |
 //! | Marker levels are shared across bodies and invalidated by edits. | incremental recomputation | REQ-6301 | `crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin/tests.rs::marker_level_is_shared_across_calls_and_follows_edits` |
 //! | Sibling lambda checks share the body's enclosing receivers. | property over generated input | REQ-5904 | `crates/analysis/vlie-analysis-hir-kotlin/src/hir/outer_receivers.rs::unknown_call_sibling_lambdas_suppress_outer_receiver_linearly` |
-//! | Receiver lookup uses the scopes supplied with the body. | pure data structure or algorithm | — | `crates/analysis/vlie-analysis-hir-context/src/tests.rs::implicit_receivers_follow_the_supplied_body_scopes` |
+//! | Receiver lookup uses the scopes supplied with the body. | pure data structure or algorithm | — | `tests/crates/vlie-analysis-tests/tests/it/hir_context_api.rs::implicit_receivers_follow_the_supplied_body_scopes` |
 //! | Escaped package names follow changes to Kotlin and Java visibility. | incremental recomputation | REQ-1330 | `tests/crates/vlie-analysis-tests/tests/it/navigation_qualified.rs::quoted_package_tracks_callable_and_type_edits_in_both_languages` |
 //! | Class-name operands preserve identifier and owner boundaries. | configuration, project-model or command-line parsing | REQ-6945 | `crates/analysis/vlie-analysis-compilation/src/processing.rs::operands_keep_binary_and_canonical_owner_prefixes` |
 //! | Once all answers are known, later processors are never read. | pure data structure or algorithm | REQ-6943 | `crates/analysis/vlie-analysis-compilation/src/processing.rs::a_decided_round_never_loads_another_processor` |
@@ -59,21 +59,21 @@
 //! | A root advisory is shown on the module whose descriptor the root holds, also after a Windows verbatim prefix. | a pure data structure or algorithm | REQ-7514 | `tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs::a_root_advisory_names_the_module_of_its_descriptor` |
 //! | Root advisory counts follow changes to classpath completeness. | incremental recomputation | REQ-7514 | `tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs::root_counts_follow_membership_and_completeness` |
 //! | A saturated parse limits composition to syntax diagnostics. | property over generated input | REQ-8742 | `tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs::saturated_parse_caps_diagnostics` |
-//! | A slow parse caps composition across memo hits and rebuilds until the text changes. | incremental recomputation | REQ-8742 | `composition::tests::slow_parse_caps_only_untracked_composition` |
+//! | A slow parse caps composition across memo hits and rebuilds until the text changes. | incremental recomputation | REQ-8742 | `tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs::slow_parse_caps_only_untracked_composition` |
 //! | A slow parse during planning prevents body forcing and caps collection. | pure data structure or algorithm | REQ-8742 | `tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs::slow_parse_in_planning_stays_capped_in_collection` |
 //! | A capped first file cannot suppress a later source-path miss. | property over generated input | REQ-5624 | `tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs::a_capped_first_file_does_not_hide_a_source_path_miss` |
-//! | Successful diagnostic stages survive a stage panic. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_stage_panic_keeps_other_stages` |
+//! | Successful diagnostic stages survive a stage panic. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs::diagnostic_stage_panic_keeps_other_stages` |
 //! | A request cancelled before a costed batch starts ends it as cancelled. | concurrency or cancellation | REQ-0788 | `tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs::a_costed_batch_cancelled_before_its_first_unit_ends_as_cancelled` |
-//! | The first surface that names a job count decides it. | configuration, project-model or command-line parsing | REQ-3205 | `driver::schedule::tests::the_first_surface_that_names_a_job_count_decides_it` |
+//! | The first surface that names a job count decides it. | configuration, project-model or command-line parsing | REQ-3205 | `tests/crates/vlie-analysis-tests/tests/it/driver_jobs_resolution.rs::the_first_surface_that_names_a_job_count_decides_it` |
 //! | Cancelling the caller's handle stops every worker of a batch. | concurrency or cancellation | REQ-0788 | `tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs::cancelling_the_callers_handle_stops_every_worker` |
-//! | Cancellation in a diagnostic stage aborts the unit. | concurrency or cancellation | REQ-1228 | `driver::unit::tests::diagnostic_stage_cancellation_abandons_the_unit` |
-//! | A preparatory panic permits diagnostic collection and marks the report partial. | an error path that no source file can reach | REQ-1228 | `driver::longest_first::tests::a_one_time_panic_is_reported_even_when_a_retry_would_succeed` |
-//! | Collected findings survive a panic in diagnostic post-processing. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_post_processing_panic_keeps_collected_findings` |
-//! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
+//! | Cancellation in a diagnostic stage aborts the unit. | concurrency or cancellation | REQ-1228 | `tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs::diagnostic_stage_cancellation_abandons_the_unit` |
+//! | A preparatory panic permits diagnostic collection and marks the report partial. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs::a_one_time_panic_is_reported_even_when_a_retry_would_succeed` |
+//! | Collected findings survive a panic in diagnostic post-processing. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs::diagnostic_post_processing_panic_keeps_collected_findings` |
+//! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
 //! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/it/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
 //! | Oversized and 2^30-shared Kotlin typealias expansions recover with zero spurious diagnostics. | pure data structure or algorithm | REQ-6953 | `tests/crates/vlie-analysis-tests/tests/it/kotlin_typealias_recovery.rs::oversized_and_exponential_typealiases_emit_no_spurious_diagnostics` |
 //! | Deeply nested use-site Kotlin typealias applications stay bounded in inference and emit no spurious diagnostics. | pure data structure or algorithm | REQ-6953 | `tests/crates/vlie-analysis-tests/tests/it/kotlin_typealias_recovery.rs::nested_use_site_typealias_application_is_bounded` |
-//! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `driver::pool::tests::shared_pass_uses_exactly_the_session_jobs` |
+//! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `tests/crates/vlie-analysis-tests/tests/it/driver_pool_contract.rs::shared_pass_uses_exactly_the_session_jobs` |
 //! | Class output directory containment normalizes dot/parent segments and roots and enforces path boundaries. | pure data structure or algorithm | REQ-6836 | `crates/analysis/vlie-analysis-modules/src/module_graph/placement_tests.rs::path_under_dir_normalizes_dot_parent_and_root_paths` |
 //! | A compilation's class output directory exempts only files in that compilation from J25047. | pure data structure or algorithm | REQ-6836 | `tests/crates/vlie-analysis-tests/tests/it/module_placement.rs::file_not_on_source_path_isolates_class_output_dir_across_compilations` |
 //! | Mutating a compilation's class output directory recomputes J25047. | incremental recomputation | REQ-6836 | `tests/crates/vlie-analysis-tests/tests/it/module_placement.rs::file_not_on_source_path_recomputes_when_class_output_dir_changes` |
@@ -97,10 +97,7 @@
 //! | A chain of additions reads each operand once in the search for strings that are too long. | a pure data structure or algorithm | REQ-6806, REQ-6807 | `crates/analysis/vlie-analysis-hir-java/src/java/string_limits.rs::a_chain_of_additions_reads_each_operand_once` |
 //! | A constant string whose length saturates overflows the recipe of its concatenation. | a pure data structure or algorithm | REQ-6807 | `crates/analysis/vlie-analysis-hir-java/src/java/string_limits.rs::a_string_of_saturated_length_overflows_its_recipe` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod composition;
+pub mod composition;
 pub mod driver;
 pub mod hir;
 pub mod semantic;

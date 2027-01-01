@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dev-dependencies]
+vlie-analysis-hir-context = { path = "../../../crates/analysis/vlie-analysis-hir-context" }
 parking_lot = { workspace = true }
 rayon = "1"
 rkyv = { workspace = true }
