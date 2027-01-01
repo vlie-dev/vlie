@@ -461,16 +461,6 @@ impl WorkspaceGraph {
         None
     }
 
-    /// The crates that name one of `crates` in their own manifest.
-    pub(super) fn direct_dependents(&self, crates: &BTreeSet<String>) -> BTreeSet<String> {
-        crates
-            .iter()
-            .filter_map(|krate| self.reverse_deps.get(krate))
-            .flatten()
-            .cloned()
-            .collect()
-    }
-
     /// Transitive closure of `seeds` plus every workspace crate that depends on
     /// them directly or indirectly.
     pub(super) fn reverse_closure(&self, seeds: &BTreeSet<String>) -> BTreeSet<String> {
@@ -558,16 +548,12 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn computes_direct_and_transitive_reverse_dependencies() {
+    fn computes_transitive_reverse_dependencies() {
         let graph = sample_graph();
         let seeds = names(&["vlie-parse-queries"]);
         assert_eq!(
             graph.reverse_closure(&seeds),
             names(&["vlie-parse-queries", "vlie-declaration-index", "vlie-lsp", "vlie-sync-dispatch"])
-        );
-        assert_eq!(
-            graph.direct_dependents(&seeds),
-            names(&["vlie-declaration-index", "vlie-sync-dispatch"])
         );
 
         let owner = Package {
@@ -583,8 +569,8 @@ pub(super) mod tests {
         };
         let graph = WorkspaceGraph::new(vec![owner, consumer]);
         assert_eq!(
-            graph.direct_dependents(&names(&["tool-package"])),
-            names(&["tool-tests"])
+            graph.reverse_closure(&names(&["tool-package"])),
+            names(&["tool-package", "tool-tests"])
         );
         assert_eq!(
             graph.test_programs("tool-tests").expect("a named binary"),

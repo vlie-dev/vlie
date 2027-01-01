@@ -171,27 +171,17 @@ fn maps_grouped_requirements_edit_to_meta_testsuite() {
 }
 
 #[test]
-fn a_lock_file_edit_tests_everything_except_in_the_fast_tier() {
+fn a_root_dependency_edit_tests_everything_in_every_tier() {
     let graph = sample_graph();
-    let files = || {
-        ["Cargo.lock", "crates/app/vlie-lsp/Cargo.toml"]
-            .map(str::to_owned)
-            .to_vec()
-    };
-    // The fast tier doesn't widen what is classified.
-    let fast = ChangeScope::classify(&graph, files(), true);
-    assert_eq!(fast.changed_crates, BTreeSet::from(["vlie-lsp".to_owned()]));
-    assert!(!fast.run_all_crates);
-    assert!(!fast.run_all_diagnostics);
-    assert!(!fast.run_layers);
-
-    let mut scope = ChangeScope::classify(&graph, files(), true);
-    scope.widen(&graph);
-    assert!(scope.run_all_crates);
-    assert!(scope.run_all_diagnostics);
-    assert!(scope.run_layers);
-    assert_eq!(scope.affected_crates, graph.all_packages);
-
+    for path in ["Cargo.toml", "Cargo.lock"] {
+        let mut scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
+        assert!(scope.run_all_crates && scope.run_all_diagnostics && scope.run_layers);
+        assert_eq!(scope.affected_crates, graph.all_packages);
+        assert_eq!(scope.changed_crates(&graph), graph.all_packages);
+        assert_eq!(scope.test_crates(Tier::Fast), scope.test_crates(Tier::Commit));
+        scope.widen(&graph);
+        assert_eq!(scope.affected_crates, graph.all_packages);
+    }
     let mut other = ChangeScope::classify(&graph, vec!["src/main.rs".to_owned()], true);
     other.widen(&graph);
     assert!(!other.run_all_crates);
@@ -383,17 +373,17 @@ fn maps_guide_inputs() {
 }
 
 #[test]
-fn a_pull_request_tests_direct_dependents_that_start_no_build_tool() {
+fn a_pull_request_tests_all_transitive_dependents() {
     let graph = sample_graph();
     let crates = |path: &str| -> Vec<String> {
         let scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
         scope.pull_request_crates(&graph).into_iter().collect()
     };
-    // `vlie-lsp` depends on it through `vlie-def`, and the tests of
-    // `vlie-sync-dispatch` start Bazel.
+    // `vlie-lsp` depends on it through the declaration index, and the
+    // tests of `vlie-sync-dispatch` start Bazel.
     assert_eq!(
         crates("crates/syntax/vlie-parse-queries/src/lib.rs"),
-        ["vlie-declaration-index", "vlie-parse-queries", TESTSUITE]
+        ["vlie-declaration-index", "vlie-lsp", "vlie-parse-queries", "vlie-sync-dispatch", TESTSUITE]
     );
     // A crate that changed itself is tested whatever it starts.
     assert_eq!(

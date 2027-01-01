@@ -314,15 +314,17 @@ struct Selected {
 }
 
 impl Selected {
-    /// What the change of a pull request can break most directly.
+    /// Tests of what a pull request can affect.
     fn for_change(
         root: &Path,
         list: &TestList,
         graph: &WorkspaceGraph,
-        mut scope: ChangeScope,
+        scope: ChangeScope,
         diff: &str,
     ) -> Result<Self> {
-        scope.widen_for_dependencies(graph);
+        if scope.run_all_crates {
+            return Self::everything(root, list, graph);
+        }
         Ok(Self {
             crates: tested_crates(list, graph, Some(&scope.pull_request_crates(graph))),
             fixtures: selection::select(root, &scope, diff)?,
@@ -549,34 +551,18 @@ pub(super) mod tests {
             let tested = tested_crates(&list, &graph, Some(&selected));
             names(&tested).into_iter().map(str::to_owned).collect()
         };
-        // The client and the engine start each other.
-        assert_eq!(
-            selected(&["src/main.rs"]),
-            [
-                "vlie",
-                "vlie-oracle-tests",
-                "vlied",
-                "vlied-engine",
-                "vlied-output",
-                "vlied-tests"
-            ]
-        );
-        // The benchmarks start the engine through its library.
-        assert_eq!(
-            selected(&["crates/app/vlied/src/lib.rs"]),
-            [
-                "vlie",
-                "vlie-bench",
-                "vlie-oracle-tests",
-                "vlie-test-mocks",
-                "vlied",
-                "vlied-tests"
-            ]
-        );
-        assert_eq!(
-            selected(&[".github/actions/upload-files/upload.mjs"]),
-            ["vlie-xtask", "vlie-xtask-release", "vlie-xtask-tests"]
-        );
+        // The client and the engine start each other. Every existing caller
+        // must be present even if additional indirect consumers are selected.
+        for (path, required) in [
+            ("src/main.rs", &["vlie", "vlie-oracle-tests", "vlied", "vlied-engine", "vlied-output", "vlied-tests"][..]),
+            ("crates/app/vlied/src/lib.rs", &["vlie", "vlie-bench", "vlie-oracle-tests", "vlie-test-mocks", "vlied", "vlied-tests"][..]),
+            (".github/actions/upload-files/upload.mjs", &["vlie-xtask", "vlie-xtask-release", "vlie-xtask-tests"][..]),
+        ] {
+            let crates = selected(&[path]);
+            for krate in required {
+                assert!(crates.iter().any(|name| name == krate), "{path}: {krate}: {crates:?}");
+            }
+        }
         assert!(selected(&["guide/src/index.md"]).is_empty());
         let xtask = selected(&["crates/tools/vlie-xtask/src/main.rs"]);
         assert!(
@@ -587,8 +573,8 @@ pub(super) mod tests {
             xtask.iter().any(|name| name == "vlie-xtask-release"),
             "{xtask:?}"
         );
-        // The crates that use an analysis crate, and the suite over its
-        // diagnostics, but not those whose tests run builds.
+        // The crates that use the declaration index transitively, including
+        // those whose tests start build tools, and the diagnostics suite.
         let def = selected(&["crates/frontend/vlie-declaration-index/src/lib.rs"]);
         for krate in [
             "vlie-declaration-index",
@@ -598,9 +584,8 @@ pub(super) mod tests {
         ] {
             assert!(def.iter().any(|name| name == krate), "{krate}: {def:?}");
         }
-        for krate in ["vlie-sync-dispatch", "vlie-workspace"] {
-            assert!(def.iter().all(|name| name != krate), "{krate}: {def:?}");
-        }
+        let declaration_change = scope(&graph, &["crates/frontend/vlie-declaration-index/src/lib.rs"]);
+        assert_eq!(def.into_iter().collect::<BTreeSet<_>>(), declaration_change.pull_request_crates(&graph));
         let everything = scope(&graph, &[".config/nextest.toml"]).pull_request_crates(&graph);
         assert_eq!(everything, graph.all_packages);
     }
@@ -620,7 +605,8 @@ pub(super) mod tests {
                 graph.all_packages.len(),
                 "{file}"
             );
-            assert!(!selected.fixtures.is_empty() && selected.layers, "{file}");
+            assert_eq!(selected.fixtures, selection::all(&root).expect("fixtures"), "{file}");
+            assert!(selected.layers, "{file}");
         }
         assert!(select("guide/src/index.md").crates.is_empty());
     }

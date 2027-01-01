@@ -324,12 +324,13 @@ crates or fixtures is kept by hand.
   job runs `layers`, which holds the layer golds only.
 - **Selection** — a full run, as in the merge queue and at night, gets
   every job and checks every edit. A pull request gets the changed
-  crates and the crates that name one of them in their manifest, except
-  those whose tests start a build tool, with `vlie` and `vlied`
-  together. A change to `Cargo.lock` or to the root manifest selects
-  every crate, because any of them can use what it moved. The pull
-  request gets the gold fixtures that `cargo xtask verify --fast`
-  selects, with `VLIE_GOLD_EDITS=stated`. A crate or fixture that isn't
+  crates and all their transitive dependents, including test, build,
+  platform and executable dependencies, with `vlie` and `vlied`
+  together. Crates that read changed inputs and dependents of rebuilt
+  inputs join the selection. A change to `Cargo.lock` or to the root
+  manifest selects every crate and gold fixture, because any of them
+  can use what it moved. Other pull requests get the gold fixtures
+  that `cargo xtask verify --fast` selects, with `VLIE_GOLD_EDITS=stated`. A crate or fixture that isn't
   selected is in no job.
 - **Exact build** — `cargo xtask ci exact-build`
   (`crates/tools/vlie-xtask/src/ci/exact_build.rs`) gives each commit

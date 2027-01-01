@@ -5396,10 +5396,19 @@ name = "vlie-config"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "serde",
- "tempfile",
  "thiserror",
  "toml",
  "vlie-core",
+]
+
+[[package]]
+name = "vlie-config-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "toml",
+ "vlie-config",
  "vlie-test-support",
 ]
 
@@ -7741,6 +7750,17 @@ dependencies = [
  "ureq",
  "vlie-config",
  "vlie-core",
+ "vlie-test-support",
+]
+
+[[package]]
+name = "vlie-release-check-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "semver",
+ "serde_json",
+ "tempfile",
+ "vlie-release-check",
  "vlie-test-support",
 ]
 

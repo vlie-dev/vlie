@@ -15,7 +15,6 @@ use anyhow::Result;
 use super::TESTSUITE;
 use super::changes::changed_files;
 use super::graph::WorkspaceGraph;
-use super::jobs::TestTool;
 use crate::codegen;
 
 /// The crates whose change selects gold themes instead of every fixture,
@@ -329,8 +328,6 @@ pub struct ChangeScope {
     /// Those of [`Self::readers`] that are built from the file, so that the
     /// crates which depend on them change with it.
     rebuilt: BTreeSet<String>,
-    /// The root manifest or the lock file changed.
-    dependencies_changed: bool,
     pub(super) run_all_crates: bool,
     pub(super) run_all_diagnostics: bool,
     pub(super) gold_filters: BTreeSet<String>,
@@ -359,8 +356,7 @@ impl ChangeScope {
     /// from it, the suite over every crate it links, and every gold for a crate
     /// that can change any.
     pub(super) fn widen(&mut self, graph: &WorkspaceGraph) {
-        if self.dependencies_changed {
-            self.widen_for_dependencies(graph);
+        if self.run_all_crates {
             return;
         }
         self.affected_crates.extend(self.readers.iter().cloned());
@@ -375,20 +371,6 @@ impl ChangeScope {
             self.run_all_diagnostics = true;
             self.run_layers = true;
         }
-    }
-
-    /// Check everything when a dependency may have changed: any crate can use
-    /// what the lock file moved. `verify --fast` leaves this out, because a
-    /// crate that gains a dependency changes its own manifest too.
-    pub(super) fn widen_for_dependencies(&mut self, graph: &WorkspaceGraph) {
-        if !self.dependencies_changed {
-            return;
-        }
-        self.affected_crates = graph.all_packages.clone();
-        self.run_all_crates = true;
-        self.run_all_diagnostics = true;
-        self.run_meta_testsuite = true;
-        self.run_layers = true;
     }
 
     /// The crates whose tests the crate test step of `tier` runs.
@@ -421,19 +403,12 @@ impl ChangeScope {
             .collect()
     }
 
-    /// The crates whose tests a pull request runs: those it changes, and the
-    /// crates that name one of them in their manifest, unless their tests
-    /// start a build tool. Those take minutes, and the merge queue runs them.
+    /// The changed crates, all of their transitive dependents, and the
+    /// crates that read changed inputs or depend on a rebuilt reader.
     pub(super) fn pull_request_crates(&self, graph: &WorkspaceGraph) -> BTreeSet<String> {
-        let mut crates = self.changed_crates.clone();
-        let dependents = graph.direct_dependents(&self.changed_crates);
-        crates.extend(dependents.into_iter().filter(|krate| {
-            let tools = graph.test_tools.get(krate).into_iter().flatten();
-            !tools.copied().any(TestTool::is_build_tool)
-        }));
-        if self.run_all_crates {
-            crates.clone_from(&graph.all_packages);
-        }
+        let mut crates = self.affected_crates.clone();
+        crates.extend(self.readers.iter().cloned());
+        crates.extend(graph.reverse_closure(&self.rebuilt));
         let mut crates = with_client_and_engine(&crates);
         // The gold jobs run its fixtures; its own job runs the record checks.
         if self.run_meta_testsuite {
@@ -460,7 +435,6 @@ impl ChangeScope {
     /// Classifies an explicit list of changed repository-relative paths.
     pub fn classify(graph: &WorkspaceGraph, files: Vec<String>, git_available: bool) -> Self {
         let mut changed_crates = BTreeSet::new();
-        let mut dependencies_changed = false;
         let mut run_all_crates = !git_available;
         let mut run_all_diagnostics = !git_available;
         let mut gold_filters = BTreeSet::new();
@@ -486,15 +460,12 @@ impl ChangeScope {
             }
             if matches!(
                 path.as_str(),
-                ".config/nextest.toml" | ".cargo/config.toml" | "rust-toolchain.toml"
+                "Cargo.toml" | "Cargo.lock" | ".config/nextest.toml" | ".cargo/config.toml" | "rust-toolchain.toml"
             ) {
                 run_all_crates = true;
                 run_all_diagnostics = true;
                 run_meta_testsuite = true;
                 run_layers = true;
-            }
-            if matches!(path.as_str(), "Cargo.toml" | "Cargo.lock") {
-                dependencies_changed = true;
             }
             // The root manifest is also the `vlie` package's own.
             if path == "Cargo.toml" && graph.all_packages.contains("vlie") {
@@ -664,7 +635,6 @@ impl ChangeScope {
             affected_crates,
             readers,
             rebuilt,
-            dependencies_changed,
             run_all_crates,
             run_all_diagnostics,
             gold_filters,
