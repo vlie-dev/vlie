@@ -24,7 +24,7 @@ use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
-use vlie_ide_core::scope::SearchScope;
+use vlie_ide_symbol_queries::scope::SearchScope;
 
 /// The most exact strings the planner tracks for one part of an expression
 /// before it falls back to requiring each part's query.
@@ -358,8 +358,8 @@ pub struct TextMatch {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LibraryTextMatch {
     /// The library document that holds it, as
-    /// [`vlie_ide_view::library::LibraryDocument::path`] names it and
-    /// [`vlie_ide_view::library::library_document_at`] reads it back.
+    /// [`vlie_ide_declaration_rendering::library::LibraryDocument::path`] names it and
+    /// [`vlie_ide_declaration_rendering::library::library_document_at`] reads it back.
     pub document: String,
     /// The matched bytes.
     pub range: TextRange,
@@ -509,7 +509,7 @@ fn search_library_sources(
     limit: usize,
     search: &mut TextSearch,
 ) {
-    for archive in vlie_ide_view::library::source_archives(db) {
+    for archive in vlie_ide_declaration_rendering::library::source_archives(db) {
         db.unwind_if_revision_cancelled();
         let Some(mut sources) = archive.open() else {
             continue;

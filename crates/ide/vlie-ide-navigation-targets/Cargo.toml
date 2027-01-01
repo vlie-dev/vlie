@@ -1,0 +1,45 @@
+[package]
+name = "vlie-ide-navigation-targets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Declaration target strings and navigation destinations, definition, call hierarchy and documentation-link resolution"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fst = { version = "0.4.7", features = ["levenshtein"] }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+thiserror = "2"
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-analysis-symbols = { path = "../../analysis/vlie-analysis-symbols" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+
+[dev-dependencies]
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries", features = ["test-utils"] }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

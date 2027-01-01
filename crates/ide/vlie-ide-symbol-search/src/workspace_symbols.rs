@@ -29,8 +29,8 @@ use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_store::Table;
 use vlie_library_index::{LibrarySymbolEntry, LibrarySymbolIndex};
 
-use vlie_ide_core::scope::SearchScope;
-use vlie_ide_core::structure::{Symbol, SymbolKind, document_symbols};
+use vlie_ide_symbol_queries::scope::SearchScope;
+use vlie_ide_symbol_queries::structure::{Symbol, SymbolKind, document_symbols};
 
 /// One declaration the index holds.
 #[derive(
@@ -67,7 +67,7 @@ pub struct FileSymbol {
     pub deprecated: bool,
 }
 
-pub use vlie_ide_core::portable::stored_range;
+pub use vlie_ide_invalidation::portable::stored_range;
 
 /// The declarations of one file, flattened from its outline.
 #[derive(
@@ -121,11 +121,11 @@ pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols> {
     if let Some(symbols) = vlie_item_tree::persist::stored::<OutlineIndex>(db, file) {
         return symbols;
     }
-    let package = vlie_ide_core::navigation::file_package(db, file);
+    let package = vlie_ide_symbol_queries::navigation::file_package(db, file);
     let file_id = file.file_id(db);
     let mut out = Vec::new();
     let mut stack: Vec<(Symbol, SmolStr)> =
-        document_symbols(db, &vlie_ide_core::document::SyntaxDocument::File(file))
+        document_symbols(db, &vlie_ide_symbol_queries::document::SyntaxDocument::File(file))
             .into_iter()
             .rev()
             .map(|symbol| (symbol, package.clone()))

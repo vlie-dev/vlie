@@ -522,7 +522,7 @@ impl<'a, 'db> TypeChecks<'a, 'db> {
         let (Some(symbol), Some(class)) = (symbol, class_of(self.db, new)) else {
             return false;
         };
-        let Some(owner) = crate::symbol::owner_of(&symbol) else {
+        let Some(owner) = vlie_analysis_symbols::symbol::owner_of(&symbol) else {
             return false;
         };
         let mut classes = vec![class];

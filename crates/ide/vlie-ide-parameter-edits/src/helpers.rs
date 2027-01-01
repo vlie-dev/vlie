@@ -44,9 +44,9 @@ pub fn expression_site<'db>(
     ) {
         node = node.first_child()?;
     }
-    let mut owners = vlie_ide_core::cursor_scope::bodies_at(db, file, &node);
+    let mut owners = vlie_ide_symbol_queries::cursor_scope::bodies_at(db, file, &node);
     if owners.is_empty() {
-        owners = vlie_ide_core::navigation::file_bodies(db, file);
+        owners = vlie_ide_symbol_queries::navigation::file_bodies(db, file);
     }
     owners.into_iter().find_map(|func| {
         let body = vlie_hir_queries::function_body(db, func);

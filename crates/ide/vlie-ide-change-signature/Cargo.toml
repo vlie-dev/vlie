@@ -15,7 +15,9 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
-vlie-ide-core = { path = "../vlie-ide-core" }
+vlie-analysis-symbols = { path = "../../analysis/vlie-analysis-symbols" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
 vlie-ide-signature = { path = "../vlie-ide-signature" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-rename = { path = "../vlie-ide-rename" }
@@ -46,7 +48,7 @@ smol_str = { workspace = true }
 thiserror = "2"
 
 [dev-dependencies]
-vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
+vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-gold = { path = "../../../tests/crates/vlie-gold" }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

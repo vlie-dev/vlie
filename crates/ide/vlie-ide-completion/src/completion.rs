@@ -457,7 +457,7 @@ mod tests {
         );
     }
 
-    pub(super) use vlie_service_tests::test_jar::classpath_of;
+    pub(super) use vlie_ide_tests::test_jar::classpath_of;
 
     /// REQ-1347: the 1,000 gathered candidates are the best ranked, not the
     /// first enumerated. Items gathered in rising order of score lose their

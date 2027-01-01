@@ -18,12 +18,10 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Type, TypeKind};
 
-use vlie_ide_core::access::Access;
-use vlie_ide_core::implementation::class_of;
-use vlie_ide_core::navigation::{def_target, header_name, type_decl};
-use vlie_ide_view::render::{
-    TypeArgument, TypeArguments, callable, declaration_text, instantiated_text, kotlin_identifier,
-};
+use vlie_ide_symbol_queries::access::Access;
+use vlie_ide_symbol_queries::implementation::class_of;
+use vlie_ide_symbol_queries::navigation::{def_target, header_name, type_decl};
+use vlie_ide_declaration_rendering::render::{TypeArgument, TypeArguments, callable, declaration_text, instantiated_text, kotlin_identifier};
 
 use super::arguments::{Lambda, Parameters};
 use super::candidates::{
@@ -384,7 +382,7 @@ fn value_type<'db>(
         });
         return property_type(access, on, member)
             .or_else(|| vlie_inference_bodies::member_field_type(db, &imports, on, member.owner, member.index))
-            .or_else(|| vlie_ide_core::expression_types::inferred_property_type(db, member));
+            .or_else(|| vlie_ide_symbol_queries::expression_types::inferred_property_type(db, member));
     }
     let resolved = |imports: &_, ty: &TypeRef| {
         let ty = vlie_inference_bodies::resolve_type_ref_with_owner(db, imports, ty, None);
@@ -406,7 +404,7 @@ fn value_type<'db>(
             let imports = vlie_name_resolution::file_import_map(db, file);
             known_parts(db, file, declared, |ty| resolved(&imports, ty))
         }
-        None => vlie_ide_core::expression_types::inferred_property_type(db, member),
+        None => vlie_ide_symbol_queries::expression_types::inferred_property_type(db, member),
     }
 }
 
@@ -432,7 +430,7 @@ fn property_type<'db>(
         );
         return (!ty.has_error(db) && !ty.has_type_param(db)).then_some(ty);
     }
-    let written = vlie_ide_view::render::source_return_type(db, view, member)?;
+    let written = vlie_ide_declaration_rendering::render::source_return_type(db, view, member)?;
     let holder = std::iter::once(on)
         .chain(
             vlie_inference_bodies::parameterized_supertypes(db, view, on)

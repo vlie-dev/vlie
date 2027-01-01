@@ -17,9 +17,9 @@ use super::arguments::{Lambda, Parameters};
 use super::candidates::{call_expr, constructed, dotted_name};
 use super::members::members;
 use super::{Overload, render_signature};
-use vlie_ide_core::access::Access;
-use vlie_ide_core::navigation::type_decl;
-use vlie_ide_view::render::{TypeArguments, array_element, source_return_type};
+use vlie_ide_symbol_queries::access::Access;
+use vlie_ide_symbol_queries::navigation::type_decl;
+use vlie_ide_declaration_rendering::render::{TypeArguments, array_element, source_return_type};
 
 /// The element that an argument without a name gives.
 const VALUE: &str = "value";
@@ -49,7 +49,7 @@ pub(super) fn called<'db>(access: &Access<'db>, range: TextRange) -> Option<Type
 pub(super) fn elements<'db>(access: &Access<'db>, class: TypeId<'db>) -> Option<Overload> {
     let (db, view) = (access.db, access.view);
     let decl = type_decl(db, view, class);
-    if decl.kind(db) != DeclKind::AnnotationDecl || vlie_ide_core::spelling::declared_in_kotlin(db, class) {
+    if decl.kind(db) != DeclKind::AnnotationDecl || vlie_ide_symbol_queries::spelling::declared_in_kotlin(db, class) {
         return None;
     }
     let mut elements: Vec<(Name, TypeRef)> = members(db, view, class)
@@ -102,9 +102,9 @@ pub(super) fn elements<'db>(access: &Access<'db>, class: TypeId<'db>) -> Option<
         &TypeArguments::default(),
     );
     let symbol = DefKind::Type(class);
-    signature.documentation = vlie_ide_view::hover::source_documentation(db, &symbol)
+    signature.documentation = vlie_ide_declaration_rendering::hover::source_documentation(db, &symbol)
         .map(|doc| doc.to_string())
-        .or_else(|| vlie_ide_view::library::library_documentation(db, view, &symbol));
+        .or_else(|| vlie_ide_declaration_rendering::library::library_documentation(db, view, &symbol));
     Some(Overload {
         signature,
         parameters: Parameters {

@@ -1,0 +1,55 @@
+[package]
+name = "vlie-ide-declaration-rendering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Library source and stub rendering, declaration signatures, documentation, hover and owned type presentation"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pulldown-cmark = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
+vlie-extension-declarations = { path = "../../frontend/vlie-extension-declarations" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+zip = { workspace = true }
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+tempfile = "3"
+vlie-class-file = { path = "../../frontend/vlie-class-file" }
+vlie-ide-decorations = { path = "../vlie-ide-decorations" }
+vlie-ide-navigation-targets = { path = "../vlie-ide-navigation-targets" }
+vlie-ide-signature = { path = "../vlie-ide-signature" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries", features = ["test-utils"] }
+vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
+vlie-ide-text-search = { path = "../vlie-ide-text-search" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

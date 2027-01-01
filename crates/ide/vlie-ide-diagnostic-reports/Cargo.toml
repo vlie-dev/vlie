@@ -1,0 +1,31 @@
+[package]
+name = "vlie-ide-diagnostic-reports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Shared diagnostic severity, compilation-view merging, report caching and invalidation"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-ide-invalidation = { path = "../vlie-ide-invalidation" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+
+[dev-dependencies]
+salsa = "0.28"
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

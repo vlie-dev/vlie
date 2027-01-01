@@ -15,7 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
-vlie-ide-core = { path = "../vlie-ide-core" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-parameter-edits = { path = "../vlie-ide-parameter-edits" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
@@ -34,9 +34,9 @@ salsa = "0.28"
 smol_str = { workspace = true }
 
 [dev-dependencies]
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries", features = ["test-utils"] }
 zip = { workspace = true }
 vlie-ide-edit = { path = "../vlie-ide-edit", features = ["test-utils"] }
-vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 vlie-gold = { path = "../../../tests/crates/vlie-gold" }

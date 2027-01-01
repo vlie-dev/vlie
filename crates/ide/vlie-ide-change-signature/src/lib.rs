@@ -10,9 +10,9 @@ use vlie_test_support as _;
 #[path = "signature/mod.rs"]
 pub mod refactor_signature;
 
-use vlie_ide_core::{
-    access, cursor_scope, expression_types, file_references, implementation, may_spell, references,
-    symbol,
+use {
+    vlie_ide_symbol_queries::{access, cursor_scope, expression_types, file_references, implementation, references, symbol},
+    vlie_source_index::word_filter::may_spell,
 };
 use vlie_ide_edit::{formatting, member_stub, transaction};
 
@@ -39,17 +39,17 @@ use vlie_ide_signature as signature;
 
 /// Internal navigation bridge.
 pub(crate) mod navigation {
-    pub use vlie_ide_core::navigation::*;
+    pub use vlie_ide_symbol_queries::navigation::*;
 }
 
 /// Internal moniker bridge.
 pub(crate) mod moniker {
-    pub use vlie_ide_core::moniker::*;
+    pub use vlie_ide_symbol_queries::moniker::*;
 }
 
 /// Internal hierarchy bridge.
 pub(crate) mod hierarchy {
-    pub use vlie_ide_core::hierarchy::*;
+    pub use vlie_ide_symbol_queries::hierarchy::*;
 }
 
 /// Internal refactor bridge for paths inside `refactor_signature`.

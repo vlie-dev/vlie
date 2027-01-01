@@ -15,7 +15,8 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
-vlie-ide-core = { path = "../vlie-ide-core" }
+vlie-ide-invalidation = { path = "../vlie-ide-invalidation" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 rkyv.workspace = true
 fst = { version = "0.4.7", features = ["levenshtein"] }
 rowan = "0.17"

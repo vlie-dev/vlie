@@ -502,7 +502,7 @@ pub fn rivals_of_family<'db>(
         Some(class) => vec![class],
         None => access.classes.clone(),
     };
-    owners.extend(family.iter().filter_map(crate::symbol::owner_of));
+    owners.extend(family.iter().filter_map(vlie_analysis_symbols::symbol::owner_of));
     let mut seen = FxHashSet::default();
     owners.retain(|&owner| seen.insert(owner));
     let mut rivals = Vec::new();
@@ -530,7 +530,7 @@ pub fn takes<'db>(
     arguments: usize,
     kotlin: bool,
 ) -> bool {
-    let (_, parameters) = vlie_ide_view::render::call_parameters(db, view, member, kotlin);
+    let (_, parameters) = vlie_ide_declaration_rendering::render::call_parameters(db, view, member, kotlin);
     let declared = type_decl(db, view, member.owner).member(db, member.index);
     let (variadic, optional) = declared.map_or((true, true), |declared| {
         let params = match &declared.kind {

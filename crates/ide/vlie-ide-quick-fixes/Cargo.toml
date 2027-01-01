@@ -15,11 +15,10 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 tracing = { workspace = true }
-vlie-ide-core = { path = "../vlie-ide-core" }
-vlie-ide-view = { path = "../vlie-ide-view" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-rename = { path = "../vlie-ide-rename" }
 vlie-ide-parameter-edits = { path = "../vlie-ide-parameter-edits" }

@@ -688,10 +688,7 @@ pub use hiding::{local_changes, surroundings};
 use occurrences::text_occurrences;
 use override_names::FamilyNames;
 use shadowing::{expression_scopes, in_scope, is_simple_name, scopes_overlap, shadowing};
-pub use vlie_ide_core::identifier::{
-    fits_java_slot, is_identifier, is_plain_identifier, is_restricted_type_name, kotlin_name,
-    kotlin_path, kotlin_quoted,
-};
+pub use vlie_ide_symbol_queries::identifier::{fits_java_slot, is_identifier, is_plain_identifier, is_restricted_type_name, kotlin_name, kotlin_path, kotlin_quoted};
 
 #[cfg(test)]
 mod tests;

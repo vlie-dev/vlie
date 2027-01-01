@@ -16,7 +16,7 @@ use vlie_syntax_kind::SyntaxKind;
 use super::*;
 use crate::cursor_scope::{bodies_around, cursor_scope};
 use crate::implementation::{all_subtypes, all_supertypes, class_of};
-use vlie_ide_core::type_text::member_classes;
+use vlie_ide_symbol_queries::type_text::member_classes;
 
 /// `new_name`, when a use of a variable would name another one after `symbol`,
 /// a field, takes it. A field may hide one its class inherits, or a field or

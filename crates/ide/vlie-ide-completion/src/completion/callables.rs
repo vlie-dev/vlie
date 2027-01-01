@@ -197,7 +197,7 @@ fn item<'db>(
     let mut parameters = Vec::new();
     let (kind, detail, snippet, symbol) = match kind {
         ExtensionKind::Function => {
-            let (_, params) = vlie_ide_view::render::call_parameters(db, view, member, true);
+            let (_, params) = vlie_ide_declaration_rendering::render::call_parameters(db, view, member, true);
             parameters = params
                 .iter()
                 .map(|(_, ty)| type_ref_text(ty, true))

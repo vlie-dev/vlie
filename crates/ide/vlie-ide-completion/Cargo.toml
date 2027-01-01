@@ -15,11 +15,11 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 tracing = { workspace = true }
-vlie-ide-core = { path = "../vlie-ide-core" }
-vlie-ide-view = { path = "../vlie-ide-view" }
 vlie-ide-signature = { path = "../vlie-ide-signature" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
@@ -45,7 +45,7 @@ salsa = "0.28"
 smol_str = { workspace = true }
 
 [dev-dependencies]
-vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
+vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
 parking_lot = { workspace = true }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

@@ -18,9 +18,9 @@ use vlie_salsa::{
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
-use vlie_ide_core::access::Access;
-use vlie_ide_core::navigation::type_decl;
-use vlie_ide_view::render::{TypeArguments, array_element, kotlin_identifier, parameter_text};
+use vlie_ide_symbol_queries::access::Access;
+use vlie_ide_symbol_queries::navigation::type_decl;
+use vlie_ide_declaration_rendering::render::{TypeArguments, array_element, kotlin_identifier, parameter_text};
 
 use arguments::{Arguments, Lambda, Parameters, active_overload};
 use candidates::MemberCall;
@@ -28,8 +28,8 @@ use instantiate::Instantiation;
 
 pub use arguments::call_of;
 pub use candidates::{Call, call_resolution};
-pub use vlie_ide_core::callables::call_member;
-pub use vlie_ide_view::render::{call_parameters, take_kotlin_names};
+pub use vlie_ide_symbol_queries::callables::call_member;
+pub use vlie_ide_declaration_rendering::render::{call_parameters, take_kotlin_names};
 
 mod annotations;
 mod arguments;
@@ -40,7 +40,7 @@ mod source;
 mod top_level;
 mod values;
 
-pub use vlie_ide_core::type_text::{Signature, declared_type};
+pub use vlie_ide_symbol_queries::type_text::{Signature, declared_type};
 
 /// The signatures of the call around the cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,7 +208,7 @@ fn default_constructor<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Overl
     let name = owner.fqn_ref(db).class_path.last()?.as_str();
     let mut signature = render_signature(name, &[], None, true, &TypeArguments::default());
     signature.documentation =
-        vlie_ide_view::hover::source_documentation(db, &DefKind::Type(owner)).map(|doc| doc.to_string());
+        vlie_ide_declaration_rendering::hover::source_documentation(db, &DefKind::Type(owner)).map(|doc| doc.to_string());
     Some(Overload {
         signature,
         parameters: Parameters::new(Vec::new(), Lambda::Refused),
@@ -226,13 +226,13 @@ fn declared_parameters<'db>(
 ) -> Vec<KotlinValueParam> {
     let (db, view) = (access.db, access.view);
     let kotlin = is_kotlin(access);
-    let vararg = vlie_ide_view::render::vararg_parameter(db, view, member, kotlin);
+    let vararg = vlie_ide_declaration_rendering::render::vararg_parameter(db, view, member, kotlin);
     let known = match func.filter(|_| kotlin) {
         Some(func) => vlie_inference_bodies::kotlin_value_parameters(db, func, &[member])
             .pop()
             .flatten(),
-        None if kotlin && vlie_ide_core::spelling::declared_in_kotlin(db, member.owner) => {
-            let defaults = vlie_ide_view::render::parameters_with_default(db, view, member);
+        None if kotlin && vlie_ide_symbol_queries::spelling::declared_in_kotlin(db, member.owner) => {
+            let defaults = vlie_ide_declaration_rendering::render::parameters_with_default(db, view, member);
             Some(named_parameters(params, &defaults))
         }
         None => None,
@@ -378,7 +378,7 @@ fn overload<'db>(
         _ => false,
     };
     let shared = render_full
-        .then(|| vlie_ide_view::render::member_signature(db, view, member, kotlin, &params, arguments))
+        .then(|| vlie_ide_declaration_rendering::render::member_signature(db, view, member, kotlin, &params, arguments))
         .flatten();
     let mut signature = shared.unwrap_or_else(|| {
         // Java declares the array, Kotlin its element.
@@ -389,9 +389,9 @@ fn overload<'db>(
         render_signature(name, &params, vararg, kotlin, arguments)
     });
     signature.documentation =
-        vlie_ide_view::hover::source_documentation(db, &vlie_ide_core::symbol::declared_symbol(db, view, &symbol))
+        vlie_ide_declaration_rendering::hover::source_documentation(db, &vlie_ide_symbol_queries::symbol::declared_symbol(db, view, &symbol))
             .map(|doc| doc.to_string())
-            .or_else(|| vlie_ide_view::library::library_documentation(db, view, &symbol));
+            .or_else(|| vlie_ide_declaration_rendering::library::library_documentation(db, view, &symbol));
     Overload {
         signature,
         parameters,
@@ -412,7 +412,7 @@ fn render_signature(
     } else {
         name
     };
-    vlie_ide_view::render::callable(
+    vlie_ide_declaration_rendering::render::callable(
         name,
         params.iter().enumerate().map(|(index, (name, ty))| {
             parameter_text(

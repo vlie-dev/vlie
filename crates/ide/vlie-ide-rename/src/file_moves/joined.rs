@@ -30,7 +30,7 @@ use crate::member_stub::Declared;
 use crate::navigation::{file_bodies, symbol_view, type_decl};
 use crate::references::ReferenceKind;
 use crate::rename::{RenameError, local_changes, surroundings};
-use vlie_ide_view::sig_helpers::{takes, throws_more};
+use super::signature_compatibility::{takes, throws_more};
 
 const NEW_OVERRIDE: RenameError = RenameError::NotRenamable {
     reason: "a package-private method that a subclass in the new package would then override",
@@ -372,7 +372,7 @@ impl<'db> User<'_, 'db> {
             }
             let owner = match *symbol {
                 DefKind::Type(class) => vlie_declaration_index::enclosing_class_type_id_in(db, self.view, class),
-                _ => crate::symbol::owner_of(symbol),
+                _ => vlie_analysis_symbols::symbol::owner_of(symbol),
             };
             uses.iter()
                 .filter(|&&(range, kind)| is_simple(&root, range, kind))

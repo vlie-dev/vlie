@@ -12,8 +12,8 @@ description = "Call resolution for editor signature help, argument mapping, and 
 workspace = true
 
 [dependencies]
-vlie-ide-core = { path = "../vlie-ide-core" }
-vlie-ide-view = { path = "../vlie-ide-view" }
+vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-salsa = { path = "../../base/vlie-salsa" }

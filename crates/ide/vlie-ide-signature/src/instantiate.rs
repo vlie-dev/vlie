@@ -14,7 +14,7 @@ use vlie_hir_queries::{ExprId, InferenceResult, MemberId};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
-use vlie_ide_view::render::{TypeArgument, TypeArguments};
+use vlie_ide_declaration_rendering::render::{TypeArgument, TypeArguments};
 
 /// What the call at the cursor says about its callee's type parameters.
 #[derive(Default)]

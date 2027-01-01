@@ -12,7 +12,7 @@ use vlie_item_tree::{MemberItem, Name};
 use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db, TypeId};
 
-use vlie_ide_core::navigation::type_decl;
+use vlie_ide_symbol_queries::navigation::type_decl;
 
 /// The members of `owner`, only its methods and constructors when a body
 /// declares it.

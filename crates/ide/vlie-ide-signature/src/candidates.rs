@@ -18,11 +18,11 @@ use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
-use vlie_ide_core::access::Access;
-use vlie_ide_core::callables::call_member;
-use vlie_ide_core::implementation::{all_supertypes, class_of};
-use vlie_ide_core::navigation::type_decl;
-use vlie_ide_view::render::array_element;
+use vlie_ide_symbol_queries::access::Access;
+use vlie_ide_symbol_queries::callables::call_member;
+use vlie_ide_symbol_queries::implementation::{all_supertypes, class_of};
+use vlie_ide_symbol_queries::navigation::type_decl;
+use vlie_ide_declaration_rendering::render::array_element;
 
 use super::instantiate::{Instantiation, declared_type};
 use super::members::{member, members, members_named};
@@ -71,7 +71,7 @@ pub(super) fn call_expr<'db>(access: &Access<'db>, range: TextRange) -> Option<C
         NodeOrToken::Node(node) => node,
         NodeOrToken::Token(token) => token.parent()?,
     };
-    vlie_ide_core::cursor_scope::bodies_around(db, file, &node)
+    vlie_ide_symbol_queries::cursor_scope::bodies_around(db, file, &node)
         .into_iter()
         .find_map(|func| {
             let body = vlie_hir_queries::function_body(db, func);
@@ -216,11 +216,11 @@ pub(super) fn annotation_class<'db>(
 ) -> Option<TypeId<'db>> {
     let (db, file) = (access.db, access.file);
     let names = annotation_names(annotation);
-    let enclosing = vlie_ide_core::navigation::enclosing_class_path(names.first()?);
+    let enclosing = vlie_ide_symbol_queries::navigation::enclosing_class_path(names.first()?);
     let kind = SyntaxKind::KT_ANNOTATION_ENTRY;
-    match vlie_ide_core::navigation::qualified_symbol(db, file, kind, &names, &enclosing)? {
+    match vlie_ide_symbol_queries::navigation::qualified_symbol(db, file, kind, &names, &enclosing)? {
         DefKind::Type(class) => Some(class),
-        DefKind::TypeAlias(alias) => vlie_ide_core::navigation::alias_class(db, file, alias),
+        DefKind::TypeAlias(alias) => vlie_ide_symbol_queries::navigation::alias_class(db, file, alias),
         _ => None,
     }
 }
@@ -228,7 +228,7 @@ pub(super) fn annotation_class<'db>(
 /// The names of the qualified name the Kotlin annotation `annotation` writes,
 /// without its use-site target.
 fn annotation_names(annotation: &SyntaxNode) -> Vec<SyntaxToken> {
-    let names = vlie_ide_core::navigation::annotation_name(annotation);
+    let names = vlie_ide_symbol_queries::navigation::annotation_name(annotation);
     if !names.is_empty() {
         return names;
     }

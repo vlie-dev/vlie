@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The shared workspace index registry and memo policies used by CLI and LSP.
+
+/// Every per-file index the workspace store holds (ADR-0452), which `vlie
+/// check` and the language server both load on start and write back, so a
+/// warm start of either reads what the other wrote.
+pub fn workspace_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 8] {
+    let [a, b, c, d, e, f, g] = content_indexes();
+    [
+        a,
+        b,
+        c,
+        d,
+        e,
+        f,
+        g,
+        vlie_item_tree::persist::erased::<vlie_ide_symbol_queries::usages::UsageIndex>(),
+    ]
+}
+
+/// Size every IDE crate's memo capacities for `budget`, as
+/// `vlie_analysis::set_memo_capacity` sizes the analysis crates'.
+pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_core::MemoBudget) {
+    vlie_ide_symbol_queries::set_memo_capacity(db, budget);
+    vlie_ide_invalidation::set_memo_capacity(db, budget);
+    vlie_ide_declaration_rendering::set_memo_capacity(db, budget);
+    vlie_ide_decorations::set_memo_capacity(db, budget);
+    if let Some(cap) = budget.capacity(32, 2) {
+        vlie_ide_symbol_search::workspace_symbols::set_memo_capacity(db, cap);
+    }
+}
+
+/// The per-file indexes that depend on no other file, which any
+/// front end that has parsed the workspace writes cheaply. The language
+/// server collects semantic usage lists for open files separately.
+pub fn content_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 7] {
+    [
+        vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>(),
+        vlie_item_tree::persist::erased::<vlie_item_tree::persist::TypeIndexPersist>(),
+        vlie_item_tree::persist::erased::<vlie_source_index::word_filter::WordFilterIndex>(),
+        vlie_item_tree::persist::erased::<vlie_ide_text_search::text_search::TrigramIndex>(),
+        vlie_item_tree::persist::erased::<vlie_ide_symbol_search::workspace_symbols::OutlineIndex>(),
+        vlie_item_tree::persist::erased::<vlie_ide_invalidation::declarations::DeclarationHashIndex>(),
+        vlie_item_tree::persist::erased::<vlie_source_index::subtype_edges::SubtypeEdgesIndex>(),
+    ]
+}
+

@@ -15,7 +15,7 @@ pub mod refactor {
     use vlie_ide_edit::types;
 }
 
-use vlie_ide_core::{cursor_scope, expression_types, implementation, navigation};
+use vlie_ide_symbol_queries::{cursor_scope, expression_types, implementation, navigation};
 use vlie_ide_edit::{formatting, transaction};
 
 #[cfg(test)]

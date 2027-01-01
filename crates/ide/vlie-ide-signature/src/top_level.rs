@@ -9,8 +9,8 @@ use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db, SourceFile};
 use vlie_type_model::Type;
 
-use vlie_ide_core::access::Access;
-use vlie_ide_core::callables::{CallableLookup, CallableTarget, kotlin_callables};
+use vlie_ide_symbol_queries::access::Access;
+use vlie_ide_symbol_queries::callables::{CallableLookup, CallableTarget, kotlin_callables};
 
 /// The packages whose top-level declarations a Kotlin file reaches by the
 /// simple name `name`, each with the name it declares there: the file's own
@@ -20,7 +20,7 @@ fn packages_in_scope(db: &dyn Db, file: SourceFile, name: &str) -> Vec<(SmolStr,
         let segments: Vec<&str> = path.iter().map(|n| n.as_str()).collect();
         SmolStr::from(segments.join("."))
     };
-    let mut scope = vec![(vlie_ide_core::navigation::file_package(db, file), name.into())];
+    let mut scope = vec![(vlie_ide_symbol_queries::navigation::file_package(db, file), name.into())];
     for import in &vlie_item_tree::queries::item_tree(db, file).imports {
         match import {
             vlie_item_tree::ImportItem::Named { path, alias, .. } => {

@@ -10,9 +10,7 @@ use vlie_test_support as _;
 pub mod change_signature;
 pub mod helpers;
 
-use vlie_ide_core::{
-    access, callables, expression_types, file_references, implementation, references, symbol,
-};
+use vlie_ide_symbol_queries::{access, callables, expression_types, file_references, implementation, references, symbol};
 use vlie_ide_edit::{formatting, transaction};
 
 /// Internal fixes bridge for the parameter-change providers.
@@ -24,12 +22,12 @@ use vlie_ide_signature as signature;
 
 /// Internal navigation bridge.
 pub(crate) mod navigation {
-    pub use vlie_ide_core::navigation::*;
+    pub use vlie_ide_symbol_queries::navigation::*;
 }
 
 /// Internal moniker bridge.
 pub(crate) mod moniker {
-    pub use vlie_ide_core::moniker::*;
+    pub use vlie_ide_symbol_queries::moniker::*;
 }
 
 /// Internal hierarchy bridge.

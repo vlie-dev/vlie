@@ -110,7 +110,7 @@ impl<'db> Plan<'_, 'db> {
             let package = super::package_of(db, db.lookup_file(file)?);
             return Some((package, item.name.as_str().into()));
         }
-        let owner = crate::symbol::owner_of(symbol)?;
+        let owner = vlie_analysis_symbols::symbol::owner_of(symbol)?;
         if !matches!(owner.origin(db), DeclOrigin::Source(_)) {
             return None;
         }

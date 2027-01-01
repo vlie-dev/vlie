@@ -11,6 +11,18 @@ use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_binary_declarations::kotlin_model::{JvmMemberSignature, KotlinMemberInfo, KotlinPropertyRole};
 use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
 
+/// The type that declares a member, or the type itself.
+pub fn owner_of<'db>(symbol: &DefKind<'db>) -> Option<TypeId<'db>> {
+    match symbol {
+        DefKind::Type(tid) => Some(*tid),
+        DefKind::Function(m)
+        | DefKind::Field(m)
+        | DefKind::Property(m)
+        | DefKind::Constructor(m) => Some(m.owner),
+        _ => None,
+    }
+}
+
 /// The symbol `symbol`, which a reader in `view` resolved, as the editor
 /// features name it: the declaration in the declared view (ADR-0679).
 ///

@@ -30,6 +30,7 @@ mod modules;
 mod package_name;
 mod packages;
 mod reach;
+mod signature_compatibility;
 mod uses;
 
 type PhysicalEdits = FxHashMap<FileId, Vec<(TextRange, String)>>;
