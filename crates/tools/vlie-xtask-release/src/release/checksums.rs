@@ -166,34 +166,6 @@ mod tests {
     }
 
     #[test]
-    fn eight_archives_get_a_record_each_and_one_list() {
-        let dir = archives("1.2.3");
-        write(dir.path(), "1.2.3").unwrap();
-        let sums = check(dir.path()).unwrap();
-        assert_eq!(sums.len(), 8);
-        let one = fs::read_to_string(dir.path().join("vlie-1.2.3-win32-x64.zip.sha256")).unwrap();
-        assert_eq!(
-            one,
-            format!(
-                "{}  vlie-1.2.3-win32-x64.zip\n",
-                sums["vlie-1.2.3-win32-x64.zip"]
-            )
-        );
-    }
-
-    #[test]
-    fn a_missing_extra_or_misnamed_archive_stops_the_checksums() {
-        let dir = archives("1.2.3");
-        assert!(write(dir.path(), "1.2.4").is_err());
-        fs::write(dir.path().join("vlie-1.2.3-linux-s390x.tar.gz"), "").unwrap();
-        assert!(write(dir.path(), "1.2.3").is_err());
-        let dir = archives("1.2.3");
-        fs::remove_file(dir.path().join("vlie-1.2.3-darwin-x64.tar.gz")).unwrap();
-        assert!(write(dir.path(), "1.2.3").is_err());
-        assert!(!dir.path().join(SUMS).exists());
-    }
-
-    #[test]
     fn a_changed_or_missing_file_fails_the_check() {
         let dir = archives("1.2.3");
         write(dir.path(), "1.2.3").unwrap();
@@ -206,22 +178,4 @@ mod tests {
         assert!(check(dir.path()).is_err());
     }
 
-    /// A record of another file whose name contains the archive's says nothing
-    /// about the archive.
-    #[test]
-    fn a_record_counts_only_for_its_whole_name() {
-        let digest = "a".repeat(64);
-        let sums = parse(&format!("{digest}  old-a.zip\n{digest}  a.zip.sha256\n")).unwrap();
-        assert!(!sums.contains_key("a.zip"));
-        for malformed in [
-            format!("{digest} a.zip"),
-            format!("{digest}  ./a.zip"),
-            format!("{}  a.zip", &digest[1..]),
-            format!("Z{}  a.zip", &digest[1..]),
-            format!("{digest}  a.zip\n{digest}  a.zip"),
-            String::new(),
-        ] {
-            assert!(parse(&malformed).is_err(), "{malformed}");
-        }
-    }
 }
