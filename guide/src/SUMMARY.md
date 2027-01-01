@@ -6,7 +6,7 @@
 - [Command line](cli.md)
 - [Configuration](configuration.md)
 - [Build tools and sync](build-tools.md)
-- [Code actions and refactoring](refactoring.md)
+- [Code actions and rename](refactoring.md)
 - [Java support](languages/java.md)
 - [Kotlin support](languages/kotlin.md)
 - [Editors](editors.md)

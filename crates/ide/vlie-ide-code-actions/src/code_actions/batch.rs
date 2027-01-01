@@ -99,7 +99,7 @@ pub(super) fn sole_fixes(
     shown: &[Diagnostic],
 ) -> Vec<CodeActionData> {
     let code_action = |kind| kind == CodeActionKind::QuickFix;
-    // Quickfix code actions order no imports, so no layout is read.
+    // `quickfix` code actions order no imports, so no layout is read.
     let source = SourceContext {
         shown: &[],
         layout: &ImportLayout::default,

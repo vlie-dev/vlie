@@ -486,7 +486,7 @@ fn tabs() -> FormatOptions {
     FormatOptions::new(vlie_core::IndentStyle::Tabs, 4, 100)
 }
 
-/// Quickfix code actions, organize imports, Fix all and the add-import transaction
+/// `quickfix` code actions, organize imports, Fix all and the add-import transaction
 /// keep their results under non-default settings, in Java and Kotlin.
 #[test]
 fn import_fixes_keep_their_edits_under_non_default_options() {

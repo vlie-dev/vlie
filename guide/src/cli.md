@@ -175,9 +175,9 @@ vlie fmt --stdin --stdin-filepath src/A.java < src/A.java
 `--stdin` with `--stdin-filepath` resolves formatting settings for that
 path even if the file does not exist on disk.
 
-For safe `quickfix` code actions and refactorings (`vlie check --fix`, `vlie fix`,
+For safe code actions and symbol rename (`vlie check --fix`, `vlie fix`,
 `vlie rename`, `vlie refactor`), see
-[Code actions and refactoring](refactoring.md).
+[Code actions and rename](refactoring.md).
 
 ## Workspace setup and troubleshooting
 

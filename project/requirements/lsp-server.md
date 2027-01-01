@@ -3060,8 +3060,8 @@ and it names no `only` kinds, the LSP server MUST leave out source
 actions.
 
 An editor sends that request each time the cursor stops, to decide
-whether to show a light bulb, and shows `quickfix` code actions and refactorings
-there, not source actions, so organize imports and fix-all would be
+whether to show a light bulb, and shows `quickfix` and `refactor.*` code actions
+there, leaving out `source.*` actions, so organize imports and fix-all would be
 computed for nothing on every move. A request that names a kind, such as
 `source.organizeImports` on save, still gets it.
 

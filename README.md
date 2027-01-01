@@ -134,7 +134,7 @@ Read the [user guide](guide/README.md):
   `config.toml`, formatting, lints, and inline suppressions
 - [Build tools and sync](guide/src/build-tools.md) — Maven, Gradle,
   Bazel, trust, generated sources, and Gradle `buildSrc` support
-- [Code actions and refactoring](guide/src/refactoring.md) — rename,
+- [Code actions and rename](guide/src/refactoring.md) — rename,
   extract local, change signature, and batch fixes
 - [Daemon and worktrees](guide/src/daemon.md) — background `vlied`,
   memory limits, logs, and Git worktree sharing

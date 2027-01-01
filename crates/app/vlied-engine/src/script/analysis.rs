@@ -199,7 +199,7 @@ impl Analysis for CheckAnalysis {
                 &options,
                 |tx| {
                     let mut tx = tx.clone();
-                    // Quickfix code actions edit the source of the diagnostic's compilation view.
+                    // `quickfix` code actions edit the source of the diagnostic's compilation view.
                     // Independent compilations can read the same physical source.
                     tx.file_edits.map_files(|file| self.vfs.file_of(file));
                     Some(tx)

@@ -163,7 +163,7 @@ declare_final = true
 use_var = true
 ```
 
-See [Code actions and refactoring](refactoring.md) for how each option
+See [Code actions and rename](refactoring.md) for how each option
 behaves.
 
 ## Sync, analysis, compiler, and scripts

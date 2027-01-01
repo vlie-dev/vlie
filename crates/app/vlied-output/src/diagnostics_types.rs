@@ -29,7 +29,7 @@ pub struct FileDiagnostic {
     pub diagnostic: Diagnostic,
     /// A panic interrupted analysis of at least one view of this file.
     pub partial: bool,
-    /// Quickfix code actions resolved against the same snapshot as this diagnostic.
+    /// `quickfix` code actions resolved against the same snapshot as this diagnostic.
     pub fixes: Vec<serde_json::Value>,
     /// The diagnostic's effective severity, resolved against configuration.
     pub severity: Severity,

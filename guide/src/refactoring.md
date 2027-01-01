@@ -1,6 +1,6 @@
-# Code actions and refactoring
+# Code actions and rename
 
-Vlie provides semantic refactorings and batch `quickfix` code actions across Java
+Vlie provides `quickfix`, `refactor.*`, and `source.*` code actions across Java
 and Kotlin from both the CLI and editors. Code actions respect the
 source language level of each file's compilation.
 

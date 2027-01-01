@@ -19,7 +19,7 @@ gh label create "area:resolve"         --repo "$REPO" --color "0052cc" --descrip
 gh label create "area:types-infer"     --repo "$REPO" --color "5319e7" --description "Type representation, inference, overloads, and smart casts" --force
 gh label create "area:cfg-flow"        --repo "$REPO" --color "7057ff" --description "CFG, dataflow, exhaustiveness, and exceptions" --force
 gh label create "area:diagnostics"     --repo "$REPO" --color "e99695" --description "Compiler parity, advisory diagnostics, and suppression" --force
-gh label create "area:refactoring"     --repo "$REPO" --color "f9d0c4" --description "Code actions, refactorings, and conversion" --force
+gh label create "area:refactoring"     --repo "$REPO" --color "f9d0c4" --description "Code actions, rename, and conversion" --force
 gh label create "area:lsp"             --repo "$REPO" --color "0e8a16" --description "LSP 3.18 server, navigation, completion, and inlay hints" --force
 gh label create "area:cli-daemon"      --repo "$REPO" --color "008672" --description "CLI, vlied daemon, worktrees, MCP, and agent skills" --force
 gh label create "area:extensions"      --repo "$REPO" --color "d4c5f9" --description "WASI plugins, Starlark rules, and companion languages" --force

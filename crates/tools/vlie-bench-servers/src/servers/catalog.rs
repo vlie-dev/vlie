@@ -456,12 +456,12 @@ pub const CATALOG: &[Spec] = &[
         "workspace symbol before and after indexed",
         "workspaceSymbolProvider",
     ),
-    // I. Refactoring and code actions.
+    // I. Rename requests and code actions.
     request("I1", "prepareRename", "renameProvider"),
     listing("I2", "rename", "renameProvider"),
     request(
         "I3",
-        "quickfix code action for an unresolved import",
+        "`quickfix` code action for an unresolved import",
         "codeActionProvider",
     ),
     request("I4", "organize imports", "codeActionProvider"),
