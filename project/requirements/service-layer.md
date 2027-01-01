@@ -119,7 +119,7 @@ such as unknown types and missing methods on that type.
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
-  tests/crates/vlied-tests/tests/it/waves_engine.rs,
+  crates/app/vlied-engine/src/waves/tests.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 

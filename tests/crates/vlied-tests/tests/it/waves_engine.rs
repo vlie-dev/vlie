@@ -4,7 +4,6 @@
 //! Public wave-batched check and session collection contracts.
 
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::VlieDatabase;
@@ -265,58 +264,10 @@ fn cancel_pending_write(db: &VlieDatabase) -> std::thread::JoinHandle<()> {
     writer
 }
 
-fn canceled_project() -> (tempfile::TempDir, Loaded) {
+fn canceled_project() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Foo.java"), "class Foo {}").unwrap();
-    let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_: &str| {}).unwrap();
-    (tmp, loaded)
-}
-
-#[test]
-fn capped_file_collection_never_forces_inference() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let text = format!(
-        "class A {{ void f() {{ {} }} int bad = true; }}",
-        "int x = ; ".repeat(101)
-    );
-    std::fs::write(tmp.path().join("A.java"), text).unwrap();
-    let (mut loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
-    let logs = Arc::new(parking_lot::Mutex::new(None));
-    loaded.db = loaded
-        .db
-        .rebuild_into(VlieDatabase::with_logs(logs.clone()));
-    let files = loaded.files_indexed.clone();
-    let waves = Waves {
-        formats: vlie_sync_dispatch::FormatConfigs::default(),
-        fixes: false,
-        size: Waves::CHECK_SIZE,
-        store: None,
-        costs: None,
-        files: &files,
-        memo_budget: loaded.memo_budget,
-        diet_trees: loaded.diet_trees,
-        ceiling: RebuildCeiling::CHECK,
-        text: None,
-        working_set: &loaded.working_set,
-    };
-    *logs.lock() = Some(Vec::new());
-    let (findings, timings) = collect_with_timings_sweeping(
-        &mut loaded.db,
-        &loaded.vfs,
-        &loaded.project_root,
-        &files,
-        loaded.jobs,
-        &waves,
-    )
-    .unwrap();
-    assert!(!findings.is_empty());
-    assert!(timings.iter().all(|timing| timing.bodies == 0));
-    let session = Session::from_loaded(loaded);
-    let session_findings = session.diagnostics(session.files()).unwrap();
-    assert!(!session_findings.is_empty());
-    assert!(vlie_analysis::class_file_diagnostics(session.database()).is_empty());
-    let queries = logs.lock().take().unwrap().join("\n");
-    assert!(!queries.contains("inference("), "{queries}");
+    tmp
 }
 
 /// Sources shared by two independent Java compilations.
@@ -474,7 +425,8 @@ fn capped_compilation_views_suppress_fixes_across_waves() {
 /// result (REQ-3227).
 #[test]
 fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
-    let (_tmp, loaded) = canceled_project();
+    let tmp = canceled_project();
+    let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_: &str| {}).unwrap();
     let Loaded {
         mut db,
         vfs,
@@ -509,8 +461,8 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
 /// The session's collector fails the same way on a canceled batch.
 #[test]
 fn a_canceled_session_batch_is_an_error_not_a_clean_run() {
-    let (_tmp, loaded) = canceled_project();
-    let session = Session::from_loaded(loaded);
+    let tmp = canceled_project();
+    let session = Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
     let writer = cancel_pending_write(session.database());
     let result = session.diagnostics(session.files());
     drop(session);

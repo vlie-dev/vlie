@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::load::{Loaded, load};
+use crate::Session;
 
 /// Waves run most expensive file first, and the report still follows the
 /// caller's order, with the files' costs unseen, recalled, and through a
@@ -128,4 +129,51 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
         assert_eq!(costed, plain);
         assert_eq!(costed_paths, plain_paths);
     }
+}
+
+#[test]
+fn capped_file_collection_never_forces_inference() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let text = format!(
+        "class A {{ void f() {{ {} }} int bad = true; }}",
+        "int x = ; ".repeat(101)
+    );
+    std::fs::write(tmp.path().join("A.java"), text).unwrap();
+    let (mut loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
+    let logs = Arc::new(parking_lot::Mutex::new(None));
+    loaded.db = loaded
+        .db
+        .rebuild_into(VlieDatabase::with_logs(logs.clone()));
+    let files = loaded.files_indexed.clone();
+    let waves = Waves {
+        formats: vlie_sync_dispatch::FormatConfigs::default(),
+        fixes: false,
+        size: Waves::CHECK_SIZE,
+        store: None,
+        costs: None,
+        files: &files,
+        memo_budget: loaded.memo_budget,
+        diet_trees: loaded.diet_trees,
+        ceiling: RebuildCeiling::CHECK,
+        text: None,
+        working_set: &loaded.working_set,
+    };
+    *logs.lock() = Some(Vec::new());
+    let (findings, timings) = collect_with_timings_sweeping(
+        &mut loaded.db,
+        &loaded.vfs,
+        &loaded.project_root,
+        &files,
+        loaded.jobs,
+        &waves,
+    )
+    .unwrap();
+    assert!(!findings.is_empty());
+    assert!(timings.iter().all(|timing| timing.bodies == 0));
+    let session = Session::from_loaded(loaded);
+    let session_findings = session.diagnostics(session.files()).unwrap();
+    assert!(!session_findings.is_empty());
+    assert!(vlie_analysis::class_file_diagnostics(session.database()).is_empty());
+    let queries = logs.lock().take().unwrap().join("\n");
+    assert!(!queries.contains("inference("), "{queries}");
 }
