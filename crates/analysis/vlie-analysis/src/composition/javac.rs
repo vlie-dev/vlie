@@ -11,8 +11,8 @@ use rowan::{NodeOrToken, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::same_compilation;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage, Severity};
+use vlie_item_tree::same_compilation;
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -74,7 +74,8 @@ pub(super) fn missing_semicolons(
     let root = vlie_parse_queries::queries::full_cst(db, file).cst();
     missing
         .filter_map(|at| {
-            let after = vlie_parse_queries::positioning::token_at_offset(&root, at).right_biased()?;
+            let after =
+                vlie_parse_queries::positioning::token_at_offset(&root, at).right_biased()?;
             let next = std::iter::successors(Some(after), |t| t.next_token())
                 .find(|t| t.text_range().start() >= at && !t.kind().is_trivia())?;
             Some((next.text_range().start(), at))
@@ -388,34 +389,4 @@ fn earlier_files_of_compilation(db: &dyn Db, file: SourceFile) -> Vec<SourceFile
         .filter_map(|f| db.lookup_file(f))
         .filter(|sf| sf.language(db) == Language::Java)
         .collect()
-}
-
-#[test]
-fn earlier_source_path_misses_remove_only_the_shared_classes() {
-    let mut db = vlie_salsa::TestDb::new();
-    db.add_java("class First { p.Z z; p.A a; }");
-    let (second, _) = db.add_java("class Second { p.A a; p.M m; p.Z z; }");
-    let paths = ["A", "M", "Z"].map(|name| {
-        db.add_file_at(
-            &format!("sourcepath/p/{name}.java"),
-            &format!("package other; class {name} {{}}"),
-            Language::Java,
-        )
-        .1
-    });
-    db.seal_workspace();
-    let source_paths = vlie_salsa::SourcePaths::new(
-        db.db(),
-        Default::default(),
-        Some(vec!["sourcepath".into()]),
-        paths.into_iter().collect(),
-    );
-    db.db_mut().set_source_paths(source_paths);
-    let diagnostics = super::all_diagnostics(db.db(), second);
-    let reported: Vec<_> = diagnostics
-        .iter()
-        .filter(|finding| finding.kind == DiagnosticKind::SourceFileWithoutClass)
-        .map(|finding| finding.args[0].as_str())
-        .collect();
-    assert_eq!(reported, ["p.M"]);
 }

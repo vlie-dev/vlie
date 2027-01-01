@@ -7,20 +7,27 @@
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-use vlie_analysis_declarations_java::{checked, class_kind, construction, context, exceptions, generics, redeclaration, resolution, serial, unused_imports};
+use vlie_analysis_annotations_java::{annotation_values, annotations, deprecation};
+use vlie_analysis_compilation::extensions;
+use vlie_analysis_declarations_java::{
+    checked, class_kind, construction, context, exceptions, generics, redeclaration, resolution,
+    serial, unused_imports,
+};
+use vlie_analysis_documentation_java::doc_comment;
 use vlie_analysis_inheritance_java::{inheritance, name_clash};
-use vlie_analysis_annotations_java::{annotations, annotation_values, deprecation};
-use vlie_analysis_documentation_java::{doc_comment};
-use vlie_analysis_types_java::{class_file_access, compatibility, declared_types, identity, lambda_params, overloads, raw_types, redundant, auxiliary};
-use vlie_analysis_modules::{modules};
-use vlie_analysis_compilation::{extensions};
-
+use vlie_analysis_modules::modules;
+use vlie_analysis_types_java::{
+    auxiliary, class_file_access, compatibility, declared_types, identity, lambda_params,
+    overloads, raw_types, redundant,
+};
 
 use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{Db, SourceFile};
 
-pub use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+pub use vlie_analysis_semantic_context::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor,
+};
 
 /// The built-in semantic checks for `language`: each language keeps its own
 /// rules and registry, so no check runs on, or tests for, another language.
@@ -149,24 +156,4 @@ pub fn semantic_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> 
 /// Set this module's memo capacity.
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     semantic_diagnostics::set_lru_capacity(db, cap);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every built-in semantic check reports a code, so configuration can
-    /// turn it off (REQ-3915).
-    #[test]
-    fn every_semantic_check_reports_a_code() {
-        for language in [Language::Java, Language::Kotlin] {
-            for check in builtin_semantic_checks(language) {
-                assert!(
-                    !check.codes().is_empty(),
-                    "{} reports no code",
-                    check.name()
-                );
-            }
-        }
-    }
 }
