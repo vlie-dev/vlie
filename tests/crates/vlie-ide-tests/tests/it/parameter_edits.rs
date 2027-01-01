@@ -9,7 +9,7 @@ use vlie_gold::GoldWriter;
 
 use rowan::TextRange;
 use vlie_formatter::FormatOptions;
-use vlie_ide_edit::fix_api::{FixData, FixProvider, compute_refactoring_with_options};
+use vlie_ide_edit::code_action_api::{CodeActionData, CodeActionProvider, compute_refactoring_with_options};
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 use vlie_ide_parameter_edits::change_signature::{
     MoveParameter, Refusal, RemoveParameter, add_default_parameter,
@@ -48,7 +48,7 @@ fn workspace(name: &str, source: &str) -> GoldWriter {
 }
 
 /// The actions at the first occurrence of `at` in the first file.
-fn actions(workspace: &GoldWriter, at: &str) -> Vec<(String, FixData)> {
+fn actions(workspace: &GoldWriter, at: &str) -> Vec<(String, CodeActionData)> {
     let db = workspace.test_db().db();
     let file = workspace.source_file(0);
     let start = file.content(db).find(at).unwrap();
@@ -69,7 +69,7 @@ fn applied(name: &str, source: &str, at: &str, title: &str) -> Result<String, Tr
         .unwrap_or_else(|| panic!("`{title}` isn't offered at `{at}`: {actions:?}"));
     let db = workspace.test_db().db();
     let file = workspace.source_file(0);
-    let edit = compute_fix(db, file, data, &FormatOptions::default())?;
+    let edit = compute_code_action(db, file, data, &FormatOptions::default())?;
     Ok(edited(&workspace, &edit))
 }
 
@@ -125,12 +125,12 @@ fn titles(name: &str, source: &str, at: &str) -> Vec<String> {
 }
 
 /// Resolve the same two parameter providers as the original test harness.
-fn compute_fix(
+fn compute_code_action(
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
-    let providers: &[&dyn FixProvider] = &[&RemoveParameter, &MoveParameter];
+    let providers: &[&dyn CodeActionProvider] = &[&RemoveParameter, &MoveParameter];
     compute_refactoring_with_options(providers, db, file, data, options, &[])
 }

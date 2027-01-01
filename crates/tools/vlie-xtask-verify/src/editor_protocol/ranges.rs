@@ -170,34 +170,34 @@ pub(super) const RANGES: &[WireSource] = &[
         ranges: &[same("pub struct SymbolId", "impl SymbolId")],
     },
     WireSource {
-        path: "crates/ide/vlie-ide-edit/src/fix_api.rs",
+        path: "crates/ide/vlie-ide-edit/src/code_action_api.rs",
         legacy: "crates/vlie-service/src/fixes.rs",
         ranges: &[
-            same("pub enum ActionKind", "impl ActionKind"),
+            same("pub enum CodeActionKind", "impl CodeActionKind"),
             same("pub fn as_str", "pub fn is_refactoring"),
-            same("pub trait FixProvider", "fn codes"),
-            same("pub enum FixData", "impl FixData"),
+            same("pub trait CodeActionProvider", "fn codes"),
+            same("pub enum CodeActionData", "impl CodeActionData"),
             same("pub struct ActionAnchor", "impl ActionAnchor"),
         ],
     },
     WireSource {
-        path: "crates/ide/vlie-ide-quick-fixes/src/fixes.rs",
+        path: "crates/ide/vlie-ide-code-actions/src/code_actions.rs",
         legacy: "crates/vlie-service/src/fixes.rs",
         ranges: &[
             same("static PROVIDERS", "\n];"),
-            same("impl FixProvider for OrganizeImports", "fn languages"),
-            same("impl FixProvider for FixAll", "fn languages"),
+            same("impl CodeActionProvider for OrganizeImports", "fn languages"),
+            same("impl CodeActionProvider for FixAll", "fn languages"),
         ],
     },
     WireSource {
-        path: "crates/ide/vlie-ide-quick-fixes/src/fixes/registry.rs",
+        path: "crates/ide/vlie-ide-code-actions/src/code_actions/registry.rs",
         legacy: "crates/vlie-service/src/fixes/registry.rs",
         ranges: &[same("pub fn offered_kinds", "pub fn code_actions")],
     },
     WireSource {
         path: "crates/ide/vlie-ide-edit/src/add_override.rs",
         legacy: "crates/vlie-service/src/add_override.rs",
-        ranges: &[same("impl FixProvider for AddOverride", "fn languages")],
+        ranges: &[same("impl CodeActionProvider for AddOverride", "fn languages")],
     },
     WireSource {
         path: "crates/ide/vlie-ide-decorations/src/lenses.rs",

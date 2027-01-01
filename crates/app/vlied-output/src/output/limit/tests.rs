@@ -62,7 +62,7 @@ fn cut_property_keeps_exact_top_k_in_original_relative_order() {
         for i in 0..n {
             // Make a subset of cases contain exact rank ties (identical path,
             // start, kind, severity, and module) distinguishable only by
-            // `fixes`, so tie-breaking stability across the cutoff is tested.
+            // `codeActions`, so tie-breaking stability across the cutoff is tested.
             let mut d = if case % 4 == 0 && i > 0 && (next() % 2 == 0) {
                 let template = &all[0];
                 diag(
@@ -134,7 +134,7 @@ fn cut_property_keeps_exact_top_k_in_original_relative_order() {
     }
 
     // Explicit exact-tie regression spanning the cutoff: 4 diagnostics with
-    // identical severity and report_order, distinguishable only by `fixes`.
+    // identical severity and report_order, distinguishable only by `codeActions`.
     let tied: Vec<FileDiagnostic> = (0..4)
         .map(|i| {
             let mut d = diag(

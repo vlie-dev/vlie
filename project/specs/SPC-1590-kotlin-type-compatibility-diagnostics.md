@@ -42,14 +42,14 @@ type.
   `K08001` mismatch and no coercion. `K08001` skips mismatches whose
   non-null forms are assignable — rather than reporting all
   assignability failures under one code like `kotlinc`'s `TYPE_MISMATCH`
-  family — so nullability quick fixes (`?.`, `!!`, null guards) attach
+  family — so nullability `quickfix` code actions (`?.`, `!!`, null guards) attach
   to the dedicated theme-12 nullability diagnostics without
   double-reporting `K08001` on the same root cause. As a consequence,
   `K08001` performs a second assignability check on the non-null forms
   before emitting, and Vlie does not map 1:1 onto `kotlinc`'s
   `TYPE_MISMATCH` (nullability-only mismatches produce a theme-12
   diagnostic on that line instead of `K08001`). This split holds unless
-  nullability quick fixes move to key on `K08001` with a nullability
+  nullability `quickfix` code actions move to key on `K08001` with a nullability
   flag instead of a separate theme-12 code, or a mismatch whose non-null
   forms are assignable differs in more than nullability (such as generic
   type-argument variance), causing the skip to hide a real `K08001`.

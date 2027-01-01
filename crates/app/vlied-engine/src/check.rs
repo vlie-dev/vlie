@@ -25,7 +25,7 @@ pub use self::working_set::{
     in_working_set, in_working_set_with, working_set_for_check, working_set_of,
 };
 
-/// Whether diagnostic collection computes quick fixes for `format` (`SPC-0760`).
+/// Whether diagnostic collection computes quickfix code actions for `format` (`SPC-0760`).
 pub fn computes_fixes(format: OutputFormat) -> bool {
     matches!(
         format,
@@ -217,7 +217,7 @@ pub fn run_check_scoped(
     )
 }
 
-/// Runs a scoped check, resolving quick fixes for `text`, `json`, and `agent`
+/// Runs a scoped check, resolving quickfix code actions for `text`, `json`, and `agent`
 /// consumers (`SPC-0760`).
 ///
 /// # Errors

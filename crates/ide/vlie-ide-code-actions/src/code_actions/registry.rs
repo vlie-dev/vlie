@@ -10,7 +10,7 @@ use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::{
-    ActionKind, CodeAction, FixData, FixProvider, LanguageLevel, PROVIDERS, QuickFixContext,
+    CodeActionKind, CodeAction, CodeActionData, CodeActionProvider, LanguageLevel, PROVIDERS, CodeActionContext,
     RefactoringOption, compute_with, quick_owner, supports,
 };
 use crate::formatting::{FormatOptions, ImportLayout};
@@ -20,37 +20,37 @@ use crate::transaction::{RefactoringTransaction, TransactionError};
 pub struct Listing<'a> {
     /// The selection or cursor the refactorings are offered for.
     pub range: Option<TextRange>,
-    /// The diagnostics the quick fixes are offered for.
+    /// The diagnostics the quickfix code actions are offered for.
     pub diagnostics: &'a [Diagnostic],
     /// Every diagnostic the client was sent for the file.
     pub shown: &'a [Diagnostic],
     /// The kinds of action to list.
-    pub wanted: &'a dyn Fn(ActionKind) -> bool,
+    pub wanted: &'a dyn Fn(CodeActionKind) -> bool,
     /// The file's import layout.
     pub layout: &'a dyn Fn() -> ImportLayout,
 }
 
-/// The providers that offer and compute actions. [`FixRegistry::default`]
+/// The providers that offer and compute actions. [`CodeActionRegistry::default`]
 /// holds the built-in ones.
 #[derive(Copy, Clone)]
-pub struct FixRegistry(&'static [&'static dyn FixProvider]);
+pub struct CodeActionRegistry(&'static [&'static dyn CodeActionProvider]);
 
-impl Default for FixRegistry {
+impl Default for CodeActionRegistry {
     fn default() -> Self {
-        FixRegistry(PROVIDERS)
+        CodeActionRegistry(PROVIDERS)
     }
 }
 
-impl FixRegistry {
+impl CodeActionRegistry {
     /// A registry of `providers` alone.
-    pub fn new(providers: &'static [&'static dyn FixProvider]) -> Self {
-        FixRegistry(providers)
+    pub fn new(providers: &'static [&'static dyn CodeActionProvider]) -> Self {
+        CodeActionRegistry(providers)
     }
 
     /// The kinds the registry's providers offer, once each in registry
     /// order, which the editor server registers, so a new provider's kind
     /// is registered with it.
-    pub fn offered_kinds(self) -> Vec<ActionKind> {
+    pub fn offered_kinds(self) -> Vec<CodeActionKind> {
         let mut kinds = Vec::new();
         for provider in self.0 {
             if !kinds.contains(&provider.kind()) {
@@ -105,7 +105,7 @@ impl FixRegistry {
         self,
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
     ) -> Vec<RefactoringOption> {
         declared_options(self.0, db, file, data)
     }
@@ -115,7 +115,7 @@ impl FixRegistry {
         self,
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
     ) -> Vec<SmolStr> {
         let level = LanguageLevel::of_file(db, file);
         self.0
@@ -132,7 +132,7 @@ impl FixRegistry {
         self,
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
     ) -> bool {
         let level = LanguageLevel::of_file(db, file);
         self.0
@@ -150,11 +150,11 @@ impl FixRegistry {
     /// [`TransactionError::StaleContent`] when the fix no longer applies,
     /// [`TransactionError::InvalidOption`] when an answer the fix carries is
     /// missing or refused, and any error of the transaction's validation.
-    pub fn compute_fix(
+    pub fn compute_code_action(
         self,
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
     ) -> Result<RefactoringTransaction, TransactionError> {
         compute_with(self.0, db, file, data, options)
@@ -163,10 +163,10 @@ impl FixRegistry {
 
 /// The options the first eligible provider declares for `data`.
 pub(super) fn declared_options(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
 ) -> Vec<RefactoringOption> {
     if data.answers().is_none() {
         return Vec::new();
@@ -180,7 +180,7 @@ pub(super) fn declared_options(
         .unwrap_or_default()
 }
 
-/// The actions `file` offers whose kind `wanted` accepts: the quick fixes
+/// The actions `file` offers whose kind `wanted` accepts: the quickfix code actions
 /// of `diagnostics`, in their order, each listing its candidates in name
 /// order (REQ-8756, REQ-1465), then the source actions over `shown`, every
 /// diagnostic the client was sent for the file, then the refactorings of
@@ -194,7 +194,7 @@ pub fn code_actions(
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
     shown: &[Diagnostic],
-    wanted: &dyn Fn(ActionKind) -> bool,
+    wanted: &dyn Fn(CodeActionKind) -> bool,
     layout: &dyn Fn() -> ImportLayout,
 ) -> Vec<CodeAction> {
     code_actions_with_options(db, file, range, diagnostics, shown, wanted, layout, &[])
@@ -212,7 +212,7 @@ pub fn code_actions_with_options(
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
     shown: &[Diagnostic],
-    wanted: &dyn Fn(ActionKind) -> bool,
+    wanted: &dyn Fn(CodeActionKind) -> bool,
     layout: &dyn Fn() -> ImportLayout,
     refactor_options: &[(String, String)],
 ) -> Vec<CodeAction> {
@@ -223,7 +223,7 @@ pub fn code_actions_with_options(
         wanted,
         layout,
     };
-    FixRegistry::default().code_actions_with_options(db, file, &listing, refactor_options)
+    CodeActionRegistry::default().code_actions_with_options(db, file, &listing, refactor_options)
 }
 
 /// What a source action reads besides the file: every diagnostic the client
@@ -234,13 +234,13 @@ pub(super) struct SourceContext<'a> {
 }
 
 pub(super) fn actions_of(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
     source: &SourceContext<'_>,
-    wanted: &dyn Fn(ActionKind) -> bool,
+    wanted: &dyn Fn(CodeActionKind) -> bool,
 ) -> Vec<CodeAction> {
     actions_of_with_options(registry, db, file, range, diagnostics, source, wanted, &[])
 }
@@ -250,26 +250,26 @@ pub(super) fn actions_of(
     reason = "internal helper mirroring code_actions_with_options"
 )]
 pub(super) fn actions_of_with_options(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
     source: &SourceContext<'_>,
-    wanted: &dyn Fn(ActionKind) -> bool,
+    wanted: &dyn Fn(CodeActionKind) -> bool,
     refactor_options: &[(String, String)],
 ) -> Vec<CodeAction> {
     let language = file.language(db);
     let level = LanguageLevel::of_file(db, file);
-    let serves = |provider: &&&dyn FixProvider| {
+    let serves = |provider: &&&dyn CodeActionProvider| {
         wanted(provider.kind()) && supports(**provider, language, level)
     };
-    let mut context = QuickFixContext::new(db, file);
+    let mut context = CodeActionContext::new(db, file);
     let mut actions = quick_actions(registry, &mut context, diagnostics.iter(), &serves);
     let sources = registry
         .iter()
         .filter(serves)
-        .filter(|provider| provider.kind() != ActionKind::QuickFix)
+        .filter(|provider| provider.kind() != CodeActionKind::QuickFix)
         .filter(|provider| !provider.kind().is_refactoring());
     for provider in sources {
         let offer = || provider.offer_file(registry, db, file, source.shown, source.layout);
@@ -308,28 +308,28 @@ pub(super) fn actions_of_with_options(
 }
 
 pub(super) fn quick_actions<'a>(
-    registry: &[&dyn FixProvider],
-    context: &mut QuickFixContext<'_>,
+    registry: &[&dyn CodeActionProvider],
+    context: &mut CodeActionContext<'_>,
     diagnostics: impl Iterator<Item = &'a Diagnostic>,
-    serves: &dyn Fn(&&&dyn FixProvider) -> bool,
+    serves: &dyn Fn(&&&dyn CodeActionProvider) -> bool,
 ) -> Vec<CodeAction> {
     let mut actions = Vec::new();
     for (index, diagnostic) in diagnostics.enumerate() {
         context.file().0.unwind_if_revision_cancelled();
         let start = actions.len();
         let providers = registry.iter().filter(serves).filter(|provider| {
-            provider.kind() == ActionKind::QuickFix && provider.codes().contains(&diagnostic.kind)
+            provider.kind() == CodeActionKind::QuickFix && provider.codes().contains(&diagnostic.kind)
         });
         for provider in providers {
             let offer = || provider.offer(context, diagnostic);
             for (title, data) in isolated(offer, diagnostic.code()) {
-                if !provider.handles_quick_fix(&data) || quick_owner(registry, &data).is_none() {
+                if !provider.handles_diagnostic_code_action(&data) || quick_owner(registry, &data).is_none() {
                     continue;
                 }
                 actions.push(CodeAction {
                     id: provider.id(&data),
                     title,
-                    kind: ActionKind::QuickFix,
+                    kind: CodeActionKind::QuickFix,
                     diagnostic: Some(index),
                     preferred: false,
                     data,

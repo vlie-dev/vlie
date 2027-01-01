@@ -23,30 +23,30 @@ use vlie_formatter::FormatOptions;
 use vlie_gold::GoldWriter;
 use vlie_hir_queries::DefKind;
 use vlie_ide_change_signature::refactor_signature::*;
-use vlie_ide_edit::fix_api::{
-    FixData, FixProvider, OptionKind, Refusal, compute_refactoring_with_options,
+use vlie_ide_edit::code_action_api::{
+    CodeActionData, CodeActionProvider, OptionKind, Refusal, compute_refactoring_with_options,
 };
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError, apply};
-use vlie_ide_quick_fixes::fixes::FixRegistry;
+use vlie_ide_code_actions::code_actions::CodeActionRegistry;
 use vlie_ide_symbol_queries::navigation::symbol_at;
 use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_salsa::{AvailabilityLevel, ClasspathInput, SourceFile, TestDb, VlieDatabase};
 
-const PROVIDERS: &[&dyn FixProvider] = &[&ChangeSignature];
+const PROVIDERS: &[&dyn CodeActionProvider] = &[&ChangeSignature];
 
-fn compute_fix(
+fn compute_code_action(
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
-    compute_fix_with_options(db, file, data, options, &[])
+    compute_code_action_with_options(db, file, data, options, &[])
 }
 
-fn compute_fix_with_options(
+fn compute_code_action_with_options(
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
     refactor_options: &[(String, String)],
 ) -> Result<RefactoringTransaction, TransactionError> {
@@ -250,11 +250,11 @@ class Box {
         SmolStr::new_static(OPT_PARAMETERS),
         SmolStr::new_static("#1, #0 Pair<Box, Box> pair"),
     );
-    let data = FixData::ChangeSignature {
+    let data = CodeActionData::ChangeSignature {
         target: target.clone(),
         options: answers,
     };
-    let tx = compute_fix(db, file, &data, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db, file, &data, &FormatOptions::default()).unwrap();
     let edited = apply(file.content(db), &tx.file_edits[0].edits);
     assert!(
         edited.contains("void f(int b, Pair<Box, Box> pair)"),
@@ -271,11 +271,11 @@ class Box {
     ] {
         let mut bad = BTreeMap::new();
         bad.insert(SmolStr::new(key), SmolStr::new(value));
-        let bad_data = FixData::ChangeSignature {
+        let bad_data = CodeActionData::ChangeSignature {
             target: target.clone(),
             options: bad,
         };
-        let err = compute_fix(db, file, &bad_data, &FormatOptions::default()).unwrap_err();
+        let err = compute_code_action(db, file, &bad_data, &FormatOptions::default()).unwrap_err();
         assert!(
             matches!(err, TransactionError::Refused(Refusal::InvalidOption(_))),
             "expected Refusal::InvalidOption for {key}={value}, got {err:?}"
@@ -290,11 +290,11 @@ class Box {
     for (key, value) in [(OPT_ACCESS, "internal"), ("unknown_key", "1")] {
         let mut bad = BTreeMap::new();
         bad.insert(SmolStr::new(key), SmolStr::new(value));
-        let bad_data = FixData::ChangeSignature {
+        let bad_data = CodeActionData::ChangeSignature {
             target: target.clone(),
             options: bad,
         };
-        let err = compute_fix(db, file, &bad_data, &FormatOptions::default()).unwrap_err();
+        let err = compute_code_action(db, file, &bad_data, &FormatOptions::default()).unwrap_err();
         assert!(
             matches!(err, TransactionError::InvalidOption { key: ref err_key, .. } if err_key == key),
             "expected InvalidOption for {key}={value}, got {err:?}"
@@ -306,12 +306,12 @@ class Box {
     }
 
     // Empty options produce `Refusal::NoChange`.
-    let empty_data = FixData::ChangeSignature {
+    let empty_data = CodeActionData::ChangeSignature {
         target,
         options: BTreeMap::new(),
     };
     assert_eq!(
-        compute_fix(db, file, &empty_data, &FormatOptions::default()),
+        compute_code_action(db, file, &empty_data, &FormatOptions::default()),
         Err(TransactionError::Refused(Refusal::NoChange))
     );
 }
@@ -327,7 +327,7 @@ class Calc {
     let writer = workspace("Calc.java", src);
     let db = writer.test_db().db();
     let file = writer.source_file(0);
-    let registry = FixRegistry::new(PROVIDERS);
+    let registry = CodeActionRegistry::new(PROVIDERS);
 
     // Method declares all 7 options with current defaults.
     let method_off = TextSize::try_from(file.content(db).find("add(int a").unwrap()).unwrap();
@@ -376,8 +376,8 @@ class Calc {
         ]
     );
 
-    // `compute_fix_with_options` merges CLI `key=value` pairs into answers.
-    let tx = compute_fix_with_options(
+    // `compute_code_action_with_options` merges CLI `key=value` pairs into answers.
+    let tx = compute_code_action_with_options(
         db,
         file,
         method_data,
@@ -399,7 +399,7 @@ class Calc {
     assert!(edited.contains("return sum(2, 1, 10);"), "{edited}");
 
     // Unknown option and malformed `parameters` are refused with messages naming them.
-    let unknown_err = compute_fix_with_options(
+    let unknown_err = compute_code_action_with_options(
         db,
         file,
         method_data,
@@ -412,7 +412,7 @@ class Calc {
         "expected unknown option name in error: {unknown_err}"
     );
 
-    let bad_params_err = compute_fix_with_options(
+    let bad_params_err = compute_code_action_with_options(
         db,
         file,
         method_data,
@@ -430,7 +430,7 @@ class Calc {
     );
 
     // Unresolved `return_type` and `throws` types name both the option key and type text.
-    let bad_ret_err = compute_fix_with_options(
+    let bad_ret_err = compute_code_action_with_options(
         db,
         file,
         method_data,
@@ -444,7 +444,7 @@ class Calc {
         "expected `return_type` and `Missing` in error: {bad_ret_err}"
     );
 
-    let bad_throws_err = compute_fix_with_options(
+    let bad_throws_err = compute_code_action_with_options(
         db,
         file,
         method_data,

@@ -1515,7 +1515,7 @@ fn library_call_advice_is_default_off_theme_54() {
     }
 }
 
-/// A diagnostic carries the rewrite its quick fix applies without making it
+/// A diagnostic carries the rewrite its quickfix code action applies without making it
 /// part of the message.
 #[test]
 fn a_replacement_is_carried_beside_the_message() {

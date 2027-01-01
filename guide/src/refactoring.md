@@ -1,6 +1,6 @@
-# Refactoring and quick fixes
+# Code actions and refactoring
 
-Vlie provides semantic refactorings and batch quick fixes across Java
+Vlie provides semantic refactorings and batch `quickfix` code actions across Java
 and Kotlin from both the CLI and editors. Code actions respect the
 source language level of each file's compilation.
 
@@ -99,15 +99,15 @@ In editors, Change signature is offered to clients that support the
   `on_demand_threshold` and `static_on_demand_threshold` without
   changing name resolution. Java code actions can also expand on-demand
   imports to single imports and qualify uses of a static import.
-- Kotlin scripts (`.kts`) support the add-import quick fix, organize
+- Kotlin scripts (`.kts`) support the add-import `quickfix` code action, organize
   imports, and Fix all using Kotlin import ordering.
 - When an editor moves a Kotlin file across packages, Vlie updates
   imports and package-qualified references to top-level functions and
   properties.
 
-## Batch and single quick fixes
+## Batch and single `quickfix` code actions
 
-Apply safe quick fixes across a workspace to a fixpoint:
+Apply safe `quickfix` code actions across a workspace to a fixpoint:
 
 ```sh
 vlie check --fix --dry-run
@@ -115,7 +115,7 @@ vlie check --fix --include 'src/main/**' --exclude '**/generated/**'
 ```
 
 `vlie check --fix` applies each enabled, non-suppressed diagnostic's
-sole safe quick fix over in-memory overlays, skips generated-source
+sole safe `quickfix` code action over in-memory overlays, skips generated-source
 roots and files with error-level syntax diagnostics, drops any pass that
 would introduce a new error-level diagnostic, and writes changed files
 atomically (`--dry-run` exits `1` when any fix would apply).

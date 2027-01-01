@@ -49,7 +49,7 @@ related locations, `DiagnosticTag` metadata, message rendering, phase
 ownership across all analysis stages, and the gold-test format. The code
 naming scheme and catalog contract live in `SPC-0780`; composition,
 deduplication, and suppression live in `SPC-0240`; linting policy lives
-in `SPC-0250`; quick fixes and code actions live in `SPC-0370`; CLI
+in `SPC-0250`; code actions live in `SPC-0370`; CLI
 output schemas live in `SPC-0760`; and LSP pull/push delivery lives in
 `SPC-0262`. Which of its codes may change between releases is set by
 `SPC-0785`.
@@ -124,7 +124,7 @@ pub struct RelatedInformation {
   `with_related`, `with_suppression_at`, `with_javac_stage`,
   `with_reported_at`, `with_checked_at`, `with_before_attribution`,
   `with_replacement`) allocate it on demand. `replacement` holds the
-  rewrite a quick fix applies when the analysis already computed it, as
+  rewrite a `quickfix` code action applies when the analysis already computed it, as
   owned text and the range it replaces, the title the editor shows and
   the types the text names by their simple names, each with whether it
   needs an import; it is no part of the message.

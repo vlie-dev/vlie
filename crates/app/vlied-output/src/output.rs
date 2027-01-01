@@ -517,7 +517,7 @@ pub fn render_check_in_project(
 }
 
 /// Resolve the diagnostic actions together before the check releases its database.
-pub fn quick_fixes<'a>(
+pub fn diagnostic_code_actions<'a>(
     db: &vlie_salsa::VlieDatabase,
     file: vlie_salsa::SourceFile,
     diagnostics: impl ExactSizeIterator<Item = &'a vlie_diagnostics::Diagnostic>,
@@ -525,7 +525,7 @@ pub fn quick_fixes<'a>(
 ) -> Vec<Vec<serde_json::Value>> {
     let context = vlie_lsp_protocol::edits::EditContext::default();
     let mut converter = vlie_lsp_protocol::edits::WorkspaceEditConverter::new(db, &context);
-    vlie_ide_quick_fixes::fixes::resolve_quick_fixes(db, file, diagnostics, options, |tx| {
+    vlie_ide_code_actions::code_actions::resolve_diagnostic_code_actions(db, file, diagnostics, options, |tx| {
         serde_json::to_value(converter.convert(tx).ok()?).ok()
     })
     .into_iter()
@@ -590,7 +590,7 @@ fn json_object(d: &Located<'_>) -> serde_json::Value {
             "message": r.message,
         })).collect::<Vec<_>>(),
         "rule": d.rule,
-        "fixes": d.fixes,
+        "codeActions": d.fixes,
     });
     if let Some((reported_line, reported_col)) = d.reported {
         object["reportedAt"] =

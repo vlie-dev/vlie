@@ -12,7 +12,7 @@ use vlie_core::FileId;
 use vlie_extension_starlark::args::{ArgDecl, ArgSchema, ArgType};
 use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
-    Analysis, Arguments, Fixes, Limits, PackagedScriptInfo, PackagedScripts, Script, ScriptError,
+    Analysis, Arguments, CodeActionMode, Limits, PackagedScriptInfo, PackagedScripts, Script, ScriptError,
     Snapshot, TransactionHostError, packaged_scripts,
 };
 
@@ -122,7 +122,7 @@ fun g(flag: Boolean) {
 struct Full;
 
 impl Analysis for Full {
-    fn transaction_fix(
+    fn transaction_code_action(
         &self,
         db: &VlieDatabase,
         id: &str,
@@ -141,20 +141,20 @@ impl Analysis for Full {
         Ok(tx)
     }
 
-    fn diagnostics(&self, db: &VlieDatabase, files: &[FileId], fixes: Fixes) -> Option<Vec<Value>> {
+    fn diagnostics(&self, db: &VlieDatabase, files: &[FileId], fixes: CodeActionMode) -> Option<Vec<Value>> {
         let record = |&file: &FileId| {
             let path = db.lookup_file(file)?.path(db).strip_prefix("/w/")?;
             let at = serde_json::json!({"start": {"line": 0, "character": 0},
                                         "end": {"line": 0, "character": 5}});
             let fixes = match fixes {
-                Fixes::Omit => serde_json::json!([]),
-                Fixes::Include => {
+                CodeActionMode::Omit => serde_json::json!([]),
+                CodeActionMode::Include => {
                     serde_json::json!([{"id": "fix-it", "title": "Fix it", "edit": {}}])
                 }
             };
             let mut found = serde_json::json!({
                 "file": path, "range": at, "severity": "error", "code": "J1",
-                "message": "wrong", "fixes": fixes,
+                "message": "wrong", "codeActions": fixes,
             });
             if path.ends_with(".java") {
                 let more = serde_json::json!({
@@ -667,8 +667,8 @@ fn a_parameter_takes_its_declared_type() {
             run(&db, &format!("{file}.{call}({refused})")).expect_err(refused);
         }
     }
-    run(&db, &format!("{file}.fixes({found})")).expect("a diagnostic");
-    run(&db, &format!("{file}.fixes(1)")).expect_err("no diagnostic");
+    run(&db, &format!("{file}.code_actions({found})")).expect("a diagnostic");
+    run(&db, &format!("{file}.code_actions(1)")).expect_err("no diagnostic");
     for (name, default) in [
         ("string", "'a'"),
         ("int", "1"),

@@ -328,7 +328,7 @@ fn group_introduced(introduced: &[(FileId, Diagnostic)]) -> Vec<(FileId, Vec<&Di
 }
 
 /// Renders error-level diagnostics introduced by a transaction in the CLI's
-/// JSON shape, merging multi-compilation views and attaching quick fixes.
+/// JSON shape, merging multi-compilation views and attaching quickfix code actions.
 pub fn render_introduced_diagnostics(
     db: &VlieDatabase,
     vfs: &Vfs,
@@ -347,7 +347,7 @@ pub fn render_introduced_diagnostics(
         let source = sf.content(db).clone();
         let language = sf.language(db);
         let options = vlied_format::options_or_default(formats, &file_path, language);
-        let fixes = output::quick_fixes(db, sf, diagnostics.iter().copied(), &options);
+        let fixes = output::diagnostic_code_actions(db, sf, diagnostics.iter().copied(), &options);
         for (diagnostic, fixes) in diagnostics.into_iter().zip(fixes) {
             let related = diagnostic
                 .related()

@@ -5,7 +5,7 @@
 //! loop, and LMDB CostLedger adapter.
 //!
 //! Core Vlie engine operations: workspace sessions, editor sessions, overlays,
-//! batch and watch checks, quick fixes, formatting, refactoring, navigation,
+//! batch and watch checks, quickfix code actions, formatting, refactoring, navigation,
 //! Starlark scripts, and atomic transactions.
 
 #[cfg(test)]

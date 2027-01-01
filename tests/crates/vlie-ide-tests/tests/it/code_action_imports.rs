@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Real-diagnostic and apply-and-reanalyze tests for Kotlin callable,
-//! extension, and typealias `AddImport` quick fixes (`REQ-8411`, `REQ-9807`).
+//! extension, and typealias `AddImport` quickfix code actions (`REQ-8411`, `REQ-9807`).
 
 use std::path::PathBuf;
 
@@ -12,7 +12,7 @@ use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
-use vlie_ide_quick_fixes::fixes::{ActionKind, CodeAction, compute_fix};
+use vlie_ide_code_actions::code_actions::{CodeActionKind, CodeAction, compute_code_action};
 
 fn fixture_archive(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -35,26 +35,26 @@ fn error_diagnostics(db: &TestDb, file: SourceFile) -> Vec<Diagnostic> {
         .collect()
 }
 
-fn quick_fixes(db: &TestDb, file: SourceFile, shown: &[Diagnostic]) -> Vec<CodeAction> {
-    vlie_ide_quick_fixes::fixes::code_actions(
+fn diagnostic_code_actions(db: &TestDb, file: SourceFile, shown: &[Diagnostic]) -> Vec<CodeAction> {
+    vlie_ide_code_actions::code_actions::code_actions(
         db.db(),
         file,
         None,
         shown,
         shown,
-        &|kind| kind == ActionKind::QuickFix,
+        &|kind| kind == CodeActionKind::QuickFix,
         &ImportLayout::default,
     )
 }
 
 fn fix_all_action(db: &TestDb, file: SourceFile, shown: &[Diagnostic]) -> Option<CodeAction> {
-    vlie_ide_quick_fixes::fixes::code_actions(
+    vlie_ide_code_actions::code_actions::code_actions(
         db.db(),
         file,
         None,
         &[],
         shown,
-        &|kind| kind == ActionKind::FixAll,
+        &|kind| kind == CodeActionKind::FixAll,
         &ImportLayout::default,
     )
     .into_iter()
@@ -85,8 +85,8 @@ fn find_diagnostic<'a>(
 
 fn apply_and_reanalyze(db: &mut TestDb, file: SourceFile, action: &CodeAction) -> String {
     let before = file.content(db.db()).to_string();
-    let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default())
-        .expect("compute_fix should succeed");
+    let tx = compute_code_action(db.db(), file, &action.data, &FormatOptions::default())
+        .expect("compute_code_action should succeed");
     assert_eq!(tx.file_edits.len(), 1);
     let after = apply(&before, &tx.file_edits[0].edits);
     file.set_text(db.db_mut())
@@ -127,7 +127,7 @@ fun main() {
         "launch {}",
         "launch",
     );
-    let actions = quick_fixes(&db, file, std::slice::from_ref(d));
+    let actions = diagnostic_code_actions(&db, file, std::slice::from_ref(d));
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Import 'kotlinx.coroutines.launch'"]);
 
@@ -183,7 +183,7 @@ interface List<out T> : Iterable<T>
         "list.toList()",
         "toList",
     );
-    let actions = quick_fixes(&db, ok_file, std::slice::from_ref(d));
+    let actions = diagnostic_code_actions(&db, ok_file, std::slice::from_ref(d));
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Import 'lib.ext.toList'"]);
 
@@ -199,7 +199,7 @@ interface List<out T> : Iterable<T>
         "n.toList()",
         "toList",
     );
-    assert!(quick_fixes(&db, bad_file, std::slice::from_ref(bad_d)).is_empty());
+    assert!(diagnostic_code_actions(&db, bad_file, std::slice::from_ref(bad_d)).is_empty());
 }
 
 /// REQ-8411: archive extensions filter by receiver class, generic arguments,
@@ -281,7 +281,7 @@ fn archive_extensions_and_properties_filter_by_receiver_and_use_shape() {
             snippet,
             name,
         );
-        let actions = quick_fixes(&db, file, std::slice::from_ref(d));
+        let actions = diagnostic_code_actions(&db, file, std::slice::from_ref(d));
         let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
         assert_eq!(
             titles,
@@ -342,7 +342,7 @@ fn archive_extensions_and_properties_filter_by_receiver_and_use_shape() {
             snippet,
             name,
         );
-        let actions = quick_fixes(&db, file, std::slice::from_ref(d));
+        let actions = diagnostic_code_actions(&db, file, std::slice::from_ref(d));
         assert!(actions.is_empty(), "{body}: unexpected {actions:?}");
     }
 }
@@ -396,7 +396,7 @@ fun Outer.outerExt() {}
             "outerExt",
         );
         assert!(
-            quick_fixes(&db, file, std::slice::from_ref(d)).is_empty(),
+            diagnostic_code_actions(&db, file, std::slice::from_ref(d)).is_empty(),
             "plain nested class must not receive outer class extensions"
         );
     }
@@ -413,7 +413,7 @@ fun Outer.outerExt() {}
             "outerExt()",
             "outerExt",
         );
-        let actions = quick_fixes(&db, file, std::slice::from_ref(d));
+        let actions = diagnostic_code_actions(&db, file, std::slice::from_ref(d));
         let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
         assert_eq!(titles, ["Import 'p.outerExt'"]);
         let after = apply_and_reanalyze(&mut db, file, &actions[0]);
@@ -462,7 +462,7 @@ fun Holder<Box>.boxHolder() {}
             "anyHolder()",
             "anyHolder",
         );
-        let actions = quick_fixes(&db, file, std::slice::from_ref(d));
+        let actions = diagnostic_code_actions(&db, file, std::slice::from_ref(d));
         let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
         assert_eq!(titles, ["Import 'p.anyHolder'"]);
         let after = apply_and_reanalyze(&mut db, file, &actions[0]);
@@ -482,7 +482,7 @@ fun Holder<Box>.boxHolder() {}
             "boxHolder",
         );
         assert!(
-            quick_fixes(&db, file, std::slice::from_ref(d)).is_empty(),
+            diagnostic_code_actions(&db, file, std::slice::from_ref(d)).is_empty(),
             "generic Holder<T> must not match Holder<Box> extension"
         );
     }
@@ -549,7 +549,7 @@ fun f(names: Names): Int = names.size
             name,
         );
         assert!(
-            quick_fixes(&db, bad_file, std::slice::from_ref(d)).is_empty(),
+            diagnostic_code_actions(&db, bad_file, std::slice::from_ref(d)).is_empty(),
             "K06001 must not offer callable '{name}'"
         );
     }
@@ -562,7 +562,7 @@ fun f(names: Names): Int = names.size
         "val x: myAlias",
         "myAlias",
     );
-    let actions = quick_fixes(&db, good_file, std::slice::from_ref(d));
+    let actions = diagnostic_code_actions(&db, good_file, std::slice::from_ref(d));
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Import 'p.myAlias'");
     let after = apply_and_reanalyze(&mut db, good_file, &actions[0]);
@@ -577,7 +577,7 @@ fun f(names: Names): Int = names.size
         "names: Names",
         "Names",
     );
-    let actions = quick_fixes(&db, lib_alias_file, std::slice::from_ref(d));
+    let actions = diagnostic_code_actions(&db, lib_alias_file, std::slice::from_ref(d));
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Import 'lib.calls.Names'");
     let after = apply_and_reanalyze(&mut db, lib_alias_file, &actions[0]);
@@ -629,9 +629,9 @@ fun use(b: Box) {
         "b.shout()",
         "shout",
     );
-    assert!(quick_fixes(&db, file, std::slice::from_ref(shout_d)).is_empty());
+    assert!(diagnostic_code_actions(&db, file, std::slice::from_ref(shout_d)).is_empty());
 
-    let actions = quick_fixes(&db, file, std::slice::from_ref(helper_d));
+    let actions = diagnostic_code_actions(&db, file, std::slice::from_ref(helper_d));
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Qualify as 'p.helper'");
     let after = apply_and_reanalyze(&mut db, file, &actions[0]);
@@ -727,7 +727,7 @@ fun use(root: Root, alias: Alias) {
     db.seal_workspace();
 
     let shown = error_diagnostics(&db, file);
-    let titles: Vec<String> = quick_fixes(&db, file, &shown)
+    let titles: Vec<String> = diagnostic_code_actions(&db, file, &shown)
         .into_iter()
         .map(|action| action.title)
         .collect();
@@ -759,7 +759,7 @@ fn a_type_of_the_unnamed_package_is_not_imported_in_java() {
 
     let shown = error_diagnostics(&db, file);
     assert_eq!(shown.len(), 2, "{shown:?}");
-    let actions = vlie_ide_quick_fixes::fixes::code_actions(
+    let actions = vlie_ide_code_actions::code_actions::code_actions(
         db.db(),
         file,
         None,
@@ -769,7 +769,7 @@ fn a_type_of_the_unnamed_package_is_not_imported_in_java() {
         &ImportLayout::default,
     );
     for action in actions {
-        let fix = compute_fix(db.db(), file, &action.data, &FormatOptions::default());
+        let fix = compute_code_action(db.db(), file, &action.data, &FormatOptions::default());
         for edit in fix.iter().flat_map(|tx| tx.file_edits.iter()) {
             let after = apply(text, &edit.edits);
             assert!(!after.contains("import"), "{}: {after}", action.title);

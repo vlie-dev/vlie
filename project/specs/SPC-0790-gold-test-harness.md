@@ -484,13 +484,13 @@ stable compiler can't measure them.
   browse. The instrumented build stays on its runner. Nothing is sent to
   another service.
 
-## Applied quick fixes
+## Applied `quickfix` code actions
 
 A diagnostics gold does not apply a code action. The applied result of a
-quick fix is verified on fixtures with the same `//!` headers and
+`quickfix` code action is verified on fixtures with the same `//!` headers and
 `// ===== file: =====` markers, which the the IDE owner crates tests
 load through `vlie_gold::GoldWriter`
-(`crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs`). The harness
+(`crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs`). The harness
 applies each offered `WorkspaceEdit` and fails when the diagnostic code
 that offered it is still reported at the edited position (`REQ-9410`).
 `SPC-0370` defines the harness's whole contract.

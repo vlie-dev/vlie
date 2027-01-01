@@ -486,9 +486,9 @@ Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac
 ref: `compiler.warn.dc.missing.param`. Message:
 `"No '@param' documents '{0}'. Add one."`
 
-### Quick fixes
+### `quickfix` code actions
 
-No code of the `reference` group has a quick fix, because none has an
+No code of the `reference` group has a `quickfix` code action, because none has an
 evident repair:
 
 | Codes                        | No evident repair because                                       |

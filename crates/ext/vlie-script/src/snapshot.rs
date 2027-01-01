@@ -14,10 +14,10 @@ use vlie_salsa::{CallCancellation, VlieDatabase};
 
 /// Whether diagnostics come with the fixes they offer, which take longer.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Fixes {
+pub enum CodeActionMode {
     /// The diagnostics alone.
     Omit,
-    /// Each with its `fixes`.
+    /// Each with its `codeActions`.
     Include,
 }
 
@@ -42,7 +42,7 @@ pub enum OverlayError {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OverlayDiagnostics {
     /// One JSON object per diagnostic, ordered by path and position, with
-    /// `fixes` included.
+    /// `codeActions` included.
     pub diagnostics: Vec<serde_json::Value>,
     /// Text provenance `(relative_path, source_name)` (such as `"overlay"` or
     /// `"disk"`), matching `vlie check --overlay` (REQ-0767, SPC-0760).
@@ -190,11 +190,11 @@ pub trait Analysis: Send + Sync {
         Ok(())
     }
 
-    /// Resolve a stable quick-fix identifier to its unique current edit.
+    /// Resolve a stable quickfix code action identifier to its unique current edit.
     ///
     /// # Errors
     /// Returns an error if the fix is missing, ambiguous or cannot be resolved.
-    fn transaction_fix(
+    fn transaction_code_action(
         &self,
         _: &VlieDatabase,
         id: &str,
@@ -217,8 +217,8 @@ pub trait Analysis: Send + Sync {
     }
 
     /// One JSON object per diagnostic of `files`, as `vlie check --format
-    /// json` prints it, ordered by path and position. With [`Fixes::Omit`]
-    /// the `fixes` are empty. Returns `None` when the analysis was cancelled.
+    /// json` prints it, ordered by path and position. With [`CodeActionMode::Omit`]
+    /// the `codeActions` are empty. Returns `None` when the analysis was cancelled.
     ///
     /// Cancelling the run cancels `db` and every handle cloned from it.
     /// Work that asks no query looks at `db`'s
@@ -227,12 +227,12 @@ pub trait Analysis: Send + Sync {
         &self,
         db: &VlieDatabase,
         files: &[FileId],
-        fixes: Fixes,
+        fixes: CodeActionMode,
     ) -> Option<Vec<serde_json::Value>>;
 
     /// Diagnostics and text provenance for proposed source `overlays` checked
     /// in a private workspace snapshot, ordered by path and position, with
-    /// `fixes` included. When `paths` is `None`, checks the proposed files and
+    /// `codeActions` included. When `paths` is `None`, checks the proposed files and
     /// their dependents in the working set; when `Some`, checks the workspace
     /// files whose relative path matches `paths` (keeping compilation-level
     /// diagnostics).
@@ -255,7 +255,7 @@ pub trait Analysis: Send + Sync {
 
     /// Diagnostics and text provenance for proposed source `overlays` layered
     /// on top of a staged snapshot `db`, ordered by path and position, with
-    /// `fixes` included. Hosts with staged overlay support override this so
+    /// `codeActions` included. Hosts with staged overlay support override this so
     /// `workspace.diagnostics(..., overlays = [...])` after staging sees both
     /// staged edits and explicit overlays (with explicit overlays winning per
     /// path).

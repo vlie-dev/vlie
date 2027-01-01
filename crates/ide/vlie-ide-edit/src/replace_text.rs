@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The quick fix for a diagnostic whose analysis already computed the
+//! The quickfix code action for a diagnostic whose analysis already computed the
 //! rewrite: it replaces the diagnostic's range with the text the diagnostic
 //! carries (SPC-0370, SPC-1854), importing the type the text names.
 
@@ -12,14 +12,14 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind, TextReplacement, TypeName};
 use vlie_parse_queries::positioning::token_at_offset;
 
 use crate::cursor_scope::NamePlace;
-use crate::fixes::{FixData, FixProvider, QuickFixContext};
+use crate::fixes::{CodeActionData, CodeActionProvider, CodeActionContext};
 
 /// Rewrite the theme 54 library calls the analysis reports.
 pub struct ReplaceText;
 
-impl FixProvider for ReplaceText {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ReplaceText { .. })
+impl CodeActionProvider for ReplaceText {
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ReplaceText { .. })
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -37,15 +37,15 @@ impl FixProvider for ReplaceText {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("replace-text")
     }
 
     fn offer(
         &self,
-        context: &mut QuickFixContext<'_>,
+        context: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let Some(replacement) = diagnostic.replacement() else {
             return Vec::new();
         };
@@ -57,7 +57,7 @@ impl FixProvider for ReplaceText {
         let text = separated(content, replacement.range, text);
         vec![(
             replacement.title.to_string(),
-            FixData::ReplaceText {
+            CodeActionData::ReplaceText {
                 start: replacement.range.start().into(),
                 end: replacement.range.end().into(),
                 text: text.into(),
@@ -74,7 +74,7 @@ impl FixProvider for ReplaceText {
 /// already, so a batch that removes unused imports keeps that one. `None` where
 /// neither spelling names the type.
 fn spell(
-    context: &mut QuickFixContext<'_>,
+    context: &mut CodeActionContext<'_>,
     replacement: &TextReplacement,
 ) -> Option<(String, Option<SmolStr>)> {
     let (db, file) = context.file();

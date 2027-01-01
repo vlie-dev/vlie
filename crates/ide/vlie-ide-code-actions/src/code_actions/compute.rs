@@ -10,17 +10,17 @@ use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::options::checked;
 use super::registry::declared_options;
-use super::{FixData, FixProvider, LanguageLevel, PROVIDERS, quick, supports};
+use super::{CodeActionData, CodeActionProvider, LanguageLevel, PROVIDERS, diagnostic, supports};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
 /// The transaction that applies the fix `data` to `file`, validated
 /// against its current text (ADR-0454). Generated text follows `options`,
 /// the settings resolved for `file`.
-pub fn compute_fix(
+pub fn compute_code_action(
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     compute_with(PROVIDERS, db, file, data, options)
@@ -34,38 +34,38 @@ pub fn compute_fix(
 ///
 /// Returns [`TransactionError`] when the target is stale or invalid, an option
 /// is unsupported or malformed, or the resulting edits fail validation.
-pub fn compute_fix_with_options(
+pub fn compute_code_action_with_options(
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
     refactor_options: &[(String, String)],
 ) -> Result<RefactoringTransaction, TransactionError> {
     compute_with_options(PROVIDERS, db, file, data, options, refactor_options)
 }
 
-/// [`compute_fix`] over `providers`.
+/// [`compute_code_action`] over `providers`.
 pub(super) fn compute_with(
-    providers: &[&dyn FixProvider],
+    providers: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     compute_with_options(providers, db, file, data, options, &[])
 }
 
 fn compute_with_options(
-    providers: &[&dyn FixProvider],
+    providers: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
     refactor_options: &[(String, String)],
 ) -> Result<RefactoringTransaction, TransactionError> {
     let level = LanguageLevel::of_file(db, file);
     let stale = || TransactionError::StaleContent(file.file_id(db));
-    if data.kind() == super::ActionKind::QuickFix {
+    if data.kind() == super::CodeActionKind::QuickFix {
         let provider = quick_owner(providers, data).ok_or_else(stale)?;
         if !supports(provider, file.language(db), level) {
             return Err(stale());
@@ -79,7 +79,7 @@ fn compute_with_options(
                 ),
             });
         }
-        return quick::compute(db, file, data, options);
+        return diagnostic::compute(db, file, data, options);
     }
     let mut data = Cow::Borrowed(data);
     let declared = declared_options(providers, db, file, &data);
@@ -98,24 +98,24 @@ fn compute_with_options(
         .unwrap_or_else(|| Err(stale()))
 }
 
-/// The sole registered owner of quick-fix data, regardless of eligibility.
+/// The sole registered owner of quickfix code action data, regardless of eligibility.
 pub(super) fn quick_owner<'a>(
-    providers: &[&'a dyn FixProvider],
-    data: &FixData,
-) -> Option<&'a dyn FixProvider> {
+    providers: &[&'a dyn CodeActionProvider],
+    data: &CodeActionData,
+) -> Option<&'a dyn CodeActionProvider> {
     let mut owners = providers
         .iter()
         .copied()
-        .filter(|provider| provider.handles_quick_fix(data));
+        .filter(|provider| provider.handles_diagnostic_code_action(data));
     let owner = owners.next()?;
     owners.next().is_none().then_some(owner)
 }
 
-pub(super) fn quick_fix_allowed(
-    providers: &[&dyn FixProvider],
+pub(super) fn diagnostic_code_action_allowed(
+    providers: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
 ) -> bool {
     quick_owner(providers, data).is_some_and(|provider| {
         supports(

@@ -23,7 +23,7 @@ tempfile = "3"
 
 [dev-dependencies]
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
-vlie-ide-quick-fixes = { path = "../../../crates/ide/vlie-ide-quick-fixes" }
+vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }

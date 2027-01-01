@@ -39,7 +39,7 @@ vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
 vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-reports" }
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
 vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-targets" }
-vlie-ide-quick-fixes = { path = "../../../crates/ide/vlie-ide-quick-fixes" }
+vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
 vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
 vlie-ide-signature = { path = "../../../crates/ide/vlie-ide-signature" }
 vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }

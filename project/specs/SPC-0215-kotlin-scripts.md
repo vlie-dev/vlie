@@ -59,7 +59,7 @@ formats the declarations it recognizes.
 - **`Language::KotlinScript` handling across crates**:
   `Language::is_kotlin` covers source files and scripts. The Kotlin
   syntax checks, HIR lowering, inference, name resolution, semantic
-  checks and quick fixes apply to both. A script has no JVM file facade,
+  checks and `quickfix` code actions apply to both. A script has no JVM file facade,
   so `source_facade` answers `None` for it and its own properties
   resolve to `ResolvedName::ScriptProperty` (`SPC-0600`). Service
   queries infer executable top-level statements on demand using a

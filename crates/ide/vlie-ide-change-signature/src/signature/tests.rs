@@ -18,7 +18,7 @@ use vlie_salsa::{AvailabilityLevel, ClasspathInput, TestDb};
 
 use super::options::{ParameterChange, SideEffectPolicy};
 use super::*;
-use crate::fixes::{FixData, FixProvider, compute_fix};
+use crate::fixes::{CodeActionData, CodeActionProvider, compute_code_action};
 use crate::formatting::FormatOptions;
 use crate::navigation::{symbol_at, symbol_view};
 use crate::transaction::apply;
@@ -323,7 +323,7 @@ class Box {
     assert_eq!(specs[0].key, OPT_NAME);
     assert_eq!(specs[0].default, "compute");
 
-    let FixData::ChangeSignature { target, .. } = &call_offers[0].1 else {
+    let CodeActionData::ChangeSignature { target, .. } = &call_offers[0].1 else {
         panic!("expected ChangeSignature data");
     };
     let mut answers = BTreeMap::new();
@@ -332,11 +332,11 @@ class Box {
         SmolStr::new_static(OPT_PARAMETERS),
         SmolStr::new_static("#0 :x, int bonus = 1"),
     );
-    let data = FixData::ChangeSignature {
+    let data = CodeActionData::ChangeSignature {
         target: target.clone(),
         options: answers,
     };
-    let tx = compute_fix(db, file, &data, &FormatOptions::default()).expect("computed edit");
+    let tx = compute_code_action(db, file, &data, &FormatOptions::default()).expect("computed edit");
     let edited = apply(file.content(db), &tx.file_edits[0].edits);
     assert!(
         edited.contains("int run(int x, int bonus) { return x; }"),

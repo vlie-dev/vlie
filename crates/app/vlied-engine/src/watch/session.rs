@@ -574,7 +574,7 @@ mod tests {
                     .unwrap()
                     .ends_with("[partial analysis]")
             );
-            assert_eq!(item["fixes"], serde_json::json!([]));
+            assert_eq!(item["codeActions"], serde_json::json!([]));
         }
         let recovered = check(&mut session, &files);
         assert!(recovered.iter().all(|d| !d.partial));
@@ -610,7 +610,7 @@ mod tests {
                     .collect();
                 assert_eq!(items.len(), 1, "{rendered}");
                 assert_eq!(items[0]["code"], "J50001");
-                assert_eq!(items[0]["fixes"], serde_json::json!([]));
+                assert_eq!(items[0]["codeActions"], serde_json::json!([]));
             }
         };
         assert_no_fixes(&check(&mut session, &files));

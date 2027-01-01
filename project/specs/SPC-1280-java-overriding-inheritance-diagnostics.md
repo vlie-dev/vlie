@@ -942,16 +942,16 @@ references and typing continue without cascading errors.
 | -------- | ------------------------------------------------------------------------------------------- |
 | `J13001` | The supertype walk is node-capped and never recurses through a revisited type.              |
 | `J13002` | Pick one parameterization, suppress `J13008` on the class, and continue member resolution.  |
-| `J13003` | Deduplicate the superinterface list; quick-fix removes the duplicate entry.                 |
+| `J13003` | Deduplicate the superinterface list; `quickfix` code action removes the duplicate entry.                 |
 | `J13004` | Use the declared return type and keep the member entered.                                   |
 | `J13005` | Retain the declared visibility on the overriding method.                                    |
 | `J13006` | Ignore the extra checked exception for downstream typing.                                   |
 | `J13007` | Retain both members so callers keep resolving.                                              |
-| `J13008` | Synthesize a stub member so the class's API resolves; quick-fix implements missing methods. |
+| `J13008` | Synthesize a stub member so the class's API resolves; `quickfix` code action implements missing methods. |
 | `J13009` | Enter one member and keep typing other declarations.                                        |
-| `J13010` | Enter one method; quick-fix inserts an explicit overriding method.                          |
-| `J13026` | Enter one method; quick-fix inserts an explicit overriding method.                          |
-| `J13027` | Enter one method; quick-fix inserts an explicit overriding method.                          |
+| `J13010` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
+| `J13026` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
+| `J13027` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
 | `J13011` | Inheritance still resolves and inherited members stay visible.                              |
 | `J13028` | Inheritance still resolves and inherited members stay visible.                              |
 | `J13012` | Ignore the `@Override` assertion and keep the method declaration.                           |

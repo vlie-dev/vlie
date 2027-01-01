@@ -213,7 +213,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-ide-change-signature", 54),
     ("vlie-ide-extract-local", 54),
     // Layer 55.
-    ("vlie-ide-quick-fixes", 55),
+    ("vlie-ide-code-actions", 55),
     // Layer 57.
     ("vlie-lsp-protocol", 57),
     ("vlie-script", 57),
@@ -787,7 +787,7 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-ide-invalidation", 9),
     ("vlie-ide-navigation-targets", 1),
     ("vlie-ide-parameter-edits", 1),
-    ("vlie-ide-quick-fixes", 47),
+    ("vlie-ide-code-actions", 47),
     ("vlie-ide-rename", 5),
     ("vlie-ide-symbol-queries", 5),
     ("vlie-ide-symbol-search", 6),

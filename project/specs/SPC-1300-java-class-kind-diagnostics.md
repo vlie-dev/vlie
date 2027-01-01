@@ -816,7 +816,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 Each failure enters the declaration best-effort so its API and members
 continue resolving without cascading errors.
 
-| Code               | Recovery                                                                                               | Quick-fix                                      |
+| Code               | Recovery                                                                                               | `quickfix` code action                                      |
 | ------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
 | `J14001`, `J14002` | Ignore the stray `extends` clause and skip resolving its types when entering the enum or record.       | Remove the `extends` clause.                   |
 | `J14003`           | Ignore the constructor when entering the interface.                                                    | Remove the constructor.                        |

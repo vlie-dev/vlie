@@ -78,7 +78,7 @@ pub struct DiagnosticContext {
     /// that tree finds. `false` for every other diagnostic, which javac
     /// finds while or after it attributes the tree.
     pub before_attribution: bool,
-    /// The text a quick fix puts in place of a range, for a diagnostic whose
+    /// The text a quickfix code action puts in place of a range, for a diagnostic whose
     /// fix is a plain rewrite the analysis already computed. `None` for
     /// every diagnostic without one.
     pub replacement: Option<TextReplacement>,
@@ -266,7 +266,7 @@ impl Diagnostic {
             .or(self.kind.javac_stage())
     }
 
-    /// Records the rewrite a quick fix applies, `text` in place of `range`
+    /// Records the rewrite a quickfix code action applies, `text` in place of `range`
     /// (builder-style). It is no part of the message.
     pub fn with_replacement(mut self, replacement: TextReplacement) -> Self {
         self.context.get_or_insert_default().replacement = Some(replacement);

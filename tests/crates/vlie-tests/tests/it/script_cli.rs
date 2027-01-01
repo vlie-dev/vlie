@@ -546,7 +546,7 @@ fn a_scripts_diagnostics_are_the_ones_check_prints() {
         .lines()
         .map(|line| {
             let mut diagnostic: Value = serde_json::from_str(line).unwrap();
-            diagnostic.as_object_mut().unwrap().remove("fixes");
+            diagnostic.as_object_mut().unwrap().remove("codeActions");
             diagnostic
         })
         .collect();

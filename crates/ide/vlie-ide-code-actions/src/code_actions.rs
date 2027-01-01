@@ -5,11 +5,11 @@
 //! the edits that apply them.
 //!
 //! An action comes back with the data that names its fix and no edit, so
-//! listing actions costs a search, and `compute_fix` computes the edit, as
+//! listing actions costs a search, and `compute_code_action` computes the edit, as
 //! a validated transaction (ADR-0454), when the editor applies one. The
 //! service doesn't run the analysis, so each caller passes the diagnostics
 //! that overlap the range it asks about. A refactoring can declare options,
-//! whose answers its data carries to `compute_fix`.
+//! whose answers its data carries to `compute_code_action`.
 
 use rowan::TextRange;
 use smol_str::SmolStr;
@@ -26,12 +26,12 @@ mod correspond;
 mod import;
 mod organize;
 mod qualify;
-mod quick;
+mod diagnostic;
 mod registry;
 
-pub use vlie_ide_edit::fix_api::{
-    ActionAnchor, ActionKind, Answers, CodeAction, FixData, FixProvider, LanguageLevel, OptionKind,
-    QuickFixContext, RefactoringOption, check_identifier, checked, lowered_expr_in_file, options,
+pub use vlie_ide_edit::code_action_api::{
+    ActionAnchor, CodeActionKind, Answers, CodeAction, CodeActionData, CodeActionProvider, LanguageLevel, OptionKind,
+    CodeActionContext, RefactoringOption, check_identifier, checked, lowered_expr_in_file, options,
     supports,
 };
 
@@ -40,12 +40,12 @@ pub use batch::{
     set_overlay,
 };
 use builtin::{AddImport, RemoveImport};
-pub use compute::{compute_fix, compute_fix_with_options};
-use compute::{compute_with, quick_fix_allowed, quick_owner};
+pub use compute::{compute_code_action, compute_code_action_with_options};
+use compute::{compute_with, diagnostic_code_action_allowed, quick_owner};
 pub use organize::organized_text;
 use organize::{missing_imports, removable_imports};
-pub use quick::{ResolvedFix, resolve_quick_fixes};
-pub use registry::{FixRegistry, Listing, code_actions, code_actions_with_options};
+pub use diagnostic::{ResolvedCodeAction, resolve_diagnostic_code_actions};
+pub use registry::{CodeActionRegistry, Listing, code_actions, code_actions_with_options};
 use registry::{SourceContext, actions_of, quick_actions};
 
 use crate::formatting::{FormatOptions, ImportLayout};
@@ -53,7 +53,7 @@ use crate::imports::{Changes, ImportBlock, organized_edit};
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
 /// Every fix the server offers. Adding a fix adds one provider here.
-static PROVIDERS: &[&dyn FixProvider] = &[
+static PROVIDERS: &[&dyn CodeActionProvider] = &[
     &AddImport,
     &RemoveImport,
     &OrganizeImports,
@@ -116,27 +116,27 @@ fn transaction_of(
 /// thresholds.
 struct OrganizeImports;
 
-impl FixProvider for OrganizeImports {
-    fn kind(&self) -> ActionKind {
-        ActionKind::OrganizeImports
+impl CodeActionProvider for OrganizeImports {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::OrganizeImports
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("organize-imports")
     }
 
     fn offer_file(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
         shown: &[Diagnostic],
         layout: &dyn Fn() -> ImportLayout,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let block = ImportBlock::of(db, file);
         let remove = removable_imports(shown);
         let missing = missing_imports(db, file, &block, shown);
@@ -150,7 +150,7 @@ impl FixProvider for OrganizeImports {
         match organized_edit(db, file, &block, &changes, layout()) {
             Some(_) => vec![(
                 "Organize imports".to_owned(),
-                FixData::OrganizeImports {
+                CodeActionData::OrganizeImports {
                     remove,
                     add: missing.add,
                     thresholds: missing.complete,
@@ -162,13 +162,13 @@ impl FixProvider for OrganizeImports {
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::OrganizeImports {
+        let CodeActionData::OrganizeImports {
             remove,
             add,
             thresholds,
@@ -187,46 +187,46 @@ impl FixProvider for OrganizeImports {
     }
 }
 
-/// Apply sole quick fixes together, coalescing import changes before adding site edits.
+/// Apply sole quickfix code actions together, coalescing import changes before adding site edits.
 struct FixAll;
 
-impl FixProvider for FixAll {
-    fn kind(&self) -> ActionKind {
-        ActionKind::FixAll
+impl CodeActionProvider for FixAll {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::FixAll
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("fix-all")
     }
 
     fn offer_file(
         &self,
-        registry: &[&dyn FixProvider],
+        registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
         shown: &[Diagnostic],
         _layout: &dyn Fn() -> ImportLayout,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let fixes = batch::sole_fixes(registry, db, file, shown);
         if fixes.is_empty() {
             return Vec::new();
         }
-        vec![("Fix all".to_owned(), FixData::FixAll { fixes })]
+        vec![("Fix all".to_owned(), CodeActionData::FixAll { fixes })]
     }
 
     fn compute(
         &self,
-        registry: &[&dyn FixProvider],
+        registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::FixAll { fixes } = data else {
+        let CodeActionData::FixAll { fixes } = data else {
             return None;
         };
         Some(batch::compute(registry, db, file, fixes, options))

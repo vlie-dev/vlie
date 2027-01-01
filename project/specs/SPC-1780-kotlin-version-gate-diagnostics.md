@@ -182,9 +182,9 @@ well for `K27016`) in
 - `K27018`:
   `"Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses."`
 
-### Quick-fix decision for `K27018`
+### `quickfix` code action decision for `K27018`
 
-`K27018` offers no quick fix. Rewriting full-form name-based
+`K27018` offers no `quickfix` code action. Rewriting full-form name-based
 destructuring `(val a = x, var b = y) = p` to positional destructuring
 depends on the receiver's `componentN()` declaration order and can
 silently swap bindings or fail to compile when property order differs

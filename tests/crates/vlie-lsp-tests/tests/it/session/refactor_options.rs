@@ -12,10 +12,10 @@ use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use {
-    vlie_ide_edit::fix_api::{
-        ActionKind, Answers, FixData, FixProvider, OptionKind, RefactoringOption, check_identifier,
+    vlie_ide_edit::code_action_api::{
+        CodeActionKind, Answers, CodeActionData, CodeActionProvider, OptionKind, RefactoringOption, check_identifier,
     },
-    vlie_ide_quick_fixes::fixes::FixRegistry,
+    vlie_ide_code_actions::code_actions::CodeActionRegistry,
 };
 
 use super::{RETRIES, TestClient, deadline, interrupted, start_configured};
@@ -25,7 +25,7 @@ use super::{RETRIES, TestClient, deadline, interrupted, start_configured};
 /// and writes the name twice.
 struct Header;
 
-static HEADER: &[&dyn FixProvider] = &[&Header];
+static HEADER: &[&dyn CodeActionProvider] = &[&Header];
 
 const WITH_DEFAULT: &str = "header";
 const WITHOUT_DEFAULT: &str = "header:unnamed";
@@ -33,18 +33,18 @@ const DOCUMENTED: &str = "header:documented";
 /// A note whose every special character a snippet has to escape.
 const NOTE: &str = r"$x}\";
 
-impl FixProvider for Header {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for Header {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin]
     }
 
-    fn id(&self, data: &FixData) -> SmolStr {
+    fn id(&self, data: &CodeActionData) -> SmolStr {
         match data {
-            FixData::Refactoring { action, .. } => action.clone(),
+            CodeActionData::Refactoring { action, .. } => action.clone(),
             _ => WITH_DEFAULT.into(),
         }
     }
@@ -54,13 +54,13 @@ impl FixProvider for Header {
         db: &VlieDatabase,
         file: SourceFile,
         _: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let Some(start) = file.content(db).find("class Old") else {
             return Vec::new();
         };
-        let data = |action: &str| FixData::Refactoring {
+        let data = |action: &str| CodeActionData::Refactoring {
             action: action.into(),
-            kind: ActionKind::Rewrite,
+            kind: CodeActionKind::Rewrite,
             start: start as u32,
             end: (start + "class Old".len()) as u32,
             options: Answers::new(),
@@ -72,8 +72,8 @@ impl FixProvider for Header {
         ]
     }
 
-    fn options(&self, _: &VlieDatabase, _: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
-        let FixData::Refactoring { action, .. } = data else {
+    fn options(&self, _: &VlieDatabase, _: SourceFile, data: &CodeActionData) -> Vec<RefactoringOption> {
+        let CodeActionData::Refactoring { action, .. } = data else {
             return Vec::new();
         };
         let mut options = vec![
@@ -103,13 +103,13 @@ impl FixProvider for Header {
 
     fn compute(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::Refactoring {
+        let CodeActionData::Refactoring {
             start,
             end,
             options,
@@ -164,7 +164,7 @@ async fn open(file: &str, language: &str, capabilities: Value) -> Session {
     let uri = vlie_lsp::uri::from_path(&path).0;
     let root = vlie_lsp::uri::from_path(workspace.path());
     let (mut client, _server) = start_configured(None, |state| {
-        state.set_fix_registry(FixRegistry::new(HEADER));
+        state.set_code_action_registry(CodeActionRegistry::new(HEADER));
     });
     client
         .request(
@@ -432,16 +432,16 @@ async fn linked_and_repeated_placeholders_are_numbered_and_escaped() {
 /// A provider of a kind the default registry has none of.
 struct Mover;
 
-impl FixProvider for Mover {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Move
+impl CodeActionProvider for Mover {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Move
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         "mover".into()
     }
 }
@@ -450,9 +450,9 @@ impl FixProvider for Mover {
 /// one come from the registry the session serves.
 #[tokio::test]
 async fn the_advertised_kinds_are_the_session_registrys() {
-    static MOVER: &[&dyn FixProvider] = &[&Mover];
+    static MOVER: &[&dyn CodeActionProvider] = &[&Mover];
     let (mut client, _server) = start_configured(None, |state| {
-        state.set_fix_registry(FixRegistry::new(MOVER));
+        state.set_code_action_registry(CodeActionRegistry::new(MOVER));
     });
     let mut declared = capabilities(true, true);
     declared["textDocument"]["codeAction"]["documentationSupport"] = json!(true);

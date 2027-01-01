@@ -2082,7 +2082,7 @@ impl<'db> InferenceSession<'db> {
         true
     }
 
-    /// Fixes `id` to `t`, the instantiation its proper bounds give (JLS
+    /// CodeActionMode `id` to `t`, the instantiation its proper bounds give (JLS
     /// 18.4's first method). When that contradicts a consistent bound set,
     /// the variable is retried as a fresh type variable on a copy of the
     /// bound set taken before `t` was tried (the second method,

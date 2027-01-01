@@ -14,7 +14,7 @@ use vlie_parse_queries::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, SourceFile, VlieDatabase, WellKnownAnnotation};
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::fixes::{ActionKind, FixData, FixProvider, LanguageLevel};
+use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider, LanguageLevel};
 use crate::formatting::FormatOptions;
 use crate::navigation;
 use crate::refactor::types::scope::NameScope;
@@ -23,9 +23,9 @@ use crate::transaction::{RefactoringTransaction, Splice, TransactionError};
 
 pub struct AddOverride;
 
-impl FixProvider for AddOverride {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for AddOverride {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
@@ -36,7 +36,7 @@ impl FixProvider for AddOverride {
         Some(LanguageLevel::Java(JavaVersion(5)))
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("add-override")
     }
 
@@ -45,25 +45,25 @@ impl FixProvider for AddOverride {
         db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let Some(method) = at_header(db, file, range) else {
             return Vec::new();
         };
         vec![(
             "Add '@Override'".to_owned(),
-            FixData::AddOverride { method },
+            CodeActionData::AddOverride { method },
         )]
     }
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::AddOverride { method } = data else {
+        let CodeActionData::AddOverride { method } = data else {
             return None;
         };
         Some(insert(db, file, method, options))

@@ -496,7 +496,7 @@ or misaligned TextEdit cannot ship undetected.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs]
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs]
 
 When a fixture applies a quickfix CodeAction's WorkspaceEdit, Vlie MUST
 NOT report the diagnostic code that offered the CodeAction at the edited
@@ -1324,7 +1324,7 @@ type or a declaration read from a class file.
 - revised: 2026-12-25
 - verification: static
 
-Each quick fix that isn't valid at every report of its diagnostic MUST
+Each `quickfix` code action that isn't valid at every report of its diagnostic MUST
 have a fixture in which the diagnostic is reported and the fix isn't
 offered.
 

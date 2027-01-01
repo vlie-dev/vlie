@@ -7,8 +7,8 @@ use vlie_salsa::TestDb;
 use vlie_formatter::imports::ImportLayout;
 use vlie_ide_edit::formatting::FormatOptions;
 use {
-    vlie_ide_edit::fix_api::ActionKind,
-    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
+    vlie_ide_edit::code_action_api::CodeActionKind,
+    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
 };
 
 fn rewrite(text: &str, at: &str) -> Option<String> {
@@ -25,7 +25,7 @@ fn rewrite(text: &str, at: &str) -> Option<String> {
         Some(TextRange::empty(offset)),
         &[],
         &[],
-        &|kind| kind == ActionKind::Rewrite,
+        &|kind| kind == CodeActionKind::Rewrite,
         &ImportLayout::default,
     )
     .into_iter()
@@ -35,7 +35,7 @@ fn rewrite(text: &str, at: &str) -> Option<String> {
     assert_eq!(actions.len(), 1);
     assert_eq!(action.title, "Add '@Override'");
     assert_eq!(action.diagnostic, None);
-    let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
     Some(vlie_ide_edit::transaction::apply(
         text,
         &tx.file_edits[0].edits,
@@ -87,7 +87,7 @@ fn override_language_level_gates_offer_and_stale_resolve() {
                 Some(TextRange::empty(offset)),
                 &[],
                 &[],
-                &|kind| kind == ActionKind::Rewrite,
+                &|kind| kind == CodeActionKind::Rewrite,
                 &ImportLayout::default,
             )
             .into_iter()
@@ -101,7 +101,7 @@ fn override_language_level_gates_offer_and_stale_resolve() {
             if let Some(action) = actions.first() {
                 cached = Some(action.data.clone());
             }
-            let result = compute_fix(
+            let result = compute_code_action(
                 db.db(),
                 file,
                 cached.as_ref().unwrap(),

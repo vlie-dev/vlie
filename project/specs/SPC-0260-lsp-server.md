@@ -1250,7 +1250,7 @@ standalone server owns a private scheduler and transport runtime:
   hash and a typed `ResolveItem` (`REQ-9921`). Only `resolve.rs` encodes
   and decodes these payloads. An incompatible version returns `None`.
   Locals and anonymous classes require unchanged text. Symbols resolve
-  by `SymbolId` across revisions. On changed text, quick fixes follow
+  by `SymbolId` across revisions. On changed text, `quickfix` code actions follow
   the occurrence of a shown diagnostic, source actions match by kind and
   title, and Java method rewrites revalidate their symbols. A lost
   action target produces `ContentModified` (`SPC-0370`). On changed

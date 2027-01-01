@@ -351,9 +351,9 @@ script host obtains these options from its embedding `Analysis` and uses
 import edits (SPC-0350). `tx.format` formats the staged source through
 `vlie_ide_edit::formatting::format_text`, using the same resolved
 options, and returns it in the merged edit set. Generated code-action
-edits (quick fixes, add-import, organize imports, Fix all, and
+edits (`quickfix` code actions, add-import, organize imports, Fix all, and
 completion imports) follow the same resolved settings: `vlie-lsp`
-resolves them for the target file and passes them to `compute_fix` and
+resolves them for the target file and passes them to `compute_code_action` and
 `import_transaction`, which keep formatting configuration file reads in
 `vlie-lsp`.
 

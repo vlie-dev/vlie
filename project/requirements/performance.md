@@ -1360,13 +1360,13 @@ or penalize a server for refusing non-renameable symbols.
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/requests/refactoring.rs]
 
-A server comparison MUST pass an unresolved-import quick-fix scenario
+A server comparison MUST pass an unresolved-import `quickfix` code action scenario
 when any of the server's returned code-action candidates inserts the
 expected import declaration.
 
 Multiple types may share the same simple name and be returned in any
 order for the user to choose among, so checking only the first candidate
-falsely rejects valid quick-fix lists.
+falsely rejects valid `quickfix` code action lists.
 
 ## REQ-4004
 

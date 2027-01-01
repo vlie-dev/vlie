@@ -17,8 +17,8 @@ use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{RestoreOutcome, WriteError, WriteOptions, WriteOutcome};
 use {
-    vlie_ide_edit::fix_api::{ActionKind, CodeAction},
-    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
+    vlie_ide_edit::code_action_api::{CodeActionKind, CodeAction},
+    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
 };
 
 use crate::output::line_col_utf16;
@@ -102,7 +102,7 @@ pub struct FixRequest<'a> {
     /// Parsed file or position target.
     pub target: &'a FixTarget,
     /// Stable identifier of the fix (`--fix <id>`).
-    pub fix_id: &'a str,
+    pub code_action_id: &'a str,
     /// Whether to write to disk (`--apply`) instead of previewing a diff.
     pub apply: bool,
     /// Whether to pass `allow_dirty` to the shared atomic writer.
@@ -153,7 +153,7 @@ pub enum FixError {
         position: Option<(u32, u32)>,
         /// The fix identifier requested by the caller.
         requested: String,
-        /// Fixes offered on that line (for a position target) or for that file.
+        /// CodeActionMode offered on that line (for a position target) or for that file.
         offered: Vec<OfferedFix>,
     },
     /// Analysis of the target file was interrupted by a panic (exit 2).
@@ -315,7 +315,7 @@ impl fmt::Display for FixError {
     }
 }
 
-/// Preview or apply one fix identified by `request.fix_id` at `request.target`.
+/// Preview or apply one fix identified by `request.code_action_id` at `request.target`.
 ///
 /// # Errors
 ///
@@ -396,12 +396,12 @@ pub fn run_fix(
         &formats,
         &views,
         request.target,
-        request.fix_id,
+        request.code_action_id,
         &mut offered_on_target,
     );
 
     if let Some((sf, action, options)) = selected {
-        let tx = compute_fix(&loaded.db, sf, &action.data, &options)?;
+        let tx = compute_code_action(&loaded.db, sf, &action.data, &options)?;
         if !request.apply {
             let diff = render_unified_diff(&loaded.db, &tx, Some(&loaded.project_root))?;
             return Ok(FixOutcome::Preview { diff });
@@ -431,7 +431,7 @@ pub fn run_fix(
     Err(FixError::FixNotOffered {
         path: rel_display,
         position,
-        requested: request.fix_id.to_owned(),
+        requested: request.code_action_id.to_owned(),
         offered: offered_on_target.ordered,
     })
 }
@@ -451,7 +451,7 @@ fn select_view_action(
     formats: &FormatConfigs,
     views: &[AnalyzedView],
     target: &FixTarget,
-    fix_id: &str,
+    code_action_id: &str,
     offered: &mut OfferedFixes,
 ) -> Option<(SourceFile, CodeAction, vlie_formatter::FormatOptions)> {
     let mut best: Option<(
@@ -472,7 +472,7 @@ fn select_view_action(
             FixTarget::File(_) => {
                 if best.is_none()
                     && let Some(action) =
-                        find_file_action(db, view.sf, &shown_diags, &layout, fix_id, offered)
+                        find_file_action(db, view.sf, &shown_diags, &layout, code_action_id, offered)
                 {
                     return Some((view.sf, action, options));
                 }
@@ -486,7 +486,7 @@ fn select_view_action(
                     *line,
                     *column,
                     &layout,
-                    fix_id,
+                    code_action_id,
                     offered,
                 ) {
                     let replaces = best
@@ -555,7 +555,7 @@ fn find_file_action(
     sf: vlie_salsa::SourceFile,
     shown: &[Diagnostic],
     layout: &dyn Fn() -> vlie_formatter::imports::ImportLayout,
-    fix_id: &str,
+    code_action_id: &str,
     offered: &mut OfferedFixes,
 ) -> Option<CodeAction> {
     let actions = code_actions(
@@ -564,11 +564,11 @@ fn find_file_action(
         None,
         &[],
         shown,
-        &|kind| matches!(kind, ActionKind::OrganizeImports | ActionKind::FixAll),
+        &|kind| matches!(kind, CodeActionKind::OrganizeImports | CodeActionKind::FixAll),
         layout,
     );
     for action in &actions {
-        if action.id.as_str() == fix_id {
+        if action.id.as_str() == code_action_id {
             return Some(action.clone());
         }
     }
@@ -584,7 +584,7 @@ fn find_file_action(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "resolves diagnostic quick fixes at a 1-indexed position in one pass"
+    reason = "resolves diagnostic quickfix code actions at a 1-indexed position in one pass"
 )]
 fn find_position_action(
     db: &VlieDatabase,
@@ -594,7 +594,7 @@ fn find_position_action(
     line: u32,
     column: u32,
     layout: &dyn Fn() -> vlie_formatter::imports::ImportLayout,
-    fix_id: &str,
+    code_action_id: &str,
     offered: &mut OfferedFixes,
 ) -> Option<(Severity, CodeAction)> {
     let source = sf.content(db);
@@ -613,15 +613,15 @@ fn find_position_action(
         }
     }
 
-    // Positional targets match only diagnostic quick fixes at the requested
+    // Positional targets match only diagnostic quickfix code actions at the requested
     // position (never diagnostic-free range refactorings).
-    let wanted = |kind: ActionKind| kind == ActionKind::QuickFix;
+    let wanted = |kind: CodeActionKind| kind == CodeActionKind::QuickFix;
     if !at_pos.is_empty() {
         let at_pos_diags: Vec<Diagnostic> = at_pos.iter().map(|(d, _)| d.clone()).collect();
         let actions = code_actions(db, sf, None, &at_pos_diags, shown_diags, &wanted, layout);
         let mut best: Option<(Severity, CodeAction)> = None;
         for action in actions {
-            if action.id.as_str() == fix_id
+            if action.id.as_str() == code_action_id
                 && let Some(idx) = action.diagnostic
                 && let Some((_, sev)) = at_pos.get(idx)
             {

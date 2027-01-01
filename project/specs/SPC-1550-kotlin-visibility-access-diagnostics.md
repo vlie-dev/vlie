@@ -244,7 +244,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   declaration type positions.
 - **Compiler ref**: `kotlinc` `INVISIBLE_REFERENCE` (type position).
 
-### Quick fixes
+### `quickfix` code actions
 
 No diagnostic in this theme has a single evident edit: the correct
 visibility or access site depends on the declaration's intended API.

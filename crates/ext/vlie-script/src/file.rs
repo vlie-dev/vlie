@@ -32,7 +32,7 @@ use crate::json;
 use crate::key::{Key, kind_name};
 use crate::place::{Place, Position};
 use crate::run::{Run, refuse};
-use crate::snapshot::Fixes;
+use crate::snapshot::CodeActionMode;
 use crate::syntax::NodeValue;
 
 /// One source file of one run.
@@ -88,7 +88,7 @@ impl FileValue {
 
     /// The diagnostics of the file's compilation, found and analyzed in one
     /// read.
-    fn analyze(&self, fixes: Fixes) -> starlark::Result<Vec<serde_json::Value>> {
+    fn analyze(&self, fixes: CodeActionMode) -> starlark::Result<Vec<serde_json::Value>> {
         let found = self.run.analyze_selected(fixes, |db, _| {
             let file = self.resolve_source(db)?;
             Some(vec![file.file_id(db)])
@@ -291,7 +291,7 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         this.run.enter("file.diagnostics", eval)?;
-        let mut found = this.analyze(Fixes::Omit)?;
+        let mut found = this.analyze(CodeActionMode::Omit)?;
         // A check of one file also reports its whole compilation, which is
         // no diagnostic of the file.
         found.retain(|d| d["file"] == this.path.as_str());
@@ -389,18 +389,18 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         ])))
     }
 
-    /// The quick fixes of one of the file's diagnostics.
-    fn fixes<'v>(
+    /// The quickfix code actions of one of the file's diagnostics.
+    fn code_actions<'v>(
         this: Me<'v, FileValue>,
         #[starlark(require = pos)] diagnostic: Value<'v>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let wanted = DiagnosticValue::unpack(diagnostic, &this.path)?;
-        this.run.enter("file.fixes", eval)?;
+        this.run.enter("file.code_actions", eval)?;
         if let Some(value) = diagnostic.downcast_ref::<DiagnosticValue>()
             && value.is_complete()
         {
-            let fixes = value.object()["fixes"]
+            let fixes = value.object()["codeActions"]
                 .as_array()
                 .ok_or_else(|| refuse(format!("{} has no such diagnostic", this.path)))?;
             this.run.charge_items(fixes.len() as u64);
@@ -408,11 +408,11 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
             let values: Vec<Value<'v>> = fixes.iter().map(|fix| json::value(heap, fix)).collect();
             return Ok(heap.alloc(AllocList(values)));
         }
-        let found = this.analyze(Fixes::Include)?;
+        let found = this.analyze(CodeActionMode::Include)?;
         let fixes = found
             .iter()
             .find(|d| diagnostic::Id::of(d).as_ref() == Some(&wanted))
-            .and_then(|d| d["fixes"].as_array())
+            .and_then(|d| d["codeActions"].as_array())
             .ok_or_else(|| refuse(format!("{} has no such diagnostic", this.path)))?;
         this.run.charge_items(fixes.len() as u64);
         let heap = eval.heap();
@@ -527,7 +527,7 @@ pub(crate) const FILE: Type = Type {
             example: "workspace.file(\"src/p/Shape.java\").completions((8, 52))",
         },
         Method {
-            name: "fixes",
+            name: "code_actions",
             params: &[Param {
                 name: "diagnostic",
                 ty: "Diagnostic",
@@ -535,12 +535,12 @@ pub(crate) const FILE: Type = Type {
                 passed: Pass::Positional,
                 doc: "One of this file's diagnostics.",
             }],
-            returns: "list[Fix]",
-            doc: "The quick fixes of one of the file's diagnostics.",
+            returns: "list[CodeAction]",
+            doc: "The quickfix code actions of one of the file's diagnostics.",
             errors: &["the diagnostic is another file's or is gone"],
             limits: PLAIN,
             stability: Stability::Experimental,
-            example: "workspace.file(\"src/p/Shape.java\").fixes(workspace.file(\"src/p/Shape.java\").diagnostics()[0])",
+            example: "workspace.file(\"src/p/Shape.java\").code_actions(workspace.file(\"src/p/Shape.java\").diagnostics()[0])",
         },
     ],
 };
@@ -593,16 +593,16 @@ pub(crate) const COMPLETION: Type = record(
     ],
 );
 
-/// The declaration of `Fix`.
+/// The declaration of `CodeAction`.
 pub(crate) const FIX: Type = record(
-    "Fix",
-    "One quick fix of a diagnostic.",
-    "workspace.file(\"src/p/Shape.java\").fixes(workspace.file(\"src/p/Shape.java\").diagnostics()[0])[0]",
+    "CodeAction",
+    "One quickfix code action of a diagnostic.",
+    "workspace.file(\"src/p/Shape.java\").code_actions(workspace.file(\"src/p/Shape.java\").diagnostics()[0])[0]",
     &[
         field(
             "id",
             "str",
-            "The stable identifier of the kind of fix, such as `add-import:java.util.List`.",
+            "The stable identifier of the code action, such as `add-import:java.util.List`.",
         ),
         field("title", "str", "What it does."),
         field(

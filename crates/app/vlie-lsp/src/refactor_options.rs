@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use smol_str::SmolStr;
 use tokio::sync::oneshot;
-use vlie_ide_edit::fix_api::{Answers, OptionKind, RefactoringOption};
+use vlie_ide_edit::code_action_api::{Answers, OptionKind, RefactoringOption};
 
 use crate::actions::{ActionEdit, current_fix, require_apply_edit, resolve_edit, send_edit};
 use crate::bridge::Client;
@@ -342,15 +342,15 @@ mod tests {
     use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
     use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
     use {
-        vlie_ide_edit::fix_api::{ActionKind, FixData, FixProvider},
-        vlie_ide_quick_fixes::fixes::FixRegistry,
+        vlie_ide_edit::code_action_api::{CodeActionKind, CodeActionData, CodeActionProvider},
+        vlie_ide_code_actions::code_actions::CodeActionRegistry,
     };
 
     use super::*;
 
     struct PauseOnce;
 
-    static PAUSE_ONCE: &[&dyn FixProvider] = &[&PauseOnce];
+    static PAUSE_ONCE: &[&dyn CodeActionProvider] = &[&PauseOnce];
     static OPTION_RUNS: AtomicUsize = AtomicUsize::new(0);
     static COMPUTE_RUNS: AtomicUsize = AtomicUsize::new(0);
     static OPTION_ENTERED: Mutex<Option<oneshot::Sender<()>>> = Mutex::new(None);
@@ -366,16 +366,16 @@ mod tests {
         }
     }
 
-    impl FixProvider for PauseOnce {
-        fn kind(&self) -> ActionKind {
-            ActionKind::Rewrite
+    impl CodeActionProvider for PauseOnce {
+        fn kind(&self) -> CodeActionKind {
+            CodeActionKind::Rewrite
         }
 
         fn languages(&self) -> &'static [Language] {
             &[Language::Java]
         }
 
-        fn id(&self, _: &FixData) -> SmolStr {
+        fn id(&self, _: &CodeActionData) -> SmolStr {
             "pause_once".into()
         }
 
@@ -384,15 +384,15 @@ mod tests {
             db: &VlieDatabase,
             file: SourceFile,
             _: TextRange,
-        ) -> Vec<(String, FixData)> {
+        ) -> Vec<(String, CodeActionData)> {
             let Some(start) = file.content(db).find("class Old") else {
                 return Vec::new();
             };
             vec![(
                 "Change header".to_owned(),
-                FixData::Refactoring {
+                CodeActionData::Refactoring {
                     action: "pause_once".into(),
-                    kind: ActionKind::Rewrite,
+                    kind: CodeActionKind::Rewrite,
                     start: start as u32,
                     end: (start + "class Old".len()) as u32,
                     options: Answers::new(),
@@ -404,9 +404,9 @@ mod tests {
             &self,
             db: &VlieDatabase,
             _: SourceFile,
-            data: &FixData,
+            data: &CodeActionData,
         ) -> Vec<RefactoringOption> {
-            let FixData::Refactoring { .. } = data else {
+            let CodeActionData::Refactoring { .. } = data else {
                 return Vec::new();
             };
             if OPTION_RUNS.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -422,13 +422,13 @@ mod tests {
 
         fn compute(
             &self,
-            _: &[&dyn FixProvider],
+            _: &[&dyn CodeActionProvider],
             db: &VlieDatabase,
             file: SourceFile,
-            data: &FixData,
+            data: &CodeActionData,
             _: &FormatOptions,
         ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-            let FixData::Refactoring {
+            let CodeActionData::Refactoring {
                 start,
                 end,
                 options,
@@ -484,7 +484,7 @@ mod tests {
             register(&mut router);
             router
                 .event::<Setup>(|state, Setup { path, text, done }| {
-                    state.set_fix_registry(FixRegistry::new(PAUSE_ONCE));
+                    state.set_code_action_registry(CodeActionRegistry::new(PAUSE_ONCE));
                     state
                         .workspace
                         .db
@@ -542,9 +542,9 @@ mod tests {
             &ContentHash::of(&text),
             ResolveItem::Action {
                 title: "Change header".to_owned(),
-                fix: FixData::Refactoring {
+                fix: CodeActionData::Refactoring {
                     action: "pause_once".into(),
-                    kind: ActionKind::Rewrite,
+                    kind: CodeActionKind::Rewrite,
                     start: 0,
                     end: "class Old".len() as u32,
                     options: Answers::new(),

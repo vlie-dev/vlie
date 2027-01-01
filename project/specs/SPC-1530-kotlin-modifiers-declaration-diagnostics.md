@@ -157,7 +157,7 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
     comparison can report an earlier one that has no error yet. So the
     third modifier of `in out in` is `K02009`, and the third of
     `final open open` is `K02010`.
-  - Neither code offers a quick fix. Message:
+  - Neither code offers a `quickfix` code action. Message:
     `"These modifiers are incompatible on the same declaration. Remove one of them."`;
     `kotlinc` `INCOMPATIBLE_MODIFIERS`.
 - **`K02011` `ModifierNotApplicable`** (`REQ-5661`):

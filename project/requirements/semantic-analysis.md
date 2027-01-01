@@ -1101,10 +1101,10 @@ existing name by fuzzy match.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/quick_fix_imports.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_imports.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an unresolved name exists in the project or a library but is not

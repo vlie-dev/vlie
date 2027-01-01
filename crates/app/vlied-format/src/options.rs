@@ -26,7 +26,7 @@ pub fn options_for(
 }
 
 /// The formatter options of a file for output that isn't a formatting run,
-/// such as the quick fixes of `vlie check`. A malformed configuration is
+/// such as the quickfix code actions of `vlie check`. A malformed configuration is
 /// logged and its format settings are ignored for that file, as in the
 /// language server, so a check still reports.
 pub fn options_or_default(

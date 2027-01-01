@@ -86,7 +86,7 @@ pub struct Reporter<'a> {
     pub vfs: &'a Vfs,
     pub project_root: &'a Path,
     pub config: DiagnosticsConfig,
-    /// Resolves the format settings that lay out a quick fix's text.
+    /// Resolves the format settings that lay out a quickfix code action's text.
     pub formats: &'a vlie_sync_dispatch::FormatConfigs,
 }
 
@@ -174,7 +174,7 @@ impl Reporter<'_> {
                 self.vfs.file_path(file_id),
                 language,
             );
-            let fixes = output::quick_fixes(
+            let fixes = output::diagnostic_code_actions(
                 self.db,
                 sf,
                 shown.iter().map(|(_, d)| &d.diagnostic),
@@ -193,7 +193,7 @@ impl Reporter<'_> {
     }
 }
 
-/// Keys each quick fix's edits of the text read from stdin, converted for
+/// Keys each quickfix code action's edits of the text read from stdin, converted for
 /// `document`, the URI of the path it was checked at, by [`STDIN_NAME`]
 /// (`REQ-3225`).
 pub fn name_stdin_edits(fixes: &mut [serde_json::Value], document: &str) {

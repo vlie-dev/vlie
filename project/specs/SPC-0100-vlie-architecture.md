@@ -82,7 +82,7 @@ Child specification areas:
   find references (`SPC-0290`), completion (`SPC-0300`), hover and
   signature help (`SPC-0310`), semantic tokens (`SPC-0320`), Starlark
   extension engine (`SPC-0330`), formatter (`SPC-0340`), refactoring
-  transactions (`SPC-0350`), rename (`SPC-0360`), and quick fixes and
+  transactions (`SPC-0350`), rename (`SPC-0360`), and `quickfix` code actions and
   code actions (`SPC-0370`).
 
 ## Boundary
@@ -443,7 +443,7 @@ together (`default-members`).
 | `vlie-ide-invalidation`          | Declaration fingerprints, dependency closures, affected-file selection, and portable index representation.                                                 |
 | `vlie-ide-navigation-targets`    | Cross-document definition, declaration and hierarchy targets, call hierarchy, document links, and target parsing.                                          |
 | `vlie-ide-parameter-edits`       | Parameter removal, reordering, and default parameter edits.                                                                                                |
-| `vlie-ide-quick-fixes`           | Built-in quick-fix and code-action registry, resolution, and fixpoints.                                                                                    |
+| `vlie-ide-code-actions`           | Built-in code action registry, resolution, and diagnostic repair fixpoints.                                                                                    |
 | `vlie-ide-rename`                | Symbol rename, file-move refactorings, and signature compatibility checks.                                                                                 |
 | `vlie-ide-semantic-tokens`       | Semantic token classification, ranges, and protocol-neutral token legend.                                                                                  |
 | `vlie-ide-signature`             | Signature help, overload presentation, argument mapping, and active parameter selection.                                                                   |

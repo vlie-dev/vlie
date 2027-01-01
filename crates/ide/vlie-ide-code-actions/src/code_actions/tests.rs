@@ -210,8 +210,8 @@ fn import_candidates_follow_the_files_compilation() {
 /// A provider that panics while offering.
 struct Panicking;
 
-impl FixProvider for Panicking {
-    fn id(&self, _: &FixData) -> SmolStr {
+impl CodeActionProvider for Panicking {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("panicking")
     }
 
@@ -223,16 +223,16 @@ impl FixProvider for Panicking {
         &[Language::Java]
     }
 
-    fn offer(&self, _: &mut QuickFixContext<'_>, _: &Diagnostic) -> Vec<(String, FixData)> {
+    fn offer(&self, _: &mut CodeActionContext<'_>, _: &Diagnostic) -> Vec<(String, CodeActionData)> {
         panic!("a broken provider")
     }
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         _: &VlieDatabase,
         _: SourceFile,
-        _: &FixData,
+        _: &CodeActionData,
         _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
@@ -242,23 +242,23 @@ impl FixProvider for Panicking {
 /// A refactoring that offers one action for any range.
 struct Refactoring;
 
-impl FixProvider for Refactoring {
-    fn id(&self, _: &FixData) -> SmolStr {
+impl CodeActionProvider for Refactoring {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("extract")
     }
 
-    fn kind(&self) -> ActionKind {
-        ActionKind::Extract
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Extract
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin]
     }
 
-    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
+    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, CodeActionData)> {
         vec![(
             "Extract".to_owned(),
-            FixData::OrganizeImports {
+            CodeActionData::OrganizeImports {
                 remove: Vec::new(),
                 add: Vec::new(),
                 thresholds: false,
@@ -268,10 +268,10 @@ impl FixProvider for Refactoring {
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         _: &VlieDatabase,
         _: SourceFile,
-        _: &FixData,
+        _: &CodeActionData,
         _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
@@ -287,7 +287,7 @@ fn a_refactoring_offers_for_the_requested_range() {
     let java = db.add_java("class A {}").0;
     let kotlin = db.add_kotlin("class A").0;
     db.seal_workspace();
-    let registry: &[&dyn FixProvider] = &[&Refactoring, &OrganizeImports];
+    let registry: &[&dyn CodeActionProvider] = &[&Refactoring, &OrganizeImports];
     for file in [java, kotlin] {
         let at = Some(TextRange::empty(TextSize::from(0)));
         let offered = |range| {
@@ -296,10 +296,10 @@ fn a_refactoring_offers_for_the_requested_range() {
                 .map(|a| (a.title, a.kind))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(offered(at), [("Extract".to_owned(), ActionKind::Extract)]);
+        assert_eq!(offered(at), [("Extract".to_owned(), CodeActionKind::Extract)]);
         assert!(offered(None).is_empty());
-        assert!(ActionKind::Extract.is_refactoring());
-        assert!(!ActionKind::FixAll.is_refactoring());
+        assert!(CodeActionKind::Extract.is_refactoring());
+        assert!(!CodeActionKind::FixAll.is_refactoring());
     }
 }
 
@@ -313,7 +313,7 @@ fn a_panicking_provider_is_skipped() {
     let (file, _) = db.add_java(user);
     db.seal_workspace();
     let at = user.find("Helper").unwrap() as u32;
-    let registry: &[&dyn FixProvider] = &[&Panicking, &AddImport];
+    let registry: &[&dyn CodeActionProvider] = &[&Panicking, &AddImport];
     let actions = actions_of(
         registry,
         db.db(),
@@ -331,8 +331,8 @@ fn a_panicking_provider_is_skipped() {
 /// text whose layout the settings decide.
 struct InsertMember;
 
-impl FixProvider for InsertMember {
-    fn id(&self, _: &FixData) -> SmolStr {
+impl CodeActionProvider for InsertMember {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("insert-member")
     }
 
@@ -340,16 +340,16 @@ impl FixProvider for InsertMember {
         &[Language::Java]
     }
 
-    fn offer(&self, _: &mut QuickFixContext<'_>, _: &Diagnostic) -> Vec<(String, FixData)> {
+    fn offer(&self, _: &mut CodeActionContext<'_>, _: &Diagnostic) -> Vec<(String, CodeActionData)> {
         Vec::new()
     }
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        _: &FixData,
+        _: &CodeActionData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let at = TextRange::empty(TextSize::of("class A {\n"));
@@ -364,13 +364,13 @@ impl FixProvider for InsertMember {
     }
 }
 
-/// The options `compute_fix` is given reach the text a provider generates:
+/// The options `compute_code_action` is given reach the text a provider generates:
 /// the same edit is laid out in two spaces, four spaces or tabs.
 #[test]
 fn a_transaction_lays_generated_text_out_with_the_options_it_is_given() {
     let text = "class A {\n}\n";
     let (db, file) = TestDb::single_java(text);
-    let data = FixData::OrganizeImports {
+    let data = CodeActionData::OrganizeImports {
         remove: Vec::new(),
         add: Vec::new(),
         thresholds: false,
@@ -402,16 +402,16 @@ fn no_source() -> SourceContext<'static> {
 
 struct LevelBounded(LanguageLevel, LanguageLevel);
 
-impl FixProvider for LevelBounded {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for LevelBounded {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("level-bounded")
     }
 
@@ -423,10 +423,10 @@ impl FixProvider for LevelBounded {
         Some(self.1)
     }
 
-    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
+    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, CodeActionData)> {
         vec![(
             "Rewrite".into(),
-            FixData::OrganizeImports {
+            CodeActionData::OrganizeImports {
                 remove: Vec::new(),
                 add: Vec::new(),
                 thresholds: false,
@@ -436,10 +436,10 @@ impl FixProvider for LevelBounded {
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         _: &VlieDatabase,
         _: SourceFile,
-        _: &FixData,
+        _: &CodeActionData,
         _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         Some(Ok(RefactoringTransaction::new("Rewrite")))
@@ -454,8 +454,8 @@ fn language_level_bounds_gate_offer_and_resolve() {
         LanguageLevel::Java(JavaVersion(14)),
         LanguageLevel::Java(JavaVersion(16)),
     );
-    let registry: &[&dyn FixProvider] = &[&provider];
-    let data = FixData::OrganizeImports {
+    let registry: &[&dyn CodeActionProvider] = &[&provider];
+    let data = CodeActionData::OrganizeImports {
         remove: Vec::new(),
         add: Vec::new(),
         thresholds: false,
@@ -507,8 +507,8 @@ fn language_level_bounds_use_kotlin_language_version_including_scripts() {
         LanguageLevel::Kotlin(KotlinVersion::V2_1),
         LanguageLevel::Kotlin(KotlinVersion::V2_3),
     );
-    let registry: &[&dyn FixProvider] = &[&provider];
-    let data = FixData::OrganizeImports {
+    let registry: &[&dyn CodeActionProvider] = &[&provider];
+    let data = CodeActionData::OrganizeImports {
         remove: Vec::new(),
         add: Vec::new(),
         thresholds: false,
@@ -548,14 +548,14 @@ fn language_level_bounds_use_kotlin_language_version_including_scripts() {
     }
 }
 
-struct GatedQuickFix;
+struct GatedCodeAction;
 
-impl FixProvider for GatedQuickFix {
+impl CodeActionProvider for GatedCodeAction {
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("gated")
     }
 
@@ -567,25 +567,25 @@ impl FixProvider for GatedQuickFix {
         Some(LanguageLevel::Java(JavaVersion(14)))
     }
 
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        RemoveImport.handles_quick_fix(data)
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        RemoveImport.handles_diagnostic_code_action(data)
     }
 
     fn offer(
         &self,
-        context: &mut QuickFixContext<'_>,
+        context: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         RemoveImport.offer(context, diagnostic)
     }
 }
 
 #[test]
-fn language_level_bounds_gate_shared_quick_fix_engine() {
+fn language_level_bounds_gate_shared_code_action_engine() {
     let text = "import java.util.List;\nclass A {}";
     let (mut db, file) = TestDb::single_java(text);
     let id = file.file_id(db.db());
-    let registry: &[&dyn FixProvider] = &[&GatedQuickFix];
+    let registry: &[&dyn CodeActionProvider] = &[&GatedCodeAction];
     let diagnostic = Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
         TextRange::at(0.into(), TextSize::of("import java.util.List;")),
@@ -635,16 +635,16 @@ fn language_level_bounds_gate_shared_quick_fix_engine() {
 }
 
 #[test]
-fn each_registered_quick_fix_has_one_owner() {
+fn each_registered_code_action_has_one_owner() {
     for data in [
-        FixData::AddImport { fqn: "p.A".into() },
-        FixData::QualifyName {
+        CodeActionData::AddImport { fqn: "p.A".into() },
+        CodeActionData::QualifyName {
             fqn: "p.A".into(),
             start: 0,
             end: 1,
         },
-        FixData::RemoveImport { start: 0, end: 1 },
-        FixData::ReplaceText {
+        CodeActionData::RemoveImport { start: 0, end: 1 },
+        CodeActionData::ReplaceText {
             start: 0,
             end: 1,
             text: "x".into(),
@@ -656,10 +656,10 @@ fn each_registered_quick_fix_has_one_owner() {
 }
 
 #[test]
-fn ambiguous_quick_fix_ownership_refuses_stale_data() {
+fn ambiguous_code_action_ownership_refuses_stale_data() {
     let (mut db, file) = TestDb::single_java("import java.util.List;\nclass A {}");
-    let registry: &[&dyn FixProvider] = &[&GatedQuickFix, &RemoveImport];
-    let data = FixData::RemoveImport { start: 0, end: 22 };
+    let registry: &[&dyn CodeActionProvider] = &[&GatedCodeAction, &RemoveImport];
+    let data = CodeActionData::RemoveImport { start: 0, end: 22 };
     let diagnostic = Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
         TextRange::at(0.into(), TextSize::of("import java.util.List;")),
@@ -697,7 +697,7 @@ fn fix_all_refuses_a_cached_member_below_its_minimum_level() {
     let text = "import java.util.List;\nclass A {}";
     let (mut db, file) = TestDb::single_java(text);
     let id = file.file_id(db.db());
-    let registry: &[&dyn FixProvider] = &[&GatedQuickFix, &FixAll];
+    let registry: &[&dyn CodeActionProvider] = &[&GatedCodeAction, &FixAll];
     let shown = [Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
         TextRange::at(0.into(), TextSize::of("import java.util.List;")),
@@ -719,7 +719,7 @@ fn fix_all_refuses_a_cached_member_below_its_minimum_level() {
         );
         db.db_mut().set_language_versions(versions);
         let actions = actions_of(registry, db.db(), file, None, &[], &source, &|kind| {
-            kind == ActionKind::FixAll
+            kind == CodeActionKind::FixAll
         });
         assert_eq!(actions.len(), usize::from(release == 14));
         if let Some(action) = actions.first() {

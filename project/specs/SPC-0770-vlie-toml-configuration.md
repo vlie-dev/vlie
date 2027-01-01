@@ -609,11 +609,11 @@ applies to the next request without a restart. Where a project sets no
 property, `vlie fmt` uses the default and an editor request uses its own
 `tabSize`, `insertSpaces`, and optional whitespace fields;
 format-on-save carries no editor options. Text that code actions and
-completion imports generate, and the quick fixes in the `fixes` of
+completion imports generate, and the `quickfix` code actions in the `codeActions` of
 `vlie check --format json`, is normalized with the resolved settings of
 the file it edits, from the selected configuration and `.editorconfig`
 with no editor options. `vlie check --config`, including `--fix` and
-JSON quick fixes, `vlie fix --config`, and `vlie refactor --config` use
+JSON `quickfix` code actions, `vlie fix --config`, and `vlie refactor --config` use
 the named file for every edit in the run. A malformed selected
 configuration stops `vlie fmt` or a `vlie check` that reads it for
 analysis (exit `2`). A malformed per-file configuration for a check fix

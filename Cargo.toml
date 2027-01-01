@@ -77,7 +77,7 @@ members = [
     "crates/ide/vlie-ide-invalidation",
     "crates/ide/vlie-ide-edit",
     "crates/ide/vlie-ide-extract-local",
-    "crates/ide/vlie-ide-quick-fixes",
+    "crates/ide/vlie-ide-code-actions",
     "crates/ide/vlie-ide-change-signature",
     "crates/ide/vlie-ide-rename",
     "crates/ide/vlie-ide-symbol-search",

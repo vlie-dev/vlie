@@ -364,7 +364,7 @@ fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
 }
 
 #[test]
-fn attached_editor_check_computes_quick_fixes_for_text_json_and_agent() {
+fn attached_editor_check_computes_diagnostic_code_actions_for_text_json_and_agent() {
     let (_dir, root, file) = folder();
     std::fs::write(&file, "import java.util.List;\n\nclass A {}\n").unwrap();
     let editor = Editor::open(&[&root]);
@@ -398,7 +398,7 @@ fn attached_editor_check_computes_quick_fixes_for_text_json_and_agent() {
             .iter()
             .find(|d| !d.fixes.is_empty())
             .unwrap_or_else(|| {
-                panic!("expected attached editor check in {format:?} to compute quick fixes")
+                panic!("expected attached editor check in {format:?} to compute quickfix code actions")
             });
         assert!(!finding.fixes.is_empty());
     }

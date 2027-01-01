@@ -116,7 +116,7 @@ pub enum RenameError {
 ```
 
 Rename is intentionally a standalone service entry point with its own
-`RenameError`, not a `FixProvider` in `vlie_ide_quick_fixes::fixes`
+`RenameError`, not a `CodeActionProvider` in `vlie_ide_code_actions::code_actions`
 (`SPC-0370`), because it takes a user-supplied target name, serves a
 dedicated LSP request pair (`prepareRename`/`rename`), and reports
 domain-specific conflicts; code-action dispatch concerns such as lazy

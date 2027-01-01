@@ -6,7 +6,7 @@
 use vlie_core::{JavaVersion, KotlinVersion, Language};
 use vlie_salsa::{Db, SourceFile};
 
-use super::FixProvider;
+use super::CodeActionProvider;
 
 /// A source language version required or accepted by a code action.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ impl LanguageLevel {
 }
 
 pub fn supports(
-    provider: &dyn FixProvider,
+    provider: &dyn CodeActionProvider,
     language: Language,
     level: Option<LanguageLevel>,
 ) -> bool {

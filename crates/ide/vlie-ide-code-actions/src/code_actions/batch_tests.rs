@@ -7,7 +7,7 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
 use super::*;
-use crate::fixes::QuickFixContext;
+use crate::code_actions::CodeActionContext;
 
 fn analyze_full(db: &VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
     let Some(sf) = db.lookup_file(file_id) else {
@@ -38,9 +38,9 @@ fn analyze_full(db: &VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
 /// pass 2 applies the second; pass 3 changes nothing (fixpoint).
 struct OverlappingProvider;
 
-impl FixProvider for OverlappingProvider {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ReplaceText { .. })
+impl CodeActionProvider for OverlappingProvider {
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ReplaceText { .. })
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -51,15 +51,15 @@ impl FixProvider for OverlappingProvider {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("overlap-test")
     }
 
     fn offer(
         &self,
-        context: &mut QuickFixContext<'_>,
+        context: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let (db, file) = context.file();
         let text = file.content(db);
         let Some(stmt_start) = text.find("int x = ") else {
@@ -73,7 +73,7 @@ impl FixProvider for OverlappingProvider {
         let replaced = text[stmt_start..stmt_end].replacen(name, "1", 1);
         vec![(
             format!("Replace {name}"),
-            FixData::ReplaceText {
+            CodeActionData::ReplaceText {
                 start: stmt_start as u32,
                 end: stmt_end as u32,
                 text: SmolStr::new(replaced),
@@ -93,7 +93,7 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
     );
     db.seal_workspace();
 
-    static REGISTRY: &[&dyn FixProvider] = &[&OverlappingProvider];
+    static REGISTRY: &[&dyn CodeActionProvider] = &[&OverlappingProvider];
     let targets = [FixpointTarget {
         views: vec![file_id],
         format: FormatOptions::default(),
@@ -131,9 +131,9 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
 /// import into pass 1.
 struct ConflictingImportReplaceProvider;
 
-impl FixProvider for ConflictingImportReplaceProvider {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ReplaceText { .. })
+impl CodeActionProvider for ConflictingImportReplaceProvider {
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ReplaceText { .. })
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -144,15 +144,15 @@ impl FixProvider for ConflictingImportReplaceProvider {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("import-replace-test")
     }
 
     fn offer(
         &self,
-        context: &mut QuickFixContext<'_>,
+        context: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let (db, file) = context.file();
         let text = file.content(db);
         let Some(stmt_start) = text.find("int x = ") else {
@@ -171,7 +171,7 @@ impl FixProvider for ConflictingImportReplaceProvider {
         let replaced = text[stmt_start..stmt_end].replacen(name, replacement_expr, 1);
         vec![(
             format!("Replace {name}"),
-            FixData::ReplaceText {
+            CodeActionData::ReplaceText {
                 start: stmt_start as u32,
                 end: stmt_end as u32,
                 text: SmolStr::new(replaced),
@@ -201,7 +201,7 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
     );
     db.seal_workspace();
 
-    static REGISTRY: &[&dyn FixProvider] = &[&ConflictingImportReplaceProvider];
+    static REGISTRY: &[&dyn CodeActionProvider] = &[&ConflictingImportReplaceProvider];
     let targets = [FixpointTarget {
         views: vec![file_id],
         format: FormatOptions::default(),
@@ -244,9 +244,9 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
 /// resolved diagnostics (REQ-8883).
 struct NoopSemanticFixProvider;
 
-impl FixProvider for NoopSemanticFixProvider {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ReplaceText { .. })
+impl CodeActionProvider for NoopSemanticFixProvider {
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ReplaceText { .. })
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -257,15 +257,15 @@ impl FixProvider for NoopSemanticFixProvider {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("noop-comment")
     }
 
     fn offer(
         &self,
-        context: &mut QuickFixContext<'_>,
+        context: &mut CodeActionContext<'_>,
         _diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let (db, file) = context.file();
         let text = file.content(db);
         if text.contains("/*touched*/") {
@@ -274,7 +274,7 @@ impl FixProvider for NoopSemanticFixProvider {
         let pos = text.find("class A").unwrap_or(0) as u32;
         vec![(
             "Touch comment".to_owned(),
-            FixData::ReplaceText {
+            CodeActionData::ReplaceText {
                 start: pos,
                 end: pos + "class A".len() as u32,
                 text: SmolStr::new_static("/*touched*/ class A"),
@@ -299,7 +299,7 @@ fn fixpoint_counts_only_resolved_diagnostics() {
     );
     db.seal_workspace();
 
-    static REGISTRY: &[&dyn FixProvider] = &[&NoopSemanticFixProvider];
+    static REGISTRY: &[&dyn CodeActionProvider] = &[&NoopSemanticFixProvider];
     let targets = [FixpointTarget {
         views: vec![file_id],
         format: FormatOptions::default(),
@@ -321,9 +321,9 @@ fn fixpoint_counts_only_resolved_diagnostics() {
 
 struct ErrorIntroducingProvider;
 
-impl FixProvider for ErrorIntroducingProvider {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ReplaceText { .. })
+impl CodeActionProvider for ErrorIntroducingProvider {
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ReplaceText { .. })
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -334,18 +334,18 @@ impl FixProvider for ErrorIntroducingProvider {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("bad-fix")
     }
 
     fn offer(
         &self,
-        _: &mut QuickFixContext<'_>,
+        _: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         vec![(
             "Broken replacement".to_owned(),
-            FixData::ReplaceText {
+            CodeActionData::ReplaceText {
                 start: diagnostic.range.start().into(),
                 end: diagnostic.range.end().into(),
                 text: SmolStr::new_static("stillMissing"),
@@ -362,7 +362,7 @@ fn fixpoint_drops_pass_that_introduces_an_error() {
     let (_, file_id) = db.add_file_at("/ws/src/A.java", original, Language::Java);
     db.seal_workspace();
 
-    static REGISTRY: &[&dyn FixProvider] = &[&ErrorIntroducingProvider];
+    static REGISTRY: &[&dyn CodeActionProvider] = &[&ErrorIntroducingProvider];
     let targets = [FixpointTarget {
         views: vec![file_id],
         format: FormatOptions::default(),
@@ -397,7 +397,7 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
     );
     db.seal_workspace();
 
-    static REGISTRY: &[&dyn FixProvider] = &[&OverlappingProvider];
+    static REGISTRY: &[&dyn CodeActionProvider] = &[&OverlappingProvider];
     let targets = [FixpointTarget {
         views: vec![file_id],
         format: FormatOptions::default(),

@@ -452,7 +452,7 @@ fn mapped_project_model_resolves_its_classpath() {
 }
 
 #[test]
-fn mapped_cli_quick_fixes_use_client_uris_in_stdout_and_files() {
+fn mapped_cli_diagnostic_code_actions_use_client_uris_in_stdout_and_files() {
     use serde_json::Value;
     use vlie_testsuite::file_uri;
 
@@ -502,7 +502,7 @@ fn mapped_cli_quick_fixes_use_client_uris_in_stdout_and_files() {
         let fix = output
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .flat_map(|diagnostic| diagnostic["fixes"].as_array().cloned().unwrap_or_default())
+            .flat_map(|diagnostic| diagnostic["codeActions"].as_array().cloned().unwrap_or_default())
             .find(|fix| fix["title"] == "Import 'p.Single'")
             .unwrap_or_else(|| panic!("missing fix: {output}"));
         let changes = fix["edit"]["changes"].as_object().unwrap();

@@ -20,19 +20,19 @@ use vlie_ide_symbol_queries::{cursor_scope, expression_types, implementation, na
 
 #[cfg(test)]
 mod fixes {
-    use vlie_ide_edit::fix_api::{FixData, FixProvider, compute_refactoring_with_options};
+    use vlie_ide_edit::code_action_api::{CodeActionData, CodeActionProvider, compute_refactoring_with_options};
     use vlie_salsa::{SourceFile, VlieDatabase};
 
     use crate::formatting::FormatOptions;
     use crate::refactor::ExtractLocal;
     use crate::transaction::{RefactoringTransaction, TransactionError};
 
-    const PROVIDERS: &[&dyn FixProvider] = &[&ExtractLocal];
+    const PROVIDERS: &[&dyn CodeActionProvider] = &[&ExtractLocal];
 
-    pub(crate) fn compute_fix_with_options(
+    pub(crate) fn compute_code_action_with_options(
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
         refactor_options: &[(String, String)],
     ) -> Result<RefactoringTransaction, TransactionError> {

@@ -174,7 +174,7 @@ fn diagnostic(file: &str, message: &str) -> EvalItem {
         object: json!({
             "file": file, "code": "J06004", "severity": "error", "message": message,
             "range": { "start": {"line":0,"character":0}, "end":{"line":0,"character":1} },
-            "tags": [], "relatedInformation": [], "rule": null, "fixes": []
+            "tags": [], "relatedInformation": [], "rule": null, "codeActions": []
         }),
         text: format!("{file}:1:1: error[J06004]: {message}"),
     }

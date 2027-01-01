@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Group I: `prepareRename`, rename, the unresolved-import quick fix,
+//! Group I: `prepareRename`, rename, the unresolved-import quickfix code action,
 //! organize imports, extract and `codeAction/resolve`.
 
 use std::collections::BTreeMap;
@@ -27,7 +27,7 @@ use super::{
     unsent,
 };
 
-/// How long a quick fix waits for the error its edit causes.
+/// How long a quickfix code action waits for the error its edit causes.
 const DIAGNOSTICS_WAIT: Duration = Duration::from_secs(30);
 
 /// The import I4 plants, which no file uses.
@@ -45,7 +45,7 @@ pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
     prepare_rename(session, plan);
     rename(session, plan);
     let mut resolver = Resolver::new(session);
-    quick_fix(session, plan, &mut resolver);
+    code_action(session, plan, &mut resolver);
     organize_imports(session, plan, &mut resolver);
     extract(session, plan, &mut resolver);
     resolver.finish(session);
@@ -284,7 +284,7 @@ fn action_params(uri: &str, range: Value, diagnostics: Vec<Value>, only: Option<
 /// I3: an import removed through `didChange`, the error on the type's first
 /// use awaited, and code actions asked for its range; passes when any
 /// action's edit adds the import back, directly or once resolved.
-fn quick_fix(session: &mut Session<'_>, plan: &Plan, resolver: &mut Resolver) {
+fn code_action(session: &mut Session<'_>, plan: &Plan, resolver: &mut Resolver) {
     let Some(spec) = offered(session, "I3") else {
         return;
     };
@@ -293,13 +293,13 @@ fn quick_fix(session: &mut Session<'_>, plan: &Plan, resolver: &mut Resolver) {
         .positions(Category::ImportedType, plan.positions);
     for round in 0..plan.rounds {
         for site in &sites {
-            let outcome = quick_fix_at(session, round, site, resolver);
+            let outcome = diagnostic_code_action_at(session, round, site, resolver);
             session.record(spec, spec.title, round, outcome);
         }
     }
 }
 
-fn quick_fix_at(
+fn diagnostic_code_action_at(
     session: &mut Session<'_>,
     round: usize,
     site: &Site,

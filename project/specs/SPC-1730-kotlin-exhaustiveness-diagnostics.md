@@ -173,7 +173,7 @@ lint category, and `Counterpart::Kotlinc` in
 - **Message template**:
   `"This 'when' isn't exhaustive. Add the missing branches or an 'else' branch."`
 - **Counterpart**: `kotlinc["NO_ELSE_IN_WHEN"]`.
-- **Quick fix**: none.
+- **`quickfix` code action**: none.
 
 ### Conditions
 

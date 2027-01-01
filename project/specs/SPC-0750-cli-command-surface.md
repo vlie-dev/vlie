@@ -595,7 +595,7 @@ with exit `2`.
 | `--strict`                  |       | off        | Verify CST and HIR structural invariants, reporting violations on stderr with exit `2`.                                                                                                                                                                                                                                                                                                                                                                          |
 | `--dump-cst`                |       | off        | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, `--baseline`, `--limit`, and `--fail-on`.                                                                                                                                                                                                                                                                |
 | `--list-groups`             |       | off        | List every diagnostic group and theme with its codes, their state under `.vlie.toml` and the deciding setting, checking no source (`SPC-0250`). Takes `--project`, `--config` and `--format text`, `compact` or `json`; scope, report and `--fix` options are refused (exit `2`). Runs without a daemon.                                                                                                                                                         |
-| `--fix`                     |       | off        | Apply each enabled, non-suppressed diagnostic's sole safe quick fix to a fixpoint over in-memory overlays and write changed files atomically through `vlie-workspace` (`REQ-8881`, `REQ-8882`, `REQ-8883`). Conflicts with `--watch`, `--stdin`, `--dump-cst`, `--base`, and `--overlay`.                                                                                                                                                                        |
+| `--fix`                     |       | off        | Apply each enabled, non-suppressed diagnostic's sole safe `quickfix` code action to a fixpoint over in-memory overlays and write changed files atomically through `vlie-workspace` (`REQ-8881`, `REQ-8882`, `REQ-8883`). Conflicts with `--watch`, `--stdin`, `--dump-cst`, `--base`, and `--overlay`.                                                                                                                                                                        |
 | `--dry-run`                 |       | off        | Requires `--fix`. Print proposed edits as a unified diff on stdout (or `--output`) without writing files, and exit `1` when any fix would apply or any remaining diagnostic reaches `--fail-on`.                                                                                                                                                                                                                                                                 |
 | `--include <GLOB>`          |       | all        | Requires `--fix`. Repeatable workspace-relative glob (`/`-normalized, literal separators) restricting which files `--fix` modifies.                                                                                                                                                                                                                                                                                                                              |
 | `--exclude <GLOB>`          |       | none       | Requires `--fix`. Repeatable workspace-relative glob (`/`-normalized, literal separators) excluding matching files from `--fix`.                                                                                                                                                                                                                                                                                                                                 |
@@ -700,8 +700,8 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
 `--fix` invariants:
 
 - **Fixpoint loop (`REQ-8881`, `REQ-8882`, `SPC-0370`):** Delegates to
-  `vlie_ide_quick_fixes::fixes::run_fixpoint`, which collects each
-  enabled, non-suppressed diagnostic's sole safe quick fix in source
+  `vlie_ide_code_actions::code_actions::run_fixpoint`, which collects each
+  enabled, non-suppressed diagnostic's sole safe `quickfix` code action in source
   order, coalesces imports and defers overlapping site edits, sets the
   changed files as in-memory overlays in the CLI database, re-analyzes,
   and repeats until a pass changes nothing (capped at 8 passes).
@@ -1176,7 +1176,7 @@ printed.
 ### `vlie refactor [OPTIONS] [<KIND>] <RANGE>`
 
 `vlie refactor` previews or applies any registered range refactoring
-from `vlie_ide_quick_fixes::fixes::code_actions` (`SPC-0370`,
+from `vlie_ide_code_actions::code_actions::code_actions` (`SPC-0370`,
 `REQ-6221`). The `<RANGE>` operand has the form
 `<path>:<line>:<col>[-<line>:<col>]`, using 1-based lines and 1-based
 Unicode scalar columns. LF, CRLF, and CR each advance the line once. The
@@ -1709,7 +1709,7 @@ given, it checks the workspace files matching those globs while keeping
 compilation-level diagnostics. Overlay diagnostics and provenance
 records label each proposed path `overlay` and every other divergent
 editor path under the root `disk` (`REQ-0767`, `SPC-0760`), matching
-`vlie check --overlay`. Staged overlay diagnostics resolve quick fixes
+`vlie check --overlay`. Staged overlay diagnostics resolve `quickfix` code actions
 with the script call's format configuration and suppress fixes for a
 physical file if any analyzed compilation view is partial or capped. The
 MCP host indexes these records by relative path, taking the explicit
@@ -1874,7 +1874,7 @@ Tool output uses text blocks. A script's result is never cut: one that
 doesn't fit `max_output_bytes` is an error that names the option. Each
 diagnostic of a script's result also appears in
 `structuredContent.diagnostics` as the object `vlie check --format json`
-prints, with its `fixes` (`SPC-0760`, `REQ-0746`). The byte limit counts
+prints, with its `codeActions` (`SPC-0760`, `REQ-0746`). The byte limit counts
 the complete UTF-8 JSON serialization of the tool result, including
 text, structured content, and truncation metadata. Whole-result and
 provenance sizing counts the string's escaped UTF-8 bytes without
@@ -2100,7 +2100,7 @@ and return in one `vlie_eval` script. It describes `read_only` for
 exploration, `dry_run` with `no_new_errors` for reviewing the diff and
 diagnostics delta, and `commit` with the same verification for atomic
 writes in a trusted workspace. The reference recipes show Java and
-Kotlin renames, an offered quick fix, and `tx.check` and workspace reads
+Kotlin renames, an offered `quickfix` code action, and `tx.check` and workspace reads
 on the staged text. They also explain Java signature changes and Kotlin
 parameter additions. The skill describes recovery from conflicts,
 rollbacks, truncated results and script errors. Its body is at most 120

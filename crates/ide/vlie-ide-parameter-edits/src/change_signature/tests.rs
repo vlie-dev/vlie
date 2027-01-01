@@ -33,7 +33,7 @@ fn workspace(name: &str, source: &str) -> GoldWriter {
 }
 
 /// The actions at the first occurrence of `at` in the first file.
-fn actions(workspace: &GoldWriter, at: &str) -> Vec<(String, FixData)> {
+fn actions(workspace: &GoldWriter, at: &str) -> Vec<(String, CodeActionData)> {
     let db = workspace.test_db().db();
     let file = workspace.source_file(0);
     let start = file.content(db).find(at).unwrap();

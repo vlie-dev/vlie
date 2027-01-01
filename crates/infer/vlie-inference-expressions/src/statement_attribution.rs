@@ -393,7 +393,7 @@ pub fn let_binding_type<'db>(
             // unmodeled-narrowing escape hatch. `Unknown` (Java platform type
             // `T!`) is excluded via the `NotNull` check, and a declared type
             // that doesn't resolve reports only that. Distinct from `K12001`
-            // (nullable **call result**) in both emitter shape and quick-fix.
+            // (nullable **call result**) in both emitter shape and quickfix code action.
             if !is_java(ctx)
                 && let InferTy::Resolved(expected) = &d
                 && let Some(init) = initializer
@@ -508,7 +508,7 @@ pub fn let_binding_type<'db>(
                 // Kotlin: a mismatch attributable purely to nullability
                 // (`String?` → `String`) belongs to theme 12 (NullabilityMismatch),
                 // not theme 08 — skip it when the non-null forms are assignable, so
-                // the nullability quick-fixes can attach there instead.
+                // the nullability quickfix code actions can attach there instead.
                 let nullability_only = {
                     let a_nn =
                         vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, actual);

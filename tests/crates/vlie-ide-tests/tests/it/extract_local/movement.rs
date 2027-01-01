@@ -22,7 +22,7 @@ pub(super) fn extracted(
     let actions = ExtractLocal.offer_range(db.db(), file, range(text, expression));
     let (_, action) = actions.first()?;
     Some(
-        compute_fix_with_options(db.db(), file, action, &FormatOptions::default(), options)
+        compute_code_action_with_options(db.db(), file, action, &FormatOptions::default(), options)
             .map(|tx| vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits)),
     )
 }
@@ -202,7 +202,7 @@ fn a_name_in_a_string_is_taken() {
     let file = db.add_file_lang(source, Language::Kotlin).0;
     db.seal_workspace();
     let actions = ExtractLocal.offer_range(db.db(), file, range(source, "12 + 30"));
-    let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
     let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
     assert!(edited.contains("val int2 = 12 + 30"), "{edited}");
 }

@@ -4,6 +4,6 @@
 # The problems of the file at `path` and the fixes offered for them.
 file = workspace.file(path)
 [
-    {"code": d.code, "message": d.message, "fixes": [f.id for f in file.fixes(d)]}
+    {"code": d.code, "message": d.message, "codeActions": [f.id for f in file.code_actions(d)]}
     for d in file.diagnostics()[:10]
 ]

@@ -553,7 +553,7 @@ it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                   | Quick-fix                          |
+| Code     | Recovery                                                                   | `quickfix` code action                          |
 | -------- | -------------------------------------------------------------------------- | ---------------------------------- |
 | `J07001` | resolve to the member or type and flag the static-context misuse           | add `static`, or supply a receiver |
 | `J07002` | resolve the inner type best-effort and flag the missing enclosing instance | qualify with an `Outer` instance   |

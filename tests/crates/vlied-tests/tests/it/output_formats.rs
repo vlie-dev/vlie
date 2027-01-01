@@ -180,7 +180,7 @@ fn json_format_emits_one_valid_object_per_line_with_zero_indexed_range() {
     assert_eq!(value["severity"], "error");
     assert_eq!(value["code"], "J06004");
     assert_eq!(value["rule"], serde_json::Value::Null);
-    assert_eq!(value["fixes"], serde_json::json!([]));
+    assert_eq!(value["codeActions"], serde_json::json!([]));
     assert_eq!(value["tags"], serde_json::json!([]));
 }
 
@@ -218,7 +218,7 @@ fn json_schema_keys_are_pinned() {
         [
             "code",
             "file",
-            "fixes",
+            "codeActions",
             "message",
             "range",
             "relatedInformation",
@@ -258,7 +258,7 @@ fn json_schema_keys_are_pinned() {
         [
             "code",
             "file",
-            "fixes",
+            "codeActions",
             "message",
             "module",
             "range",

@@ -10,7 +10,7 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::import::import_candidates;
-use super::{ActionKind, code_actions, compute_fix, unused_imports};
+use super::{CodeActionKind, code_actions, compute_code_action, unused_imports};
 use crate::formatting::FormatOptions;
 use crate::imports::{ImportBlock, declares_top_level};
 
@@ -94,11 +94,11 @@ pub fn organized_text(
         None,
         &[],
         shown,
-        &|kind| kind == ActionKind::OrganizeImports,
+        &|kind| kind == CodeActionKind::OrganizeImports,
         &layout,
     );
     let action = actions.first()?;
-    let transaction = compute_fix(db, file, &action.data, options).ok()?;
+    let transaction = compute_code_action(db, file, &action.data, options).ok()?;
     let edits = &transaction.file_edits.first()?.edits;
     Some(crate::transaction::apply(file.content(db), edits))
 }

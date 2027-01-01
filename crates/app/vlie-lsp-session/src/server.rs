@@ -264,7 +264,7 @@ pub struct ServerState {
     /// The workspace folders, in the order the client gave them.
     pub roots: Vec<PathBuf>,
     /// The providers code actions come from.
-    pub fixes: vlie_ide_quick_fixes::fixes::FixRegistry,
+    pub fixes: vlie_ide_code_actions::code_actions::CodeActionRegistry,
     /// Daemon endpoint publishing workspace folder attachments.
     pub session_endpoint: Option<Arc<crate::session::SessionEndpoint>>,
     /// The editor settings in force (ADR-0445).
@@ -412,9 +412,9 @@ impl ServerState {
         self.workspace_cache_dir = cache;
     }
 
-    /// Offer and compute code actions with `fixes` instead of the built-in
+    /// Offer and compute code actions with `codeActions` instead of the built-in
     /// providers.
-    pub fn set_fix_registry(&mut self, fixes: vlie_ide_quick_fixes::fixes::FixRegistry) {
+    pub fn set_code_action_registry(&mut self, fixes: vlie_ide_code_actions::code_actions::CodeActionRegistry) {
         self.fixes = fixes;
     }
 

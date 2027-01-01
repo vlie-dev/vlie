@@ -438,7 +438,7 @@ diagnostic code space reserved for source diagnostics.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs,
   crates/app/vlied-engine/src/fix/tests.rs,
   tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
@@ -1590,9 +1590,9 @@ context MUST NOT change the output or performance of the other formats.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
+  [crates/ide/vlie-ide-code-actions/src/code_actions/batch_import_tests.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/batch_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
@@ -1609,9 +1609,9 @@ diagnostics whose codes have no fix.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
+  [crates/ide/vlie-ide-code-actions/src/code_actions/batch_import_tests.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/batch_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,

@@ -120,13 +120,13 @@ scope-level completion enumeration (`visible_names_at`). Cross-file
 declaration indexing and `DeclProvider` live in
 `vlie-declaration-index`, scope-tree construction lives in
 `vlie-hir-queries`, and project-module graph diagnostics live in
-`vlie-analysis`. Typo suggestions and missing-import quick-fix
+`vlie-analysis`. Typo suggestions and missing-import `quickfix` code action
 suggestions live outside `vlie-name-resolution` in the service layer,
 code actions, and symbol index (`REQ-1287`, `REQ-3422`; `AddImport`
-quick fixes for Java and Kotlin types and Kotlin top-level functions,
+`quickfix` code actions for Java and Kotlin types and Kotlin top-level functions,
 properties, extensions, and typealiases are implemented in
-`crates/ide/vlie-ide-quick-fixes/src/fixes.rs` and
-`crates/ide/vlie-ide-quick-fixes/src/fixes/import.rs`, `SPC-0370`).
+`crates/ide/vlie-ide-code-actions/src/code_actions.rs` and
+`crates/ide/vlie-ide-code-actions/src/code_actions/import.rs`, `SPC-0370`).
 
 ## Boundary
 

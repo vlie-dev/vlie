@@ -11,7 +11,7 @@ use std::time::Duration;
 use salsa::Database as _;
 use vlie_core::{FileId, Language};
 use vlie_salsa::{TestDb, VlieDatabase};
-use vlie_script::{Analysis, Fixes, Limits, Script, ScriptError, Snapshot};
+use vlie_script::{Analysis, CodeActionMode, Limits, Script, ScriptError, Snapshot};
 
 use crate::support::{ROOT, invocation, snapshot};
 
@@ -91,7 +91,7 @@ impl Analysis for Workers {
         &self,
         db: &VlieDatabase,
         _: &[FileId],
-        _: Fixes,
+        _: CodeActionMode,
     ) -> Option<Vec<serde_json::Value>> {
         let handles: Vec<VlieDatabase> = (0..WORKERS).map(|_| db.clone()).collect();
         std::thread::scope(|scope| {

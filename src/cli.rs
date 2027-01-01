@@ -773,7 +773,7 @@ pub struct CheckArgs {
     )]
     pub dump_cst: bool,
 
-    /// Apply safe quick fixes to a fixpoint and rewrite changed files.
+    /// Apply safe quickfix code actions to a fixpoint and rewrite changed files.
     #[arg(long, conflicts_with_all = ["watch", "stdin", "dump_cst", "base", "overlay"])]
     pub fix: bool,
 

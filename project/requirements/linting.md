@@ -86,7 +86,7 @@ This v0.0.1 restriction no longer applies to later releases, which ship
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
-A quick-fix implementation MUST live in the code-action layer keyed by
+A `quickfix` code action implementation MUST live in the code-action layer keyed by
 diagnostic code, not on the check that detects the condition.
 
 ## REQ-1289
@@ -355,7 +355,7 @@ a JLS section or the library's documentation, for user education.
 - revised: 2026-09-27
 - verification: behavioural
 
-Library inspections SHOULD offer quick-fixes that add an annotation,
+Library inspections SHOULD offer `quickfix` code actions that add an annotation,
 change visibility, or fix a placeholder count wherever the inspection's
 finding admits one.
 

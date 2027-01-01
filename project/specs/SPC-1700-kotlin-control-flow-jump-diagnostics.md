@@ -230,7 +230,7 @@ category and `Counterpart::Kotlinc` in
   statements, on the `ValueCall` convention-site identifier for implicit
   or infix value invocations of an inlinable parameter, on the receiver
   expression for explicit or infix `invoke` calls, and on the argument
-  expression for disallowed inline-parameter forwarding. No quick fix is
+  expression for disallowed inline-parameter forwarding. No `quickfix` code action is
   offered.
 - **Message template**:
   `"'return' is not allowed here. Use a labeled return ('return@run'), or remove it."`

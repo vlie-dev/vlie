@@ -28,7 +28,7 @@ use crate::error::ScriptError;
 use crate::limits::{Limits, MAX_LOG_BYTES};
 use crate::render::render;
 use crate::run::{Host, READ_ONLY_REFUSAL, Run, Stop};
-use crate::snapshot::{Analysis, Fixes, PackagedScripts, Snapshot, StagedTurns};
+use crate::snapshot::{Analysis, CodeActionMode, PackagedScripts, Snapshot, StagedTurns};
 use crate::top_level::{ARGS, MAIN, TopLevel};
 use crate::watch::watched;
 use crate::workspace::{self, WorkspaceValue};
@@ -400,7 +400,7 @@ impl Analysis for NoAnalysis {
         &self,
         _: &VlieDatabase,
         _: &[FileId],
-        _: Fixes,
+        _: CodeActionMode,
     ) -> Option<Vec<serde_json::Value>> {
         None
     }

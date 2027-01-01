@@ -25,7 +25,7 @@ mod qualify;
 /// What makes a provider offer its actions on a fixture.
 #[derive(Copy, Clone)]
 enum Trigger {
-    /// A quick fix: the diagnostics of the file.
+    /// A quickfix code action: the diagnostics of the file.
     Diagnostics,
     /// A source action: the whole file.
     File,
@@ -37,7 +37,7 @@ enum Trigger {
 
 /// A source on which one provider offers at least one action.
 struct Fixture {
-    /// The provider, as [`FixProvider::type_name`] gives it.
+    /// The provider, as [`CodeActionProvider::type_name`] gives it.
     provider: fn() -> &'static str,
     /// The name of the first file, whose extension gives its language. The
     /// actions are offered for this file.
@@ -173,7 +173,7 @@ impl std::fmt::Display for Failed {
 /// Applies `action` to a fresh copy of `fixture` and re-analyzes it, giving
 /// each way the result is wrong.
 fn verify_action(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     fixture: &Fixture,
     action: &CodeAction,
     fixed: Option<&Diagnostic>,
@@ -191,7 +191,7 @@ fn verify_action(
     };
     let mut data = action.data.clone();
     if let Trigger::CursorWithOptions(_, pairs) = fixture.trigger
-        && let FixData::ChangeSignature { options, .. } = &mut data
+        && let CodeActionData::ChangeSignature { options, .. } = &mut data
     {
         for &(k, v) in pairs {
             options.insert(SmolStr::new(k), SmolStr::new(v));
@@ -260,10 +260,10 @@ fn verify_action(
 /// The registry `provider` offers from: `single`, holding it alone, or every
 /// provider for Fix all, which collects the others' fixes.
 fn registry_of<'a>(
-    provider: &'static dyn FixProvider,
-    single: &'a [&'static dyn FixProvider; 1],
-) -> &'a [&'static dyn FixProvider] {
-    if provider.kind() == ActionKind::FixAll {
+    provider: &'static dyn CodeActionProvider,
+    single: &'a [&'static dyn CodeActionProvider; 1],
+) -> &'a [&'static dyn CodeActionProvider] {
+    if provider.kind() == CodeActionKind::FixAll {
         PROVIDERS
     } else {
         single
@@ -273,7 +273,7 @@ fn registry_of<'a>(
 /// The diagnostics of `fixture`'s first file, and the actions `provider`
 /// offers on it.
 fn offers(
-    provider: &'static dyn FixProvider,
+    provider: &'static dyn CodeActionProvider,
     fixture: &Fixture,
     writer: &GoldWriter,
 ) -> (Arc<[Diagnostic]>, Vec<CodeAction>) {
@@ -311,7 +311,7 @@ fn offers(
 
 /// Offers `provider`'s actions on `fixture`, applies each and re-analyzes the
 /// result. Returns how the fixture fails, or nothing when it passes.
-fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> {
+fn verify(provider: &'static dyn CodeActionProvider, fixture: &Fixture) -> Vec<Failed> {
     let writer = fixture.writer();
     let (diagnostics, actions) = offers(provider, fixture, &writer);
     let single = [provider];
@@ -326,7 +326,7 @@ fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> 
     actions
         .iter()
         .flat_map(|action| {
-            // Only a quick fix names a diagnostic, one of those it was offered.
+            // Only a quickfix code action names a diagnostic, one of those it was offered.
             let fixed = action.diagnostic.map(|index| &diagnostics[index]);
             verify_action(registry, fixture, action, fixed)
         })
@@ -335,7 +335,7 @@ fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> 
 
 /// The providers of `registry`, with each language they serve, that no
 /// fixture covers.
-fn unverified(registry: &[&dyn FixProvider]) -> Vec<(&'static str, Language)> {
+fn unverified(registry: &[&dyn CodeActionProvider]) -> Vec<(&'static str, Language)> {
     let mut missing = Vec::new();
     for provider in registry {
         for &language in provider.languages() {
@@ -356,7 +356,7 @@ fn every_registered_provider_has_its_fixtures() {
 }
 
 /// REQ-9802, REQ-9806, REQ-9410: every action of every registered provider
-/// leaves no new error, and a quick fix removes its diagnostic.
+/// leaves no new error, and a quickfix code action removes its diagnostic.
 #[test]
 fn every_applied_action_survives_reanalysis() {
     let mut failures = Vec::new();
@@ -436,7 +436,7 @@ fn every_provider_keeps_its_identifiers() {
     );
 }
 
-/// A broken quick fix that writes `text` over the unresolved name `missing`,
+/// A broken quickfix code action that writes `text` over the unresolved name `missing`,
 /// from `from` bytes before it to `to` bytes after it.
 struct Broken {
     from: u32,
@@ -454,12 +454,12 @@ impl Broken {
     }
 }
 
-impl FixProvider for Broken {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ReplaceText { .. })
+impl CodeActionProvider for Broken {
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ReplaceText { .. })
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("broken")
     }
 
@@ -476,15 +476,15 @@ impl FixProvider for Broken {
 
     fn offer(
         &self,
-        context: &mut QuickFixContext<'_>,
+        context: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let (db, file) = context.file();
         let start = u32::from(diagnostic.range.start());
         if !file.content(db)[start as usize..].starts_with("missing") {
             return Vec::new();
         }
-        let data = FixData::ReplaceText {
+        let data = CodeActionData::ReplaceText {
             start: start - self.from,
             end: u32::from(diagnostic.range.end()) + self.to,
             text: self.text.into(),
@@ -624,7 +624,7 @@ fun f() {
 #[test]
 fn a_provider_without_a_fixture_is_reported() {
     static UNCOVERED: Broken = Broken::new("");
-    let registry: &[&dyn FixProvider] = &[&AddImport, &UNCOVERED];
+    let registry: &[&dyn CodeActionProvider] = &[&AddImport, &UNCOVERED];
     let broken = std::any::type_name::<Broken>();
     assert_eq!(
         unverified(registry),

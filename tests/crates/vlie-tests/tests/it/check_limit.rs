@@ -166,7 +166,7 @@ fn code_scanning_formats_are_cut_only_by_an_explicit_limit() {
     }
 }
 
-/// A project of one Kotlin file whose two warnings, each with a quick fix,
+/// A project of one Kotlin file whose two warnings, each with a quickfix code action,
 /// print before its `errors` errors.
 fn small_project(errors: usize) -> tempfile::TempDir {
     let dir = silent_workspace();
@@ -306,7 +306,7 @@ fn a_cut_keeps_the_fixes_of_what_it_keeps() {
     let all = json_lines(&check(&dir, &["--format", "json", "--limit", "0"]));
     let fixable: Vec<&Value> = all
         .iter()
-        .filter(|d| d["fixes"].as_array().is_some_and(|f| !f.is_empty()))
+        .filter(|d| d["codeActions"].as_array().is_some_and(|f| !f.is_empty()))
         .collect();
     assert!(fixable.len() >= 2, "{all:?}");
     assert_eq!(&all[0], fixable[0], "the first kept one has fixes: {all:?}");

@@ -650,7 +650,7 @@ fn a_file_two_compilations_share_is_edited_once() {
     db.seal_workspace();
     let at = TextRange::empty((lib.find("a: ").unwrap() as u32).into());
     let (_, data) = &RemoveParameter.offer_range(db.db(), lib_file, at)[0];
-    let edit = compute_fix(db.db(), lib_file, data, &FormatOptions::default()).unwrap();
+    let edit = compute_code_action(db.db(), lib_file, data, &FormatOptions::default()).unwrap();
     let edited: Vec<_> = edit.file_edits.iter().map(|edits| edits.file).collect();
     assert_eq!(edited, [lib_id, main]);
     assert_eq!(

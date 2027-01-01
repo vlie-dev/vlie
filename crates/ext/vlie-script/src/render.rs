@@ -46,7 +46,7 @@ struct Output<'a, 'v> {
     /// and expensive shared scalars (strings > 32 bytes, big integers).
     sizes: FxHashMap<ValueIdentity<'v>, (usize, usize)>,
     /// The diagnostics written so far, until the bound, with whether each
-    /// already carries its validated `fixes`.
+    /// already carries its validated `codeActions`.
     diagnostics: Vec<(Arc<serde_json::Value>, bool)>,
 }
 
@@ -327,7 +327,7 @@ mod tests {
 
     use super::*;
     use crate::limits::Limits;
-    use crate::snapshot::{Analysis, Fixes, Snapshot};
+    use crate::snapshot::{Analysis, CodeActionMode, Snapshot};
 
     struct Noop;
     impl Analysis for Noop {
@@ -335,7 +335,7 @@ mod tests {
             &self,
             _: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             Some(Vec::new())
         }

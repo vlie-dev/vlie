@@ -19,7 +19,7 @@ gh label create "area:resolve"         --repo "$REPO" --color "0052cc" --descrip
 gh label create "area:types-infer"     --repo "$REPO" --color "5319e7" --description "Type representation, inference, overloads, and smart casts" --force
 gh label create "area:cfg-flow"        --repo "$REPO" --color "7057ff" --description "CFG, dataflow, exhaustiveness, and exceptions" --force
 gh label create "area:diagnostics"     --repo "$REPO" --color "e99695" --description "Compiler parity, advisory diagnostics, and suppression" --force
-gh label create "area:refactoring"     --repo "$REPO" --color "f9d0c4" --description "Quick fixes, code actions, refactorings, and conversion" --force
+gh label create "area:refactoring"     --repo "$REPO" --color "f9d0c4" --description "Code actions, refactorings, and conversion" --force
 gh label create "area:lsp"             --repo "$REPO" --color "0e8a16" --description "LSP 3.18 server, navigation, completion, and inlay hints" --force
 gh label create "area:cli-daemon"      --repo "$REPO" --color "008672" --description "CLI, vlied daemon, worktrees, MCP, and agent skills" --force
 gh label create "area:extensions"      --repo "$REPO" --color "d4c5f9" --description "WASI plugins, Starlark rules, and companion languages" --force
@@ -42,7 +42,7 @@ gh label create "priority:low"         --repo "$REPO" --color "0e8a16" --descrip
 echo "Creating Axis 5 (track:*) labels..."
 gh label create "track:foundation"     --repo "$REPO" --color "006b75" --description "Core engine hygiene, Salsa, config, and suppression" --force
 gh label create "track:java-parity"    --repo "$REPO" --color "d93f0b" --description "Java 8-27 compiler parity and core Java advisories" --force
-gh label create "track:kotlin-parity"  --repo "$REPO" --color "7f52ff" --description "Kotlin K2 parity, KMP, quick fixes, and advisories" --force
+gh label create "track:kotlin-parity"  --repo "$REPO" --color "7f52ff" --description "Kotlin K2 parity, KMP, quickfix code actions, and advisories" --force
 gh label create "track:plugins"        --repo "$REPO" --color "a371f7" --description "WASI packs, Lombok/Kotlin plugins, and Starlark rules" --force
 gh label create "track:daemon-agent"   --repo "$REPO" --color "1f883d" --description "vlied daemon, worktrees, agentic CLI, MCP, and skills" --force
 gh label create "track:perf-and-scale" --repo "$REPO" --color "0969da" --description "Benchmarks, persistent store, memory, and sync speed" --force

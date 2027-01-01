@@ -24,7 +24,7 @@
 use vlie_test_support as _;
 
 pub mod add_override;
-pub mod fix_api;
+pub mod code_action_api;
 pub mod formatting;
 pub mod importable;
 pub mod imports;
@@ -34,7 +34,7 @@ pub mod replace_text;
 pub mod transaction;
 pub mod types;
 
-use fix_api as fixes;
+use code_action_api as fixes;
 use vlie_ide_declaration_rendering::{library, render};
 use vlie_ide_symbol_search::workspace_symbols;
 use {
@@ -51,9 +51,9 @@ pub(crate) mod navigation {
 /// for edit modules that reference `crate::refactor::*`.
 pub(crate) mod refactor {
     pub use crate::types;
-    /// Re-export of [`crate::fix_api::Refusal`] under its original path.
+    /// Re-export of [`crate::code_action_api::Refusal`] under its original path.
     pub mod change_signature {
-        pub use crate::fix_api::Refusal;
+        pub use crate::code_action_api::Refusal;
     }
 }
 

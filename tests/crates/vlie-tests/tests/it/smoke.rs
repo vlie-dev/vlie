@@ -785,12 +785,12 @@ fn check_fixes_carry_stable_identifiers_in_json_and_agent() {
             .lines()
             .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid JSON"))
             .find(|d| d["file"].as_str().is_some_and(|f| f.ends_with("A.java")))
-            .unwrap_or_else(|| panic!("no A.java diagnostic in {format}: {stdout}"))["fixes"]
+            .unwrap_or_else(|| panic!("no A.java diagnostic in {format}: {stdout}"))["codeActions"]
             .clone()
     });
     let ids: Vec<_> = json
         .as_array()
-        .expect("fixes")
+        .expect("codeActions")
         .iter()
         .map(|fix| fix["id"].as_str().expect("id"))
         .collect();
@@ -798,7 +798,7 @@ fn check_fixes_carry_stable_identifiers_in_json_and_agent() {
     assert_eq!(agent, json);
 }
 
-/// REQ-0732: a script reads the identifier of each fix `file.fixes` returns.
+/// REQ-0732: a script reads the identifier of each fix `file.code_actions` returns.
 #[test]
 fn script_fixes_carry_stable_identifiers() {
     let tmp = import_fix_project("");
@@ -806,7 +806,7 @@ fn script_fixes_carry_stable_identifiers() {
         .current_dir(tmp.path())
         .args([
             "eval",
-            "f = workspace.file('A.java')\n[x.id for x in f.fixes(f.diagnostics()[0])]",
+            "f = workspace.file('A.java')\n[x.id for x in f.code_actions(f.diagnostics()[0])]",
         ])
         .env("VLIE_STORE", "0")
         .output()
@@ -867,13 +867,13 @@ fn fix_edit(root: &std::path::Path, title: &str, extra: &[&str]) -> serde_json::
         .lines()
         .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid JSON"))
         .filter(|d| d["file"].as_str().is_some_and(|f| f.ends_with("A.java")))
-        .flat_map(|d| d["fixes"].as_array().cloned().unwrap_or_default())
+        .flat_map(|d| d["codeActions"].as_array().cloned().unwrap_or_default())
         .find(|fix| fix["title"] == title)
         .map(|fix| fix["edit"].clone())
         .unwrap_or_else(|| panic!("no fix {title:?} in: {stdout}"))
 }
 
-/// REQ-3313, REQ-9801: the quick fixes of `vlie check --format json` are
+/// REQ-3313, REQ-9801: the quickfix code actions of `vlie check --format json` are
 /// computed with the file's resolved format settings, so a project that sets
 /// `[format]` still gets its validated import fix.
 #[test]
@@ -969,7 +969,7 @@ fn check_json_import_work(qualify: bool) {
                 ["Single", "Other"].contains(&name),
                 "{language}: {diagnostic}"
             );
-            let fixes = diagnostic["fixes"].as_array().unwrap();
+            let fixes = diagnostic["codeActions"].as_array().unwrap();
             assert_eq!(fixes.len(), candidates.len(), "{language}: {diagnostic}");
             for (fix, package) in fixes.iter().zip(candidates) {
                 let fqn = format!("{package}.{name}");
@@ -1101,7 +1101,7 @@ fn check_json_batches_removals_and_replacements() {
     let mut replacements = 0;
     for line in json.lines() {
         let diagnostic: serde_json::Value = serde_json::from_str(line).unwrap();
-        let fixes = diagnostic["fixes"].as_array().unwrap();
+        let fixes = diagnostic["codeActions"].as_array().unwrap();
         assert_eq!(fixes.len(), 1, "{diagnostic}");
         let files = fixes[0]["edit"]["changes"].as_object().unwrap();
         assert_eq!(files.len(), 1);
@@ -4925,7 +4925,7 @@ fn check_bare_intersects_dependents_with_working_set() {
     );
 }
 
-/// REQ-8881, REQ-8882: `vlie check --fix` applies safe quick fixes across Java
+/// REQ-8881, REQ-8882: `vlie check --fix` applies safe quickfix code actions across Java
 /// and Kotlin files and a second run reports no change.
 #[test]
 fn check_fix_applies_safe_fixes_and_second_run_changes_nothing() {

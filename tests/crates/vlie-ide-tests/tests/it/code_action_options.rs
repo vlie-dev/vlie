@@ -11,23 +11,23 @@ use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
 use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
-use vlie_ide_quick_fixes::fixes::*;
+use vlie_ide_code_actions::code_actions::*;
 
 /// Renames a class header, asking for the name and the visibility.
 struct Header;
 
-static HEADER: &[&dyn FixProvider] = &[&Header];
+static HEADER: &[&dyn CodeActionProvider] = &[&Header];
 
-impl FixProvider for Header {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for Header {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         "header".into()
     }
 
@@ -36,15 +36,15 @@ impl FixProvider for Header {
         db: &VlieDatabase,
         file: SourceFile,
         _range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let Some(start) = file.content(db).find("class Old") else {
             return Vec::new();
         };
         vec![(
             "Change header".to_owned(),
-            FixData::Refactoring {
+            CodeActionData::Refactoring {
                 action: "header".into(),
-                kind: ActionKind::Rewrite,
+                kind: CodeActionKind::Rewrite,
                 start: start as u32,
                 end: (start + "class Old".len()) as u32,
                 options: Answers::new(),
@@ -52,7 +52,7 @@ impl FixProvider for Header {
         )]
     }
 
-    fn options(&self, _: &VlieDatabase, _: SourceFile, _: &FixData) -> Vec<RefactoringOption> {
+    fn options(&self, _: &VlieDatabase, _: SourceFile, _: &CodeActionData) -> Vec<RefactoringOption> {
         vec![
             RefactoringOption {
                 key: "name".into(),
@@ -71,13 +71,13 @@ impl FixProvider for Header {
 
     fn compute(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::Refactoring {
+        let CodeActionData::Refactoring {
             start,
             end,
             options,
@@ -109,7 +109,7 @@ fn answers(pairs: &[(&str, &str)]) -> Answers {
 /// The text the header refactoring of `class Old {}` makes with `given`.
 fn compute(given: &[(&str, &str)]) -> Result<String, TransactionError> {
     let (db, file) = TestDb::single_java("class Old {}\n");
-    let registry = FixRegistry::new(HEADER);
+    let registry = CodeActionRegistry::new(HEADER);
     let layout = || FormatOptions::default().imports;
     let actions = registry.code_actions(
         db.db(),
@@ -125,7 +125,7 @@ fn compute(given: &[(&str, &str)]) -> Result<String, TransactionError> {
     let mut data = actions[0].data.clone();
     assert_eq!(registry.options(db.db(), file, &data).len(), 2);
     data.set_answers(answers(given));
-    let transaction = registry.compute_fix(db.db(), file, &data, &FormatOptions::default())?;
+    let transaction = registry.compute_code_action(db.db(), file, &data, &FormatOptions::default())?;
     let edits = &transaction.file_edits[0].edits;
     Ok(vlie_ide_edit::transaction::apply(
         file.content(db.db()),

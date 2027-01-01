@@ -21,7 +21,7 @@ use super::resolution::{
 };
 use super::{ImportBlock, ImportGroup, declares_top_level};
 use crate::cursor_scope::NamePlace;
-use crate::fixes::{ActionKind, FixData, FixProvider};
+use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
@@ -85,16 +85,16 @@ fn expansion(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Expansio
     })
 }
 
-impl FixProvider for ExpandOnDemandImport {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for ExpandOnDemandImport {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("expand-on-demand-import")
     }
 
@@ -103,7 +103,7 @@ impl FixProvider for ExpandOnDemandImport {
         db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let Some(expansion) = expansion(db, file, range) else {
             return Vec::new();
         };
@@ -115,7 +115,7 @@ impl FixProvider for ExpandOnDemandImport {
         } else {
             format!("Replace '{}' with single imports", import.path)
         };
-        let data = FixData::ExpandOnDemandImport {
+        let data = CodeActionData::ExpandOnDemandImport {
             start: import.statement.start().into(),
             end: import.statement.end().into(),
         };
@@ -124,13 +124,13 @@ impl FixProvider for ExpandOnDemandImport {
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let &FixData::ExpandOnDemandImport { start, end } = data else {
+        let &CodeActionData::ExpandOnDemandImport { start, end } = data else {
             return None;
         };
         Some(rewrite_on_demand(db, file, start, end, options))
@@ -572,16 +572,16 @@ fn qualification(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Qual
     })
 }
 
-impl FixProvider for ExpandStaticImport {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for ExpandStaticImport {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("expand-static-import")
     }
 
@@ -590,11 +590,11 @@ impl FixProvider for ExpandStaticImport {
         db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let Some(qualification) = qualification(db, file, range) else {
             return Vec::new();
         };
-        let data = FixData::ExpandStaticImport {
+        let data = CodeActionData::ExpandStaticImport {
             start: range.start().into(),
             end: range.end().into(),
         };
@@ -603,13 +603,13 @@ impl FixProvider for ExpandStaticImport {
 
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let &FixData::ExpandStaticImport { start, end } = data else {
+        let &CodeActionData::ExpandStaticImport { start, end } = data else {
             return None;
         };
         Some(rewrite_static(db, file, start, end, options))

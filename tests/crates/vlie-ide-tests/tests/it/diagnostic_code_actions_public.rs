@@ -7,7 +7,7 @@ use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_formatter::{FormatOptions, imports::ImportLayout};
 use vlie_ide_edit::transaction::TransactionError;
-use vlie_ide_quick_fixes::fixes::*;
+use vlie_ide_code_actions::code_actions::*;
 use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
 #[test]
@@ -37,7 +37,7 @@ fn conflicting_names_qualify_only_the_use_in_java_and_kotlin() {
         assert_eq!(actions.len(), 1, "{text}");
         assert_eq!(actions[0].title, "Qualify as 'b.Helper'", "{text}");
         assert!(actions[0].preferred);
-        let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+        let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
         let at = text.rfind("Helper").unwrap();
         let mut expected = text.to_owned();
         expected.insert_str(at, "b.");
@@ -62,7 +62,7 @@ fn fix_all_combines_imports_and_a_qualification() {
         unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Single"),
     ];
     assert_eq!(
-        source_action(&db, file, &shown, ActionKind::FixAll).unwrap(),
+        source_action(&db, file, &shown, CodeActionKind::FixAll).unwrap(),
         "import a.Helper;\nimport b.Single;\nclass A { b.Helper h; Single s; }"
     );
 }
@@ -71,21 +71,21 @@ fn fix_all_combines_imports_and_a_qualification() {
 fn fix_all_keeps_the_first_overlapping_qualification_and_rejects_stale_ranges() {
     let text = "class A { Helper h; }";
     let (db, file) = TestDb::single_java(text);
-    let qualify = |name: &str| FixData::QualifyName {
+    let qualify = |name: &str| CodeActionData::QualifyName {
         fqn: name.into(),
         start: 10,
         end: 16,
     };
-    let batch = FixData::FixAll {
+    let batch = CodeActionData::FixAll {
         fixes: vec![qualify("b.Helper"), qualify("c.Helper")],
     };
-    let tx = compute_fix(db.db(), file, &batch, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &batch, &FormatOptions::default()).unwrap();
     assert_eq!(
         vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
         "class A { b.Helper h; }"
     );
     assert_eq!(
-        compute_fix(
+        compute_code_action(
             db.db(),
             file,
             &qualify("b.Other"),
@@ -121,19 +121,19 @@ pub(super) fn unused(text: &str, statement: &str) -> Diagnostic {
     )
 }
 
-/// The quick fixes `diagnostics` offer.
+/// The quickfix code actions `diagnostics` offer.
 fn code_actions(
     db: &VlieDatabase,
     file: SourceFile,
     diagnostics: &[Diagnostic],
 ) -> Vec<CodeAction> {
-    vlie_ide_quick_fixes::fixes::code_actions(
+    vlie_ide_code_actions::code_actions::code_actions(
         db,
         file,
         None,
         diagnostics,
         &[],
-        &|kind| kind == ActionKind::QuickFix,
+        &|kind| kind == CodeActionKind::QuickFix,
         &ImportLayout::default,
     )
 }
@@ -143,7 +143,7 @@ fn source_action(
     db: &TestDb,
     file: SourceFile,
     shown: &[Diagnostic],
-    kind: ActionKind,
+    kind: CodeActionKind,
 ) -> Option<String> {
     source_action_with(db, file, shown, kind, &FormatOptions::default())
 }
@@ -153,11 +153,11 @@ pub(super) fn source_action_with(
     db: &TestDb,
     file: SourceFile,
     shown: &[Diagnostic],
-    kind: ActionKind,
+    kind: CodeActionKind,
     options: &FormatOptions,
 ) -> Option<String> {
     let layout = || options.imports;
-    let actions = vlie_ide_quick_fixes::fixes::code_actions(
+    let actions = vlie_ide_code_actions::code_actions::code_actions(
         db.db(),
         file,
         None,
@@ -168,7 +168,7 @@ pub(super) fn source_action_with(
     );
     let action = actions.first()?;
     assert_eq!(action.kind, kind);
-    let fix = compute_fix(db.db(), file, &action.data, options).unwrap();
+    let fix = compute_code_action(db.db(), file, &action.data, options).unwrap();
     Some(vlie_ide_edit::transaction::apply(
         file.content(db.db()),
         &fix.file_edits[0].edits,
@@ -213,7 +213,7 @@ fn organize_imports_is_a_source_action_in_java_and_kotlin() {
     let (file, _) = db.add_java(text);
     db.seal_workspace();
     let shown = [unused(text, "import java.io.File;")];
-    let after = source_action(&db, file, &shown, ActionKind::OrganizeImports).unwrap();
+    let after = source_action(&db, file, &shown, CodeActionKind::OrganizeImports).unwrap();
     assert_eq!(
         after,
         "package q;\nimport java.util.List;\nimport java.util.Map;\nclass A { Map<String, String> m; List<String> l; }\n"
@@ -222,7 +222,7 @@ fn organize_imports_is_a_source_action_in_java_and_kotlin() {
     let (file, _) = db.add_java(&after);
     db.seal_workspace();
     assert_eq!(
-        source_action(&db, file, &[], ActionKind::OrganizeImports),
+        source_action(&db, file, &[], CodeActionKind::OrganizeImports),
         None
     );
 
@@ -230,7 +230,7 @@ fn organize_imports_is_a_source_action_in_java_and_kotlin() {
     let mut db = TestDb::new();
     let (file, _) = db.add_kotlin(text);
     db.seal_workspace();
-    let after = source_action(&db, file, &[], ActionKind::OrganizeImports).unwrap();
+    let after = source_action(&db, file, &[], CodeActionKind::OrganizeImports).unwrap();
     assert_eq!(after, "package k\nimport a.A\nimport b.B\nclass K\n");
 }
 
@@ -247,7 +247,7 @@ fn organize_keeps_unused_imports_of_a_file_with_an_unresolved_name() {
     let unused = unused(text, "import java.io.File;");
     let missing = unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Missing");
 
-    let after = vlie_ide_quick_fixes::fixes::organized_text(
+    let after = vlie_ide_code_actions::code_actions::organized_text(
         db.db(),
         file,
         std::slice::from_ref(&unused),
@@ -258,7 +258,7 @@ fn organize_keeps_unused_imports_of_a_file_with_an_unresolved_name() {
         Some("package q;\nimport java.util.Map;\nclass A { Map<String, String> m; Missing x; }\n")
     );
     let after =
-        vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, &[unused, missing], &options);
+        vlie_ide_code_actions::code_actions::organized_text(db.db(), file, &[unused, missing], &options);
     assert_eq!(
         after.as_deref(),
         Some(
@@ -270,7 +270,7 @@ fn organize_keeps_unused_imports_of_a_file_with_an_unresolved_name() {
         db.add_java("package q;\nimport java.io.File;\nimport java.util.Map;\nclass A {}\n");
     db.seal_workspace();
     assert_eq!(
-        vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, &[], &options),
+        vlie_ide_code_actions::code_actions::organized_text(db.db(), file, &[], &options),
         None
     );
 }
@@ -299,7 +299,7 @@ fn each_unresolved_name_kind_keeps_the_unused_imports() {
     ];
     for kind in kinds {
         let missing = unresolved_in(kind, text, "Missing");
-        let after = vlie_ide_quick_fixes::fixes::organized_text(
+        let after = vlie_ide_code_actions::code_actions::organized_text(
             db.db(),
             file,
             &[unused.clone(), missing],
@@ -333,7 +333,7 @@ fn fix_all_applies_only_the_fixes_that_need_no_choice() {
         unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Helper"),
         unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Single"),
     ];
-    let after = source_action(&db, file, &shown, ActionKind::FixAll).unwrap();
+    let after = source_action(&db, file, &shown, CodeActionKind::FixAll).unwrap();
     assert_eq!(
         after,
         "package q;\nimport p.one.Single;\nclass User { Helper h; Single s; }"
@@ -342,13 +342,13 @@ fn fix_all_applies_only_the_fixes_that_need_no_choice() {
         unresolved_in(DiagnosticKind::KUnresolvedTypeRef, kt, "Helper"),
         unresolved_in(DiagnosticKind::KUnresolvedTypeRef, kt, "Single"),
     ];
-    let after = source_action(&db, kotlin, &shown, ActionKind::FixAll).unwrap();
+    let after = source_action(&db, kotlin, &shown, CodeActionKind::FixAll).unwrap();
     assert_eq!(
         after,
         "package k\nimport java.io.File\nimport p.one.Single\nclass K(val h: Helper, val s: Single)"
     );
     assert_eq!(
-        source_action(&db, kotlin, &shown[..1], ActionKind::FixAll),
+        source_action(&db, kotlin, &shown[..1], CodeActionKind::FixAll),
         None
     );
 }
@@ -395,7 +395,7 @@ fn an_unresolved_type_offers_its_imports() {
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Import 'p.one.Helper'", "Import 'p.two.Helper'"]);
     assert!(actions.iter().all(|a| a.diagnostic == Some(0)));
-    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let fix = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     assert_eq!(
         fix.file_edits[0].edits[0].new_text,
         "\nimport p.one.Helper;"
@@ -407,18 +407,18 @@ fn an_unresolved_type_offers_its_imports() {
 #[test]
 fn the_offered_kinds_are_the_registrys() {
     assert_eq!(
-        FixRegistry::default().offered_kinds(),
+        CodeActionRegistry::default().offered_kinds(),
         [
-            ActionKind::QuickFix,
-            ActionKind::OrganizeImports,
-            ActionKind::FixAll,
-            ActionKind::Rewrite,
-            ActionKind::Extract,
+            CodeActionKind::QuickFix,
+            CodeActionKind::OrganizeImports,
+            CodeActionKind::FixAll,
+            CodeActionKind::Rewrite,
+            CodeActionKind::Extract,
         ]
     );
     assert_eq!(
-        FixData::FixAll { fixes: Vec::new() }.kind(),
-        ActionKind::FixAll
+        CodeActionData::FixAll { fixes: Vec::new() }.kind(),
+        CodeActionKind::FixAll
     );
 }
 
@@ -439,7 +439,7 @@ fn an_unused_kotlin_import_is_removed_with_its_line() {
     );
     let actions = code_actions(db.db(), file, &[diagnostic]);
     assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
-    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let fix = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let after = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
     assert_eq!(after, "package p\n\nimport java.util.Map\n\nclass A\n");
 }
@@ -462,7 +462,7 @@ fn an_unused_import_is_removed_with_its_line() {
     );
     let actions = code_actions(db.db(), file, &[diagnostic]);
     assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
-    let fix = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let fix = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let after = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
     assert_eq!(
         after,
@@ -486,7 +486,7 @@ fn tabs() -> FormatOptions {
     FormatOptions::new(vlie_core::IndentStyle::Tabs, 4, 100)
 }
 
-/// Quick fixes, organize imports, Fix all and the add-import transaction
+/// Quickfix code actions, organize imports, Fix all and the add-import transaction
 /// keep their results under non-default settings, in Java and Kotlin.
 #[test]
 fn import_fixes_keep_their_edits_under_non_default_options() {
@@ -528,16 +528,16 @@ fn import_fixes_keep_their_edits_under_non_default_options() {
             ),
         ] {
             let shown = [unresolved_in(kind, text, name)];
-            let actions = vlie_ide_quick_fixes::fixes::code_actions(
+            let actions = vlie_ide_code_actions::code_actions::code_actions(
                 db.db(),
                 file,
                 None,
                 &[],
                 &shown,
-                &|k| k == ActionKind::FixAll,
+                &|k| k == CodeActionKind::FixAll,
                 &ImportLayout::default,
             );
-            let tx = compute_fix(db.db(), file, &actions[0].data, &options).unwrap();
+            let tx = compute_code_action(db.db(), file, &actions[0].data, &options).unwrap();
             assert_eq!(
                 vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
                 expected
@@ -566,11 +566,11 @@ fn kotlin_script_gets_import_organize_and_fix_all_actions() {
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Import 'p.one.Single'");
     assert_eq!(
-        source_action(&db, file, &[], ActionKind::OrganizeImports).unwrap(),
+        source_action(&db, file, &[], CodeActionKind::OrganizeImports).unwrap(),
         "import a.A\nimport b.B\nval s: Single? = null\n"
     );
     assert_eq!(
-        source_action(&db, file, &shown, ActionKind::FixAll).unwrap(),
+        source_action(&db, file, &shown, CodeActionKind::FixAll).unwrap(),
         "import b.B\nimport a.A\nimport p.one.Single\nval s: Single? = null\n"
     );
 
@@ -582,7 +582,7 @@ fn kotlin_script_gets_import_organize_and_fix_all_actions() {
     let actions = code_actions(db.db(), call_file, &shown);
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Import 'p.one.Single'");
-    let tx = compute_fix(
+    let tx = compute_code_action(
         db.db(),
         call_file,
         &actions[0].data,
@@ -611,14 +611,14 @@ fn kotlin_script_import_follows_shebang_and_file_annotation() {
     let actions = code_actions(db.db(), file, &shown);
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Import 'p.Single'");
-    let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let expected = "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nimport p.Single\n\nval s: Single? = null\n";
     assert_eq!(
         vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
         expected
     );
     assert_eq!(
-        source_action(&db, file, &shown, ActionKind::FixAll).as_deref(),
+        source_action(&db, file, &shown, CodeActionKind::FixAll).as_deref(),
         Some(expected)
     );
 }
@@ -645,7 +645,7 @@ fn replace_text_offers_only_the_rewrite_a_diagnostic_carries() {
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Call 'Integer.parseInt'");
     assert!(actions[0].preferred);
-    let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     assert_eq!(
         vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
         "class A { int f(String s) { return Integer.parseInt(s); } }"
@@ -680,7 +680,7 @@ fn eager_fixes_share_an_import_and_isolate_invalid_sites() {
         diagnostic("1", "Objects.hash("),
         diagnostic("2", "Objects.hash(2)"),
     ];
-    let edits = resolve_quick_fixes(
+    let edits = resolve_diagnostic_code_actions(
         db.db(),
         file,
         shown.iter(),
@@ -696,7 +696,7 @@ fn eager_fixes_share_an_import_and_isolate_invalid_sites() {
     {
         assert_eq!(
             edits[index],
-            [ResolvedFix {
+            [ResolvedCodeAction {
                 id: "replace-text".into(),
                 title: "Rewrite".to_owned(),
                 edit: format!(
@@ -715,13 +715,13 @@ fn replace_text_refuses_a_range_the_file_no_longer_has() {
     let file = db.add_java("class A {}").0;
     db.seal_workspace();
     for (start, end) in [(3, 3), (5, 4), (4, 400)] {
-        let data = FixData::ReplaceText {
+        let data = CodeActionData::ReplaceText {
             start,
             end,
             text: "x".into(),
             import: None,
         };
-        let result = compute_fix(db.db(), file, &data, &FormatOptions::default());
+        let result = compute_code_action(db.db(), file, &data, &FormatOptions::default());
         assert!(
             matches!(result, Err(TransactionError::StaleContent(_))),
             "{start}..{end}"
@@ -738,13 +738,13 @@ fn replace_text_imports_a_type_unless_an_import_binds_it() {
     db.seal_workspace();
     let edits = |file, text: &str| {
         let at = text.find("return 0;").unwrap() as u32;
-        let data = FixData::ReplaceText {
+        let data = CodeActionData::ReplaceText {
             start: at,
             end: at + 9,
             text: "return Objects.hash(1);".into(),
             import: Some("java.util.Objects".into()),
         };
-        let tx = compute_fix(db.db(), file, &data, &FormatOptions::default()).unwrap();
+        let tx = compute_code_action(db.db(), file, &data, &FormatOptions::default()).unwrap();
         vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits)
     };
     assert_eq!(
@@ -789,7 +789,7 @@ fn rewrite(text: &str, old: &str, new: &str, name: Option<(u32, &str, bool)>) ->
         });
     let actions = code_actions(db.db(), file, &[diagnostic]);
     let action = actions.first()?;
-    let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
     Some(vlie_ide_edit::transaction::apply(
         text,
         &tx.file_edits[0].edits,
@@ -881,7 +881,7 @@ fn fix_all_shares_one_import_between_replacements() {
         .iter()
         .map(|old| {
             let at = text.find(old).unwrap() as u32;
-            FixData::ReplaceText {
+            CodeActionData::ReplaceText {
                 start: at,
                 end: at + 9,
                 text: "return Objects.hash();".into(),
@@ -889,10 +889,10 @@ fn fix_all_shares_one_import_between_replacements() {
             }
         })
         .collect();
-    let tx = compute_fix(
+    let tx = compute_code_action(
         db.db(),
         file,
-        &FixData::FixAll { fixes },
+        &CodeActionData::FixAll { fixes },
         &FormatOptions::default(),
     )
     .unwrap();

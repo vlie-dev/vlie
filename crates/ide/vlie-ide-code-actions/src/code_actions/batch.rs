@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Coalesce sole quick fixes into a validated source action and run the shared
+//! Coalesce sole quickfix code actions into a validated source action and run the shared
 //! fixpoint batch loop (`SPC-0370`, `REQ-8881`, `REQ-8882`, `REQ-9802`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,10 +16,10 @@ use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::correspond::{Change, Finding, introduced, resolved_count};
-use super::quick::{Site, site_edits};
+use super::diagnostic::{Site, site_edits};
 use super::{
-    ActionKind, FixData, FixProvider, PROVIDERS, SourceContext, actions_of, indices,
-    quick_fix_allowed,
+    CodeActionKind, CodeActionData, CodeActionProvider, PROVIDERS, SourceContext, actions_of, indices,
+    diagnostic_code_action_allowed,
 };
 use crate::formatting::{FormatOptions, ImportLayout};
 use crate::imports::ImportBlock;
@@ -93,18 +93,18 @@ pub struct FixpointResult {
 /// The only fix each of `shown` offers, for the diagnostics that offer
 /// exactly one, which needs no choice from the user (REQ-9932).
 pub(super) fn sole_fixes(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
     shown: &[Diagnostic],
-) -> Vec<FixData> {
-    let quick_fix = |kind| kind == ActionKind::QuickFix;
-    // Quick fixes order no imports, so no layout is read.
+) -> Vec<CodeActionData> {
+    let code_action = |kind| kind == CodeActionKind::QuickFix;
+    // Quickfix code actions order no imports, so no layout is read.
     let source = SourceContext {
         shown: &[],
         layout: &ImportLayout::default,
     };
-    actions_of(registry, db, file, None, shown, &source, &quick_fix)
+    actions_of(registry, db, file, None, shown, &source, &code_action)
         .into_iter()
         .filter(|action| action.preferred)
         .map(|action| action.data)
@@ -287,31 +287,31 @@ impl<'a> Batch<'a> {
     }
 }
 
-/// The transaction of the batch `fixes`, each member of which `registry` has
+/// The transaction of the batch `codeActions`, each member of which `registry` has
 /// to own and to serve at the file's language level.
 pub(super) fn compute(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
-    fixes: &[FixData],
+    fixes: &[CodeActionData],
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     if !fixes
         .iter()
-        .all(|fix| quick_fix_allowed(registry, db, file, fix))
+        .all(|fix| diagnostic_code_action_allowed(registry, db, file, fix))
     {
         return Err(TransactionError::StaleContent(file.file_id(db)));
     }
     combine(db, file, fixes, options)
 }
 
-/// The transaction of the quick fixes `fixes`: the import changes as one edit,
+/// The transaction of the quickfix code actions `codeActions`: the import changes as one edit,
 /// then each edit at a site, with the import it needs, in the order given. A
 /// fix that can't be made or that overlaps an earlier one is left out.
 fn combine(
     db: &dyn Db,
     file: SourceFile,
-    fixes: &[FixData],
+    fixes: &[CodeActionData],
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let mut remove = Vec::new();
@@ -319,10 +319,10 @@ fn combine(
     let mut sites = Vec::new();
     for fix in fixes {
         match fix {
-            FixData::AddImport { fqn } => {
+            CodeActionData::AddImport { fqn } => {
                 add.insert(fqn.clone());
             }
-            FixData::RemoveImport { start, end } => remove.push((*start, *end)),
+            CodeActionData::RemoveImport { start, end } => remove.push((*start, *end)),
             _ => sites.push(fix),
         }
     }
@@ -334,13 +334,13 @@ fn combine(
     batch.transaction()
 }
 
-/// Apply sole safe quick fixes across `targets` in memory until a pass changes
+/// Apply sole safe quickfix code actions across `targets` in memory until a pass changes
 /// nothing or `options.max_rounds` is reached (`REQ-8881`, `REQ-8882`, `REQ-9802`).
 ///
 /// - Skips files under generated-source roots (`vlie_salsa::is_generated`),
 ///   files with error-level syntax diagnostics, and files with incomplete analysis.
 /// - On each pass, collects each enabled, non-suppressed diagnostic's sole safe
-///   quick fix in source order, drops overlapping edits in source order, applies
+///   quickfix code action in source order, drops overlapping edits in source order, applies
 ///   the edits as in-memory overlays in `db`, and re-analyzes each file whose
 ///   text or neighbors changed since its last analysis.
 /// - Drops a file's pass edits (restoring its overlay, halting further passes
@@ -396,7 +396,7 @@ enum Verdict {
 }
 
 fn run_fixpoint_with(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     db: &mut VlieDatabase,
     targets: &[FixpointTarget],
     options: &FixpointOptions,
@@ -522,7 +522,7 @@ fn init_targets(
 }
 
 fn collect_pass_candidates(
-    registry: &[&dyn FixProvider],
+    registry: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     states: &[TargetState],
 ) -> Vec<PassCandidate> {
@@ -534,7 +534,7 @@ fn collect_pass_candidates(
         let Some(sf0) = db.lookup_file(state.views[0]) else {
             continue;
         };
-        let mut fixes: Vec<FixData> = Vec::new();
+        let mut fixes: Vec<CodeActionData> = Vec::new();
         let mut seen = FxHashSet::default();
         for (&view_id, shown) in state.views.iter().zip(&state.snapshot.per_view_shown) {
             let Some(view_sf) = db.lookup_file(view_id) else {

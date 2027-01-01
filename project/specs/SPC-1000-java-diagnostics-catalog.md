@@ -236,7 +236,7 @@ release pins in `tests/oracle/reference.toml` (SPC-0790).
 Each distinct `javac` 25 error gets its own `Error`-level code in the
 subject theme whose rules it enforces—rather than folding unrelated
 rules into an existing or generic code, so counterpart tests and
-quick-fixes stay exact; two codes merge only if `javac` merges them
+`quickfix` code actions stay exact; two codes merge only if `javac` merges them
 under one key. Each error is emitted from the earliest pipeline stage
 that has the facts to decide it: CST syntax analysis handles syntactic
 shapes so syntax errors do not wait on inference, while semantic or

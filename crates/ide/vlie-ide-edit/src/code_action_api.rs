@@ -169,7 +169,7 @@ pub enum MoveDirection {
 
 /// What kind of action a [`CodeAction`] is, which an editor filters by.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ActionKind {
+pub enum CodeActionKind {
     /// A fix for the diagnostic it's offered for, `quickfix`.
     QuickFix,
     /// Organize the file's import block, `source.organizeImports` (REQ-9931).
@@ -186,17 +186,17 @@ pub enum ActionKind {
     Move,
 }
 
-impl ActionKind {
+impl CodeActionKind {
     /// The canonical LSP/CLI kind name for this action kind.
     pub fn as_str(self) -> &'static str {
         match self {
-            ActionKind::QuickFix => "quickfix",
-            ActionKind::OrganizeImports => "source.organizeImports",
-            ActionKind::FixAll => "source.fixAll",
-            ActionKind::Extract => "refactor.extract",
-            ActionKind::Inline => "refactor.inline",
-            ActionKind::Rewrite => "refactor.rewrite",
-            ActionKind::Move => "refactor.move",
+            CodeActionKind::QuickFix => "quickfix",
+            CodeActionKind::OrganizeImports => "source.organizeImports",
+            CodeActionKind::FixAll => "source.fixAll",
+            CodeActionKind::Extract => "refactor.extract",
+            CodeActionKind::Inline => "refactor.inline",
+            CodeActionKind::Rewrite => "refactor.rewrite",
+            CodeActionKind::Move => "refactor.move",
         }
     }
 
@@ -206,7 +206,7 @@ impl ActionKind {
     pub fn is_refactoring(self) -> bool {
         matches!(
             self,
-            ActionKind::Extract | ActionKind::Inline | ActionKind::Rewrite | ActionKind::Move
+            CodeActionKind::Extract | CodeActionKind::Inline | CodeActionKind::Rewrite | CodeActionKind::Move
         )
     }
 }
@@ -214,7 +214,7 @@ impl ActionKind {
 /// The fix an action applies, as the editor hands it back to resolve.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "fix", rename_all = "camelCase")]
-pub enum FixData {
+pub enum CodeActionData {
     /// Import the type `fqn`.
     AddImport {
         /// The qualified name of the type to import.
@@ -290,7 +290,7 @@ pub enum FixData {
         /// The identifier of the action, which its provider recognizes.
         action: SmolStr,
         /// The refactoring kind of the action.
-        kind: ActionKind,
+        kind: CodeActionKind,
         /// The first byte of the refactored range.
         start: u32,
         /// The offset past the refactored range.
@@ -340,38 +340,38 @@ pub enum FixData {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         options: BTreeMap<SmolStr, SmolStr>,
     },
-    /// Apply `fixes`, each its diagnostic's only fix, as one transaction.
+    /// Apply `codeActions`, each its diagnostic's only fix, as one transaction.
     FixAll {
         /// The fixes, in their diagnostics' order.
-        fixes: Vec<FixData>,
+        fixes: Vec<CodeActionData>,
     },
 }
 
-impl FixData {
+impl CodeActionData {
     /// The kind of the action that offers it.
-    pub fn kind(&self) -> ActionKind {
+    pub fn kind(&self) -> CodeActionKind {
         match self {
-            FixData::AddImport { .. }
-            | FixData::QualifyName { .. }
-            | FixData::RemoveImport { .. }
-            | FixData::ReplaceText { .. } => ActionKind::QuickFix,
-            FixData::AddOverride { .. }
-            | FixData::ExpandOnDemandImport { .. }
-            | FixData::ExpandStaticImport { .. }
-            | FixData::RemoveParameter { .. }
-            | FixData::MoveParameter { .. }
-            | FixData::ChangeSignature { .. } => ActionKind::Rewrite,
-            FixData::Refactoring { kind, .. } => *kind,
-            FixData::ExtractLocal { .. } => ActionKind::Extract,
-            FixData::OrganizeImports { .. } => ActionKind::OrganizeImports,
-            FixData::FixAll { .. } => ActionKind::FixAll,
+            CodeActionData::AddImport { .. }
+            | CodeActionData::QualifyName { .. }
+            | CodeActionData::RemoveImport { .. }
+            | CodeActionData::ReplaceText { .. } => CodeActionKind::QuickFix,
+            CodeActionData::AddOverride { .. }
+            | CodeActionData::ExpandOnDemandImport { .. }
+            | CodeActionData::ExpandStaticImport { .. }
+            | CodeActionData::RemoveParameter { .. }
+            | CodeActionData::MoveParameter { .. }
+            | CodeActionData::ChangeSignature { .. } => CodeActionKind::Rewrite,
+            CodeActionData::Refactoring { kind, .. } => *kind,
+            CodeActionData::ExtractLocal { .. } => CodeActionKind::Extract,
+            CodeActionData::OrganizeImports { .. } => CodeActionKind::OrganizeImports,
+            CodeActionData::FixAll { .. } => CodeActionKind::FixAll,
         }
     }
 
     /// The answers the fix carries, for a fix that can take options.
     pub fn answers(&self) -> Option<&Answers> {
         match self {
-            FixData::Refactoring { options, .. } | FixData::ChangeSignature { options, .. } => {
+            CodeActionData::Refactoring { options, .. } | CodeActionData::ChangeSignature { options, .. } => {
                 Some(options)
             }
             _ => None,
@@ -382,7 +382,7 @@ impl FixData {
     /// option.
     pub fn set_answers(&mut self, answers: Answers) {
         match self {
-            FixData::Refactoring { options, .. } | FixData::ChangeSignature { options, .. } => {
+            CodeActionData::Refactoring { options, .. } | CodeActionData::ChangeSignature { options, .. } => {
                 *options = answers;
             }
             _ => {}
@@ -420,23 +420,23 @@ impl ActionAnchor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeAction {
     /// The stable identifier of the kind of fix (REQ-0732), as
-    /// [`FixProvider::id`] gives it.
+    /// [`CodeActionProvider::id`] gives it.
     pub id: SmolStr,
     /// The title the editor shows.
     pub title: String,
     /// What kind of action it is.
-    pub kind: ActionKind,
+    pub kind: CodeActionKind,
     /// The index, in the diagnostics passed in, of the one this fixes.
     pub diagnostic: Option<usize>,
     /// Whether it's its diagnostic's only fix, which an editor may apply
     /// from one keystroke (REQ-9933).
     pub preferred: bool,
     /// The fix, which computes a transaction on resolve.
-    pub data: FixData,
+    pub data: CodeActionData,
 }
 
-/// Lazily shared facts about one compilation view during quick-fix listing.
-pub struct QuickFixContext<'a> {
+/// Lazily shared facts about one compilation view during quickfix code action listing.
+pub struct CodeActionContext<'a> {
     db: &'a dyn Db,
     file: SourceFile,
     imports: OnceCell<ImportBlock>,
@@ -446,8 +446,8 @@ pub struct QuickFixContext<'a> {
     declared_types: FxHashMap<SmolStr, bool>,
 }
 
-impl<'a> QuickFixContext<'a> {
-    /// Create a quick-fix context for `file`.
+impl<'a> CodeActionContext<'a> {
+    /// Create a quickfix code action context for `file`.
     pub fn new(db: &'a dyn Db, file: SourceFile) -> Self {
         Self {
             db,
@@ -489,10 +489,10 @@ impl<'a> QuickFixContext<'a> {
     }
 }
 
-/// One fix: its kind, the diagnostic codes a quick fix fixes in the
+/// One fix: its kind, the diagnostic codes a quickfix code action fixes in the
 /// languages it serves, the actions it offers, and the transaction it
 /// computes when the editor applies one (SPC-0370, ADR-0459, ADR-0465).
-pub trait FixProvider: Sync {
+pub trait CodeActionProvider: Sync {
     /// The implementing type, by which the harness matches a registered
     /// provider to its fixtures.
     #[cfg(any(test, feature = "test-utils"))]
@@ -500,13 +500,13 @@ pub trait FixProvider: Sync {
         std::any::type_name::<Self>()
     }
 
-    /// Its kind; a quick fix offers for one diagnostic, a source action
+    /// Its kind; a quickfix code action offers for one diagnostic, a source action
     /// for the whole file, and a refactoring for the requested range.
-    fn kind(&self) -> ActionKind {
-        ActionKind::QuickFix
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::QuickFix
     }
 
-    /// The codes a quick fix fixes.
+    /// The codes a quickfix code action fixes.
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[]
     }
@@ -524,14 +524,14 @@ pub trait FixProvider: Sync {
         None
     }
 
-    /// Whether this provider owns the data of a quick fix prepared by the
-    /// shared quick-fix edit engine.
-    fn handles_quick_fix(&self, _data: &FixData) -> bool {
+    /// Whether this provider owns the data of a quickfix code action prepared by the
+    /// shared quickfix code action edit engine.
+    fn handles_diagnostic_code_action(&self, _data: &CodeActionData) -> bool {
         false
     }
 
     /// The stable identifier of the action `data` names.
-    fn id(&self, data: &FixData) -> SmolStr;
+    fn id(&self, data: &CodeActionData) -> SmolStr;
 
     /// The values the action `data` names needs from the user before
     /// [`compute`](Self::compute) can run.
@@ -539,13 +539,13 @@ pub trait FixProvider: Sync {
         &self,
         _db: &VlieDatabase,
         _file: SourceFile,
-        _data: &FixData,
+        _data: &CodeActionData,
     ) -> Vec<RefactoringOption> {
         Vec::new()
     }
 
     /// The caller-supplied option keys accepted for this action on the CLI.
-    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
+    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &CodeActionData) -> Vec<SmolStr> {
         self.options(db, file, data)
             .into_iter()
             .map(|option| option.key)
@@ -554,28 +554,28 @@ pub trait FixProvider: Sync {
 
     /// Whether the action `data` names needs an interactive option prompt to
     /// produce a meaningful edit.
-    fn requires_input_prompt(&self, _data: &FixData) -> bool {
+    fn requires_input_prompt(&self, _data: &CodeActionData) -> bool {
         false
     }
 
-    /// The actions a quick fix offers for `diagnostic` in `file`.
+    /// The actions a quickfix code action offers for `diagnostic` in `file`.
     fn offer(
         &self,
-        _context: &mut QuickFixContext<'_>,
+        _context: &mut CodeActionContext<'_>,
         _diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         Vec::new()
     }
 
     /// The actions a source action offers for `file`.
     fn offer_file(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         _db: &VlieDatabase,
         _file: SourceFile,
         _shown: &[Diagnostic],
         _layout: &dyn Fn() -> ImportLayout,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         Vec::new()
     }
 
@@ -585,7 +585,7 @@ pub trait FixProvider: Sync {
         _db: &VlieDatabase,
         _file: SourceFile,
         _range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         Vec::new()
     }
 
@@ -597,7 +597,7 @@ pub trait FixProvider: Sync {
         file: SourceFile,
         range: TextRange,
         _refactor_options: &[(String, String)],
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         self.offer_range(db, file, range)
     }
 
@@ -605,10 +605,10 @@ pub trait FixProvider: Sync {
     /// for data another provider offered.
     fn compute(
         &self,
-        _registry: &[&dyn FixProvider],
+        _registry: &[&dyn CodeActionProvider],
         _db: &VlieDatabase,
         _file: SourceFile,
-        _data: &FixData,
+        _data: &CodeActionData,
         _options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
@@ -618,10 +618,10 @@ pub trait FixProvider: Sync {
     /// `key=value` options, or `None` for data another provider offered.
     fn compute_with_options(
         &self,
-        registry: &[&dyn FixProvider],
+        registry: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
         refactor_options: &[(String, String)],
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
@@ -642,13 +642,13 @@ pub trait FixProvider: Sync {
     }
 }
 
-/// Resolve a non-quick-fix provider action from `providers`, validating
+/// Resolve a non-quickfix code action provider action from `providers`, validating
 /// declared options and merging any CLI `refactor_options`.
 pub fn compute_refactoring_with_options(
-    providers: &[&dyn FixProvider],
+    providers: &[&dyn CodeActionProvider],
     db: &VlieDatabase,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
     refactor_options: &[(String, String)],
 ) -> Result<RefactoringTransaction, TransactionError> {

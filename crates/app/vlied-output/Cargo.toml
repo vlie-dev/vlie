@@ -16,7 +16,7 @@ workspace = true
 
 [dependencies]
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
-vlie-ide-quick-fixes = { path = "../../ide/vlie-ide-quick-fixes" }
+vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
 vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
 anstream = "1"
 clap = { version = "4", features = ["derive"] }

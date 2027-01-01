@@ -18,7 +18,7 @@
 
 use gen_lsp_types::{Registration, RegistrationParams, RegistrationRequest, ServerCapabilities};
 use serde_json::Value;
-use vlie_ide_quick_fixes::fixes::FixRegistry;
+use vlie_ide_code_actions::code_actions::CodeActionRegistry;
 use vlie_salsa::AvailabilityLevel;
 
 use crate::capabilities::CapabilityFilter;
@@ -97,7 +97,7 @@ impl Registrations {
     /// register dynamically, and keep the rest for their level.
     pub fn initialize(
         &mut self,
-        fixes: FixRegistry,
+        fixes: CodeActionRegistry,
         filter: &CapabilityFilter,
         capabilities: &mut ServerCapabilities,
     ) {

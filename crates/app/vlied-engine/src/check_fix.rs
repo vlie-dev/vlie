@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `vlie check --fix` (`SPC-0750`, `SPC-0370`, `REQ-8881`, `REQ-8882`,
-//! `REQ-8883`): apply safe quick fixes to a fixpoint over in-memory overlays,
+//! `REQ-8883`): apply safe quickfix code actions to a fixpoint over in-memory overlays,
 //! preview as a unified diff under `--dry-run`, or write atomically through
 //! `vlie-workspace`.
 
@@ -16,7 +16,7 @@ use vlie::cli::OutputFormat;
 use vlie_core::FileId;
 use vlie_diagnostics::Severity;
 use vlie_ide_diagnostic_reports::reported_severity;
-use vlie_ide_quick_fixes::fixes::{
+use vlie_ide_code_actions::code_actions::{
     AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint, set_overlay,
 };
 use vlie_sync_dispatch::FormatConfigs;

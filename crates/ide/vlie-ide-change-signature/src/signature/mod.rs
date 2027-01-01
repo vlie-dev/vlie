@@ -56,7 +56,7 @@ pub use options::{
     OPT_RETURN_TYPE, OPT_THROWS,
 };
 
-use crate::fixes::{ActionKind, FixData, FixProvider, OptionKind, RefactoringOption};
+use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider, OptionKind, RefactoringOption};
 use crate::formatting::FormatOptions;
 use crate::navigation::{header_name, symbol_at, symbol_view};
 use crate::refactor::change_signature::{Refusal, edits::Edits};
@@ -84,16 +84,16 @@ use type_checks::TypeChecks;
 /// offered on a Java method or constructor declaration or call.
 pub struct ChangeSignature;
 
-impl FixProvider for ChangeSignature {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for ChangeSignature {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("change-signature")
     }
 
@@ -101,9 +101,9 @@ impl FixProvider for ChangeSignature {
         &self,
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
     ) -> Vec<RefactoringOption> {
-        let FixData::ChangeSignature { target, .. } = data else {
+        let CodeActionData::ChangeSignature { target, .. } = data else {
             return Vec::new();
         };
         let Some(symbol) = target.resolve(db) else {
@@ -143,8 +143,8 @@ impl FixProvider for ChangeSignature {
             .collect()
     }
 
-    fn requires_input_prompt(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ChangeSignature { .. })
+    fn requires_input_prompt(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ChangeSignature { .. })
     }
 
     fn offer_range(
@@ -152,7 +152,7 @@ impl FixProvider for ChangeSignature {
         db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let Some((symbol, title_name)) = target_at(db, file, range) else {
             return Vec::new();
         };
@@ -173,7 +173,7 @@ impl FixProvider for ChangeSignature {
         };
         vec![(
             format!("Change signature of '{title_name}'"),
-            FixData::ChangeSignature {
+            CodeActionData::ChangeSignature {
                 target,
                 options: BTreeMap::new(),
             },
@@ -182,10 +182,10 @@ impl FixProvider for ChangeSignature {
 
     fn compute(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         format: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         self.compute_with_options(&[], db, file, data, format, &[])
@@ -193,14 +193,14 @@ impl FixProvider for ChangeSignature {
 
     fn compute_with_options(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         format: &FormatOptions,
         refactor_options: &[(String, String)],
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::ChangeSignature { target, options } = data else {
+        let CodeActionData::ChangeSignature { target, options } = data else {
             return None;
         };
         if refactor_options.is_empty() {

@@ -79,7 +79,7 @@ pub(crate) fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
     let Some(raw_target) = cli.target else {
         return vlie::cli::report_usage_error(args, "a target is required");
     };
-    let Some(fix_id) = cli.fix else {
+    let Some(code_action_id) = cli.fix else {
         return vlie::cli::report_usage_error(args, "--fix <ID> is required");
     };
     let parsed_target = match vlied::fix::parse_target(&raw_target) {
@@ -98,7 +98,7 @@ pub(crate) fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         config_path: config.as_deref(),
         cwd: &cwd,
         target: &parsed_target,
-        fix_id: &fix_id,
+        code_action_id: &code_action_id,
         apply: cli.apply,
         allow_dirty: cli.allow_dirty,
         inject_stop: cli.inject_stop,
@@ -117,7 +117,7 @@ pub(crate) fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         Ok(vlied::fix::FixOutcome::Applied { outcome }) => {
             if !cli.quiet {
                 let total = outcome.replaced + outcome.created + outcome.moved + outcome.deleted;
-                report(format_args!("Applied '{fix_id}' to {total} file(s)."));
+                report(format_args!("Applied '{code_action_id}' to {total} file(s)."));
             }
             0
         }

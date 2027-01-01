@@ -518,7 +518,7 @@ pub(super) mod tests {
                     format!("crates/frontend/{name}")
                 }
                 "vlie-sync-dispatch" | "vlie-workspace" => format!("crates/workspace/{name}"),
-                "vlie-ide-quick-fixes" => format!("crates/ide/{name}"),
+                "vlie-ide-code-actions" => format!("crates/ide/{name}"),
                 "vlie-lsp" | "vlied" => format!("crates/app/{name}"),
                 "vlie-xtask" => format!("crates/tools/{name}"),
                 "vlie-gold" | "vlie-testsuite" | "vlie-test-support" => {

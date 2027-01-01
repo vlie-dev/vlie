@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use vlie_core::{FileId, Language};
 use vlie_salsa::{Db as _, TestDb, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_script::{
-    Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayDiagnostics, OverlayError,
+    Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayDiagnostics, OverlayError,
     RunOutput, Script, ScriptError, Snapshot, StagedChange, StagedSnapshot,
 };
 
@@ -24,19 +24,19 @@ impl Analysis for OnePerFile {
         &self,
         db: &VlieDatabase,
         files: &[FileId],
-        fixes: Fixes,
+        fixes: CodeActionMode,
     ) -> Option<Vec<serde_json::Value>> {
         let record = |&file: &FileId| {
             let path = db.lookup_file(file)?.path(db);
             let fixes = match fixes {
-                Fixes::Omit => serde_json::json!([]),
-                Fixes::Include => {
+                CodeActionMode::Omit => serde_json::json!([]),
+                CodeActionMode::Include => {
                     serde_json::json!([{"id": "fix-it", "title": "Fix it", "edit": {}}])
                 }
             };
             Some(serde_json::json!({
                 "file": path.strip_prefix("/w/"), "severity": "error", "code": "J1",
-                "message": "wrong", "fixes": fixes,
+                "message": "wrong", "codeActions": fixes,
                 "range": {"start": {"line": 0, "character": 0},
                           "end": {"line": 0, "character": 5}},
             }))
@@ -66,7 +66,7 @@ impl Analysis for OnePerFile {
                     "severity": "error",
                     "code": "J1",
                     "message": if text.is_empty() { "wrong".to_owned() } else { format!("overlay: {text}") },
-                    "fixes": [{"id": "overlay-fix", "title": "Fix overlay", "edit": {}}],
+                    "codeActions": [{"id": "overlay-fix", "title": "Fix overlay", "edit": {}}],
                     "range": {"start": {"line": 0, "character": 0},
                               "end": {"line": 0, "character": 5}},
                 }));

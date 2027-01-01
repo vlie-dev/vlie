@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn merge_groups_and_deduplicates_multiple_file_edits_within_one_primitive() {
         use crate::limits::Limits;
-        use crate::snapshot::{Analysis, Fixes, Snapshot};
+        use crate::snapshot::{Analysis, CodeActionMode, Snapshot};
         use std::sync::Arc;
         use vlie_core::{ContentHash, Language};
         use vlie_salsa::TestDb;
@@ -340,7 +340,7 @@ mod tests {
                 &self,
                 _: &VlieDatabase,
                 _: &[FileId],
-                _: Fixes,
+                _: CodeActionMode,
             ) -> Option<Vec<serde_json::Value>> {
                 Some(Vec::new())
             }

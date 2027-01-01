@@ -15,9 +15,9 @@ revised: 2026-12-27
 - tests:
   [crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/defaults.rs,
   tests/crates/vlie-ide-tests/tests/it/parameter_edits/defaults.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs]
+  crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs]
 
-Vlie MUST provide Kotlin quick fixes for core compiler errors,
+Vlie MUST provide Kotlin `quickfix` code actions for core compiler errors,
 Kotlin-specific semantic refactorings, and Kotlin advisory inspections
 with deterministic, validated workspace edits.
 

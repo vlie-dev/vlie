@@ -431,7 +431,7 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fix_options.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_options.rs,
   tests/crates/vlie-ide-tests/tests/it/parameter_edits/default_values.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_placeholders.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
@@ -558,8 +558,8 @@ references in the declaring callable’s documentation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs]
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 When one action provider fails or panics, the engine MUST still return
 the other providers' actions without crashing.
@@ -583,7 +583,7 @@ An action provider's applicability check MUST complete in under 1 ms.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
-A quick fix MUST be offered only when its trigger diagnostic overlaps
+A `quickfix` code action MUST be offered only when its trigger diagnostic overlaps
 the requested cursor or selection.
 
 ## REQ-1463
@@ -616,9 +616,9 @@ MUST skip providers whose category does not match.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When several public types match an unresolved simple name,
@@ -631,13 +631,13 @@ includes lowercase names from both source files and the classpath.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/harness/qualify.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs]
 
 When a candidate's simple name conflicts with a different explicit type
 import, a Kotlin import alias or a top-level type declared in the file,
@@ -676,8 +676,8 @@ missing `@Override`, MUST carry that edit as a fix.
 - verification: behavioural
 - tests: [crates/app/vlied-output/src/output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
@@ -690,9 +690,9 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
+  [crates/ide/vlie-ide-code-actions/src/code_actions/batch_import_tests.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/harness/qualify.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/callers.rs,
@@ -715,8 +715,8 @@ edited file with no error-level diagnostic it didn't have before.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/defaults.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs]
 
@@ -747,7 +747,7 @@ kinds, the server MUST return only the actions of those kinds.
 Vlie MUST offer the baseline set of Java `quickfix` and
 refactoring/generation `CodeAction` items:
 
-- Quick fixes (`quickfix`): implement unimplemented inherited abstract
+- Diagnostic code actions (`quickfix`): implement unimplemented inherited abstract
   methods (`J13008`), add missing `switch` cases for uncovered enum
   constants or Java 21+ permitted sealed subtypes (`J22001`, `J22002`),
   and change a variable or field's declared type to match its assigned
@@ -774,8 +774,8 @@ this baseline.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs]
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/harness/qualify.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs]
 
 Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was
 offered for.
@@ -825,7 +825,7 @@ Kotlin error-level diagnostics:
   language version (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`,
   `K27014`).
 
-Every error-level quick fix gives users a direct, single-step repair for
+Every error-level `quickfix` code action gives users a direct, single-step repair for
 compile errors they must resolve before the code can build.
 
 ## REQ-9916

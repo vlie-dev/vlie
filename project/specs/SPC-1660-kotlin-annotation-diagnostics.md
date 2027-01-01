@@ -166,7 +166,7 @@ opting in.
 | `K15001` | `level-of-another-enum`            | fires      | The marker's level is an `ERROR` entry of another enum; its `WARNING` entry isn't reported.                      |
 
 Choosing local opt-in or propagation changes the caller's experimental
-API obligations. No automatic quick fix is offered because that choice
+API obligations. No automatic `quickfix` code action is offered because that choice
 requires the caller's intent.
 
 ## Failure paths

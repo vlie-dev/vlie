@@ -12,7 +12,7 @@ description = "Editing primitives: transactions (SPC-0350), formatting, on-type 
 workspace = true
 
 [features]
-## Expose provider identities to the quick-fix test harness.
+## Expose provider identities to the quickfix code action test harness.
 test-utils = []
 
 [dependencies]

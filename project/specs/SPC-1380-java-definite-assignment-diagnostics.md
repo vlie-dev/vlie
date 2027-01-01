@@ -514,7 +514,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21002` | allow the write logically and keep the binding                                                     |
 | `J21003` | continue analyzing the loop body                                                                   |
 | `J21004` | treat the field as `TypeKind::Error`-initialized for flow                                          |
-| `J21005` | keep the binding; quick-fix drops `final` or introduces a local copy                               |
+| `J21005` | keep the binding; `quickfix` code action drops `final` or introduces a local copy                               |
 | `J21006` | keep the binding and mark the write node erroneous                                                 |
 | `J21007` | allow the capture for resolution and hover                                                         |
 | `J21008` | keep the guard expression typed and continue analyzing the switch arm                              |

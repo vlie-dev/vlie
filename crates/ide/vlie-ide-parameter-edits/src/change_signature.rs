@@ -31,13 +31,13 @@ use vlie_parse_queries::ast::{java::Expr, kotlin::KtExpr};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::fixes::{ActionKind, FixData, FixProvider};
+use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider};
 use crate::formatting::FormatOptions;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 use declaration::{Declaration, LANGUAGES};
 
-pub use vlie_ide_edit::fix_api::{MoveDirection, Refusal};
+pub use vlie_ide_edit::code_action_api::{MoveDirection, Refusal};
 
 /// A change of a parameter list.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -103,16 +103,16 @@ pub fn add_default_parameter(
 /// Removes a parameter its function never uses.
 pub struct RemoveParameter;
 
-impl FixProvider for RemoveParameter {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for RemoveParameter {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         LANGUAGES
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("remove-unused-parameter")
     }
 
@@ -121,12 +121,12 @@ impl FixProvider for RemoveParameter {
         db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         offered(db, file, range, |declaration, index, function, name| {
             declaration.is_unused(index).ok()?;
             Some(vec![(
                 format!("Remove unused parameter '{name}'"),
-                FixData::RemoveParameter {
+                CodeActionData::RemoveParameter {
                     function,
                     index: u32::try_from(index).ok()?,
                     name,
@@ -137,13 +137,13 @@ impl FixProvider for RemoveParameter {
 
     fn compute(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::RemoveParameter {
+        let CodeActionData::RemoveParameter {
             function,
             index,
             name,
@@ -167,18 +167,18 @@ impl FixProvider for RemoveParameter {
 /// Swaps a parameter with its neighbor.
 pub struct MoveParameter;
 
-impl FixProvider for MoveParameter {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Rewrite
+impl CodeActionProvider for MoveParameter {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Rewrite
     }
 
     fn languages(&self) -> &'static [Language] {
         LANGUAGES
     }
 
-    fn id(&self, data: &FixData) -> SmolStr {
+    fn id(&self, data: &CodeActionData) -> SmolStr {
         SmolStr::new_static(match data {
-            FixData::MoveParameter {
+            CodeActionData::MoveParameter {
                 direction: MoveDirection::Right,
                 ..
             } => "move-parameter:right",
@@ -191,7 +191,7 @@ impl FixProvider for MoveParameter {
         db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         offered(db, file, range, |declaration, index, function, name| {
             let position = u32::try_from(index).ok()?;
             Some(
@@ -201,7 +201,7 @@ impl FixProvider for MoveParameter {
                     .map(|direction| {
                         (
                             title(&name, direction),
-                            FixData::MoveParameter {
+                            CodeActionData::MoveParameter {
                                 function: function.clone(),
                                 index: position,
                                 name: name.clone(),
@@ -216,13 +216,13 @@ impl FixProvider for MoveParameter {
 
     fn compute(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         _: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::MoveParameter {
+        let CodeActionData::MoveParameter {
             function,
             index,
             name,
@@ -249,7 +249,7 @@ fn title(name: &str, direction: MoveDirection) -> String {
 }
 
 /// Actions by their titles.
-type Offers = Vec<(String, FixData)>;
+type Offers = Vec<(String, CodeActionData)>;
 
 /// The actions for the parameter `range` stands in, when the function's
 /// parameters can change at all.

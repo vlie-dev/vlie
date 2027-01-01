@@ -225,7 +225,7 @@ fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
                 .unwrap()
                 .ends_with("[partial analysis]")
         );
-        assert_eq!(item["fixes"], serde_json::json!([]));
+        assert_eq!(item["codeActions"], serde_json::json!([]));
     }
 }
 

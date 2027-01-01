@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Code actions, adapted from `vlie_ide_quick_fixes::fixes` (SPC-0370).
+//! Code actions, adapted from `vlie_ide_code_actions::code_actions` (SPC-0370).
 //!
 //! `textDocument/codeAction` lists the fixes the diagnostics the client was
-//! sent in the range offer, through the `vlie_ide_quick_fixes::fixes` registry and
+//! sent in the range offer, through the `vlie_ide_code_actions::code_actions` registry and
 //! with each diagnostic as it was sent, then source actions and range
-//! refactorings. On a changed document, quick fixes follow the matching
+//! refactorings. On a changed document, quickfix code actions follow the matching
 //! diagnostic and refactorings follow the declaration. If the target
 //! is gone, resolve fails with `ContentModified`. A client that can't
 //! resolve an action's edit but accepts `workspace/applyEdit` gets each
@@ -31,9 +31,9 @@ use vlie_diagnostics::Diagnostic;
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use {
-    vlie_ide_edit::fix_api::CodeAction as OfferedAction,
-    vlie_ide_edit::fix_api::{ActionAnchor, ActionKind, FixData},
-    vlie_ide_quick_fixes::fixes::{FixRegistry, Listing},
+    vlie_ide_edit::code_action_api::CodeAction as OfferedAction,
+    vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionKind, CodeActionData},
+    vlie_ide_code_actions::code_actions::{CodeActionRegistry, Listing},
 };
 
 use crate::bridge::Client;
@@ -49,31 +49,31 @@ use crate::server::ServerState;
 pub use vlie_lsp_protocol::registration_features::{EXPLAIN_KIND, actions_options as options};
 
 /// What the actions of `kind` do, as the explanation command shows it.
-fn explanation(kind: ActionKind) -> &'static str {
+fn explanation(kind: CodeActionKind) -> &'static str {
     match kind {
-        ActionKind::QuickFix => {
-            "A quick fix resolves the diagnostic it's offered for, such as importing an \
+        CodeActionKind::QuickFix => {
+            "A quickfix code action resolves the diagnostic it's offered for, such as importing an \
              unresolved type or removing an unused import."
         }
-        ActionKind::OrganizeImports => {
+        CodeActionKind::OrganizeImports => {
             "Organize imports removes the unused and the duplicate imports and orders the \
              rest, Java's static imports after the others, and changes nothing else."
         }
-        ActionKind::FixAll => {
+        CodeActionKind::FixAll => {
             "Fix all applies, as one edit, every fix whose diagnostic offers only one, and \
-             leaves a fix that needs a choice, such as one of two imports, to its quick fix."
+             leaves a fix that needs a choice, such as one of two imports, to its quickfix code action."
         }
-        ActionKind::Extract => {
+        CodeActionKind::Extract => {
             "An extract refactoring moves the selected code into a new declaration, such as \
              an interface, and makes the code use it."
         }
-        ActionKind::Inline => {
+        CodeActionKind::Inline => {
             "An inline refactoring replaces each use of a declaration with what it names."
         }
-        ActionKind::Rewrite => {
+        CodeActionKind::Rewrite => {
             "A rewrite changes code in place, such as adding a missing @Override to a Java method."
         }
-        ActionKind::Move => {
+        CodeActionKind::Move => {
             "A move refactoring moves a declaration elsewhere, such as a type to its own \
              file, and updates what refers to it."
         }
@@ -82,7 +82,7 @@ fn explanation(kind: ActionKind) -> &'static str {
 
 /// The explanation of the kind named `name`, or `None` for a kind the
 /// server doesn't offer.
-pub fn explain(fixes: FixRegistry, name: &str) -> Option<&'static str> {
+pub fn explain(fixes: CodeActionRegistry, name: &str) -> Option<&'static str> {
     fixes
         .offered_kinds()
         .into_iter()
@@ -93,7 +93,7 @@ pub fn explain(fixes: FixRegistry, name: &str) -> Option<&'static str> {
 /// Whether `kind` is among `only`, the kinds a request asks for: a kind
 /// asks for itself and every kind below it, `source` for
 /// `source.organizeImports`, and an absent list for every kind.
-fn wanted(only: Option<&[String]>, kind: ActionKind) -> bool {
+fn wanted(only: Option<&[String]>, kind: CodeActionKind) -> bool {
     let name = kind.as_str();
     only.is_none_or(|kinds| {
         kinds.iter().any(|k| {
@@ -277,15 +277,15 @@ pub(crate) fn resolve_edit<R: Request>(
 /// (ADR-0454), its text laid out by `options`, as the client's
 /// `WorkspaceEdit`.
 fn workspace_edit(
-    fixes: FixRegistry,
+    fixes: CodeActionRegistry,
     db: &VlieDatabase,
     file: SourceFile,
-    fix: &FixData,
+    fix: &CodeActionData,
     options: &FormatOptions,
     cx: &EditContext,
 ) -> Result<WorkspaceEdit, ResponseError> {
     let transaction = fixes
-        .compute_fix(db, file, fix, options)
+        .compute_code_action(db, file, fix, options)
         .map_err(crate::edits::transaction_error)?;
     crate::edits::to_workspace_edit(db, &transaction, cx)
 }
@@ -324,12 +324,12 @@ fn shown_in(
 
 /// Import removal needs all stages' findings. Organizing also removes
 /// duplicates, so it needs a complete report even with no unused imports.
-fn needs_complete_report(fix: &FixData) -> bool {
+fn needs_complete_report(fix: &CodeActionData) -> bool {
     match fix {
-        FixData::OrganizeImports { .. } | FixData::RemoveImport { .. } => true,
-        FixData::FixAll { fixes } => fixes
+        CodeActionData::OrganizeImports { .. } | CodeActionData::RemoveImport { .. } => true,
+        CodeActionData::FixAll { fixes } => fixes
             .iter()
-            .any(|fix| matches!(fix, FixData::RemoveImport { .. })),
+            .any(|fix| matches!(fix, CodeActionData::RemoveImport { .. })),
         _ => false,
     }
 }
@@ -344,27 +344,27 @@ fn permitted_actions(
         .filter(move |action| !partial || !needs_complete_report(&action.data))
 }
 
-/// Re-offer only the anchored quick fix or whole-file action. A declaration
+/// Re-offer only the anchored quickfix code action or whole-file action. A declaration
 /// rewrite carries a symbol that its provider resolves on the current text.
 pub(crate) fn current_fix(
-    fixes: FixRegistry,
+    fixes: CodeActionRegistry,
     db: &VlieDatabase,
     file: SourceFile,
     data: &ResolveData,
     report: impl FnOnce() -> FileReport,
     layout: &dyn Fn() -> ImportLayout,
-) -> Option<FixData> {
+) -> Option<CodeActionData> {
     let ResolveItem::Action { title, fix, anchor } = &data.item else {
         return None;
     };
     let needs_complete = needs_complete_report(fix);
     if matches!(
         fix,
-        FixData::AddOverride { .. }
-            | FixData::ExtractLocal { .. }
-            | FixData::RemoveParameter { .. }
-            | FixData::MoveParameter { .. }
-            | FixData::ChangeSignature { .. }
+        CodeActionData::AddOverride { .. }
+            | CodeActionData::ExtractLocal { .. }
+            | CodeActionData::RemoveParameter { .. }
+            | CodeActionData::MoveParameter { .. }
+            | CodeActionData::ChangeSignature { .. }
     ) || (data.is_current(file.content(db)) && !needs_complete)
     {
         return Some(fix.clone());
@@ -375,8 +375,8 @@ pub(crate) fn current_fix(
     }
     let all = report.sources.as_slice();
     let diagnostics = match fix.kind() {
-        ActionKind::QuickFix => std::slice::from_ref(anchor.as_ref()?.locate(all)?),
-        ActionKind::OrganizeImports | ActionKind::FixAll => &[],
+        CodeActionKind::QuickFix => std::slice::from_ref(anchor.as_ref()?.locate(all)?),
+        CodeActionKind::OrganizeImports | CodeActionKind::FixAll => &[],
         _ => return None,
     };
     let actions = fixes.code_actions(
@@ -438,7 +438,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let hash = vlie_core::ContentHash::of(content);
                 let wanted = |kind| {
                     wanted(only.as_deref(), kind)
-                        && !(report.partial && kind == ActionKind::OrganizeImports)
+                        && !(report.partial && kind == CodeActionKind::OrganizeImports)
                         && !(automatic && wanted(Some(&["source".to_owned()]), kind))
                 };
                 // Only an eager edit and the organize-imports offer need the
@@ -585,7 +585,7 @@ mod tests {
             &vlie_core::ContentHash::of("class A {}"),
             ResolveItem::Action {
                 title: "Import".to_owned(),
-                fix: FixData::AddImport { fqn: "p.A".into() },
+                fix: CodeActionData::AddImport { fqn: "p.A".into() },
                 anchor: None,
             },
         )
@@ -616,7 +616,7 @@ mod tests {
         };
         let layout = || FormatOptions::default().imports;
         let offer = |report: &FileReport| {
-            let actions = vlie_ide_quick_fixes::fixes::code_actions(
+            let actions = vlie_ide_code_actions::code_actions::code_actions(
                 db.db(),
                 file,
                 None,
@@ -630,17 +630,17 @@ mod tests {
         let complete = offer(&report);
         assert!(complete.iter().any(|action| matches!(
             &action.data,
-            FixData::OrganizeImports { remove, .. } if remove.len() == 1
+            CodeActionData::OrganizeImports { remove, .. } if remove.len() == 1
         )));
         assert!(
             complete
                 .iter()
-                .any(|action| matches!(action.data, FixData::RemoveImport { .. }))
+                .any(|action| matches!(action.data, CodeActionData::RemoveImport { .. }))
         );
         assert!(
             complete
                 .iter()
-                .any(|action| matches!(action.data, FixData::FixAll { .. }))
+                .any(|action| matches!(action.data, CodeActionData::FixAll { .. }))
         );
 
         let partial = FileReport {
@@ -669,7 +669,7 @@ mod tests {
                 );
                 assert_eq!(
                     current_fix(
-                        FixRegistry::default(),
+                        CodeActionRegistry::default(),
                         db.db(),
                         file,
                         &data,
@@ -680,7 +680,7 @@ mod tests {
                 );
                 assert!(
                     current_fix(
-                        FixRegistry::default(),
+                        CodeActionRegistry::default(),
                         db.db(),
                         file,
                         &data,
@@ -714,17 +714,17 @@ mod tests {
     fn refactor_names_every_refactoring() {
         let only = ["refactor".to_owned()];
         for kind in [
-            ActionKind::Extract,
-            ActionKind::Inline,
-            ActionKind::Rewrite,
-            ActionKind::Move,
+            CodeActionKind::Extract,
+            CodeActionKind::Inline,
+            CodeActionKind::Rewrite,
+            CodeActionKind::Move,
         ] {
             assert!(wanted(Some(&only), kind), "{kind:?}");
         }
-        assert!(!wanted(Some(&only), ActionKind::QuickFix));
+        assert!(!wanted(Some(&only), CodeActionKind::QuickFix));
         assert!(!wanted(
             Some(&["refactor.extract".to_owned()]),
-            ActionKind::Move
+            CodeActionKind::Move
         ));
     }
 }

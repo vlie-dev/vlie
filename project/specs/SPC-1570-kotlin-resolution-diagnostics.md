@@ -84,7 +84,7 @@ registered in `kind.rs` without an emission site.
   (`vlie-analysis`).
 - **Code split rationale**: Known binding-failure causes split out of
   `K06004` because each cause drives a distinct diagnostic hint and
-  quick fix (for example, qualifying `Outer.Nested` versus correcting a
+  `quickfix` code action (for example, qualifying `Outer.Nested` versus correcting a
   misspelling). Likewise, Vlie splits `kotlinc`'s single
   `UNRESOLVED_REFERENCE` factory across syntactic categories rather than
   reporting one code: unlike Java (which splits use sites into `J06001`,
@@ -93,7 +93,7 @@ registered in `kind.rs` without an emission site.
   (`K06004`, inference walk), unifying callee, bare name, qualifier
   segment, and property/field under `K06004` while keeping extension and
   annotation categories out of this pass. This split drives distinct
-  messages and per-code quick-fix candidates: `vlie-ide-quick-fixes`
+  messages and per-code `quickfix` code action candidates: `vlie-ide-code-actions`
   `AddImport` offers types and typealiases only for `K06001`, and also
   offers top-level functions, properties, and receiver-compatible
   extensions for `K06004` (`SPC-0370`). If extension or annotation
@@ -909,7 +909,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   FIR `AMBIGUOUS_CONTEXT_ARGUMENT`,
   `AMBIGUOUS_CALL_WITH_IMPLICIT_CONTEXT_RECEIVER` (Kotlin 2.4+).
 
-### Quick fixes
+### `quickfix` code actions
 
 `K06001` and `K06004` offer the applicable `AddImport` actions described
 in `SPC-0370`. Other diagnoses require selecting the intended symbol,

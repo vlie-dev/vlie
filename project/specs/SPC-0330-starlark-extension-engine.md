@@ -637,7 +637,7 @@ requires the transform runner.
 | `tx.rename_symbol(target, new_name)`                       | Resolve a unique declaration target and use the rename service.                                                                    |
 | `tx.change_signature(target, **options)`                   | Change a Java method or constructor with its override family and every Java and Kotlin call.                                       |
 | `tx.add_parameter(target, index, parameter)`               | Insert a defaulted parameter in a Kotlin function and update the Java calls that need its value.                                   |
-| `tx.apply_fix(fix_id)`                                     | Resolve the identifier against the current offered quick fixes. An identifier with no match or multiple distinct edits is refused. |
+| `tx.apply_code_action(code_action_id)`                                     | Resolve the identifier against the current offered `quickfix` code actions. An identifier with no match or multiple distinct edits is refused. |
 | `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                              |
 | `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                             |
 | `tx.check(paths = [], *, limit = 1000)`                    | Check diagnostics on the staged state in an isolated overlay snapshot (`Page[Diagnostic]`, with fixes included).                   |
@@ -663,12 +663,12 @@ Every path resolves within the canonical workspace root, including
 symbolic links and existing ancestors of create targets. The host
 converts slash-separated logical paths back to native paths for
 filesystem resolution, staging, and writing, including Windows verbatim
-paths. The host retains only owned transaction data. Quick fixes offered
+paths. The host retains only owned transaction data. `quickfix` code actions offered
 through several compilation views of a shared source are compared and
 staged using the VFS identity of the physical file, including views from
 independent compilations. When any analyzed view of that source is
-partial or capped, the host neither offers its quick fixes in script
-diagnostics nor resolves them for `tx.apply_fix`. Staged overlay
+partial or capped, the host neither offers its `quickfix` code actions in script
+diagnostics nor resolves them for `tx.apply_code_action`. Staged overlay
 diagnostics use the same reporting mechanism and effective format
 settings. The host merges primitive edits on the original snapshot, then
 organizes imports and formats selected files on their staged text. Both
@@ -767,9 +767,9 @@ admit fails at that call, and the message names `script_api`.
 
 | Object      | Calls                                                                                                                                                                                                 |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `change_signature`, `add_parameter`, `apply_fix`, `format`, `organize_imports`, `check` |
+| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `change_signature`, `add_parameter`, `apply_code_action`, `format`, `organize_imports`, `check` |
 | `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                                                     |
-| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes`                                                                                       |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `codeActions`                                                                                       |
 | declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                                                              |
 | global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                                                         |
 
@@ -785,9 +785,9 @@ their dependents in the working set; when `paths` is given, it checks
 workspace files matching those globs while keeping compilation-level
 diagnostics scoped to working-set modules (plus workspace-level
 configuration advisories `J33061`–`J33062`, `REQ-9907`). Overlay
-diagnostics carry their own validated fixes so `file.fixes` returns them
+diagnostics carry their own validated fixes so `file.code_actions` returns them
 without re-analyzing disk, and diagnostic equality compares
-`(file, code, message, range)` regardless of `fixes`. Overlays are
+`(file, code, message, range)` regardless of `codeActions`. Overlays are
 refused when combined with `base` or in a packaged transform with
 `applies_to` preconditions, and any invalid overlay stops the run with
 `ScriptError::InvalidOverlay`.
@@ -881,9 +881,9 @@ other surfaces: the IDE owner crates for navigation, references,
 hierarchies, hover, completion, symbols, and rename, and the caller's
 `Analysis` for diagnostics and fixes, which `vlied` implements with the
 code behind `vlie check` (`REQ-0782`). A diagnostic is the object
-`SPC-0760` defines, without its `fixes`; `file.fixes(diagnostic)`
+`SPC-0760` defines, without its `codeActions`; `file.code_actions(diagnostic)`
 returns those. A diagnostic is told from others by its `file`, `code`,
-`message`, and `range`, and `file.fixes` refuses one of another file.
+`message`, and `range`, and `file.code_actions` refuses one of another file.
 
 A call that can match many items takes `limit` (default 1,000) and
 returns `items`, `total`, and `truncated` (`REQ-0786`).
@@ -925,7 +925,7 @@ script result is 2,000,002 characters, over the 60,000-character bound
 A caller that shows diagnostics apart from the result asks for them with
 `Attached::Diagnostics`, as the MCP server does. The run then also
 returns each diagnostic object the result holds, once, in the order the
-result has them and with its `fixes`, so it is the object
+result has them and with its `codeActions`, so it is the object
 `vlie check --format json` prints (`REQ-0746`).
 
 `print` appends to a log apart from the result (`REQ-0790`). The first

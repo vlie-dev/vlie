@@ -9,7 +9,7 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_formatter::FormatOptions;
 use vlie_ide_edit::transaction::apply;
-use vlie_ide_quick_fixes::fixes::*;
+use vlie_ide_code_actions::code_actions::*;
 use vlie_salsa::{AvailabilityLevel, TestDb, VlieDatabase};
 
 fn analyze_full(db: &VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
@@ -318,17 +318,17 @@ fn fixpoint_revalidates_after_cross_file_rollback_and_refreshes_other_files() {
     );
 }
 
-/// The transaction of a Fix all over `fixes` in the Java file `text`, applied.
-fn fixed_all(text: &str, fixes: Vec<FixData>) -> String {
+/// The transaction of a Fix all over `codeActions` in the Java file `text`, applied.
+fn fixed_all(text: &str, fixes: Vec<CodeActionData>) -> String {
     let (db, file) = TestDb::single_java(text);
-    let data = FixData::FixAll { fixes };
-    let tx = compute_fix(db.db(), file, &data, &FormatOptions::default()).unwrap();
+    let data = CodeActionData::FixAll { fixes };
+    let tx = compute_code_action(db.db(), file, &data, &FormatOptions::default()).unwrap();
     apply(text, &tx.file_edits[0].edits)
 }
 
-fn replace(text: &str, old: &str, new: &str, import: Option<&str>) -> FixData {
+fn replace(text: &str, old: &str, new: &str, import: Option<&str>) -> CodeActionData {
     let start = text.find(old).unwrap() as u32;
-    FixData::ReplaceText {
+    CodeActionData::ReplaceText {
         start,
         end: start + old.len() as u32,
         text: new.into(),

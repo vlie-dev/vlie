@@ -16,18 +16,18 @@ use vlie_salsa::{Db as _, VlieDatabase};
 
 use crate::json;
 use crate::run::{Run, refuse};
-use crate::snapshot::Fixes;
+use crate::snapshot::CodeActionMode;
 
-/// The field [`Fixes::Omit`] leaves empty, so a script reads it with
-/// `file.fixes` alone.
-const FIXES: &str = "fixes";
+/// The field [`CodeActionMode::Omit`] leaves empty, so a script reads it with
+/// `file.code_actions` alone.
+const FIXES: &str = "codeActions";
 
 /// One diagnostic of one run.
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
 pub(crate) struct DiagnosticValue {
     #[allocative(skip)]
     object: Arc<Json>,
-    /// Whether `object` already includes its validated `fixes` (for example,
+    /// Whether `object` already includes its validated `codeActions` (for example,
     /// from an isolated overlay check).
     complete: bool,
 }
@@ -55,12 +55,12 @@ impl DiagnosticValue {
         }
     }
 
-    /// The object, its unfilled `fixes` included.
+    /// The object, its unfilled `codeActions` included.
     pub(crate) fn object(&self) -> &Arc<Json> {
         &self.object
     }
 
-    /// Whether [`Self::object`] already carries its validated `fixes`.
+    /// Whether [`Self::object`] already carries its validated `codeActions`.
     pub(crate) fn is_complete(&self) -> bool {
         self.complete
     }
@@ -181,7 +181,7 @@ pub(crate) fn complete(run: &Run, held: &[(Arc<Json>, bool)]) -> starlark::Resul
         rustc_hash::FxHashMap::default()
     } else {
         run.charge("workspace.diagnostics")?;
-        let found = run.analyze_selected(Fixes::Include, |db, _| {
+        let found = run.analyze_selected(CodeActionMode::Include, |db, _| {
             let files = files_of(run, db, &incomplete);
             (!files.is_empty()).then_some(files)
         })?;
@@ -227,7 +227,7 @@ fn files_of(run: &Run, db: &VlieDatabase, kept: &[(Option<Id>, &Arc<Json>)]) -> 
 /// The declaration of `Diagnostic`.
 pub(crate) const DIAGNOSTIC: Type = Type {
     name: "Diagnostic",
-    doc: "A diagnostic of `vlie check`; see `file.fixes`.",
+    doc: "A diagnostic of `vlie check`; see `file.code_actions`.",
     example: "workspace.diagnostics().items[0]",
     base: None,
     fields: &[

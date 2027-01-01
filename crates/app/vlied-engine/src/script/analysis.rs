@@ -12,7 +12,7 @@ use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
-    Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,
+    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
 use vlie_sync_dispatch::path_map::SessionPaths;
@@ -167,10 +167,10 @@ impl Analysis for CheckAnalysis {
         Ok(())
     }
 
-    fn transaction_fix(
+    fn transaction_code_action(
         &self,
         db: &VlieDatabase,
-        fix_id: &str,
+        code_action_id: &str,
     ) -> Result<RefactoringTransaction, TransactionHostError> {
         let workspace = db.workspace().ok_or(TransactionHostError::NoWorkspace)?;
         let ids = self.checked(db, workspace.files(db).to_vec());
@@ -192,27 +192,27 @@ impl Analysis for CheckAnalysis {
                     .map(|(diagnostic, _)| diagnostic)
                     .collect::<Vec<_>>();
             let options = self.format_options(db, report.unit.file_id(db));
-            let fixes = vlie_ide_quick_fixes::fixes::resolve_quick_fixes(
+            let fixes = vlie_ide_code_actions::code_actions::resolve_diagnostic_code_actions(
                 db,
                 report.unit,
                 diagnostics.iter(),
                 &options,
                 |tx| {
                     let mut tx = tx.clone();
-                    // Quick fixes edit the source of the diagnostic's compilation view.
+                    // Quickfix code actions edit the source of the diagnostic's compilation view.
                     // Independent compilations can read the same physical source.
                     tx.file_edits.map_files(|file| self.vfs.file_of(file));
                     Some(tx)
                 },
             );
-            for fix in fixes.into_iter().flatten().filter(|fix| fix.id == fix_id) {
+            for fix in fixes.into_iter().flatten().filter(|fix| fix.id == code_action_id) {
                 if found.as_ref().is_some_and(|tx| *tx != fix.edit) {
-                    return Err(TransactionHostError::AmbiguousFix(fix_id.to_owned()));
+                    return Err(TransactionHostError::AmbiguousFix(code_action_id.to_owned()));
                 }
                 found = Some(fix.edit);
             }
         }
-        found.ok_or_else(|| TransactionHostError::FixNotFound(fix_id.to_owned()))
+        found.ok_or_else(|| TransactionHostError::FixNotFound(code_action_id.to_owned()))
     }
 
     fn format_options(
@@ -240,7 +240,7 @@ impl Analysis for CheckAnalysis {
         &self,
         db: &VlieDatabase,
         files: &[FileId],
-        fixes: Fixes,
+        fixes: CodeActionMode,
     ) -> Option<Vec<serde_json::Value>> {
         let project_root = &self.settings.project_root;
         // A script names a file once, and each compilation that reads it has
@@ -252,7 +252,7 @@ impl Analysis for CheckAnalysis {
             .collect();
         let reports = self.reports(db, &units).ok()?;
         let reporter = Reporter {
-            fixes: fixes == Fixes::Include,
+            fixes: fixes == CodeActionMode::Include,
             db,
             vfs: &self.vfs,
             project_root,
@@ -519,15 +519,15 @@ mod tests {
             revision.config,
         );
         let tx = staged
-            .transaction_fix(&revision.db, "add-import:p.Single")
+            .transaction_code_action(&revision.db, "add-import:p.Single")
             .expect("equal edits of one physical source are one offered fix");
         assert_eq!(tx.file_edits.len(), 1);
         assert_eq!(tx.file_edits[0].file, file);
         let diagnostics = staged
-            .diagnostics(&revision.db, &[file], vlie_script::Fixes::Include)
+            .diagnostics(&revision.db, &[file], vlie_script::CodeActionMode::Include)
             .unwrap();
         assert!(
-            diagnostics.iter().any(|finding| finding["fixes"]
+            diagnostics.iter().any(|finding| finding["codeActions"]
                 .as_array()
                 .is_some_and(|fixes| fixes.iter().any(|fix| fix["id"] == "add-import:p.Single"))),
             "{diagnostics:?}"
@@ -567,19 +567,19 @@ mod tests {
             revision.layout,
             revision.config,
         );
-        let result = staged.transaction_fix(&revision.db, "add-import:p.Single");
+        let result = staged.transaction_code_action(&revision.db, "add-import:p.Single");
         assert!(
             matches!(result, Err(TransactionHostError::FixNotFound(_))),
             "{result:?}"
         );
         let diagnostics = staged
-            .diagnostics(&revision.db, &[file], vlie_script::Fixes::Include)
+            .diagnostics(&revision.db, &[file], vlie_script::CodeActionMode::Include)
             .unwrap();
         assert!(!diagnostics.is_empty());
         assert!(
             diagnostics
                 .iter()
-                .all(|finding| finding["fixes"].as_array().is_some_and(Vec::is_empty)),
+                .all(|finding| finding["codeActions"].as_array().is_some_and(Vec::is_empty)),
             "{diagnostics:?}"
         );
     }

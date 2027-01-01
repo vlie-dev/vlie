@@ -337,7 +337,7 @@ the annotation carried in its class-file signature.
   holds for `K12014` and `K12015` too.
 - **Message:**
   `"Java type mismatch: inferred type is '{0}', but '{1}' was expected."`
-- **Quick fix:** None. Repair depends on caller intent (handling `null`
+- **`quickfix` code action:** None. Repair depends on caller intent (handling `null`
   with `?:` or `!!`, widening the expected type to nullable, copying a
   read-only collection, or configuring the Java annotation mode).
 - **Compiler reference:**
@@ -358,7 +358,7 @@ the annotation carried in its class-file signature.
   stay silent.
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type '{0}'."`
-- **Quick fix:** None. Choosing between `?.`, `!!`, and an explicit null
+- **`quickfix` code action:** None. Choosing between `?.`, `!!`, and an explicit null
   guard depends on the caller's null-handling behavior.
 - **Compiler reference:**
   `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`.
@@ -380,7 +380,7 @@ the annotation carried in its class-file signature.
   (`K06004`) instead.
 - **Message:**
   `"Java type mismatch: inferred receiver type is '{0}', but a member from '{1}' is called on it."`
-- **Quick fix:** None. Repair requires deciding whether to copy into a
+- **`quickfix` code action:** None. Repair requires deciding whether to copy into a
   mutable collection or remove the mutating call.
 - **Compiler reference:**
   `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`.
@@ -402,7 +402,7 @@ the annotation carried in its class-file signature.
   (SPC-0180).
 - **Message:**
   `"Java type mismatch because of nullable type argument '{0}', as not-null '{1}' was expected."`
-- **Quick fix:** None. Repair depends on whether the explicit type
+- **`quickfix` code action:** None. Repair depends on whether the explicit type
   argument should be non-null or the consuming position should accept
   `null`.
 - **Compiler reference:**
@@ -429,7 +429,7 @@ the annotation carried in its class-file signature.
   (SPC-0180).
 - **Message:**
   `"Argument type mismatch: actual type is '{0}', but '{1}' was expected."`
-- **Quick fix:** None. Repair depends on whether the SAM type argument
+- **`quickfix` code action:** None. Repair depends on whether the SAM type argument
   should be nullable or the lambda should return a non-null fallback.
 - **Compiler reference:**
   `kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"]`.

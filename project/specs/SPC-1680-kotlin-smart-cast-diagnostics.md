@@ -51,10 +51,10 @@ reason.
   properties) instead of one umbrella code with a free-text reason
   argument.
 - **Per-reason split rationale and trade-off**: Each instability reason
-  routes to a distinct quick-fix (such as copying to a local `val`,
+  routes to a distinct `quickfix` code action (such as copying to a local `val`,
   hoisting before a lambda, or sealing a class or property) and needs
   independent suppression granularity (matching the `K16001`/`K16002`
-  delegation split); quick fixes cannot reliably key on free-text
+  delegation split); `quickfix` code actions cannot reliably key on free-text
   message arguments. The trade-off is that this split breaks 1:1 mapping
   with `kotlinc`'s single `SMARTCAST_IMPOSSIBLE` factory and requires
   suppressing multiple codes to silence all smart-cast failures.

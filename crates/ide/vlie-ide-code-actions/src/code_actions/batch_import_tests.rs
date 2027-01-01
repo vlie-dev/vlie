@@ -9,20 +9,20 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
 use super::*;
-use crate::fixes::{QuickFixContext, RemoveImport};
+use crate::code_actions::{CodeActionContext, RemoveImport};
 
 /// Removes the import `line` of `text`, the `nth` of its spelling.
-fn remove(text: &str, line: &str, nth: usize) -> FixData {
+fn remove(text: &str, line: &str, nth: usize) -> CodeActionData {
     let (at, _) = text.match_indices(line).nth(nth).unwrap();
-    FixData::RemoveImport {
+    CodeActionData::RemoveImport {
         start: at as u32,
         end: (at + line.len()) as u32,
     }
 }
 
-fn replace(text: &str, old: &str, new: &str, import: &str) -> FixData {
+fn replace(text: &str, old: &str, new: &str, import: &str) -> CodeActionData {
     let start = text.find(old).unwrap() as u32;
-    FixData::ReplaceText {
+    CodeActionData::ReplaceText {
         start,
         end: start + old.len() as u32,
         text: new.into(),
@@ -30,8 +30,8 @@ fn replace(text: &str, old: &str, new: &str, import: &str) -> FixData {
     }
 }
 
-/// `text` after one batch of `fixes`, in the order given and reversed.
-fn batched(text: &str, language: Language, mut fixes: Vec<FixData>) -> String {
+/// `text` after one batch of `codeActions`, in the order given and reversed.
+fn batched(text: &str, language: Language, mut fixes: Vec<CodeActionData>) -> String {
     let mut db = TestDb::new();
     let name = if language == Language::Java {
         "/ws/A.java"
@@ -157,7 +157,7 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
     ));
     let (db, file) = TestDb::single_java(class);
     let fixes = [
-        FixData::AddImport {
+        CodeActionData::AddImport {
             fqn: "p.Helper".into(),
         },
         replace(class, "return 1;", "return Helper.b();", "q.Helper"),
@@ -172,9 +172,9 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
 /// Replaces an unresolved name with a call of `p.Helper`.
 struct HelperProvider;
 
-impl FixProvider for HelperProvider {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::ReplaceText { .. })
+impl CodeActionProvider for HelperProvider {
+    fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
+        matches!(data, CodeActionData::ReplaceText { .. })
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
@@ -185,16 +185,16 @@ impl FixProvider for HelperProvider {
         &[Language::Java]
     }
 
-    fn id(&self, _: &FixData) -> SmolStr {
+    fn id(&self, _: &CodeActionData) -> SmolStr {
         SmolStr::new_static("helper-test")
     }
 
     fn offer(
         &self,
-        _: &mut QuickFixContext<'_>,
+        _: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
-        let data = FixData::ReplaceText {
+    ) -> Vec<(String, CodeActionData)> {
+        let data = CodeActionData::ReplaceText {
             start: diagnostic.range.start().into(),
             end: diagnostic.range.end().into(),
             text: "Helper.v()".into(),
@@ -208,7 +208,7 @@ impl FixProvider for HelperProvider {
 /// with every name resolved.
 #[test]
 fn fixpoint_keeps_an_unused_import_that_a_replacement_needs() {
-    static REGISTRY: &[&dyn FixProvider] = &[&RemoveImport, &HelperProvider];
+    static REGISTRY: &[&dyn CodeActionProvider] = &[&RemoveImport, &HelperProvider];
     let class = "class A { int x = missing; }\n";
     for import in ["import p.*;\n", "import p.Helper;\n"] {
         let mut db = TestDb::new();

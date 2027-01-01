@@ -368,7 +368,7 @@ fn transaction_result_bounds_introduced_diagnostics_delta_under_limit() {
                 "tags": [],
                 "relatedInformation": [],
                 "rule": null,
-                "fixes": []
+                "codeActions": []
             })
         })
         .collect();
@@ -454,7 +454,7 @@ fn bound_evaluation_drops_oversized_result_before_trimming_introduced_errors() {
             "tags": [],
             "relatedInformation": [],
             "rule": null,
-            "fixes": []
+            "codeActions": []
         }),
         json!({
             "file": "src/p/Use.java",
@@ -465,7 +465,7 @@ fn bound_evaluation_drops_oversized_result_before_trimming_introduced_errors() {
             "tags": [],
             "relatedInformation": [],
             "rule": null,
-            "fixes": []
+            "codeActions": []
         }),
     ];
     let evaluation = json!({

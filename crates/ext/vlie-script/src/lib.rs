@@ -107,7 +107,7 @@ pub use script::{
     run_passes, run_without_workspace, try_run,
 };
 pub use snapshot::{
-    Analysis, Fixes, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
+    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
     Snapshot, StagedChange, StagedSnapshot, StagedTurns, TransactionHostError, packaged_scripts,
 };
 pub use watch::cancellable;

@@ -22,7 +22,7 @@ pub(super) fn extracted(
     let actions = ExtractLocal.offer_range(db.db(), file, range(text, expression));
     let (_, action) = actions.first()?;
     Some(
-        crate::fixes::compute_fix_with_options(
+        crate::fixes::compute_code_action_with_options(
             db.db(),
             file,
             action,

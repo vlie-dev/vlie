@@ -461,7 +461,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Recovery                                                                          |
 | -------- | --------------------------------------------------------------------------------- |
-| `J23001` | no effect on result types; quick-fix adds to `throws` or surrounds with try/catch |
+| `J23001` | no effect on result types; `quickfix` code action adds to `throws` or surrounds with try/catch |
 | `J23002` | flag at the subclass declaration and continue                                     |
 | `J23003` | keep the catch clause and continue                                                |
 | `J23004` | keep both clauses in the CFG and flag the shadowed one                            |

@@ -32,7 +32,7 @@ use crate::api;
 use crate::error::ScriptError;
 use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS, STAGED_READ_TICKS};
 use crate::snapshot::{
-    Analysis, Fixes, OverlayError, PackagedScripts, Snapshot, StagedSnapshot, StagedTurns,
+    Analysis, CodeActionMode, OverlayError, PackagedScripts, Snapshot, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
 use crate::workspace::Selection;
@@ -677,7 +677,7 @@ impl Run {
     /// lists for a check, and answers `None` to analyze nothing.
     pub(crate) fn analyze_selected(
         &self,
-        fixes: Fixes,
+        fixes: CodeActionMode,
         select: impl FnOnce(&VlieDatabase, Option<&[FileId]>) -> Option<Vec<FileId>>,
     ) -> starlark::Result<Option<Vec<serde_json::Value>>> {
         let diagnose = |analysis: &dyn Analysis, db: &VlieDatabase, files: &[FileId]| {
@@ -703,12 +703,12 @@ impl Run {
     }
 
     /// Diagnostics for `tx.check(paths)` on the staged state (or the base
-    /// snapshot when nothing has been staged yet), with `fixes` included.
+    /// snapshot when nothing has been staged yet), with `codeActions` included.
     pub(crate) fn check_staged(
         &self,
         globs: Option<&GlobSet>,
     ) -> starlark::Result<Vec<serde_json::Value>> {
-        let found = self.analyze_selected(Fixes::Include, |db, checked| {
+        let found = self.analyze_selected(CodeActionMode::Include, |db, checked| {
             if globs.is_none()
                 && let Some(checked) = checked
             {
@@ -844,7 +844,7 @@ mod tests {
 
     use super::*;
     use crate::limits::Limits;
-    use crate::snapshot::{Analysis, Fixes, OverlayError, Snapshot, StagedChange, StagedSnapshot};
+    use crate::snapshot::{Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot};
 
     struct TurnCancelledAnalysis;
     impl Analysis for TurnCancelledAnalysis {
@@ -852,7 +852,7 @@ mod tests {
             &self,
             _: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             Some(Vec::new())
         }

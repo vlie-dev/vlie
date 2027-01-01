@@ -23,7 +23,7 @@ vlie-ide-decorations = { path = "../../ide/vlie-ide-decorations" }
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
 vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
 vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
-vlie-ide-quick-fixes = { path = "../../ide/vlie-ide-quick-fixes" }
+vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
 vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
 vlie-ide-semantic-tokens = { path = "../../ide/vlie-ide-semantic-tokens" }
 vlie-ide-signature = { path = "../../ide/vlie-ide-signature" }

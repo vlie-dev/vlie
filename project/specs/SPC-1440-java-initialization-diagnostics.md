@@ -493,7 +493,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code                        | Recovery                                                                                     | Quick-fix                       |
+| Code                        | Recovery                                                                                     | `quickfix` code action                       |
 | --------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------- |
 | `J24001`                    | resolve the field and continue with the rest of the initializer                              | reorder the declarations        |
 | `J24002`                    | resolve the member and flag the early read                                                   | reorder after the chaining call |

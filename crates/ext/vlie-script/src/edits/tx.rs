@@ -432,17 +432,17 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
         })
     }
 
-    /// Apply a unique quick fix identified by its stable identifier.
-    fn apply_fix<'v>(
+    /// Apply a unique quickfix code action identified by its stable identifier.
+    fn apply_code_action<'v>(
         this: Me<'v, TransactionValue>,
-        #[starlark(require = pos)] fix_id: &str,
+        #[starlark(require = pos)] code_action_id: &str,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
-        this.run.enter("tx.apply_fix", eval)?;
-        this.stage(format!("apply_fix({fix_id})"), |db| {
+        this.run.enter("tx.apply_code_action", eval)?;
+        this.stage(format!("apply_code_action({code_action_id})"), |db| {
             this.run
                 .analysis()
-                .transaction_fix(db, fix_id)
+                .transaction_code_action(db, code_action_id)
                 .map_err(|error| error.to_string())
         })
     }
@@ -649,14 +649,14 @@ pub(crate) const TX: Type = Type {
             "tx.add_parameter('q.caller', 0, 'side: Int = 1')",
         ),
         method(
-            "apply_fix",
+            "apply_code_action",
             &[param(
-                "fix_id",
+                "code_action_id",
                 "str",
-                "A unique offered quick-fix identifier.",
+                "A unique offered quickfix code action identifier.",
             )],
-            "Apply a quick fix.",
-            "tx.apply_fix('fix-it')",
+            "Apply a quickfix code action.",
+            "tx.apply_code_action('fix-it')",
         ),
         method(
             "format",

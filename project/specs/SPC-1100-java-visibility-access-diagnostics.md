@@ -702,7 +702,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                                                                                                                                       | Quick-fix                                                    |
+| Code     | Recovery                                                                                                                                                                                       | `quickfix` code action                                                    |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `J04001` | resolve to the found symbol without poisoning; keep the binding for hover and navigation                                                                                                       | widen visibility, add an accessor, or move the reference     |
 | `J04002` | resolve to the symbol and continue treating the type as known                                                                                                                                  | add `exports` to `module-info.java`                          |

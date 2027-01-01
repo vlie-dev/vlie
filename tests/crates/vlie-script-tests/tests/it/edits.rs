@@ -405,7 +405,7 @@ fn transaction_calls_require_an_explicit_staging_mode() {
         "rename_symbol('C', 'D')",
         "change_signature('C#run', name='go')",
         "add_parameter('run', 0, 'a: Int = 1')",
-        "apply_fix('missing')",
+        "apply_code_action('missing')",
         "format(['C.java'])",
         "organize_imports(['C.java'])",
         "check()",
@@ -681,7 +681,7 @@ fn tx_check_analyzes_staged_state_without_mutating_base() {
     use std::sync::atomic::AtomicBool;
     use vlie_core::FileId;
     use vlie_runtime::evaluation::{EvalMode, Verify};
-    use vlie_script::{Analysis, Fixes, Snapshot};
+    use vlie_script::{Analysis, CodeActionMode, Snapshot};
 
     struct RealAnalysis;
     impl Analysis for RealAnalysis {
@@ -689,7 +689,7 @@ fn tx_check_analyzes_staged_state_without_mutating_base() {
             &self,
             db: &VlieDatabase,
             files: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             let mut out = Vec::new();
             for &id in files {
@@ -708,7 +708,7 @@ fn tx_check_analyzes_staged_state_without_mutating_base() {
                         "severity": "error",
                         "code": diag.code(),
                         "message": diag.message(),
-                        "fixes": [],
+                        "codeActions": [],
                     }));
                 }
             }
@@ -1088,7 +1088,7 @@ fn tx_rename_file_validates_bare_filename_through_transaction_path() {
     use std::sync::atomic::AtomicBool;
     use vlie_core::FileId;
     use vlie_runtime::evaluation::{EvalMode, Verify};
-    use vlie_script::{Analysis, Fixes, Snapshot, TransactionHostError};
+    use vlie_script::{Analysis, CodeActionMode, Snapshot, TransactionHostError};
 
     struct MappedAnalysis;
     impl Analysis for MappedAnalysis {
@@ -1109,7 +1109,7 @@ fn tx_rename_file_validates_bare_filename_through_transaction_path() {
             &self,
             _: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             Some(Vec::new())
         }
@@ -1329,7 +1329,7 @@ fn staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kot
     use vlie_runtime::evaluation::{EvalMode, Verify};
     use vlie_salsa::{TestDb, VlieDatabase};
     use vlie_script::{
-        Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayError, Script, Snapshot,
+        Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayError, Script, Snapshot,
         StagedChange, StagedSnapshot, TransactionHostError,
     };
 
@@ -1347,7 +1347,7 @@ fn staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kot
             &self,
             _: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             Some(Vec::new())
         }

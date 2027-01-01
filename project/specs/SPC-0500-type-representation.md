@@ -563,7 +563,7 @@ into dependent expressions (REQ-2012, REQ-2013, REQ-2014):
   error-producing site rather than disabling absorption. Revisit
   stateless `Error` absorption if a corpus project shows a real type
   mismatch silenced by nested `Error` absorption, or if a consumer such
-  as hover or a quick fix needs the specific reason a type became
+  as hover or a `quickfix` code action needs the specific reason a type became
   `Error`.
 
 ### Cross-language mapping

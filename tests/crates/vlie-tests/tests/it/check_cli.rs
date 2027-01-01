@@ -361,9 +361,9 @@ fn stdin_check_takes_the_language_level_of_the_workspace() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
 
-/// REQ-3225: a quick fix edits `<stdin>`, not the path the text is checked at.
+/// REQ-3225: a quickfix code action edits `<stdin>`, not the path the text is checked at.
 #[test]
-fn stdin_check_quick_fixes_edit_stdin() {
+fn stdin_check_diagnostic_code_actions_edit_stdin() {
     let dir = tempfile::tempdir().expect("tempdir");
     let output = check_stdin(
         dir.path(),
@@ -371,7 +371,7 @@ fn stdin_check_quick_fixes_edit_stdin() {
         "import java.util.List;\nclass A {}\n",
     );
     let objects = json_lines(&output);
-    let changes = &objects[0]["fixes"][0]["edit"]["changes"];
+    let changes = &objects[0]["codeActions"][0]["edit"]["changes"];
     assert!(changes["<stdin>"].is_array(), "{objects:?}");
 }
 

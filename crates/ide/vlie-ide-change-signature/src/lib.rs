@@ -23,18 +23,18 @@ use {
     vlie_source_index::word_filter::may_spell,
 };
 
-/// Internal fixes bridge exposing `fix_api` and the test-only compute wrapper.
+/// Internal fixes bridge exposing `code_action_api` and the test-only compute wrapper.
 pub(crate) mod fixes {
-    pub use vlie_ide_edit::fix_api::*;
+    pub use vlie_ide_edit::code_action_api::*;
 
     #[cfg(test)]
-    static PROVIDERS: &[&dyn FixProvider] = &[&crate::refactor_signature::ChangeSignature];
+    static PROVIDERS: &[&dyn CodeActionProvider] = &[&crate::refactor_signature::ChangeSignature];
 
     #[cfg(test)]
-    pub(crate) fn compute_fix(
+    pub(crate) fn compute_code_action(
         db: &vlie_salsa::VlieDatabase,
         file: vlie_salsa::SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &crate::formatting::FormatOptions,
     ) -> Result<crate::transaction::RefactoringTransaction, crate::transaction::TransactionError>
     {

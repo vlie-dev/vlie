@@ -195,8 +195,8 @@ applying them.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs]
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 Code actions SHOULD be returned lightweight, with their edits computed
 on `codeAction/resolve`, each reporting its code action kind.
@@ -300,12 +300,12 @@ MUST still show its signature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs]
 
 For an unresolved type name in Java, Kotlin, or a Kotlin script, the
 server MUST offer one action per importable workspace, JDK or classpath
@@ -318,9 +318,9 @@ or qualifies the use when the import conflicts (REQ-1466).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -334,12 +334,12 @@ deleting other text on the same line.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs]
 
 For a cursor or selection in the header of a Java method that overrides
 a supertype method and lacks `java.lang.Override`, the server MUST offer

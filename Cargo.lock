@@ -5615,6 +5615,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-declaration-resolution"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "inventory",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smallvec",
+ "smol_str",
+ "tempfile",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-declarations-kotlin",
+ "vlie-diagnostics",
+ "vlie-extension-declarations",
+ "vlie-fixtures",
+ "vlie-hir-queries",
+ "vlie-item-tree",
+ "vlie-metadata-kotlin",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-test-support",
+ "vlie-type-model",
+ "zip",
+]
+
+[[package]]
 name = "vlie-declaration-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -6415,7 +6446,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vlie-ide-quick-fixes"
+name = "vlie-ide-code-actions"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "rowan",
@@ -6640,7 +6671,7 @@ dependencies = [
  "vlie-ide-invalidation",
  "vlie-ide-navigation-targets",
  "vlie-ide-parameter-edits",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-ide-rename",
  "vlie-ide-semantic-tokens",
  "vlie-ide-signature",
@@ -7630,7 +7661,7 @@ dependencies = [
  "vlie-ide-diagnostic-reports",
  "vlie-ide-edit",
  "vlie-ide-navigation-targets",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-ide-rename",
  "vlie-ide-semantic-tokens",
  "vlie-ide-signature",
@@ -7640,6 +7671,7 @@ dependencies = [
  "vlie-ipc",
  "vlie-item-tree",
  "vlie-library-index",
+ "vlie-lsp-editor-state",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
  "vlie-lsp-session",
@@ -7655,6 +7687,24 @@ dependencies = [
  "vlie-workspace",
  "xxhash-rust",
  "zip",
+]
+
+[[package]]
+name = "vlie-lsp-editor-state"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "async-lsp",
+ "gen-lsp-types",
+ "rustc-hash 2.1.4",
+ "thiserror",
+ "tokio",
+ "vlie-core",
+ "vlie-ide-declaration-rendering",
+ "vlie-ide-symbol-queries",
+ "vlie-lsp-protocol",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-vfs",
 ]
 
 [[package]]
@@ -7687,7 +7737,7 @@ dependencies = [
  "vlie-ide-decorations",
  "vlie-ide-diagnostic-reports",
  "vlie-ide-edit",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-ide-semantic-tokens",
  "vlie-ide-symbol-queries",
  "vlie-ipc",
@@ -7763,12 +7813,13 @@ dependencies = [
  "vlie-ide-diagnostic-reports",
  "vlie-ide-edit",
  "vlie-ide-invalidation",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-ide-symbol-queries",
  "vlie-ide-workspace-indexes",
  "vlie-ipc",
  "vlie-item-tree",
  "vlie-library-index",
+ "vlie-lsp-editor-state",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
  "vlie-lsp-tests",
@@ -7824,7 +7875,7 @@ dependencies = [
  "vlie-ide-diagnostic-reports",
  "vlie-ide-edit",
  "vlie-ide-navigation-targets",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-ide-semantic-tokens",
  "vlie-ide-signature",
  "vlie-ide-symbol-queries",
@@ -7833,6 +7884,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp",
+ "vlie-lsp-editor-state",
  "vlie-lsp-protocol",
  "vlie-lsp-scheduling",
  "vlie-lsp-session",
@@ -7939,7 +7991,6 @@ dependencies = [
 name = "vlie-name-resolution"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "inventory",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
@@ -7950,6 +8001,7 @@ dependencies = [
  "vlie-constant-evaluation",
  "vlie-core",
  "vlie-declaration-index",
+ "vlie-declaration-resolution",
  "vlie-declaration-types",
  "vlie-declarations-kotlin",
  "vlie-diagnostics",
@@ -8863,7 +8915,7 @@ dependencies = [
  "vlie-gold",
  "vlie-hir-queries",
  "vlie-ide-edit",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-inference-bodies",
  "vlie-item-tree",
  "vlie-name-resolution",
@@ -9334,7 +9386,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "url",
- "vlie-test-support",
 ]
 
 [[package]]
@@ -9548,7 +9599,7 @@ dependencies = [
  "vlie-ide-edit",
  "vlie-ide-invalidation",
  "vlie-ide-navigation-targets",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-ide-rename",
  "vlie-ide-symbol-queries",
  "vlie-ide-symbol-search",
@@ -9558,6 +9609,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp",
+ "vlie-lsp-editor-state",
  "vlie-lsp-scheduling",
  "vlie-parse-queries",
  "vlie-runtime",
@@ -9595,7 +9647,7 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-formatter",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-parse-queries",
  "vlie-runtime",
  "vlie-salsa",
@@ -9650,7 +9702,7 @@ dependencies = [
  "vlie-diagnostics",
  "vlie-formatter",
  "vlie-ide-diagnostic-reports",
- "vlie-ide-quick-fixes",
+ "vlie-ide-code-actions",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-lsp-protocol",

@@ -573,8 +573,8 @@ pub(super) mod tests {
         let (_, graph) = workspace();
         for (krate, path) in [
             (
-                "vlie-ide-quick-fixes",
-                "crates/ide/vlie-ide-quick-fixes/src/lib.rs",
+                "vlie-ide-code-actions",
+                "crates/ide/vlie-ide-code-actions/src/lib.rs",
             ),
             (
                 "vlie-test-support",

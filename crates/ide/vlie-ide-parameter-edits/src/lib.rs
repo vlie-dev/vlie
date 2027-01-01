@@ -16,7 +16,7 @@ use vlie_ide_symbol_queries::{
 
 /// Internal fixes bridge for the parameter-change providers.
 pub(crate) mod fixes {
-    pub use vlie_ide_edit::fix_api::*;
+    pub use vlie_ide_edit::code_action_api::*;
 }
 use vlie_ide_rename::rename;
 use vlie_ide_signature as signature;

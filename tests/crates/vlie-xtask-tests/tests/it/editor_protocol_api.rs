@@ -82,9 +82,9 @@ fn live() -> Sources {
     }
     for path in [
         "crates/ide/vlie-ide-symbol-queries/src/symbol.rs",
-        "crates/ide/vlie-ide-edit/src/fix_api.rs",
-        "crates/ide/vlie-ide-quick-fixes/src/fixes.rs",
-        "crates/ide/vlie-ide-quick-fixes/src/fixes/registry.rs",
+        "crates/ide/vlie-ide-edit/src/code_action_api.rs",
+        "crates/ide/vlie-ide-code-actions/src/code_actions.rs",
+        "crates/ide/vlie-ide-code-actions/src/code_actions/registry.rs",
         "crates/ide/vlie-ide-edit/src/add_override.rs",
         "crates/ide/vlie-ide-decorations/src/lenses.rs",
     ] {
@@ -300,13 +300,13 @@ fn protocol_version_and_wire_ranges_survive_a_crate_move() {
         "\"other\"",
     );
     assert!(rejection(&old, &changed).contains("Raise EDITOR_PROTOCOL"));
-    let fix = "#[derive(serde::Serialize, serde::Deserialize)]\npub enum FixData { ExtractLocal { expression_hash: vlie_common::ContentHash } }\nimpl FixData {}\n\npub trait FixProvider: Sync {\n    #[cfg(test)]\n    fn type_name(&self) -> &'static str { \"name\" }\n    fn kind(&self) -> ActionKind { ActionKind::QuickFix }\n    fn codes(&self) {}\n}\n";
+    let fix = "#[derive(serde::Serialize, serde::Deserialize)]\npub enum CodeActionData { ExtractLocal { expression_hash: vlie_common::ContentHash } }\nimpl CodeActionData {}\n\npub trait CodeActionProvider: Sync {\n    #[cfg(test)]\n    fn type_name(&self) -> &'static str { \"name\" }\n    fn kind(&self) -> CodeActionKind { CodeActionKind::QuickFix }\n    fn codes(&self) {}\n}\n";
     old.insert(
         "crates/vlie-service/src/fixes.rs".to_owned(),
         fix.to_owned(),
     );
     current.insert(
-        "crates/ide/vlie-ide-edit/src/fix_api.rs".to_owned(),
+        "crates/ide/vlie-ide-edit/src/code_action_api.rs".to_owned(),
         fix.replace("serde::", "")
             .replace("vlie_common::", "vlie_core::")
             .replace(
@@ -317,13 +317,13 @@ fn protocol_version_and_wire_ranges_survive_a_crate_move() {
     // The registry has its own file after the split; the synthetic old
     // source contains none of those ranges.
     current.insert(
-        "crates/ide/vlie-ide-quick-fixes/src/fixes.rs".to_owned(),
+        "crates/ide/vlie-ide-code-actions/src/code_actions.rs".to_owned(),
         String::new(),
     );
     check(&old, &current).unwrap();
     let changed = replaced(
         &current,
-        "crates/ide/vlie-ide-edit/src/fix_api.rs",
+        "crates/ide/vlie-ide-edit/src/code_action_api.rs",
         "expression_hash: vlie_core::ContentHash",
         "expression_hash: String",
     );

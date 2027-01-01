@@ -26,8 +26,8 @@ use {
     vlie_ide_symbol_queries::structure::highlights,
 };
 use {
-    vlie_ide_edit::fix_api::ActionKind,
-    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
+    vlie_ide_edit::code_action_api::CodeActionKind,
+    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
 };
 use {
     vlie_ide_navigation_targets::navigation_ext::definition,
@@ -382,7 +382,7 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
     let at = TextSize::try_from(text.rfind("run").unwrap()).unwrap();
     for set in [COMMON, THREADED, JVM] {
         let file = views.view("A.java", set).0;
-        let rewrites = |kind| kind == ActionKind::Rewrite;
+        let rewrites = |kind| kind == CodeActionKind::Rewrite;
         let actions: Vec<_> = code_actions(
             db,
             file,
@@ -396,7 +396,7 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
         .filter(|action| action.id == "add-override")
         .collect();
         assert_eq!(actions.len(), 1, "{set}");
-        let fix = compute_fix(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
+        let fix = compute_code_action(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
         let fixed = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
         assert!(
             fixed.contains("@Override\npublic void run() {}"),

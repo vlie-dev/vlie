@@ -3,7 +3,7 @@
 
 use gen_lsp_types::ServerCapabilities;
 use serde_json::{Value, json};
-use vlie_ide_quick_fixes::fixes::FixRegistry;
+use vlie_ide_code_actions::code_actions::CodeActionRegistry;
 use vlie_salsa::AvailabilityLevel;
 
 use vlie_lsp::capabilities::{CapabilityFilter, Negotiated};
@@ -31,7 +31,7 @@ fn parsed_open_files_unlock_hover_signature_help_and_semantic_tokens_once() {
     let mut registrations = Registrations::default();
     let mut capabilities = ServerCapabilities::default();
     registrations.initialize(
-        FixRegistry::default(),
+        CodeActionRegistry::default(),
         &filter(json!({"textDocument": {
             "hover": {"dynamicRegistration": true},
             "signatureHelp": {"dynamicRegistration": true},
@@ -66,7 +66,7 @@ fn a_static_client_gets_every_capability_at_initialize() {
     let mut registrations = Registrations::default();
     let mut capabilities = ServerCapabilities::default();
     registrations.initialize(
-        FixRegistry::default(),
+        CodeActionRegistry::default(),
         &filter(json!({})),
         &mut capabilities,
     );
@@ -91,7 +91,7 @@ fn a_static_client_gets_every_capability_at_initialize() {
 #[test]
 fn a_feature_advertises_and_registers_the_same_options() {
     for feature in features() {
-        let options = feature.options_for(FixRegistry::default(), &Negotiated::default());
+        let options = feature.options_for(CodeActionRegistry::default(), &Negotiated::default());
         let mut registered = feature.register_options(options.clone());
         let selector = registered
             .as_object_mut()
@@ -108,7 +108,7 @@ fn a_feature_advertises_and_registers_the_same_options() {
 fn parsed_documents_enable_hover_and_signature_help() {
     let mut registrations = Registrations::default();
     registrations.initialize(
-        FixRegistry::default(),
+        CodeActionRegistry::default(),
         &filter(json!({"textDocument": {
             "hover": {"dynamicRegistration": true},
             "signatureHelp": {"dynamicRegistration": true}
@@ -130,7 +130,7 @@ fn a_dynamic_client_gets_a_capability_at_its_level() {
     let mut registrations = Registrations::default();
     let mut capabilities = ServerCapabilities::default();
     registrations.initialize(
-        FixRegistry::default(),
+        CodeActionRegistry::default(),
         &filter(json!({"textDocument": {"diagnostic": {"dynamicRegistration": true}}})),
         &mut capabilities,
     );
@@ -155,7 +155,7 @@ fn semantic_registration_requires_relative_format() {
         }}, "workspace": {"semanticTokens": {"refreshSupport": true}}}));
         let mut registrations = Registrations::default();
         let mut capabilities = ServerCapabilities::default();
-        registrations.initialize(FixRegistry::default(), &filter, &mut capabilities);
+        registrations.initialize(CodeActionRegistry::default(), &filter, &mut capabilities);
         assert!(capabilities.semantic_tokens_provider.is_none());
         assert!(
             registrations
@@ -174,7 +174,7 @@ fn legacy_clients_get_boolean_rename_and_code_action_providers() {
     filter.set_client(json!({}));
     let mut registrations = Registrations::default();
     let mut capabilities = ServerCapabilities::default();
-    registrations.initialize(FixRegistry::default(), &filter, &mut capabilities);
+    registrations.initialize(CodeActionRegistry::default(), &filter, &mut capabilities);
     let advertised = serde_json::to_value(capabilities).unwrap();
     assert_eq!(advertised["renameProvider"], true);
     assert_eq!(advertised["codeActionProvider"], true);
@@ -195,7 +195,7 @@ fn dynamic_and_static_action_options_honor_documentation_support() {
             }}));
             let mut registrations = Registrations::default();
             let mut capabilities = ServerCapabilities::default();
-            registrations.initialize(FixRegistry::default(), &filter, &mut capabilities);
+            registrations.initialize(CodeActionRegistry::default(), &filter, &mut capabilities);
             let advertised = serde_json::to_value(capabilities).unwrap();
             let due = registrations.due(AvailabilityLevel::FullSemantic);
             let options = if dynamic {

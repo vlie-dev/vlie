@@ -736,7 +736,7 @@ mod tests {
             .diagnostics
             .iter()
             .filter(|diagnostic| diagnostic["file"] == "A.java")
-            .flat_map(|diagnostic| diagnostic["fixes"].as_array().into_iter().flatten())
+            .flat_map(|diagnostic| diagnostic["codeActions"].as_array().into_iter().flatten())
             .find(|fix| fix["title"] == "Import 'p.Single'")
             .unwrap_or_else(|| panic!("{:?}", outcome.diagnostics));
         assert!(

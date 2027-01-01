@@ -146,7 +146,7 @@ fn windows_line_ends_are_kept() {
     db.seal_workspace();
     let at = TextRange::empty((text.find("a) {}").unwrap() as u32).into());
     let (_, data) = &RemoveParameter.offer_range(db.db(), file, at)[0];
-    let edit = compute_fix(db.db(), file, data, &FormatOptions::default()).unwrap();
+    let edit = compute_code_action(db.db(), file, data, &FormatOptions::default()).unwrap();
     assert_eq!(
         vlie_ide_edit::transaction::apply(&text, &edit.file_edits[0].edits),
         source("        n();\r\n", "", "")

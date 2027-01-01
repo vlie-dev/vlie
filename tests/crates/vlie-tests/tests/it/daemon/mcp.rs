@@ -485,7 +485,7 @@ fn a_staged_read_takes_the_write_turn_and_leaks_nothing() {
         "def errors(page):\n",
         "    return sorted([d.file + ':' + d.code for d in page.items if d.severity == 'error'])\n",
         "before = errors(ws.diagnostics())\n",
-        "tx.apply_fix('add-import:p.Single')\n",
+        "tx.apply_code_action('add-import:p.Single')\n",
         "tx.insert('Uses.kt', 0, 'import p.Other\\n')\n",
         "{'before': before, 'checked': errors(tx.check()), ",
         "'named': errors(tx.check(['A.java'])), ",
@@ -582,5 +582,5 @@ fn a_returned_staged_value_is_the_same_with_and_without_a_daemon() {
     for list in ["workspace", "file"] {
         assert_eq!(result[list][0]["file"], "New.java", "{alone}");
     }
-    assert_ne!(alone["diagnostics"][0]["fixes"], json!([]), "{alone}");
+    assert_ne!(alone["diagnostics"][0]["codeActions"], json!([]), "{alone}");
 }

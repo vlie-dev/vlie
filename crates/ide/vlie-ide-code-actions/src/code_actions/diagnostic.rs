@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Prepare independent quick fixes for one compilation file view. The batch
+//! Prepare independent quickfix code actions for one compilation file view. The batch
 //! shares syntax validation, while each action still edits only its own site.
 
 use std::borrow::Cow;
@@ -18,7 +18,7 @@ use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use super::import::{ImportCandidate, import_candidates};
 use super::qualify::NameUse;
 use super::{
-    ActionKind, FixData, LanguageLevel, PROVIDERS, QuickFixContext, quick_actions, supports,
+    CodeActionKind, CodeActionData, LanguageLevel, PROVIDERS, CodeActionContext, quick_actions, supports,
 };
 use crate::formatting::FormatOptions;
 use crate::imports::{ImportBlock, declares_top_level};
@@ -26,8 +26,8 @@ use crate::transaction::{
     FileEdit, FileValidator, RefactoringTransaction, TextEdit, TransactionError,
 };
 
-pub(super) fn quick_fix_choices<'a>(
-    ctx: &'a mut QuickFixContext<'_>,
+pub(super) fn diagnostic_code_action_choices<'a>(
+    ctx: &'a mut CodeActionContext<'_>,
     diagnostic: &Diagnostic,
     name: &SmolStr,
 ) -> Cow<'a, [(SmolStr, bool)]> {
@@ -82,9 +82,9 @@ pub(super) fn quick_fix_choices<'a>(
     Cow::Borrowed(ctx.choices_cache.get(&key).map_or(&[], Vec::as_slice))
 }
 
-/// One validated quick fix of a diagnostic.
+/// One validated quickfix code action of a diagnostic.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResolvedFix<T> {
+pub struct ResolvedCodeAction<T> {
     /// Its stable identifier (REQ-0732).
     pub id: SmolStr,
     /// The title an editor shows.
@@ -93,26 +93,26 @@ pub struct ResolvedFix<T> {
     pub edit: T,
 }
 
-/// Resolve quick fixes in diagnostic order for one file view. Each returned
+/// Resolve quickfix code actions in diagnostic order for one file view. Each returned
 /// group corresponds to one input diagnostic, with the identifier, title and
 /// rendered result for each validated fix. Identical fixes render once. The caller
 /// can return `None` if it cannot represent a transaction in its output.
-pub fn resolve_quick_fixes<'a, T: Clone>(
+pub fn resolve_diagnostic_code_actions<'a, T: Clone>(
     db: &VlieDatabase,
     file: SourceFile,
     diagnostics: impl ExactSizeIterator<Item = &'a Diagnostic>,
     options: &FormatOptions,
     mut render: impl FnMut(&RefactoringTransaction) -> Option<T>,
-) -> Vec<Vec<ResolvedFix<T>>> {
+) -> Vec<Vec<ResolvedCodeAction<T>>> {
     let mut output = vec![Vec::new(); diagnostics.len()];
     if diagnostics.len() == 0 || !crate::semantic(db) {
         return output;
     }
-    let mut context = QuickFixContext::new(db, file);
+    let mut context = CodeActionContext::new(db, file);
     let language = file.language(db);
     let level = LanguageLevel::of_file(db, file);
     let actions = quick_actions(PROVIDERS, &mut context, diagnostics, &|provider| {
-        provider.kind() == ActionKind::QuickFix && supports(**provider, language, level)
+        provider.kind() == CodeActionKind::QuickFix && supports(**provider, language, level)
     });
     if actions.is_empty() {
         return output;
@@ -143,7 +143,7 @@ pub fn resolve_quick_fixes<'a, T: Clone>(
         .collect();
     for (action, index) in actions.into_iter().zip(action_fixes) {
         if let (Some(diagnostic), Some(edit)) = (action.diagnostic, &rendered[index]) {
-            output[diagnostic].push(ResolvedFix {
+            output[diagnostic].push(ResolvedCodeAction {
                 id: action.id,
                 title: action.title,
                 edit: edit.clone(),
@@ -153,15 +153,15 @@ pub fn resolve_quick_fixes<'a, T: Clone>(
     output
 }
 
-/// Resolve a single quick fix with the same edit preparation as a batch.
+/// Resolve a single quickfix code action with the same edit preparation as a batch.
 pub(super) fn compute(
     db: &dyn Db,
     file: SourceFile,
-    data: &FixData,
+    data: &CodeActionData,
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let id = file.file_id(db);
-    let context = QuickFixContext::new(db, file);
+    let context = CodeActionContext::new(db, file);
     let fix = Prepare::new(&context, options)
         .fix(data)
         .ok_or(TransactionError::StaleContent(id))?;
@@ -190,16 +190,16 @@ fn transaction(
     tx
 }
 
-/// The edit of each of `fixes` at its own site, with the type it needs
+/// The edit of each of `codeActions` at its own site, with the type it needs
 /// imported, or `None` for a fix that edits no site, that `file` no longer
 /// has, or that would break its syntax.
 pub(super) fn site_edits(
     db: &dyn Db,
     file: SourceFile,
-    fixes: &[&FixData],
+    fixes: &[&CodeActionData],
 ) -> Result<Vec<Option<Site>>, TransactionError> {
     let source = FileValidator::new(db, file.file_id(db))?;
-    let context = QuickFixContext::new(db, file);
+    let context = CodeActionContext::new(db, file);
     let sites: Vec<Option<Site>> = fixes.iter().map(|fix| fix_site(&context, fix)).collect();
     let edits: Vec<_> = sites
         .iter()
@@ -230,10 +230,10 @@ pub(super) struct Site {
 
 /// The edit `data` makes at a site of the file, or `None` for a fix of the
 /// import block or a site the file no longer has.
-fn fix_site(context: &QuickFixContext<'_>, data: &FixData) -> Option<Site> {
+fn fix_site(context: &CodeActionContext<'_>, data: &CodeActionData) -> Option<Site> {
     let (db, file) = context.file();
     match data {
-        FixData::QualifyName { fqn, start, end } => {
+        CodeActionData::QualifyName { fqn, start, end } => {
             let (_, name) = fqn.rsplit_once('.')?;
             if name.is_empty() || start > end {
                 return None;
@@ -248,7 +248,7 @@ fn fix_site(context: &QuickFixContext<'_>, data: &FixData) -> Option<Site> {
                 import: None,
             })
         }
-        FixData::ReplaceText {
+        CodeActionData::ReplaceText {
             start,
             end,
             text,
@@ -267,18 +267,18 @@ fn fix_site(context: &QuickFixContext<'_>, data: &FixData) -> Option<Site> {
                 import: import.clone(),
             })
         }
-        FixData::AddImport { .. }
-        | FixData::RemoveImport { .. }
-        | FixData::AddOverride { .. }
-        | FixData::Refactoring { .. }
-        | FixData::ExtractLocal { .. }
-        | FixData::RemoveParameter { .. }
-        | FixData::MoveParameter { .. }
-        | FixData::ChangeSignature { .. }
-        | FixData::OrganizeImports { .. }
-        | FixData::ExpandOnDemandImport { .. }
-        | FixData::ExpandStaticImport { .. }
-        | FixData::FixAll { .. } => None,
+        CodeActionData::AddImport { .. }
+        | CodeActionData::RemoveImport { .. }
+        | CodeActionData::AddOverride { .. }
+        | CodeActionData::Refactoring { .. }
+        | CodeActionData::ExtractLocal { .. }
+        | CodeActionData::RemoveParameter { .. }
+        | CodeActionData::MoveParameter { .. }
+        | CodeActionData::ChangeSignature { .. }
+        | CodeActionData::OrganizeImports { .. }
+        | CodeActionData::ExpandOnDemandImport { .. }
+        | CodeActionData::ExpandStaticImport { .. }
+        | CodeActionData::FixAll { .. } => None,
     }
 }
 
@@ -295,13 +295,13 @@ impl PreparedFix {
 }
 
 struct Prepare<'view, 'db> {
-    context: &'view QuickFixContext<'db>,
+    context: &'view CodeActionContext<'db>,
     options: &'view FormatOptions,
     imports: FxHashMap<SmolStr, Option<TextEdit>>,
 }
 
 impl<'view, 'db> Prepare<'view, 'db> {
-    fn new(context: &'view QuickFixContext<'db>, options: &'view FormatOptions) -> Self {
+    fn new(context: &'view CodeActionContext<'db>, options: &'view FormatOptions) -> Self {
         Self {
             context,
             options,
@@ -325,14 +325,14 @@ impl<'view, 'db> Prepare<'view, 'db> {
             .clone()
     }
 
-    fn fix(&mut self, data: &FixData) -> Option<PreparedFix> {
+    fn fix(&mut self, data: &CodeActionData) -> Option<PreparedFix> {
         match data {
-            FixData::AddImport { fqn } => Some(PreparedFix {
+            CodeActionData::AddImport { fqn } => Some(PreparedFix {
                 label: format_smolstr!("Import '{fqn}'"),
                 edit: self.import(fqn),
                 import: None,
             }),
-            FixData::RemoveImport { start, end } => {
+            CodeActionData::RemoveImport { start, end } => {
                 if start > end {
                     return None;
                 }

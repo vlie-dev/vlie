@@ -358,10 +358,10 @@ cover CLI, MCP, or daemon invocations.
 - revised: 2026-12-19
 - verification: behavioural
 
-A completion, code lens, or quick-fix applicability request MUST NOT
+A completion, code lens, or `quickfix` code action applicability request MUST NOT
 block waiting for a Starlark evaluation on the request path.
 
-Completion targets 50 ms at the 95th percentile and quick-fix
+Completion targets 50 ms at the 95th percentile and `quickfix` code action
 applicability checks target under 1 ms, neither of which can be
 guaranteed if synchronous Starlark evaluation runs during request
 handling.
@@ -2149,7 +2149,7 @@ and gold fixtures.
 
 A Starlark rule's fix function SHOULD produce applicable edits through
 `edit.replace()`, `edit.insert_before()`, and `edit.add_import()`,
-offered alongside built-in quick fixes and stopped at a 50 ms limit.
+offered alongside built-in `quickfix` code actions and stopped at a 50 ms limit.
 
 ## REQ-8903
 

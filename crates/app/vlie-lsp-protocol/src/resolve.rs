@@ -16,7 +16,7 @@ use gen_lsp_types::Uri;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vlie_core::ContentHash;
-use vlie_ide_edit::fix_api::{ActionAnchor, FixData};
+use vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionData};
 use vlie_ide_symbol_queries::symbol::SymbolId;
 
 /// The payload format; a payload of any other version names nothing.
@@ -58,7 +58,7 @@ pub enum ResolveItem {
         /// The title, by which the action is found again on a changed text.
         title: String,
         /// The fix, whose offsets belong to the hashed text.
-        fix: FixData,
+        fix: CodeActionData,
         /// The diagnostic that offered the fix, absent for source actions and refactorings.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         anchor: Option<ActionAnchor>,

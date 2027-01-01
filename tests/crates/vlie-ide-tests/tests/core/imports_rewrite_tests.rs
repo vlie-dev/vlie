@@ -14,8 +14,8 @@ use vlie_salsa::{AvailabilityLevel, Language, SourceFile, TestDb};
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
 use {
-    vlie_ide_edit::fix_api::{ActionKind, CodeAction},
-    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
+    vlie_ide_edit::code_action_api::{CodeActionKind, CodeAction},
+    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
 };
 
 /// A workspace whose first file is `main`, at `m/Main.java`.
@@ -64,7 +64,7 @@ impl Workspace {
 
     fn actions(
         &self,
-        kind: ActionKind,
+        kind: CodeActionKind,
         range: Option<TextRange>,
         layout: ImportLayout,
     ) -> Vec<CodeAction> {
@@ -83,13 +83,13 @@ impl Workspace {
     fn applied(&self, action: &CodeAction, layout: ImportLayout) -> String {
         let db = self.db.db();
         let options = FormatOptions::default().with_imports(layout);
-        let transaction = compute_fix(db, self.main, &action.data, &options).unwrap();
+        let transaction = compute_code_action(db, self.main, &action.data, &options).unwrap();
         apply(self.main.content(db), &transaction.file_edits[0].edits)
     }
 
     /// The text organizing leaves, or `None` when it offers nothing.
     fn organized(&self, layout: ImportLayout) -> Option<String> {
-        let actions = self.actions(ActionKind::OrganizeImports, None, layout);
+        let actions = self.actions(CodeActionKind::OrganizeImports, None, layout);
         actions.first().map(|action| self.applied(action, layout))
     }
 
@@ -99,7 +99,7 @@ impl Workspace {
         let text = self.main.content(self.db.db());
         let at = u32::try_from(text.find(needle).unwrap()).unwrap();
         let range = Some(TextRange::empty(at.into()));
-        self.actions(ActionKind::Rewrite, range, layout)
+        self.actions(CodeActionKind::Rewrite, range, layout)
             .iter()
             .find(|action| action.title == title)
             .map(|action| self.applied(action, layout))

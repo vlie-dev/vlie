@@ -777,7 +777,7 @@ Kotlin.
 
 #### Checks
 
-- Kotlin: unused imports, with a quick fix (`K50001`), integer division
+- Kotlin: unused imports, with a `quickfix` code action (`K50001`), integer division
   by zero (`K32001`), a blank `trimMargin` prefix (`K32003`), and syntax
   newer than the module's language version (`K27010` to `K27017`).
   Members of nested classes and objects are now analyzed. The

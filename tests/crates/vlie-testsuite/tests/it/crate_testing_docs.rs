@@ -61,7 +61,7 @@ const REQUIRED: &[&str] = &[
     "vlie-ide-edit",
     "vlie-ide-invalidation",
     "vlie-ide-navigation-targets",
-    "vlie-ide-quick-fixes",
+    "vlie-ide-code-actions",
     "vlie-ide-rename",
     "vlie-ide-semantic-tokens",
     "vlie-ide-symbol-queries",

@@ -7,7 +7,7 @@ use std::any::type_name;
 
 use super::{Fixture, Trigger};
 use crate::add_override::AddOverride;
-use crate::fixes::{AddImport, FixAll, OrganizeImports, RemoveImport};
+use crate::code_actions::{AddImport, FixAll, OrganizeImports, RemoveImport};
 use crate::imports::expand::{ExpandOnDemandImport, ExpandStaticImport};
 use crate::replace_text::ReplaceText;
 

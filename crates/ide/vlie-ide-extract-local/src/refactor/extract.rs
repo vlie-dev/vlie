@@ -20,23 +20,23 @@ use super::selection::{self, Selection, pick};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 use java::Constants;
-use vlie_ide_edit::fix_api::{ActionKind, FixData, FixProvider};
+use vlie_ide_edit::code_action_api::{CodeActionKind, CodeActionData, CodeActionProvider};
 
 /// Extracts an expression into an initialized local binding.
 pub struct ExtractLocal;
 const TITLE: &str = "Extract to local variable";
 
-impl FixProvider for ExtractLocal {
-    fn kind(&self) -> ActionKind {
-        ActionKind::Extract
+impl CodeActionProvider for ExtractLocal {
+    fn kind(&self) -> CodeActionKind {
+        CodeActionKind::Extract
     }
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
-    fn id(&self, data: &FixData) -> SmolStr {
+    fn id(&self, data: &CodeActionData) -> SmolStr {
         if matches!(
             data,
-            FixData::ExtractLocal {
+            CodeActionData::ExtractLocal {
                 replace_all_occurrences: true,
                 ..
             }
@@ -51,7 +51,7 @@ impl FixProvider for ExtractLocal {
         db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         self.offer_range_with_options(db, file, range, &[])
     }
     fn offer_range_with_options(
@@ -60,7 +60,7 @@ impl FixProvider for ExtractLocal {
         file: SourceFile,
         range: TextRange,
         refactor_options: &[(String, String)],
-    ) -> Vec<(String, FixData)> {
+    ) -> Vec<(String, CodeActionData)> {
         let parse = vlie_parse_queries::queries::full_cst(db, file);
         let root = parse.cst();
         let Some(selection) = pick(&root, file.language(db), range) else {
@@ -99,7 +99,7 @@ impl FixProvider for ExtractLocal {
         let expression_hash = ContentHash::of(
             &file.content(db)[usize::from(range.start())..usize::from(range.end())],
         );
-        let data = |replace_all_occurrences| FixData::ExtractLocal {
+        let data = |replace_all_occurrences| CodeActionData::ExtractLocal {
             start: range.start().into(),
             end: range.end().into(),
             expression_hash,
@@ -116,8 +116,8 @@ impl FixProvider for ExtractLocal {
         }
         actions
     }
-    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
-        if !matches!(data, FixData::ExtractLocal { .. }) {
+    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &CodeActionData) -> Vec<SmolStr> {
+        if !matches!(data, CodeActionData::ExtractLocal { .. }) {
             return Vec::new();
         }
         supported_option_keys(file.language(db))
@@ -127,24 +127,24 @@ impl FixProvider for ExtractLocal {
     }
     fn compute(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         self.compute_with_options(&[], db, file, data, options, &[])
     }
     fn compute_with_options(
         &self,
-        _: &[&dyn FixProvider],
+        _: &[&dyn CodeActionProvider],
         db: &VlieDatabase,
         file: SourceFile,
-        data: &FixData,
+        data: &CodeActionData,
         options: &FormatOptions,
         refactor_options: &[(String, String)],
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::ExtractLocal {
+        let CodeActionData::ExtractLocal {
             start,
             end,
             expression_hash,

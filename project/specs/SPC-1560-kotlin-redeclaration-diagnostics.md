@@ -151,9 +151,9 @@ analysis (`vlie-analysis`).
   `"Conflicting overloads: '{0}' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one."`
 - **Compiler ref**: `kotlinc` `CONFLICTING_OVERLOADS`.
 
-### Quick fixes
+### `quickfix` code actions
 
-None of `K05001`–`K05003` offers a quick fix: resolving a redeclaration
+None of `K05001`–`K05003` offers a `quickfix` code action: resolving a redeclaration
 or conflicting overload requires choosing which declaration to rename,
 change, or delete, which has no single evident edit.
 

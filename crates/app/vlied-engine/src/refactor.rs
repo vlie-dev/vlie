@@ -4,8 +4,8 @@
 //! `vlie refactor` implementation (`SPC-0750`, `SPC-0370`, `REQ-6221`).
 //!
 //! Resolves `<path>:<line>:<col>[-<line>:<col>]`, queries the registered
-//! [`vlie_ide_edit::fix_api::FixProvider`] refactoring providers via
-//! [`vlie_ide_quick_fixes::fixes::code_actions_with_options`], previews a unified diff
+//! [`vlie_ide_edit::code_action_api::CodeActionProvider`] refactoring providers via
+//! [`vlie_ide_code_actions::code_actions::code_actions_with_options`], previews a unified diff
 //! by default, or validates, admits, and writes the edits to disk through
 //! [`crate::transaction::write_batch`] with `--apply`.
 
@@ -22,9 +22,9 @@ use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::{DiskReader, Vfs};
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
 use {
-    vlie_ide_edit::fix_api::CodeAction,
-    vlie_ide_quick_fixes::fixes::{
-        FixRegistry, code_actions_with_options, compute_fix_with_options,
+    vlie_ide_edit::code_action_api::CodeAction,
+    vlie_ide_code_actions::code_actions::{
+        CodeActionRegistry, code_actions_with_options, compute_code_action_with_options,
     },
 };
 
@@ -275,7 +275,7 @@ pub fn run_refactor(
         let keys = if request.options.is_empty() {
             Vec::new()
         } else {
-            FixRegistry::default().cli_option_keys(&loaded.db, file, &action.data)
+            CodeActionRegistry::default().cli_option_keys(&loaded.db, file, &action.data)
         };
         format_refactor_command(&action.id, request, |key| {
             keys.iter().any(|accepted| accepted.as_str() == key)
@@ -329,7 +329,7 @@ pub fn run_refactor(
         }
     };
 
-    let tx = compute_fix_with_options(
+    let tx = compute_code_action_with_options(
         &loaded.db,
         file,
         &action.data,

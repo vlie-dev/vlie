@@ -3,7 +3,7 @@
 
 use gen_lsp_types::Uri;
 use vlie_core::ContentHash;
-use vlie_ide_edit::fix_api::{ActionAnchor, FixData};
+use vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionData};
 use vlie_lsp_protocol::resolve::{ResolveData, ResolveItem};
 
 fn payload() -> ResolveData {
@@ -12,7 +12,7 @@ fn payload() -> ResolveData {
         &ContentHash::of("class A {}"),
         ResolveItem::Action {
             title: "Remove unused import 'java.util.List'".to_owned(),
-            fix: FixData::RemoveImport { start: 0, end: 22 },
+            fix: CodeActionData::RemoveImport { start: 0, end: 22 },
             anchor: Some(ActionAnchor {
                 code: "J50001".into(),
                 args: vec!["java.util.List".into()],

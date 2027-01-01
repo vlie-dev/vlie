@@ -2784,7 +2784,7 @@ async fn a_deeply_nested_file_leaves_the_server_running() {
 /// machine's speed or load.
 #[tokio::test]
 async fn static_requests_degrade_before_the_workspace_is_indexed() {
-    use vlie_ide_edit::fix_api::FixData;
+    use vlie_ide_edit::code_action_api::CodeActionData;
     use vlie_lsp::resolve::{ResolveData, ResolveItem};
 
     for (name, text, language) in [
@@ -2889,7 +2889,7 @@ async fn static_requests_degrade_before_the_workspace_is_indexed() {
             &vlie_core::ContentHash::of(text),
             ResolveItem::Action {
                 title: title.to_owned(),
-                fix: FixData::AddImport {
+                fix: CodeActionData::AddImport {
                     fqn: "p.Helper".into(),
                 },
                 anchor: None,
@@ -6083,12 +6083,12 @@ fn action_titled(listed: &Value, title: &str) -> Value {
         .unwrap_or_else(|| panic!("no action {title:?} in {listed}"))
 }
 
-mod quick_fixes;
+mod diagnostic_code_actions;
 
 /// A client cannot move a published fix or invent a trigger (REQ-1462,
 /// REQ-1467), in Java and Kotlin.
 #[tokio::test]
-async fn a_stale_client_diagnostic_offers_no_quick_fix() {
+async fn a_stale_client_diagnostic_offers_no_code_action() {
     for (language, unused, unresolved, user, helper) in [
         (
             "java",
@@ -6267,7 +6267,7 @@ async fn organize_imports_and_fix_all_remove_unused_imports() {
 }
 
 /// REQ-9940: a request the editor sends on its own with no `only` gets
-/// quick fixes and no source action, and one naming a source kind gets
+/// quickfix code actions and no source action, and one naming a source kind gets
 /// it, in Java and Kotlin.
 #[tokio::test]
 async fn an_automatic_request_gets_no_source_action() {
@@ -6389,12 +6389,12 @@ async fn an_action_without_resolve_runs_as_a_command_that_applies_its_edit() {
     }
 }
 
-/// REQ-3313: an import quick fix resolves in a project whose `[format]`
+/// REQ-3313: an import quickfix code action resolves in a project whose `[format]`
 /// settings set two-space indentation, in Java and Kotlin. An import has no
 /// indentation, so its text is the same as without settings; the test
 /// drives the resolved settings through the whole resolve path.
 #[tokio::test]
-async fn a_quick_fix_resolves_in_a_two_space_project() {
+async fn a_code_action_resolves_in_a_two_space_project() {
     let cases = [
         (
             "java",

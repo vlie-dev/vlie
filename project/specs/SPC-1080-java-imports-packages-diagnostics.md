@@ -240,7 +240,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                                                                                     | Quick-fix                                    |
+| Code     | Recovery                                                                                                                                     | `quickfix` code action                                    |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `J03001` | the import is recorded as `ImportTarget::Unresolved`; its simple name resolves to `ResolvedName::Error` on use                               | auto-import, add dependency, fix name        |
 | `J03002` | the on-demand entry stays as a poison scope; names sought through it resolve to `ResolvedName::Error`                                        | add the dependency or correct the name       |

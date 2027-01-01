@@ -55,7 +55,7 @@ fn mcp_returns_the_diagnostics_of_a_result_as_the_command_line_prints_them() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    let has_fix = |d: &Value| d["fixes"].as_array().is_some_and(|fixes| !fixes.is_empty());
+    let has_fix = |d: &Value| d["codeActions"].as_array().is_some_and(|fixes| !fixes.is_empty());
     assert!(objects.iter().any(has_fix), "{objects:?}");
     let printed = check("text");
     let lines: Vec<&str> = printed
@@ -570,7 +570,7 @@ fn mcp_transaction_read_only_refuses_every_call() {
         "delete_file('src/p/Shape.java')",
         "rename_file('src/p/Shape.java', 'New.java')",
         "rename_symbol('p.Shape', 'New')",
-        "apply_fix('missing')",
+        "apply_code_action('missing')",
         "format(['src/p/Shape.java'])",
         "organize_imports(['src/p/Shape.java'])",
         "check()",
@@ -669,7 +669,7 @@ fn mcp_transaction_applies_a_stable_fix_identifier() {
     let root = crate::smoke::import_fix_project("");
     let mut mcp = McpClient::start(vlie(config.path()), root.path());
     let answer = mcp.eval(
-        &json!({"script":"tx.apply_fix('add-import:p.Single')", "mode":"dry_run", "no_sync":true}),
+        &json!({"script":"tx.apply_code_action('add-import:p.Single')", "mode":"dry_run", "no_sync":true}),
     );
     assert_eq!(
         answer["structuredContent"]["tx"]["status"], "dry_run",
@@ -731,7 +731,7 @@ fn mcp_transaction_applies_a_fix_to_a_shared_source() {
     });
     write(root.path(), ".vlie/project.json", &model.to_string());
     let script = format!(
-        "tx.apply_fix('add-import:p.Single')\ntx.insert('{path}', {}, '// staged\\n')",
+        "tx.apply_code_action('add-import:p.Single')\ntx.insert('{path}', {}, '// staged\\n')",
         source.len()
     );
     let mut mcp = McpClient::start(vlie(config.path()), root.path());
@@ -1052,7 +1052,7 @@ fn eval_and_mcp_no_new_errors_rolls_back_name_swap_with_both_errors() {
             assert!(diag["code"].is_string(), "{diag}");
             assert!(diag["message"].is_string(), "{diag}");
             assert!(diag["range"]["start"]["line"].is_u64(), "{diag}");
-            assert!(diag["fixes"].is_array(), "{diag}");
+            assert!(diag["codeActions"].is_array(), "{diag}");
         }
         assert_eq!(
             std::fs::read_to_string(root.path().join("src/p/Pair.java")).unwrap(),
@@ -1089,7 +1089,7 @@ fn eval_and_mcp_no_new_errors_rolls_back_name_swap_with_both_errors() {
         assert_eq!(diag["file"], "src/p/Use.java", "{diag}");
         assert_eq!(diag["severity"], "error", "{diag}");
         assert!(diag["range"]["start"]["line"].is_u64(), "{diag}");
-        assert!(diag["fixes"].is_array(), "{diag}");
+        assert!(diag["codeActions"].is_array(), "{diag}");
     }
     assert_eq!(
         std::fs::read_to_string(root.path().join("src/p/Pair.java")).unwrap(),
@@ -1119,7 +1119,7 @@ fn eval_and_mcp_staged_import_fix_and_tx_check_see_diagnostic_gone() {
 
     let script = concat!(
         "before = len([d for d in ws.diagnostics(['A.java']).items if d.file == 'A.java'])\n",
-        "tx.apply_fix('add-import:p.Single')\n",
+        "tx.apply_code_action('add-import:p.Single')\n",
         "check_scoped = len([d for d in tx.check(['A.java']).items if d.file == 'A.java'])\n",
         "check_default = len([d for d in tx.check().items if d.file == 'A.java'])\n",
         "ws_after = len([d for d in ws.diagnostics(['A.java']).items if d.file == 'A.java'])\n",
@@ -1199,7 +1199,7 @@ fn eval_and_mcp_staged_import_fix_and_tx_check_see_diagnostic_gone() {
 
     // 3. Committing the verified fix under `no_new_errors` lands it cleanly.
     let committed = mcp.eval(&json!({
-        "script": "tx.apply_fix('add-import:p.Single')",
+        "script": "tx.apply_code_action('add-import:p.Single')",
         "mode": "commit",
         "verify": "no_new_errors",
         "allow_dirty": true,
@@ -1244,7 +1244,7 @@ fn mcp_staged_reads_and_layered_overlays_preserve_staged_edits() {
 
     // 1. Staged reads over create, rename, delete, and symbol edit.
     let staged_script = concat!(
-        "tx.apply_fix('add-import:p.Single')\n",
+        "tx.apply_code_action('add-import:p.Single')\n",
         "tx.create_file('Added.java', 'class Added { int v; }\\n')\n",
         "tx.delete_file('Extra.java')\n",
         "tx.rename_file('OldName.java', 'NewName.java', update_references = False)\n",
@@ -1280,7 +1280,7 @@ fn mcp_staged_reads_and_layered_overlays_preserve_staged_edits() {
 
     // 2. Explicit overlays layer on top of staged edits without losing them.
     let layered_script = concat!(
-        "tx.apply_fix('add-import:p.Single')\n",
+        "tx.apply_code_action('add-import:p.Single')\n",
         "diags = ws.diagnostics(['A.java', 'B.java'], overlays = [{'path': 'B.java', 'text': 'class B { boolean x = 1; }\\n'}]).items\n",
         "{'a_count': len([d for d in diags if d.file == 'A.java']), 'b_codes': [d.code for d in diags if d.file == 'B.java'], 'diags': diags}\n",
     );

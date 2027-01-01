@@ -7,17 +7,17 @@ use vlie_core::{AliasImports, StaticImports};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::TestDb;
 
-use super::quick_fixes_public::{source_action_with, unresolved_in};
+use super::diagnostic_code_actions_public::{source_action_with, unresolved_in};
 use vlie_core::Language;
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
-use vlie_ide_quick_fixes::fixes::*;
+use vlie_ide_code_actions::code_actions::*;
 
 /// REQ-3313: the organize offer and its edit follow the file's own import
 /// layout, so a block organized under it offers nothing, in Java and Kotlin.
 #[test]
 fn organize_imports_follows_the_files_import_layout() {
     let organize = |db: &TestDb, file, options: &FormatOptions| {
-        source_action_with(db, file, &[], ActionKind::OrganizeImports, options)
+        source_action_with(db, file, &[], CodeActionKind::OrganizeImports, options)
     };
     let statics_first = FormatOptions::default().with_imports(ImportLayout::new(
         vlie_core::StaticImports::First,
@@ -101,10 +101,10 @@ fn fix_all_places_its_import_by_the_files_layout() {
                 None,
                 &[],
                 &shown,
-                &|k| k == ActionKind::FixAll,
+                &|k| k == CodeActionKind::FixAll,
                 &layout,
             );
-            let tx = compute_fix(db.db(), file, &actions[0].data, options).unwrap();
+            let tx = compute_code_action(db.db(), file, &actions[0].data, options).unwrap();
             vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits)
         };
         assert_eq!(fix_all(&FormatOptions::default()), default);
@@ -125,7 +125,7 @@ fn kotlin_script_actions_follow_aliases_last_layout() {
     let options = FormatOptions::default()
         .with_imports(ImportLayout::new(StaticImports::Last, AliasImports::Last));
     assert_eq!(
-        source_action_with(&db, file, &[], ActionKind::OrganizeImports, &options).as_deref(),
+        source_action_with(&db, file, &[], CodeActionKind::OrganizeImports, &options).as_deref(),
         Some(ordered)
     );
     assert_eq!(
@@ -133,7 +133,7 @@ fn kotlin_script_actions_follow_aliases_last_layout() {
             &db,
             ordered_file,
             &[],
-            ActionKind::OrganizeImports,
+            CodeActionKind::OrganizeImports,
             &options
         ),
         None
@@ -144,7 +144,7 @@ fn kotlin_script_actions_follow_aliases_last_layout() {
         "Pick",
     )];
     assert_eq!(
-        source_action_with(&db, ordered_file, &shown, ActionKind::FixAll, &options).as_deref(),
+        source_action_with(&db, ordered_file, &shown, CodeActionKind::FixAll, &options).as_deref(),
         Some(
             "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nimport b.B\nimport k.Pick\n\nimport a.A as Z\nval s: Pick? = null\n"
         )

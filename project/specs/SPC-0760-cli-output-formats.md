@@ -251,7 +251,7 @@ reported list that runs before the formatter:
   that passes the filter, listed or not (`REQ-0670`). The counts of
   `--count-severities` precede `--min-severity` and the limit
   (`SPC-0750`).
-- A kept diagnostic is unchanged, its JSON `fixes` included. SARIF rules
+- A kept diagnostic is unchanged, its JSON `codeActions` included. SARIF rules
   cover the listed results.
 - When the limit cuts, one line goes to stderr, `--quiet` included
   (`REQ-0730`):
@@ -336,7 +336,7 @@ One compact JSON object per line (`format_json` in
   "tags": [],
   "relatedInformation": [],
   "rule": null,
-  "fixes": []
+  "codeActions": []
 }
 ```
 
@@ -355,7 +355,7 @@ One compact JSON object per line (`format_json` in
   has none. The category is the one in the javac of the compilation that
   reports it: `J33056` and `J33057` are in `classfile` from javac 27 on,
   and `always` before it.
-- `fixes` contains one object per validated quick fix (`REQ-9801`). Each
+- `codeActions` contains one object per validated `quickfix` code action (`REQ-9801`). Each
   has an `id`, the stable identifier of the kind of fix (`REQ-0732`,
   `SPC-0370`), a `title`, and an `edit` containing a `WorkspaceEdit`
   with file URI keys and UTF-16 `TextEdit` ranges. The edit text is laid
@@ -363,12 +363,12 @@ One compact JSON object per line (`format_json` in
   explicit `--config` file, else the nearest `.vlie.toml` or user
   configuration, and `.editorconfig`, as `vlie fmt` does (`REQ-3313`,
   `REQ-8853`). An empty array indicates no applicable fix.
-- JSON resolves the reported diagnostics' quick fixes together within
+- JSON resolves the reported diagnostics' `quickfix` code actions together within
   each compilation file view (`SPC-0370`). The service reuses identical
   fixes and shares validation of independent sites. Workspace edit
   conversion shares the file's URI and line index. Each diagnostic
   carries its own fix entries. If any analyzed view of the physical file
-  is partial or capped, no view of that file offers quick fixes. The
+  is partial or capped, no view of that file offers `quickfix` code actions. The
   rule also applies across separate check waves.
 - `reportedAt` (optional): 0-indexed `{ line, character }`, included
   only when a Java diagnostic's `reported_at` differs from
@@ -381,7 +381,7 @@ result holds. The session carries it unchanged in
 `structuredContent.diagnostics` and presents the line of the `text`
 format (`output::text_of_json`) in a corresponding content block. The
 script's own result, which the first block holds, shows a diagnostic
-without `fixes` (`SPC-0330`). Its output bound retains or omits each
+without `codeActions` (`SPC-0330`). Its output bound retains or omits each
 pair as a unit (`REQ-0746`, `SPC-0750`). When an editor holds a file of
 the workspace unsaved, the diagnostics of that file carry `text_source`,
 `overlay` or `disk`, and the last content block holds one line
@@ -528,7 +528,7 @@ preceding `sync_started` record. A cached failure from an earlier sync
 does not launch a build tool and emits its plain-text warning on stderr.
 
 Each diagnostic line includes `schema_version` (`1`), `file`, `range`
-(0-indexed), `severity`, `code`, `message`, `fixes`, optional `module`,
+(0-indexed), `severity`, `code`, `message`, `codeActions`, optional `module`,
 and four agent-context fields (all CST byte ranges encoded as
 `[start, end]`). `partial_ast`, `enclosing_scope` and `recovery` are
 null when the diagnostic range lies outside the tree:
@@ -559,11 +559,11 @@ null when the diagnostic range lies outside the tree:
 - `recovery`: `{ range: [start, end] }` of the first `ERROR` node
   overlapping or immediately adjacent to `range`, or `null`.
 
-`fixes` is the same list as in `json`, `[]` when no fix applies
+`codeActions` is the same list as in `json`, `[]` when no fix applies
 (`REQ-9801`). `vlie check` computes fixes for `text`, `json`, and
 `agent`, and keeps every fix of each diagnostic it reports (`text`
 displays up to three per diagnostic with an overflow summary). A watch
-computes none, so the `fixes` of its batches are `[]`.
+computes none, so the `codeActions` of its batches are `[]`.
 
 `format_agent` omits `tags`, `relatedInformation`, `reportedAt`, and
 `rule`.
@@ -643,6 +643,6 @@ return structured non-zero exit statuses and actionable error messages
 rather than panicking. When any compilation view of a source file has a
 partial diagnostic report, every output format appends
 `[partial analysis]` to the file’s diagnostic messages. This applies to
-regular checks and watch batches. Partial files omit the quick fixes of
+regular checks and watch batches. Partial files omit the `quickfix` code actions of
 `text`, `json`, and `agent` and use `null` for the agent format’s
 CST-derived fields. Those enrichments can revisit a failed dependency.

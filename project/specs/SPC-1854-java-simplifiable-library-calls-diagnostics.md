@@ -14,7 +14,7 @@ states: [REQ-8975, REQ-8976, REQ-8977, REQ-8978, REQ-8979, REQ-8980]
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme metadata                | Theme `54` (`Category::SimplifiableLibraryCalls`), slug `simplifiable-library-calls`, directory `54-simplifiable-library-calls`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                      |
 | Implemented codes (`kind.rs`) | `6` (`J54001 TemporaryObjectOnStringParse`: `REQ-8975`; `J54002 TemporaryObjectOnToString`: `REQ-8976`; `J54003 ManualPrimitiveHashCode`: `REQ-8977`; `J54004 HashOfHashCode`: `REQ-8978`; `J54005 DoubleDateComparison`: `REQ-8979`; `J54006 ManualHashCombination`: `REQ-8980`), `3` gold fixtures each |
-| Emitting crates               | `vlie-analysis` (`crates/analysis/vlie-analysis-hir-java/src/java/library_calls/mod.rs`, matching through `crates/analysis/vlie-analysis-hir-java/src/java/jdk_methods.rs`); the quick fix in `vlie-ide-edit` (`replace_text.rs`)                                                                         |
+| Emitting crates               | `vlie-analysis` (`crates/analysis/vlie-analysis-hir-java/src/java/library_calls/mod.rs`, matching through `crates/analysis/vlie-analysis-hir-java/src/java/jdk_methods.rs`); the `quickfix` code action in `vlie-ide-edit` (`replace_text.rs`)                                                                         |
 
 ## Scope
 
@@ -79,7 +79,7 @@ own switch per body (`REQ-3915`).
 
 ### The rewrite
 
-Each diagnostic carries its quick fix as a `TextReplacement`
+Each diagnostic carries its `quickfix` code action as a `TextReplacement`
 (`SPC-0230`): the range, the text, the title and the types the text
 names by their simple names. The `ReplaceText` provider writes such a
 type in full (`java.lang.Integer`, `java.util.Objects`) where an import,

@@ -461,7 +461,7 @@ pub(crate) const CATALOG: &[Spec] = &[
     listing("I2", "rename", "renameProvider"),
     request(
         "I3",
-        "quick fix for an unresolved import",
+        "quickfix code action for an unresolved import",
         "codeActionProvider",
     ),
     request("I4", "organize imports", "codeActionProvider"),

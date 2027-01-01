@@ -293,17 +293,17 @@ fn a_diagnostic_leaves_its_fixes_to_the_call_that_asks_for_them() {
     let found = json(&db, "workspace.diagnostics(['**/*.kt'])");
     assert_eq!(found["total"], 1);
     assert_eq!(found["items"][0]["file"], "src/q/top.kt");
-    assert_eq!(found["items"][0].get("fixes"), None);
+    assert_eq!(found["items"][0].get("codeActions"), None);
     let file = "f = workspace.file('src/q/top.kt')\n";
     assert_eq!(
         json(
             &db,
-            &format!("{file}[x.title for x in f.fixes(f.diagnostics()[0])]")
+            &format!("{file}[x.title for x in f.code_actions(f.diagnostics()[0])]")
         ),
         json!(["Fix it"])
     );
     assert!(matches!(
-        eval(&db, &format!("{file}f.fixes('J1')")),
+        eval(&db, &format!("{file}f.code_actions('J1')")),
         Err(ScriptError::Raised(_))
     ));
 }
@@ -439,7 +439,7 @@ fn a_diagnostic_of_another_file_is_refused() {
         eval(
             &db,
             &format!(
-                "d = workspace.file('{of}').diagnostics()[0]\n[f.title for f in workspace.file('A.java').fixes(d)]"
+                "d = workspace.file('{of}').diagnostics()[0]\n[f.title for f in workspace.file('A.java').code_actions(d)]"
             ),
         )
     };
@@ -462,7 +462,7 @@ fn the_diagnostics_of_a_result_come_whole_beside_it() {
             .diagnostics
             .iter()
             .map(|d| {
-                let fixes = d["fixes"].as_array().unwrap();
+                let fixes = d["codeActions"].as_array().unwrap();
                 (d["file"].as_str().unwrap().to_owned(), fixes.len())
             })
             .collect();
@@ -888,7 +888,7 @@ fn workspace_diagnostics_overlays_preserve_fixes_and_reject_invalid_entries() {
     assert_eq!(result.diagnostics.len(), 2);
     assert_eq!(result.diagnostics[0]["file"], "src/p/Shape.java");
     assert_eq!(result.diagnostics[0]["message"], "overlay: class Shape {}");
-    assert_eq!(result.diagnostics[0]["fixes"][0]["id"], "overlay-fix");
+    assert_eq!(result.diagnostics[0]["codeActions"][0]["id"], "overlay-fix");
     assert_eq!(result.diagnostics[1]["file"], "src/q/top.kt");
     assert_eq!(
         result.overlay_text_sources,
@@ -899,15 +899,15 @@ fn workspace_diagnostics_overlays_preserve_fixes_and_reject_invalid_entries() {
     );
 
     // Overlay diagnostics compare equal to saved diagnostics with the same
-    // identity even though overlay diagnostics carry filled `fixes`, and
-    // `file.fixes` returns the overlay's own fixes without re-analyzing disk.
+    // identity even though overlay diagnostics carry filled `codeActions`, and
+    // `file.code_actions` returns the overlay's own fixes without re-analyzing disk.
     assert_eq!(
         json(
             &db,
             "before = workspace.diagnostics(['src/q/top.kt']).items\n\
              after = workspace.diagnostics(['src/q/top.kt'], overlays = [{'path': 'src/q/top.kt', 'text': ''}]).items\n\
              f = workspace.file('src/q/top.kt')\n\
-             [before[0] == after[0], [x.title for x in f.fixes(after[0])]]"
+             [before[0] == after[0], [x.title for x in f.code_actions(after[0])]]"
         ),
         json!([true, ["Fix overlay"]])
     );

@@ -189,13 +189,13 @@ public class Helper {{}}
 fn a_stale_qualification_is_refused() {
     let (db, file) = TestDb::single_java("class A { Helper h; }");
     for (start, end) in [(16, 10), (10, 15), (10, 400), (400, 500), (10, 10)] {
-        let data = FixData::QualifyName {
+        let data = CodeActionData::QualifyName {
             fqn: "p.Helper".into(),
             start,
             end,
         };
         assert_eq!(
-            compute_fix(db.db(), file, &data, &FormatOptions::default()),
+            compute_code_action(db.db(), file, &data, &FormatOptions::default()),
             Err(TransactionError::StaleContent(file.file_id(db.db()))),
             "{start}..{end}"
         );

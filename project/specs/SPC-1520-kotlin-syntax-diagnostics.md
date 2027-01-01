@@ -123,7 +123,7 @@ lives in `SPC-1500`.
   theme `01` by subject.
 - `kotlinc` collapses most parser errors into generic
   `expecting '<tok>'` or `SYNTAX` reports; Vlie emits one
-  context-specific code per grammar position so quick-fixes, editor
+  context-specific code per grammar position so `quickfix` code actions, editor
   tooling, and AI consumers receive exact syntactic context without
   parsing diagnostic text. The trade-off is that parser codes do not map
   1-to-1 to `kotlinc` keys. Java (`J`) and Kotlin (`K`) catalogs are
@@ -249,7 +249,7 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
   `throw`, such as before `}`, a declaration, or `else`). Anchored at
   the current token after `throw` (or EOF when nothing follows `throw`),
   wrapping an empty `ERROR` node. Message:
-  `"'throw' requires an expression"`. No evident quick fix: the missing
+  `"'throw' requires an expression"`. No evident `quickfix` code action: the missing
   thrown expression cannot be inferred.
 - **`K01069` `EmptyCallArgument`** (`REQ-5619`): The value-argument-list
   parser (`expressions/06_helpers.rs`) reaches `,` or `)` with no

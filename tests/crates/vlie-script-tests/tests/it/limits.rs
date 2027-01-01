@@ -12,7 +12,7 @@ use vlie_core::FileId;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
-    Analysis, Attached, Fixes, Invocation, Limits, MAX_RESULT_CHARS, OverlayError, RunOutput,
+    Analysis, Attached, CodeActionMode, Invocation, Limits, MAX_RESULT_CHARS, OverlayError, RunOutput,
     Script, ScriptError, Snapshot, StagedChange, StagedSnapshot, StagedTurns,
 };
 
@@ -179,7 +179,7 @@ impl Analysis for Waiting {
         &self,
         db: &VlieDatabase,
         _: &[FileId],
-        _: Fixes,
+        _: CodeActionMode,
     ) -> Option<Vec<serde_json::Value>> {
         use salsa::Database as _;
         let take = |n: usize| n.checked_sub(1);
@@ -381,7 +381,7 @@ fn a_panic_the_run_waited_for_is_raised_again() {
             &self,
             _: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             propagate()
         }
@@ -427,7 +427,7 @@ fn a_propagated_panic_during_a_stale_lazy_load_restarts_the_run() {
             &self,
             db: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             if !self.triggered.swap(true, Ordering::AcqRel) {
                 db.mark_stale_load();
@@ -586,7 +586,7 @@ fn cancellation_during_staged_snapshot_returns_clean_error() {
             &self,
             _: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             Some(Vec::new())
         }
@@ -641,7 +641,7 @@ impl Analysis for Turns {
         &self,
         db: &VlieDatabase,
         files: &[FileId],
-        fixes: Fixes,
+        fixes: CodeActionMode,
     ) -> Option<Vec<serde_json::Value>> {
         OnePerFile.diagnostics(db, files, fixes)
     }

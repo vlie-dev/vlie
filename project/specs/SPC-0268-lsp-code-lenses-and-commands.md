@@ -193,7 +193,7 @@ document (`SPC-0260`).
 - Before `FullSemantic`, a valid command returns `null` without sending
   an edit (`REQ-8807`).
 - Uses the same current-document checks as `codeAction/resolve`
-  (`SPC-0370`). A quick fix follows its diagnostic anchor, a source
+  (`SPC-0370`). A `quickfix` code action follows its diagnostic anchor, a source
   action matches by kind and title, a rewrite follows its method symbol,
   and extract local revalidates the anchored expression range and text
   hash. A stale target returns `-32801 ContentModified`.
@@ -201,7 +201,7 @@ document (`SPC-0260`).
   `WorkspaceEdit`, and sends `workspace/applyEdit` labeled with the
   action's title.
 - Sets `metadata: { isRefactoring: true }` when the action kind is a
-  refactoring (`ActionKind::is_refactoring`) and the client declares
+  refactoring (`CodeActionKind::is_refactoring`) and the client declares
   `workspaceEdit.metadataSupport` (`REQ-9872`).
 - If the client responds with `applied: false`, notifies the user
   through `window/showMessage` (`Error`) including the client's

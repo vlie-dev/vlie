@@ -33,7 +33,7 @@ use crate::key::{self, Key};
 use crate::paged::{Limit, Page, sorted_page};
 use crate::place::Place;
 use crate::run::{Run, Stop, refuse, stopped};
-use crate::snapshot::Fixes;
+use crate::snapshot::CodeActionMode;
 
 /// The workspace a run reads.
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -350,7 +350,7 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
             let page = Page::new(found, total, limit);
             return Ok(page.alloc(run, heap, |d| heap.alloc(DiagnosticValue::new_complete(d))));
         }
-        let found = run.analyze_selected(Fixes::Omit, |db, _| {
+        let found = run.analyze_selected(CodeActionMode::Omit, |db, _| {
             let found = self::files(run, db, &globs);
             if found.is_empty() && (has_paths || run.selection.is_some()) {
                 return None;
@@ -543,7 +543,7 @@ pub(crate) const WORKSPACE: Type = Type {
                 LIMIT,
             ],
             returns: "Page[Diagnostic]",
-            doc: "The diagnostics of the files the globs match, as `vlie check --format json` prints them, without `fixes`.",
+            doc: "The diagnostics of the files the globs match, as `vlie check --format json` prints them, without `codeActions`.",
             errors: &[
                 "a glob is malformed",
                 "an overlay is malformed, outside the root, not `.java`/`.kt`, over the size limit, or combined with `base`",
@@ -702,7 +702,7 @@ mod tests {
     use super::collect_preview_moves;
     use crate::limits::Limits;
     use crate::run::Run;
-    use crate::snapshot::{Analysis, Fixes, Snapshot};
+    use crate::snapshot::{Analysis, CodeActionMode, Snapshot};
 
     struct EmptyAnalysis;
     impl Analysis for EmptyAnalysis {
@@ -710,7 +710,7 @@ mod tests {
             &self,
             _: &VlieDatabase,
             _: &[FileId],
-            _: Fixes,
+            _: CodeActionMode,
         ) -> Option<Vec<serde_json::Value>> {
             Some(Vec::new())
         }

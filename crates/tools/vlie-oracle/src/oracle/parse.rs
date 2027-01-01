@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn vlie_error_line_moves_to_one_based_position() {
-        let line = r#"{"code":"J08001","file":"A.java","fixes":[],"message":"m","range":{"end":{"character":24,"line":1},"start":{"character":20,"line":1}},"rule":null,"severity":"error"}"#;
+        let line = r#"{"code":"J08001","file":"A.java","codeActions":[],"message":"m","range":{"end":{"character":24,"line":1},"start":{"character":20,"line":1}},"rule":null,"severity":"error"}"#;
         let mut expected = ToolDiagnostic::new(
             "A.java".to_string(),
             2,
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn vlie_related_locations_are_kept_one_based() {
-        let line = r#"{"code":"J24011","file":"A.java","fixes":[],"message":"m","range":{"end":{"character":19,"line":7},"start":{"character":8,"line":7}},"relatedInformation":[{"file":"A.java","message":"via","range":{"end":{"character":23,"line":11},"start":{"character":8,"line":11}}}],"rule":null,"severity":"warning"}"#;
+        let line = r#"{"code":"J24011","file":"A.java","codeActions":[],"message":"m","range":{"end":{"character":19,"line":7},"start":{"character":8,"line":7}},"relatedInformation":[{"file":"A.java","message":"via","range":{"end":{"character":23,"line":11},"start":{"character":8,"line":11}}}],"rule":null,"severity":"warning"}"#;
         let parsed = parse_vlie_line(line).unwrap().unwrap();
         assert_eq!(
             parsed.related,
@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn vlie_range_marks_what_it_holds_and_what_it_records() {
-        let line = r#"{"code":"J02009","file":"A.java","fixes":[],"message":"m","range":{"end":{"character":24,"line":1},"start":{"character":20,"line":1}},"reportedAt":{"character":31,"line":1},"rule":null,"severity":"error"}"#;
+        let line = r#"{"code":"J02009","file":"A.java","codeActions":[],"message":"m","range":{"end":{"character":24,"line":1},"start":{"character":20,"line":1}},"reportedAt":{"character":31,"line":1},"rule":null,"severity":"error"}"#;
         let parsed = parse_vlie_line(line).unwrap().unwrap();
         assert!(parsed.marks((2, 21)));
         assert!(parsed.marks((2, 24)));
@@ -510,14 +510,14 @@ mod tests {
 
     #[test]
     fn vlie_warning_is_kept_at_warning_level() {
-        let line = r#"{"code":"K46001","file":"A.kt","fixes":[],"message":"m","range":{"end":{"character":2,"line":0},"start":{"character":1,"line":0}},"rule":null,"severity":"warning"}"#;
+        let line = r#"{"code":"K46001","file":"A.kt","codeActions":[],"message":"m","range":{"end":{"character":2,"line":0},"start":{"character":1,"line":0}},"rule":null,"severity":"warning"}"#;
         let parsed = parse_vlie_line(line).unwrap();
         assert_eq!(parsed.map(|d| d.level), Some(Level::Warning));
     }
 
     #[test]
     fn vlie_hint_is_ignored() {
-        let line = r#"{"code":"K46001","file":"A.kt","fixes":[],"message":"m","range":{"end":{"character":2,"line":0},"start":{"character":1,"line":0}},"rule":null,"severity":"hint"}"#;
+        let line = r#"{"code":"K46001","file":"A.kt","codeActions":[],"message":"m","range":{"end":{"character":2,"line":0},"start":{"character":1,"line":0}},"rule":null,"severity":"hint"}"#;
         assert_eq!(parse_vlie_line(line).unwrap(), None);
     }
 

@@ -376,7 +376,7 @@ does `mise run test`, the full test verb. The merge queue and the
 nightly run execute every test, and a pull request those that its change
 selects.
 
-## What a diagnostic and a quick fix ship with
+## What a diagnostic and a `quickfix` code action ship with
 
 Every diagnostic follows one strategy, whichever issue adds it, so an
 issue names its rule and leaves the rest to this section. The tests of a
@@ -427,9 +427,9 @@ Then show the evidence that no fixture gives:
 - For both, keep the corpus at zero known false positives. When a fact
   is missing, stay silent.
 
-Offer a quick fix when one edit repairs the code in an evident way, and
+Offer a `quickfix` code action when one edit repairs the code in an evident way, and
 record in the theme specification that a code has no evident repair when
-it has none. A quick fix has a list of its own:
+it has none. A `quickfix` code action has a list of its own:
 
 - `repairs`: for each shape the fix handles and each language, the
   source after the edit (REQ-9409). The diagnostic is gone (REQ-9806),

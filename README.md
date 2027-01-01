@@ -108,7 +108,7 @@ Vlie is in active pre-alpha development (started May 28, 2026).
 | Java        | Analysis, formatting, and version checks for Java 8–27                                                              | Broader `javac` diagnostic parity                          |
 | Kotlin      | Parsing and version checks for Kotlin 2.0–2.5 (reads libraries from 1.0+), smart casts, opt-in checks, Java interop | Broader `kotlinc` diagnostic and type-inference parity     |
 | Build tools | Trusted Maven, Gradle, and Bazel (7–9) sync, mixed workspaces, and Android debug variants                           | Additional Bazel rule families and build layouts           |
-| Editors     | LSP navigation, completion, diagnostics, formatting, rename, and selected quick fixes                               | Broader refactoring support and more verified environments |
+| Editors     | LSP navigation, completion, diagnostics, formatting, rename, and selected `quickfix` code actions                               | Broader refactoring support and more verified environments |
 | Automation  | Incremental CLI checks, JSON/SARIF/GitHub/GitLab reports, MCP server, and agent setup                               | Broader extension APIs and repository rules in check/LSP   |
 | Extensions  | Bundled Lombok 1.18, custom Starlark scripts and transforms, WebAssembly extension runtime                          | Broader framework modeling                                 |
 
@@ -134,7 +134,7 @@ Read the [user guide](guide/README.md):
   `config.toml`, formatting, lints, and inline suppressions
 - [Build tools and sync](guide/src/build-tools.md) — Maven, Gradle,
   Bazel, trust, generated sources, and Gradle `buildSrc` support
-- [Refactoring and quick fixes](guide/src/refactoring.md) — rename,
+- [Code actions and refactoring](guide/src/refactoring.md) — rename,
   extract local, change signature, and batch fixes
 - [Daemon and worktrees](guide/src/daemon.md) — background `vlied`,
   memory limits, logs, and Git worktree sharing

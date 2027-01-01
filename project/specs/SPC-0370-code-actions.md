@@ -45,14 +45,14 @@ states:
   ]
 ---
 
-# Quick Fixes and Code Actions
+# Quick CodeActionMode and Code Actions
 
 ## Status
 
 | Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates | `vlie-ide-quick-fixes` (`crates/ide/vlie-ide-quick-fixes/src/fixes.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/batch.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/import.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/qualify.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/quick.rs`, `crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-signature/src/lib.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
+| Owning crates | `vlie-ide-code-actions` (`crates/ide/vlie-ide-code-actions/src/code_actions.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/batch.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/correspond.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/import.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/qualify.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/diagnostic.rs`, `crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-signature/src/lib.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
 
 ## Scope
 
@@ -61,10 +61,10 @@ LSP 3.18 wire definitions:
 [codeAction/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeAction_resolve),
 [workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit).
 
-This specification defines the code-action and quick-fix engine: the
-`FixProvider` registry in `vlie-ide-quick-fixes`, the shared
+This specification defines the code action engine: the
+`CodeActionProvider` registry in `vlie-ide-code-actions`, the shared
 `ImportBlock` model for Java and Kotlin import edits, the writing of
-semantic types as Java and Kotlin type nodes, built-in quick fixes and
+semantic types as Java and Kotlin type nodes, built-in `quickfix` code actions and
 source actions, the options a refactoring declares, and LSP
 `textDocument/codeAction`, `codeAction/resolve`, fallback command
 delivery and `vlie.refactorWithOptions`.
@@ -82,19 +82,19 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
-### Service API (`vlie_ide_quick_fixes::fixes`)
+### Service API (`vlie_ide_code_actions::code_actions`)
 
-Analysis emits diagnostics. Providers in `vlie_ide_quick_fixes::fixes`
+Analysis emits diagnostics. Providers in `vlie_ide_code_actions::code_actions`
 own the edits. The LSP adapter reads the same `file_diagnostics` report
 as push and pull delivery, so configured severity, suppression and range
 agree across requests.
 
 The static `PROVIDERS` registry separates applicability checks in
 `code_actions` (target under 1 ms per `REQ-1461`) from validated
-transaction computation in `compute_fix`.
+transaction computation in `compute_code_action`.
 
 ```rust
-pub enum ActionKind {
+pub enum CodeActionKind {
  QuickFix,
  OrganizeImports,
  FixAll,
@@ -106,11 +106,11 @@ pub enum ActionKind {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(tag = "fix", rename_all = "camelCase")]
-pub enum FixData {
+pub enum CodeActionData {
  AddImport { fqn: SmolStr },
  QualifyName { fqn: SmolStr, start: u32, end: u32 },
  AddOverride { method: SymbolId },
- Refactoring { action: SmolStr, kind: ActionKind, start: u32, end: u32, options: Answers },
+ Refactoring { action: SmolStr, kind: CodeActionKind, start: u32, end: u32, options: Answers },
  ExtractLocal { start: u32, end: u32, expression_hash: ContentHash, replace_all_occurrences: bool },
  RemoveParameter { function: SymbolId, index: u32, name: SmolStr },
  MoveParameter { function: SymbolId, index: u32, name: SmolStr, direction: MoveDirection },
@@ -120,16 +120,16 @@ pub enum FixData {
  OrganizeImports { remove: Vec<(u32, u32)>, add: Vec<SmolStr>, thresholds: bool },
  ExpandOnDemandImport { start: u32, end: u32 },
  ExpandStaticImport { start: u32, end: u32 },
- FixAll { fixes: Vec<FixData> },
+ FixAll { fixes: Vec<CodeActionData> },
 }
 
 pub struct CodeAction {
  pub id: SmolStr,
  pub title: String,
- pub kind: ActionKind,
+ pub kind: CodeActionKind,
  pub diagnostic: Option<usize>,
  pub preferred: bool,
- pub data: FixData,
+ pub data: CodeActionData,
 }
 
 pub enum LanguageLevel {
@@ -137,27 +137,27 @@ pub enum LanguageLevel {
  Kotlin(KotlinVersion),
 }
 
-pub trait FixProvider: Sync {
- fn kind(&self) -> ActionKind { ActionKind::QuickFix }
+pub trait CodeActionProvider: Sync {
+ fn kind(&self) -> CodeActionKind { CodeActionKind::QuickFix }
  fn codes(&self) -> &'static [DiagnosticKind] { &[] }
  fn languages(&self) -> &'static [Language];
- fn id(&self, data: &FixData) -> SmolStr;
+ fn id(&self, data: &CodeActionData) -> SmolStr;
  fn min_level(&self) -> Option<LanguageLevel> { None }
  fn max_level(&self) -> Option<LanguageLevel> { None }
- fn handles_quick_fix(&self, data: &FixData) -> bool { false }
- fn offer(&self, context: &mut QuickFixContext<'_>, diagnostic: &Diagnostic)
- -> Vec<(String, FixData)>;
- fn offer_file(&self, registry: &[&dyn FixProvider], db: &VlieDatabase, file: SourceFile, shown: &[Diagnostic],
- layout: &dyn Fn() -> ImportLayout) -> Vec<(String, FixData)>;
+ fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool { false }
+ fn offer(&self, context: &mut CodeActionContext<'_>, diagnostic: &Diagnostic)
+ -> Vec<(String, CodeActionData)>;
+ fn offer_file(&self, registry: &[&dyn CodeActionProvider], db: &VlieDatabase, file: SourceFile, shown: &[Diagnostic],
+ layout: &dyn Fn() -> ImportLayout) -> Vec<(String, CodeActionData)>;
  fn offer_range(&self, db: &VlieDatabase, file: SourceFile, range: TextRange)
- -> Vec<(String, FixData)>;
- fn options(&self, db: &VlieDatabase, file: SourceFile, data: &FixData)
+ -> Vec<(String, CodeActionData)>;
+ fn options(&self, db: &VlieDatabase, file: SourceFile, data: &CodeActionData)
  -> Vec<RefactoringOption>;
  fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile,
-                    data: &FixData) -> Vec<SmolStr>;
- fn compute(&self, registry: &[&dyn FixProvider], db: &VlieDatabase, file: SourceFile, data: &FixData, options: &FormatOptions)
+                    data: &CodeActionData) -> Vec<SmolStr>;
+ fn compute(&self, registry: &[&dyn CodeActionProvider], db: &VlieDatabase, file: SourceFile, data: &CodeActionData, options: &FormatOptions)
  -> Option<Result<RefactoringTransaction, TransactionError>>;
- fn compute_with_options(&self, registry: &[&dyn FixProvider], db: &VlieDatabase, file: SourceFile, data: &FixData, options: &FormatOptions, refactor_options: &[(String, String)])
+ fn compute_with_options(&self, registry: &[&dyn CodeActionProvider], db: &VlieDatabase, file: SourceFile, data: &CodeActionData, options: &FormatOptions, refactor_options: &[(String, String)])
  -> Option<Result<RefactoringTransaction, TransactionError>>;
 }
 
@@ -175,10 +175,10 @@ pub enum OptionKind { Text, Choice(Vec<SmolStr>), TypeName, PackageName, ClassNa
 pub fn check_identifier(key: &str, value: &str, language: Language)
  -> Result<(), TransactionError>;
 
-pub struct FixRegistry; // Default: PROVIDERS
-// FixRegistry::{new(providers), code_actions(db, file, &Listing), options(db, file, data),
+pub struct CodeActionRegistry; // Default: PROVIDERS
+// CodeActionRegistry::{new(providers), code_actions(db, file, &Listing), options(db, file, data),
 //               cli_option_keys(db, file, data),
-//               compute_fix(db, file, data, options), offered_kinds()}
+//               compute_code_action(db, file, data, options), offered_kinds()}
 
 pub fn code_actions(
  db: &VlieDatabase,
@@ -186,33 +186,33 @@ pub fn code_actions(
  range: Option<TextRange>,
  diagnostics: &[Diagnostic],
  shown: &[Diagnostic],
- wanted: &dyn Fn(ActionKind) -> bool,
+ wanted: &dyn Fn(CodeActionKind) -> bool,
  layout: &dyn Fn() -> ImportLayout,
 ) -> Vec<CodeAction>;
-pub fn compute_fix(
+pub fn compute_code_action(
  db: &VlieDatabase,
  file: SourceFile,
- data: &FixData,
+ data: &CodeActionData,
  options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError>;
-pub fn compute_fix_with_options(
+pub fn compute_code_action_with_options(
  db: &VlieDatabase,
  file: SourceFile,
- data: &FixData,
+ data: &CodeActionData,
  options: &FormatOptions,
  refactor_options: &[(String, String)],
 ) -> Result<RefactoringTransaction, TransactionError>;
 ```
 
-A client hands `FixData` back unchanged to resolve or apply an action,
-and filters actions by the names of `ActionKind`, so both are part of
+A client hands `CodeActionData` back unchanged to resolve or apply an action,
+and filters actions by the names of `CodeActionKind`, so both are part of
 the editor protocol (`SPC-0260`), and a change to them raises
 `EDITOR_PROTOCOL`.
 
-`ActionKind::as_str` returns the canonical LSP/CLI kind string
+`CodeActionKind::as_str` returns the canonical LSP/CLI kind string
 (`quickfix`, `source.organizeImports`, `source.fixAll`,
 `refactor.extract`, `refactor.inline`, `refactor.rewrite`,
-`refactor.move`). `compute_fix_with_options` forwards stringly typed
+`refactor.move`). `compute_code_action_with_options` forwards stringly typed
 `key=value` options to the owning provider's `compute_with_options`;
 providers that accept no options return
 `TransactionError::InvalidOption` when options are passed.
@@ -228,11 +228,11 @@ levels. An absent bound imposes no restriction. The registry resolves
 the file's compilation target through
 `vlie_salsa::resolve_target_versions` (SPC-0180), using the Java source
 release or Kotlin language version (including scripts). A bound for
-another language does not match. Listing and batched quick-fix delivery
+another language does not match. Listing and batched `quickfix` code action delivery
 check the bounds before offering an action (REQ-9803). Resolve checks
 the current level again and returns `TransactionError::StaleContent`
 when the action is no longer applicable, even if the file text is
-unchanged. Each quick-fix data variant has one registered owning
+unchanged. Each `quickfix` code action data variant has one registered owning
 provider, independent of language or level. Listing and resolve reject
 data with missing or ambiguous ownership. Fix All uses the same registry
 for collecting sole fixes and checking each member's eligibility before
@@ -254,14 +254,14 @@ Collection in `code_actions`:
   (`REQ-9803`).
 - Collects actions in three phases:
 
-1. **Quick fixes** (`ActionKind::QuickFix`): iterates `diagnostics` in
+1. **`quickfix` code actions** (`CodeActionKind::QuickFix`): iterates `diagnostics` in
    caller order and invokes providers whose `codes` contain
-   `diagnostic.kind`. If a diagnostic yields **exactly one** quick fix,
+   `diagnostic.kind`. If a diagnostic yields **exactly one** `quickfix` code action,
    that action is marked `preferred: true` (`REQ-9933`).
-2. **Source actions** (non-quick-fix, non-refactoring): invokes
+2. **Source actions** (source kind): invokes
    `offer_file(db, file, shown, layout)` for each matching provider,
    where `layout` lazily gives the file's import layout.
-3. **Refactorings** (`ActionKind::is_refactoring`): when `range` is
+3. **Refactorings** (`CodeActionKind::is_refactoring`): when `range` is
    `Some`, invokes `offer_range(db, file, range)` for each matching
    provider.
 
@@ -270,7 +270,7 @@ Collection in `code_actions`:
   unwind propagates to cancel the request, while any other panic is
   logged via `tracing::warn!` and skipped so remaining providers still
   answer.
-- `QuickFixContext` lazily reads the import block and syntax tree once
+- `CodeActionContext` lazily reads the import block and syntax tree once
   per compilation file view and reuses the candidate list and conflict
   check for each repeated simple name on codes whose candidates depend
   only on code and name (`J06001`, `J06004`, `J06007`, `K06001`). For
@@ -278,7 +278,7 @@ Collection in `code_actions`:
   per diagnostic site so explicit and implicit receivers filter
   extension candidates accurately. The provider attaches the name's
   current range to each qualification offer.
-- `compute_fix` prepares and validates one quick fix or dispatches a
+- `compute_code_action` prepares and validates one `quickfix` code action or dispatches a
   source action or refactoring to its provider. Stale ranges return
   `TransactionError::StaleContent`. An import addition that requires no
   edit returns an empty transaction. The caller supplies the file's
@@ -291,29 +291,29 @@ Collection in `code_actions`:
   modifier list with `RefactoringTransaction::splice` (`SPC-0350`), so
   the formatter separates it from what follows and the method keeps its
   indentation and line endings.
-- `resolve_quick_fixes` lists and resolves the quick fixes of one
+- `resolve_diagnostic_code_actions` lists and resolves the `quickfix` code actions of one
   compilation file view. It shares the listing context, the original
   text's hash and parse, and preparation and rendering of identical
   fixes. It places independent edited ranges in validation groups,
   adding any shared import edit once per group. Overlapping alternatives
   use separate groups. A failed group is split and retried down to
   individual validation as needed. Files with existing parse errors
-  validate fixes individually. Each accepted quick fix contains only its
+  validate fixes individually. Each accepted `quickfix` code action contains only its
   own transaction's edits.
 
 ### Refactoring options
 
 A refactoring that needs a value from the user declares it with
-`FixProvider::options`, which returns one `RefactoringOption` per value:
+`CodeActionProvider::options`, which returns one `RefactoringOption` per value:
 a stable `key`, the `label` to ask with, its `kind` and an optional
 `default`. Data a provider didn't offer, and an action that needs no
 value, give an empty list. The editor server and every other caller read
-this one list, through `FixRegistry::options`.
+this one list, through `CodeActionRegistry::options`.
 
-The answers travel in the data, as `FixData::Refactoring`'s or
-`FixData::ChangeSignature`'s `options` map, which `FixData::set_answers`
-fills. `FixData::answers` is `None` for a variant that takes no options.
-Before `compute` runs, `compute_fix` completes the answers with the
+The answers travel in the data, as `CodeActionData::Refactoring`'s or
+`CodeActionData::ChangeSignature`'s `options` map, which `CodeActionData::set_answers`
+fills. `CodeActionData::answers` is `None` for a variant that takes no options.
+Before `compute` runs, `compute_code_action` completes the answers with the
 defaults and checks them when options are declared, refusing with
 `TransactionError::InvalidOption { key, reason }` (`REQ-1440`):
 
@@ -336,18 +336,18 @@ such as with `check_identifier` for a new name. `compute` marks where a
 value stands in the new text with `RefactoringTransaction::placeholder`
 (`SPC-0350`).
 
-`FixRegistry` is the set of providers a caller lists and computes with.
-Its default holds `PROVIDERS`, and `ServerState::set_fix_registry` gives
+`CodeActionRegistry` is the set of providers a caller lists and computes with.
+Its default holds `PROVIDERS`, and `ServerState::set_code_action_registry` gives
 a language server session another set.
 
 ### Fix identifiers
 
 Each offered action carries a stable identifier (`REQ-0732`), which its
-provider gives through `FixProvider::id` and `CodeAction::id` holds. It
+provider gives through `CodeActionProvider::id` and `CodeAction::id` holds. It
 is `<provider>` for a provider that offers one fix per diagnostic, and
 `<provider>:<variant>` otherwise. The identifier names the kind of fix,
 and the diagnostic's position says where it applies. A variant names its
-edit in full. `vlie-ide-quick-fixes` owns the identifiers. `vlie check`
+edit in full. `vlie-ide-code-actions` owns the identifiers. `vlie check`
 reports them (`SPC-0760`), `vlie fix` selects and previews or applies an
 action by its identifier (`SPC-0750`), and renaming one breaks its
 callers.
@@ -364,7 +364,7 @@ callers.
 | `move-parameter:right`       | Swap a parameter with its right neighbor.                              |
 | `change-signature`           | Change a Java method or constructor signature across family and calls. |
 | `organize-imports`           | Organize the import block.                                             |
-| `fix-all`                    | Apply every sole quick fix of the file.                                |
+| `fix-all`                    | Apply every sole `quickfix` code action of the file.                                |
 | `expand-on-demand-import`    | Spell out an on-demand import.                                         |
 | `expand-static-import`       | Qualify a static import's uses.                                        |
 | `extract-local-variable`     | Extract an expression into a local variable.                           |
@@ -379,7 +379,7 @@ Twelve providers are registered in `PROVIDERS` in this order.
 | `AddImport`            | `quickfix`               | Java, Kotlin, Kotlin script | J06004 UnresolvedName, J06007 UnresolvedTypeRef, J06001 UnresolvedQualifierSegment, K06001 KUnresolvedTypeRef, K06004 KUnresolvedReference | Offers one import or qualification per candidate in qualified name order.                                                                                                                                                                                                                                       |
 | `RemoveImport`         | `quickfix`               | Java, Kotlin, Kotlin script | J50001 UnusedImport, K50001 KUnusedImport                                                                                                  | Offers `Remove unused import '<path>'` and deletes the whole line when nothing shares it (`REQ-8771`, `REQ-9930`).                                                                                                                                                                                              |
 | `OrganizeImports`      | `source.organizeImports` | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Organize imports` when removing shown unused imports and duplicates, adding the missing imports, applying the on-demand thresholds and sorting changes the block; a file with a shown diagnostic of an unresolved name, type, qualifier, method, field or import keeps its unused imports (`REQ-9931`). |
-| `FixAll`               | `source.fixAll`          | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Fix all` for sole quick fixes and combines them in one transaction (`REQ-9932`).                                                                                                                                                                                                                        |
+| `FixAll`               | `source.fixAll`          | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Fix all` for sole `quickfix` code actions and combines them in one transaction (`REQ-9932`).                                                                                                                                                                                                                        |
 | `AddOverride`          | `refactor.rewrite`       | Java                        | Cursor or selection in a method header                                                                                                     | Offers `Add '@Override'` for an unannotated override (`REQ-8772`).                                                                                                                                                                                                                                              |
 | `ReplaceText`          | `quickfix`               | Java                        | J54001 to J54006 (`SPC-1854`)                                                                                                              | Offers the diagnostic's own rewrite under the title it carries, replacing its range with its text and importing the type it names.                                                                                                                                                                              |
 | `ExpandOnDemandImport` | `refactor.rewrite`       | Java                        | Cursor or selection in an on-demand import                                                                                                 | Offers `Replace '<path>' with single imports`, or `Remove unused import '<path>'` when the file uses nothing from it.                                                                                                                                                                                           |
@@ -390,7 +390,7 @@ Twelve providers are registered in `PROVIDERS` in this order.
 | `ChangeSignature`      | `refactor.rewrite`       | Java                        | Cursor or selection on a Java method or constructor declaration or call                                                                    | Offers `Change signature of '<name>'` to edit name, return type, access, parameters, and `throws` across the override family and all Java and Kotlin calls.                                                                                                                                                     |
 
 For a partial file report, the LSP adapter withholds Organize Imports,
-unused-import removal quick fixes, and Fix All offers that remove
+unused-import removal `quickfix` code actions, and Fix All offers that remove
 imports. An import-removing action requires a complete current report
 when resolved or applied, even if the document text hash still matches.
 Organize Imports removes duplicates as well as unused declarations, so
@@ -452,7 +452,7 @@ binds the simple name. Resolve verifies that the original byte range
 still spells the simple name and replaces just that range. A sole
 qualification is preferred like a sole import.
 
-`NameUse` (`crates/ide/vlie-ide-quick-fixes/src/fixes/qualify.rs`) finds
+`NameUse` (`crates/ide/vlie-ide-code-actions/src/code_actions/qualify.rs`) finds
 the name in the diagnostic's range, such as the type in a cast, and
 spells the qualified name for its place: a short string template `$name`
 becomes `${p.name}`, and a segment that is a Kotlin keyword takes
@@ -473,7 +473,7 @@ and `ReplaceText`.
 
 `FixAll` coalesces additions and removals through one
 `ImportBlock::edit`, so simultaneous imports share one insertion. It
-takes the other sole quick fixes in diagnostic order, each with the
+takes the other sole `quickfix` code actions in diagnostic order, each with the
 import it needs, unless either edit overlaps an accepted one. The
 imports that the batch leaves decide what an edit needs: an import that
 the batch would remove stays when it alone binds a type that an edit
@@ -488,7 +488,7 @@ the combined transaction before delivery. Source actions and range
 refactorings cannot be batch members. The fixpoint loop combines each
 pass the same way.
 
-`run_fixpoint` (`crates/ide/vlie-ide-quick-fixes/src/fixes/batch.rs`)
+`run_fixpoint` (`crates/ide/vlie-ide-code-actions/src/code_actions/batch.rs`)
 drives the shared multi-pass fixpoint loop over one or more
 `FixpointTarget` files with `FixpointOptions { max_rounds }` (default
 `max_rounds = 8`) and a caller-supplied analysis callback returning
@@ -496,7 +496,7 @@ drives the shared multi-pass fixpoint loop over one or more
 (`vlie_salsa::is_generated`), files with error-level syntax diagnostics
 (`vlie_parse_queries::queries::syntax_diagnostics`), and files with
 partial analysis. Each pass sorts eligible diagnostics in source order,
-collects sole safe quick fixes, coalesces import changes and drops
+collects sole safe `quickfix` code actions, coalesces import changes and drops
 overlapping site edits in source order, applies accepted edits to all
 compilation views via `set_overlay`, and re-analyzes. If a pass
 introduces any new error-level diagnostic or parse error
@@ -590,7 +590,7 @@ import and no single-type import or on-demand import of its package
 binds it, the same transaction adds the import through
 `ImportBlock::edit`. The type is written in full where its simple name
 means something else at the place, and the provider offers nothing where
-the full name doesn't reach it either. As a sole quick fix it is a
+the full name doesn't reach it either. As a sole `quickfix` code action it is a
 `FixAll` member.
 
 #### Java method annotations
@@ -627,7 +627,7 @@ spelling resolves.
 ### Extract local variable
 
 `ExtractLocal` selects a complete expression from the full CST at the
-range or cursor. Its `FixData` records the significant byte range and a
+range or cursor. Its `CodeActionData` records the significant byte range and a
 hash of the expression text. Resolve checks the hash, expression and
 movement constraints against the current CST and inferred type. A
 changed selection is refused as `StaleContent` (`ContentModified` in
@@ -694,9 +694,9 @@ The extract-local conditions are exercised by
 and
 `crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/movement.rs`,
 the provider fixtures in
-`crates/ide/vlie-ide-quick-fixes/src/fixes/harness/fixtures.rs`, and the
+`crates/ide/vlie-ide-code-actions/src/code_actions/harness/fixtures.rs`, and the
 session checks in
-`tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
+`tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs`.
 
 | Condition   | Selection and expected behavior                                                                                               |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -912,9 +912,9 @@ parameter types, such as `{@link Box#size(int, int)}`, stays as written.
 The conditions are exercised by
 `crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/`, the
 provider fixtures in
-`crates/ide/vlie-ide-quick-fixes/src/fixes/harness/fixtures.rs`, and the
+`crates/ide/vlie-ide-code-actions/src/code_actions/harness/fixtures.rs`, and the
 session checks in
-`tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
+`tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                                          |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -946,7 +946,7 @@ as `OptionKind::Choice`; `name`, `return_type`, `parameters`, and
 `throws` as `OptionKind::Text`).
 `ChangeSignature::requires_input_prompt` returns `true`, so editors
 without `experimental.vlieInputRequest` are not offered the action.
-Answers are stored in `FixData::ChangeSignature::options`
+Answers are stored in `CodeActionData::ChangeSignature::options`
 (`BTreeMap<SmolStr, SmolStr>`) and parsed by
 `ChangeSignatureOptions::from_answers`.
 `ChangeSignature::compute_with_options` merges CLI `key=value` options
@@ -1231,7 +1231,7 @@ The conditions are exercised by
 `crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs`,
 `crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs`, and
 the provider fixtures in
-`crates/ide/vlie-ide-quick-fixes/src/fixes/harness/fixtures.rs`.
+`crates/ide/vlie-ide-code-actions/src/code_actions/harness/fixtures.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                         |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1424,7 +1424,7 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
 flowchart LR
  Req["textDocument/codeAction"] --> Shown["Shown::report (server-side diagnostics)"]
  Shown --> Filter["Filter by range, context.only, Automatic trigger"]
- Filter --> Svc["vlie_ide_quick_fixes::fixes::code_actions"]
+ Filter --> Svc["vlie_ide_code_actions::code_actions::code_actions"]
  Svc --> D1["Delivery::Resolve (data only -> codeAction/resolve)"]
  Svc --> D2["Delivery::Command (vlie.applyCodeAction -> workspace/applyEdit)"]
  Svc --> D3["Delivery::Eager (inline WorkspaceEdit)"]
@@ -1444,7 +1444,7 @@ flowchart LR
   trusting client-supplied `context.diagnostics` (`REQ-1467`), ensuring
   actions match configured, view-merged diagnostics shown to the client
   (`REQ-9925`).
-- Passes only diagnostics intersecting the requested range to quick-fix
+- Passes only diagnostics intersecting the requested range to `quickfix` code action
   providers (`REQ-1462`), and passes all `shown` diagnostics to source
   actions.
 - Filters kinds by `context.only` using whole dot-separated segment
@@ -1454,7 +1454,7 @@ flowchart LR
 - Suppresses `source.*` actions when `triggerKind == Automatic` and
   `context.only` is omitted (`REQ-9940`).
 - **Three-tier edit delivery (`Delivery::of`, negotiated once at
-  `initialize`)**: Deferring `FixProvider::compute` to
+  `initialize`)**: Deferring `CodeActionProvider::compute` to
   `codeAction/resolve` (or `vlie.applyCodeAction`) avoids paying
   edit-computation cost on every cursor move when the editor queries
   `textDocument/codeAction` to show the lightbulb.
@@ -1492,17 +1492,17 @@ flowchart LR
   edit resolve support. An action carrying an edit already returns
   unchanged.
 - If the document's `ContentHash` still matches `ResolveData`, actions
-  that can proceed with partial diagnostics call `compute_fix` directly,
+  that can proceed with partial diagnostics call `compute_code_action` directly,
   with the file's settings resolved on the request worker from the
   nearest `.vlie.toml` or user configuration, and `.editorconfig` as
   formatting does (`SPC-0340`, `REQ-3313`). `Delivery::Eager` resolves
   them once per request and only when an action's edit is computed.
-- For a quick fix,
+- For a `quickfix` code action,
   `ActionAnchor { code: SmolStr, args: Vec<SmolStr>, ordinal: u32, count: u32 }`
   records the zero-based occurrence and total count among **all** shown
   diagnostics with that code and arguments. On changed text or for an
-  import-removal quick fix, both resolve and command delivery require
-  the same count and re-offer quick fixes for that occurrence alone. The
+  import-removal `quickfix` code action, both resolve and command delivery require
+  the same count and re-offer `quickfix` code actions for that occurrence alone. The
   title must still match (`REQ-9921`).
 - Source actions use the current whole-file report and match kind and
   title. A rewrite revalidates the method symbol. A range refactoring
@@ -1516,7 +1516,7 @@ An action whose data declares options is listed with no `edit` and no
 `ResolveData` as its argument, whatever the client's delivery tier. A
 client without `workspace.applyEdit` isn't offered it, and a client
 without `experimental.vlieInputRequest` isn't offered an action whose
-provider returns `true` from `FixProvider::requires_input_prompt` (such
+provider returns `true` from `CodeActionProvider::requires_input_prompt` (such
 as `ChangeSignature`). Running the command reads the options on the
 current text, then asks for each in order:
 
@@ -1551,8 +1551,8 @@ entered is always plain text.
 
 ### Verification contract
 
-The apply-and-reanalyze harness in the `vlie-ide-quick-fixes` tests
-(`crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs`) checks every
+The apply-and-reanalyze harness in the `vlie-ide-code-actions` tests
+(`crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs`) checks every
 registered provider. For each fixture it offers the provider's actions,
 computes each transaction through the offering provider (using the full
 registry for Fix All), applies it to a fresh in-memory copy of the
@@ -1566,14 +1566,14 @@ and after. A fixture fails when:
   (`REQ-9802`), for every action kind, at the level the server reports
   it: the file's Kotlin language features, then the diagnostics
   configuration and source origin;
-- a quick fix leaves its offering diagnostic's code at the edited
+- a `quickfix` code action leaves its offering diagnostic's code at the edited
   position, which is the edited text or where the diagnostic's range
   moved to (`REQ-9806`, `REQ-9410`). A diagnostic that only touches the
   edited text is not at it.
 
 A finding of the result is one the original had only when file, code and
 arguments agree and the edits account for its place
-(`crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs`). Outside
+(`crates/ide/vlie-ide-code-actions/src/code_actions/correspond.rs`). Outside
 replaced text, it stands at the range the edits move the original to.
 Inside replaced text, it stands in what the same edit wrote, on lines
 with the same text at the same column, as a reordered import line does.
@@ -1590,14 +1590,14 @@ that creates, deletes or moves a file.
 
 | Condition                                                                                                                                   | Behavior                                                                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| A `FixProvider` panics during `offer*`                                                                                                      | Caught with `catch_unwind`, logged with `tracing::warn!`, and skipped; other providers continue (`REQ-1460`) |
+| A `CodeActionProvider` panics during `offer*`                                                                                                      | Caught with `catch_unwind`, logged with `tracing::warn!`, and skipped; other providers continue (`REQ-1460`) |
 | Salsa cancellation during listing or resolve                                                                                                | Propagates (`resume_unwind`) to cancel the LSP request                                                       |
 | `codeAction/resolve` receives unrecognized `data`                                                                                           | Returns the `CodeAction` unchanged                                                                           |
 | Incomplete report for an import-removing action, missing or changed target, ambiguous diagnostic group, or `TransactionError::StaleContent` | Resolve and command delivery return `ContentModified` (-32801). Eager delivery omits the action.             |
 | Target document is closed/missing during resolve or `vlie.applyCodeAction`                                                                  | Fails with `ErrorCode::INVALID_PARAMS`                                                                       |
 | An answer to an option is missing or unsuitable                                                                                             | `vlie.refactorWithOptions` fails with `ErrorCode::REQUEST_FAILED` and sends no edit                          |
 | A client can't ask for an option that has no default                                                                                        | `vlie.refactorWithOptions` shows an error message and returns `null`                                         |
-| `compute_fix` fails other validation, or refuses with `TransactionError::Refused`                                                           | Fails with `ErrorCode::REQUEST_FAILED` (or omits the action in `Delivery::Eager`)                            |
+| `compute_code_action` fails other validation, or refuses with `TransactionError::Refused`                                                           | Fails with `ErrorCode::REQUEST_FAILED` (or omits the action in `Delivery::Eager`)                            |
 | Client rejects `workspace/applyEdit` from `vlie.applyCodeAction`                                                                            | Sends `window/showMessage` (`MessageType::Error`) naming the action and failure reason (`REQ-9871`)          |
 
 Before `FullSemantic`, edits are unavailable. Resolving a cached action

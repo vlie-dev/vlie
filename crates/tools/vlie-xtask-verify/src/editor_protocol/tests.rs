@@ -77,9 +77,9 @@ fn wire_changes_require_a_bump() {
             r#"key: "threads""#,
         ),
         (
-            "ide/vlie-ide-edit/src/fix_api.rs",
-            r#"ActionKind::QuickFix => "quickfix""#,
-            r#"ActionKind::QuickFix => "quickFix""#,
+            "ide/vlie-ide-edit/src/code_action_api.rs",
+            r#"CodeActionKind::QuickFix => "quickfix""#,
+            r#"CodeActionKind::QuickFix => "quickFix""#,
         ),
         (
             "app/vlie-lsp-protocol/src/registration_features.rs",
@@ -123,8 +123,8 @@ fn wire_changes_require_a_bump() {
         ),
         (
             "ide/vlie-ide-edit/src/add_override.rs",
-            "ActionKind::Rewrite",
-            "ActionKind::QuickFix",
+            "CodeActionKind::Rewrite",
+            "CodeActionKind::QuickFix",
         ),
         (
             "app/vlie-lsp-session/src/server.rs",
@@ -147,9 +147,9 @@ fn wire_changes_require_a_bump() {
             r#""vlie-source";"#,
         ),
         (
-            "ide/vlie-ide-quick-fixes/src/fixes/registry.rs",
+            "ide/vlie-ide-code-actions/src/code_actions/registry.rs",
             "kinds.push(provider.kind())",
-            "kinds.push(ActionKind::QuickFix)",
+            "kinds.push(CodeActionKind::QuickFix)",
         ),
         (
             "ide/vlie-ide-symbol-queries/src/symbol.rs",

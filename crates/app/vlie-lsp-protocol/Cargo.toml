@@ -21,7 +21,7 @@ vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-render
 vlie-ide-decorations = { path = "../../ide/vlie-ide-decorations" }
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
 vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
-vlie-ide-quick-fixes = { path = "../../ide/vlie-ide-quick-fixes" }
+vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
 vlie-ide-semantic-tokens = { path = "../../ide/vlie-ide-semantic-tokens" }
 vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }

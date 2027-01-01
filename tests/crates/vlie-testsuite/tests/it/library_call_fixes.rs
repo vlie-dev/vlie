@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The quick fixes of the theme 54 library-call advice (SPC-1854, SPC-0370):
+//! The quickfix code actions of the theme 54 library-call advice (SPC-1854, SPC-0370):
 //! each rewrite the analysis carries produces the text the fix applies, and
 //! analyzing the rewritten source reports neither the code nor an error.
 //!
@@ -17,8 +17,8 @@ use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
 use vlie_salsa::{DiagnosticsConfig, SourceFile, TestDb};
 use {
-    vlie_ide_edit::fix_api::ActionKind,
-    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
+    vlie_ide_edit::code_action_api::CodeActionKind,
+    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
 };
 
 const STUBS: &[(&str, &str)] = &[
@@ -102,12 +102,12 @@ fn fixed(source: &str, kind: DiagnosticKind) -> (String, String) {
         None,
         &ours,
         &[],
-        &|k| k == ActionKind::QuickFix,
+        &|k| k == CodeActionKind::QuickFix,
         &ImportLayout::default,
     );
     assert_eq!(actions.len(), 1, "{}: one fix", kind.code());
     assert!(actions[0].preferred);
-    let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default())
+    let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default())
         .expect("the fix applies to the text it was computed on");
     let [change] = &tx.file_edits[..] else {
         panic!("one file changes");
@@ -288,13 +288,13 @@ fn fix_all_keeps_the_unused_import_that_the_rewrite_needs() {
             None,
             &[],
             &found,
-            &|k| k == ActionKind::FixAll,
+            &|k| k == CodeActionKind::FixAll,
             &ImportLayout::default,
         );
         let [action] = actions.as_slice() else {
             panic!("one Fix all: {actions:?}");
         };
-        let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+        let tx = compute_code_action(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
         let text = apply(&source, &tx.file_edits[0].edits);
         let call =
             "\n    @Override\n    public int hashCode() {\n        return Objects.hash(a, b);";

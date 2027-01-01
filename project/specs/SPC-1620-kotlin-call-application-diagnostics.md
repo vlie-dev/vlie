@@ -117,7 +117,7 @@ severity `Warning` (`REQ-9200`, configurable and gated by
 `vlie_salsa::check_enabled`, `REQ-3915`). Every descriptor in this theme
 carries `Counterpart::Kotlinc` in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. None of
-`K11001`–`K11011` offers a quick fix, because choosing a different
+`K11001`–`K11011` offers a `quickfix` code action, because choosing a different
 overload, supplying or removing an argument, correcting a parameter
 label, removing a spread, moving a trailing lambda inside parentheses,
 or restructuring `inline`/`tailrec` recursion has no single evident

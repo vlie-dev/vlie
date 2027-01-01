@@ -110,7 +110,7 @@ workspace.symbols("Shape")
 (stable)
 
 The diagnostics of the files the globs match, as
-`vlie check --format json` prints them, without `fixes`.
+`vlie check --format json` prints them, without `codeActions`.
 
 - `paths`: Globs of the files to check; none means every file, or with
   `overlays` the proposed files and their dependents in the working set.
@@ -466,19 +466,19 @@ Limits: 100 ticks, plus one per edit and replacement byte.
 tx.add_parameter('q.caller', 0, 'side: Int = 1')
 ```
 
-### `tx.apply_fix`
+### `tx.apply_code_action`
 
-`apply_fix(fix_id: str, /) -> None` (experimental)
+`apply_code_action(code_action_id: str, /) -> None` (experimental)
 
-Apply a quick fix.
+Apply a `quickfix` code action.
 
-- `fix_id`: A unique offered quick-fix identifier.
+- `code_action_id`: A unique offered `quickfix` code action identifier.
 - Fails when the primitive is refused.
 
 Limits: 100 ticks, plus one per edit and replacement byte.
 
 ```python
-tx.apply_fix('fix-it')
+tx.apply_code_action('fix-it')
 ```
 
 ### `tx.format`
@@ -642,11 +642,11 @@ Limits: 100 ticks, and one per item returned.
 workspace.file("src/p/Shape.java").completions((8, 52))
 ```
 
-### `file.fixes`
+### `file.code_actions`
 
-`fixes(diagnostic: Diagnostic, /) -> list[Fix]` (experimental)
+`code_actions(diagnostic: Diagnostic, /) -> list[CodeAction]` (experimental)
 
-The quick fixes of one of the file's diagnostics.
+The `quickfix` code actions of one of the file's diagnostics.
 
 - `diagnostic`: One of this file's diagnostics.
 - Fails when the diagnostic is another file's or is gone.
@@ -654,7 +654,7 @@ The quick fixes of one of the file's diagnostics.
 Limits: 100 ticks, and one per item returned.
 
 ```python
-workspace.file("src/p/Shape.java").fixes(workspace.file("src/p/Shape.java").diagnostics()[0])
+workspace.file("src/p/Shape.java").code_actions(workspace.file("src/p/Shape.java").diagnostics()[0])
 ```
 
 ## `Declaration`
@@ -799,7 +799,7 @@ A syntax node or token of one file.
 
 ## `Diagnostic`
 
-A diagnostic of `vlie check`; see `file.fixes`.
+A diagnostic of `vlie check`; see `file.code_actions`.
 
 - `file: str`: The workspace path.
 - `range: Range`: Where it is, in UTF-16 units from 0.
@@ -1278,11 +1278,11 @@ One completion.
 - `import_name: str | None`: The name it would import.
 - `deprecated: bool`: Whether it is deprecated.
 
-## `Fix`
+## `CodeAction`
 
-One quick fix of a diagnostic.
+One `quickfix` code action of a diagnostic.
 
-- `id: str`: The stable identifier of the kind of fix, such as
+- `id: str`: The stable identifier of the code action, such as
   `add-import:java.util.List`.
 - `title: str`: What it does.
 - `edit: struct`: The LSP `WorkspaceEdit`: UTF-16 text edits by file

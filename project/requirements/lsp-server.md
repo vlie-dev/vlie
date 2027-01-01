@@ -355,8 +355,8 @@ LSP 3.18 sections:
 - tests:
   [tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
@@ -1998,7 +1998,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests:
   [tests/crates/vlie-lsp-tests/tests/it/session/refactor_options.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs]
 
 When the client supports workspace edit metadata, an edit that a
 refactoring sends through `workspace/applyEdit` MUST carry
@@ -2672,8 +2672,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp/src/actions.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs]
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 A diagnostic-backed code action MUST be offered only for a diagnostic
 the server actually sent to the client—matching the severity, message,
@@ -2681,7 +2681,7 @@ and range sent—and MUST NOT be offered for any diagnostic disabled by
 configuration.
 
 Computing code actions directly from unfiltered analysis diagnostics
-would surface quick fixes for diagnostics the user explicitly turned off
+would surface `quickfix` code actions for diagnostics the user explicitly turned off
 or whose published severity and range differ.
 
 LSP 3.18 sections:
@@ -2818,7 +2818,7 @@ tested in both languages, unless one language has no corresponding
 construct.
 
 Both languages share the same user-facing capabilities, so diagnostics,
-quick fixes (such as removing unused imports and adding missing
+`quickfix` code actions (such as removing unused imports and adding missing
 imports), navigation, and refactoring features MUST maintain parity and
 test coverage across Java and Kotlin.
 
@@ -2834,10 +2834,10 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   crates/app/vlied-format/src/organize.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fix_layout.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
   crates/app/vlie-lsp/src/actions.rs,
   tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs]
 
@@ -2866,13 +2866,13 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fix_layout.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/batch_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
+  crates/ide/vlie-ide-code-actions/src/code_actions/batch_import_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The LSP server MUST offer a `source.fixAll` code action for a Java,
@@ -2884,7 +2884,7 @@ The project owner's feature review of 2026-11-15 lists fix-all among the
 code actions this branch serves. A fix needs a choice when it has
 several candidates, such as an unresolved `Helper` that two packages
 declare, so fix-all imports a type only when one candidate exists, and
-the user picks among several through the quick fix.
+the user picks among several through the `quickfix` code action.
 
 LSP 3.18 sections:
 [textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
@@ -2901,7 +2901,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs]
 
 When a client supports preferred code actions, the LSP server MUST mark
-a quick fix `isPreferred` exactly when it is the only fix its diagnostic
+a `quickfix` code action `isPreferred` exactly when it is the only fix its diagnostic
 offers.
 
 An editor applies the preferred fix from one keystroke, so marking one
@@ -3043,7 +3043,7 @@ and it names no `only` kinds, the LSP server MUST leave out source
 actions.
 
 An editor sends that request each time the cursor stops, to decide
-whether to show a light bulb, and shows quick fixes and refactorings
+whether to show a light bulb, and shows `quickfix` code actions and refactorings
 there, not source actions, so organize imports and fix-all would be
 computed for nothing on every move. A request that names a kind, such as
 `source.organizeImports` on save, still gets it.
