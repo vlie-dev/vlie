@@ -27,18 +27,6 @@ impl<'db> super::SubtypeChecker<'db> {
         }
 
         let db = self.db;
-        let expand_alias = |mut ty: Type<'db>| {
-            while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-                ty = *expansion;
-            }
-            ty
-        };
-        let a = expand_alias(a);
-        let b = expand_alias(b);
-        if a == b {
-            return a;
-        }
-
         let a_kind = a.kind(db);
         let b_kind = b.kind(db);
 
@@ -286,18 +274,12 @@ impl<'db> super::SubtypeChecker<'db> {
     /// [`Self::compute_fallback_supertype`].
     pub(super) fn compute_jls_lub(&mut self, types: &[Type<'db>]) -> Type<'db> {
         let db = self.db;
-        let expand_alias = |mut ty: Type<'db>| {
-            while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-                ty = *expansion;
-            }
-            ty
-        };
         let is_bottom = |t: Type<'db>| {
             matches!(t.kind(db), TypeKind::Never) || t.is_bare(db, WellKnownType::KotlinNothing)
         };
         let has_nullable_bottom = types
             .iter()
-            .map(|t| expand_alias(*t))
+            .copied()
             .any(|t| is_bottom(t) && t.nullability(db) == Nullability::Nullable);
         // An `Error`, the bottom type or an unsolved variable says nothing
         // about the lub's shape (nullable bottom still marks the result
@@ -305,12 +287,7 @@ impl<'db> super::SubtypeChecker<'db> {
         let transparent = |t: &Type<'db>| {
             matches!(t.kind(db), TypeKind::Error | TypeKind::InferVar { .. }) || is_bottom(*t)
         };
-        let mut operands = distinct(
-            types
-                .iter()
-                .map(|t| expand_alias(*t))
-                .filter(|t| !transparent(t)),
-        );
+        let mut operands = distinct(types.iter().copied().filter(|t| !transparent(t)));
         self.settle_integer_literals(&mut operands);
         if operands.is_empty() {
             // Order-independent resolution over transparent operands only:
@@ -319,7 +296,7 @@ impl<'db> super::SubtypeChecker<'db> {
             if has_nullable_bottom
                 && let Some(bottom) = types
                     .iter()
-                    .map(|t| expand_alias(*t))
+                    .copied()
                     .filter(|t| is_bottom(*t) && t.nullability(db) == Nullability::Nullable)
                     .min_by_key(|t| t.as_id())
             {
@@ -327,7 +304,7 @@ impl<'db> super::SubtypeChecker<'db> {
             }
             if let Some(bottom) = types
                 .iter()
-                .map(|t| expand_alias(*t))
+                .copied()
                 .filter(|t| is_bottom(*t))
                 .min_by_key(|t| t.as_id())
             {
@@ -335,7 +312,7 @@ impl<'db> super::SubtypeChecker<'db> {
             }
             if let Some(var) = types
                 .iter()
-                .map(|t| expand_alias(*t))
+                .copied()
                 .filter(|t| matches!(t.kind(db), TypeKind::InferVar { .. }))
                 .min_by_key(|t| t.as_id())
             {

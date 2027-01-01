@@ -5,6 +5,7 @@
 //! or lose to one (REQ-1452).
 
 use rustc_hash::FxHashMap;
+use salsa::Database as _;
 use vlie_common::SyntaxKind;
 use vlie_def::{ClassViewKey, MemberItem};
 use vlie_hir::{Expr, ExprId, FunctionLoc};
@@ -29,7 +30,7 @@ use crate::implementation::{all_subtypes, all_supertypes, class_of};
 /// one has the field it names, and a qualified one through the class of what
 /// stands before the dot.
 pub(super) fn hiding<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     view: ClassViewKey<'db>,
     symbol: &DefKind<'db>,
     new_name: &str,
@@ -161,7 +162,7 @@ fn class_with_member<'db>(
 /// `around`, is in a class that `takes` accepts, whose field hides the local.
 /// Kotlin prefers a local to every receiver.
 pub(crate) fn local_changes<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     body: FunctionLoc<'db>,
     around: TypeId<'db>,
     name: &str,
@@ -195,7 +196,7 @@ pub(crate) fn local_changes<'db>(
 }
 
 /// Where `symbol` is used.
-fn uses_of(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(FileId, TextRange)> {
+fn uses_of(db: &VlieDatabase, symbol: &DefKind<'_>) -> Vec<(FileId, TextRange)> {
     find_references(db, symbol, false)
         .into_iter()
         .map(|r| (r.file, r.range))
@@ -232,7 +233,7 @@ fn value<'db>(
 /// Whether one of `uses` changes its meaning, as `through` judges the classes
 /// it goes through, in the view of the file that holds the use.
 fn any_use_changes<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     uses: &[(FileId, TextRange)],
     through: impl Fn(ClassViewKey<'db>, TypeId<'db>) -> Through,
 ) -> bool {
@@ -264,7 +265,7 @@ fn any_use_changes<'db>(
 
 /// The classes that the uses of fields in one file go through.
 struct UseClasses<'db> {
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: SyntaxNode,
     /// What each body selects a name from, by the end of the selection.
@@ -275,7 +276,7 @@ struct UseClasses<'db> {
 }
 
 impl<'db> UseClasses<'db> {
-    fn new(db: &'db dyn Db, file: SourceFile) -> Self {
+    fn new(db: &'db VlieDatabase, file: SourceFile) -> Self {
         let root = vlie_parser::queries::full_cst(db, file).cst();
         let imported = root
             .descendants()

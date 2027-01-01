@@ -553,27 +553,10 @@ fn flexible_upper_is_subtype_bound() {
     assert!(chk.is_subtype(s, flex));
 }
 
-// ── Alias transparency ────────────────────────────────────────────────────
+// ── Top, bottom and rigid types ───────────────────────────────────────────
 
 #[test]
-fn alias_expands_to_underlying_type() {
-    let db = new_db();
-    let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL);
-    let s = applied_ty(db.db(), make_type_id(db.db(), "java.lang", "String"), &[]);
-    let alias = Type::new(
-        db.db(),
-        TypeKind::Alias {
-            alias_id: make_type_id(db.db(), "my", "Alias"),
-            expansion: s,
-        },
-        Nullability::NotNull,
-    );
-    // Alias(String) <: Object via expansion to String
-    assert!(chk.is_subtype(alias, object_ty(db.db())));
-}
-
-#[test]
-fn aliases_are_transparent_before_top_nullability_and_type_parameter_rules() {
+fn nullability_and_rigid_variables_decide_the_top_level_relation() {
     let db = new_db();
     let db = db.db();
     let owner = make_type_id(db, "p", "Owner");
@@ -582,21 +565,10 @@ fn aliases_are_transparent_before_top_nullability_and_type_parameter_rules() {
         TypeKind::TypeParam { owner, index: 0 },
         Nullability::NotNull,
     );
-    let alias = |expansion, nullability| {
-        Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id: make_type_id(db, "p", "Alias"),
-                expansion,
-            },
-            nullability,
-        )
-    };
     let string = applied_ty(db, make_type_id(db, "java.lang", "String"), &[]);
     let any = applied_ty(db, make_type_id(db, "kotlin", "Any"), &[]);
     let nullable_string = nullable_ty(string, db);
     let mut chk = SubtypeChecker::with_rigid(db, ClassViewKey::POOL, FxHashSet::from_iter([owner]));
-    // The alias wrapper's nullability must never decide the relation.
     for (case, sub, sup, expected) in [
         ("nullable identity", nullable_string, nullable_string, true),
         ("Java top", int_ty(db), object_ty(db), false),
@@ -607,28 +579,7 @@ fn aliases_are_transparent_before_top_nullability_and_type_parameter_rules() {
         ("rigid variable", variable, variable, true),
         ("primitive target", never_nullable(db), int_ty(db), false),
     ] {
-        assert_eq!(
-            chk.is_subtype(sub, sup),
-            expected,
-            "rigid: {case}: no alias"
-        );
-        for nullability in [Nullability::NotNull, Nullability::Nullable] {
-            assert_eq!(
-                chk.is_subtype(alias(sub, nullability), sup),
-                expected,
-                "rigid: {case}: source alias {nullability:?}"
-            );
-            assert_eq!(
-                chk.is_subtype(sub, alias(sup, nullability)),
-                expected,
-                "rigid: {case}: target alias {nullability:?}"
-            );
-            assert_eq!(
-                chk.is_subtype(alias(sub, nullability), alias(sup, nullability)),
-                expected,
-                "rigid: {case}: both aliases {nullability:?}"
-            );
-        }
+        assert_eq!(chk.is_subtype(sub, sup), expected, "rigid: {case}");
     }
 }
 
@@ -757,12 +708,6 @@ fn rigid_invariant_arguments_reject_concrete_types() {
             }),
         ),
     ];
-    let alias = |expansion| {
-        of_kind(TypeKind::Alias {
-            alias_id: make_type_id(db, "p", "Alias"),
-            expansion,
-        })
-    };
     let rigid = FxHashSet::from_iter([owner]);
     for (mode, mut chk) in [
         ("rigid", SubtypeChecker::with_rigid(db, view, rigid.clone())),
@@ -805,22 +750,6 @@ fn rigid_invariant_arguments_reject_concrete_types() {
                 "{mode}: {case}, reverse"
             );
         }
-        assert!(
-            chk.is_subtype(arg(alias(t)), arg(t)),
-            "{mode}: alias of same variable"
-        );
-        assert!(
-            chk.is_subtype(arg(string), arg(alias(string))),
-            "{mode}: alias of same class"
-        );
-        assert!(
-            !chk.is_subtype(arg(alias(t)), arg(function)),
-            "{mode}: alias of rigid variable against function"
-        );
-        assert!(
-            !chk.is_subtype(arg(t), arg(alias(function))),
-            "{mode}: rigid variable against alias of function"
-        );
     }
 }
 
@@ -2223,7 +2152,7 @@ fn kotlin_value_types_are_nullable_subtypes_of_any() {
         crate::kotlin_view::value_type(db, view, PrimitiveType::Int),
         crate::kotlin_view::unit_type(db, view),
     ] {
-        let nullable = crate::context::nullable_type(db, ty);
+        let nullable = ty.or_null(db);
         assert_eq!(nullable.nullability(db), Nullability::Nullable);
         let mut chk = SubtypeChecker::new(db, view);
         assert!(chk.is_subtype(ty, any));
@@ -3136,9 +3065,10 @@ fn jls_lub_never_attaches_nullable_to_error_and_is_order_independent() {
 #[test]
 fn star_within_upper_bound_expands_alias_flexible_and_rejects_non_class_targets() {
     let mut db = new_db();
-    let (_, kt_file) = db.add_kotlin(
+    let (file, kt_file) = db.add_kotlin(
         "class OpenBox<E>\n\
-         class FnBox<F : () -> Unit>",
+         class FnBox<F : () -> Unit>\n\
+         typealias StrAlias = String",
     );
     db.seal_workspace();
     let db = db.db();
@@ -3164,14 +3094,13 @@ fn star_within_upper_bound_expands_alias_flexible_and_rejects_non_class_targets(
         },
         Nullability::NotNull,
     );
-    let alias_string = Type::new(
+    let imports = vlie_resolve::file_import_map(db, file);
+    let alias_string = crate::context::resolve_type_ref_impl(
         db,
-        TypeKind::Alias {
-            alias_id: make_type_id(db, "", "StrAlias"),
-            expansion: string,
-        },
-        Nullability::NotNull,
+        &imports,
+        &vlie_def::TypeRef::named([], vlie_def::Name::new("StrAlias")),
     );
+    assert_eq!(alias_string, string);
     let flex_string = Type::new(
         db,
         TypeKind::Flexible {
@@ -3227,10 +3156,12 @@ fn contravariant_vs_covariant_requires_nullable_kotlin_any() {
 #[test]
 fn check_assignable_expands_alias_checks_receiver_arity_and_rejects_suspend_sam() {
     let mut db = new_db();
-    let (_, kt_file) = db.add_kotlin(
+    let (file, kt_file) = db.add_kotlin(
         "fun interface Action0 { fun run() }\n\
          fun interface Action1 { fun run(x: Int) }\n\
-         fun interface SuspendAction0 { suspend fun run() }",
+         fun interface SuspendAction0 { suspend fun run() }\n\
+         typealias Act1Alias = Action1\n\
+         typealias ExtFnAlias = Int.() -> Unit",
     );
     db.seal_workspace();
     let db = db.db();
@@ -3269,22 +3200,18 @@ fn check_assignable_expands_alias_checks_receiver_arity_and_rejects_suspend_sam(
         },
         Nullability::NotNull,
     );
-    let alias_action1 = Type::new(
-        db,
-        TypeKind::Alias {
-            alias_id: make_type_id(db, "", "Act1Alias"),
-            expansion: action1,
-        },
-        Nullability::NotNull,
-    );
-    let alias_ext_fn = Type::new(
-        db,
-        TypeKind::Alias {
-            alias_id: make_type_id(db, "", "ExtFnAlias"),
-            expansion: ext_fn,
-        },
-        Nullability::NotNull,
-    );
+    let imports = vlie_resolve::file_import_map(db, file);
+    let resolve = |name: &str| {
+        crate::context::resolve_type_ref_impl(
+            db,
+            &imports,
+            &vlie_def::TypeRef::named([], vlie_def::Name::new(name)),
+        )
+    };
+    let alias_action1 = resolve("Act1Alias");
+    let alias_ext_fn = resolve("ExtFnAlias");
+    assert_eq!(alias_action1, action1);
+    assert_eq!(alias_ext_fn, ext_fn);
     let mut chk = SubtypeChecker::new(db, view).with_sam_rule(SamRule::Kotlin);
     assert!(!chk.is_assignable(ext_fn, action0));
     assert!(chk.is_assignable(ext_fn, action1));
@@ -3292,7 +3219,6 @@ fn check_assignable_expands_alias_checks_receiver_arity_and_rejects_suspend_sam(
     assert!(!chk.is_assignable(suspend_fn0, action0));
     assert!(chk.is_assignable(suspend_fn0, suspend_action0));
 
-    // `is_kotlin_function_type` peels aliases too.
     assert!(is_kotlin_function_type(db, alias_ext_fn));
     assert!(!is_kotlin_function_type(db, alias_action1));
 }

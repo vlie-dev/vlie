@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 fun pick(b: Boolean) {
@@ -12,4 +13,4 @@ fun pick(b: Boolean) {
 
 ## Diagnostics
   (count: 1)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  8:5..8:14     "println()"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  9:5..9:14     "println()"

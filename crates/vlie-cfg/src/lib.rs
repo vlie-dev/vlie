@@ -17,7 +17,8 @@
 //! - [`solve`] / [`Analysis`] — the one forward/backward worklist solver
 //!   every dataflow analysis runs on, over every block, dead code included.
 //! - [`definite_assignment`], [`final_write_violations`], [`liveness`] —
-//!   analyses over [`solve`]; [`unreachable_code`] — a graph walk.
+//!   analyses over [`solve`]; [`unreachable_code`], [`never_run_exprs`] —
+//!   graph walks.
 //! - [`Dominators`] / [`SsaForm`] — dominator tree, dominance frontiers, and
 //!   SSA construction (φ placement + renaming) for sparse def-use analyses.
 //! - [`flow_diagnostics`] / [`file_flow_diagnostics`] — the Salsa queries
@@ -78,6 +79,8 @@ pub use flow::{file_flow_diagnostics, flow_diagnostics, set_memo_capacity};
 pub use flow_body::{FlowBody, body_cfg, body_flow_graph};
 pub use liveness::{DeadStore, Liveness, LivenessResult, UnreadLocal, liveness};
 pub use nullability::{FlowNullability, NullabilityFlowResult, nullability_flow};
-pub use reachability::{UnreachableResult, reachable_blocks, unreachable_blocks, unreachable_code};
+pub use reachability::{
+    UnreachableResult, never_run_exprs, reachable_blocks, unreachable_blocks, unreachable_code,
+};
 pub use single_write::{SingleWriteResult, single_write_analysis};
 pub use ssa::{Phi, SsaBlock, SsaForm, SsaOp, SsaVar, reaching_definition};

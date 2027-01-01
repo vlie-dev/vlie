@@ -258,7 +258,6 @@ fn format_within<'db>(ty: Type<'db>, db: &'db dyn vlie_salsa::Db, within: &[Type
         }
         TypeKind::Flexible { lower, .. } => format!("{}!", format_within(*lower, db, within)),
         TypeKind::TypeParam { index, .. } => format!("T{index}"),
-        TypeKind::Alias { alias_id, .. } => format_type_id(*alias_id, db),
         TypeKind::InferVar { .. } => "<postponed>".into(),
         TypeKind::Captured { .. } if within.contains(&ty) => "capture".into(),
         TypeKind::Captured { upper, .. } => {

@@ -3,114 +3,30 @@
 
 //! Codegen: ungram → typed AST node wrappers.
 //!
-//! Reads the ungrammar DSL files and produces Rust source code with:
-//! - One struct per node kind (wrapping `SyntaxNode`)
-//! - `AstNode` trait impls (cast by `SyntaxKind`)
-//! - Enum types for alternation nodes
-//! - Accessor methods for children
+//! Reads the ungrammar files and produces for each:
+//! - the typed AST: a struct per node kind (wrapping `SyntaxNode`), an enum per
+//!   alternation of nodes, their `AstNode` implementations, and the accessor
+//!   methods for children and tokens;
+//! - the table of these accessors that the parser's tests read.
 
 mod accessors;
 mod emit;
+mod naming;
+mod table;
+mod tokens;
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use ungrammar::Grammar;
 
-use emit::generate;
+use emit::Ast;
+use tokens::{Kinds, Language};
 
 use crate::workspace::workspace_root;
 
 /// The hand-maintained `SyntaxKind` enum.
 const SYNTAX_KINDS: &str = "crates/vlie-common/src/syntax_kind/mod.rs";
-
-/// Parse `(lexeme, kind_name, value)` entries from `SyntaxKind` source text.
-/// A kind has a lexeme when its doc comment is only that, such as
-/// ``/// `class` `` above `CLASS_KW = 0x0408,`.
-fn parse_token_map(src: &str) -> Vec<(String, String, u32)> {
-    let mut out = Vec::new();
-    let mut pending: Option<String> = None;
-    for line in src.lines() {
-        let t = line.trim_start();
-        if let Some(doc) = t.strip_prefix("///") {
-            // Only a doc line that is *exactly* a single backtick-quoted lexeme —
-            // e.g. ``/// `class` `` — names a token. Prose docs that merely mention
-            // a lexeme (``/// Template entry end (`}` ...)``) must NOT be treated as
-            // token docs, or `}` would resolve to TEMPLATE_ENTRY_END instead of
-            // R_BRACE. A non-lexeme doc line clears any stale pending lexeme.
-            let d = doc.trim();
-            pending = d
-                .strip_prefix('`')
-                .and_then(|r| r.strip_suffix('`'))
-                .filter(|inner| !inner.is_empty() && !inner.contains('`'))
-                .map(str::to_string);
-            continue;
-        }
-        if let Some((name, rest)) = t.split_once(" = 0x")
-            && name
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        {
-            let hex: String = rest
-                .trim_end()
-                .trim_end_matches(',')
-                .chars()
-                .take_while(|c| c.is_ascii_hexdigit())
-                .collect();
-            if let (Some(lex), Ok(val)) = (pending.take(), u32::from_str_radix(&hex, 16)) {
-                out.push((lex, name.to_string(), val));
-            }
-            continue;
-        }
-        if !t.is_empty() {
-            pending = None;
-        }
-    }
-    out
-}
-
-/// Resolve an ungram token lexeme to the language-appropriate `SyntaxKind` name.
-///
-/// Keywords are language-scoped (Java `0x0400`, Kotlin `0x0500`); delimiters and
-/// operators (`< 0x0400`) are shared. Other-language tokens are never selected.
-fn token_kind_for<'a>(
-    map: &'a [(String, String, u32)],
-    lexeme: &str,
-    is_kotlin: bool,
-) -> Option<&'a str> {
-    match lexeme {
-        "ident" => return Some("IDENT"),
-        "literal" | "string_content" => return None,
-        _ => {}
-    }
-    let mut best: Option<(&str, u8)> = None;
-    for (lex, name, val) in map {
-        if lex != lexeme
-            || name.starts_with("SC_")
-            || name.starts_with("GR_")
-            || name.starts_with("CLJ_")
-            || (0x0280..0x02A0).contains(val) // Clojure reader macros
-            || *val >= 0x0600
-        {
-            continue;
-        }
-        let is_kt_kw = (0x0500..0x0600).contains(val);
-        let is_java_kw = (0x0400..0x0500).contains(val);
-        let prio = match (is_kotlin, is_kt_kw, is_java_kw) {
-            (true, true, _) | (false, _, true) => 2, // own-language keyword
-            (true, _, true) | (false, true, _) => 0, // other-language keyword — skip
-            _ => 1,                                  // shared delimiter/operator
-        };
-        if prio == 0 {
-            continue;
-        }
-        if best.map(|(_, p)| prio > p).unwrap_or(true) {
-            best = Some((name.as_str(), prio));
-        }
-    }
-    best.map(|(n, _)| n)
-}
 
 /// Whether codegen writes its output or only compares it with the committed
 /// files.
@@ -122,19 +38,31 @@ pub(crate) enum Mode {
     Check,
 }
 
-/// Each grammar and the generated file it produces, relative to the workspace
-/// root.
-const TARGETS: [(&str, &str, &str); 2] = [
-    (
-        "java",
-        "crates/vlie-parser/src/grammar/java.ungram",
-        "crates/vlie-parser/src/ast/java/generated.rs",
-    ),
-    (
-        "kotlin",
-        "crates/vlie-parser/src/grammar/kotlin.ungram",
-        "crates/vlie-parser/src/ast/kotlin/generated.rs",
-    ),
+/// A grammar and the files it produces, relative to the workspace root.
+struct Target {
+    language: Language,
+    /// The module of `vlie_parser::ast` that holds the typed AST.
+    module: &'static str,
+    grammar: &'static str,
+    ast: &'static str,
+    table: &'static str,
+}
+
+const TARGETS: [Target; 2] = [
+    Target {
+        language: Language::Java,
+        module: "java",
+        grammar: "crates/vlie-parser/src/grammar/java.ungram",
+        ast: "crates/vlie-parser/src/ast/java/generated.rs",
+        table: "crates/vlie-parser/tests/it/ast_accessors/java.rs",
+    },
+    Target {
+        language: Language::Kotlin,
+        module: "kotlin",
+        grammar: "crates/vlie-parser/src/grammar/kotlin.ungram",
+        ast: "crates/vlie-parser/src/ast/kotlin/generated.rs",
+        table: "crates/vlie-parser/tests/it/ast_accessors/kotlin.rs",
+    },
 ];
 
 /// The core codegen entry point.
@@ -143,16 +71,20 @@ pub(crate) fn run(mode: Mode) -> Result<()> {
     let path = workspace_root.join(SYNTAX_KINDS);
     let kinds =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let declared = parse_declared_kinds(&kinds);
-    let tokens = parse_token_map(&kinds);
+    let kinds = Kinds::parse(&kinds);
     let mut stale = Vec::new();
-    for (language, ungram_rel, output_rel) in TARGETS {
-        let grammar = read_grammar(&workspace_root, language, ungram_rel)?;
-        let is_kotlin = language == "kotlin";
-        let output = generate(&grammar, ungram_rel, &declared, &tokens, is_kotlin)?;
-        let output = reformat(&workspace_root, &output)?;
-        if !write_or_compare(&workspace_root.join(output_rel), &output, mode)? {
-            stale.push(output_rel);
+    for target in &TARGETS {
+        let grammar = read_grammar(&workspace_root, target.module, target.grammar)?;
+        let ast = Ast::plan(&grammar, &kinds, target.language)
+            .with_context(|| format!("planning the typed AST of {}", target.grammar))?;
+        for (output_rel, output) in [
+            (target.ast, ast.module(target.grammar)),
+            (target.table, ast.table(target.grammar, target.module)),
+        ] {
+            let output = reformat(&workspace_root, &output)?;
+            if !write_or_compare(&workspace_root.join(output_rel), &output, mode)? {
+                stale.push(output_rel);
+            }
         }
     }
     if !stale.is_empty() {
@@ -170,7 +102,9 @@ pub(crate) fn depends_on(path: &str) -> bool {
     path.ends_with(".ungram")
         || path.starts_with("crates/vlie-common/src/syntax_kind/")
         || path.starts_with("crates/vlie-xtask/src/codegen/")
-        || TARGETS.iter().any(|&(_, _, output)| path == output)
+        || TARGETS
+            .iter()
+            .any(|target| path == target.ast || path == target.table)
 }
 
 fn read_grammar(workspace_root: &Path, language: &str, ungram_rel: &str) -> Result<Grammar> {
@@ -184,7 +118,13 @@ fn read_grammar(workspace_root: &Path, language: &str, ungram_rel: &str) -> Resu
 /// Returns whether the committed file `output_path` already held `output`; in
 /// [`Mode::Write`] a mismatch is written and counts as a match.
 fn write_or_compare(output_path: &Path, output: &str, mode: Mode) -> Result<bool> {
-    let existing = std::fs::read_to_string(output_path).unwrap_or_default();
+    let existing = match std::fs::read_to_string(output_path) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading {}", output_path.display()));
+        }
+    };
     if existing == output {
         println!("  Up to date: {}", output_path.display());
         return Ok(true);
@@ -226,7 +166,7 @@ fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
     let written = child
         .stdin
         .take()
-        .expect("rustfmt stdin is piped")
+        .context("rustfmt stdin is not piped")?
         .write_all(source.as_bytes());
 
     // A rustfmt that fails before it reads the source breaks the pipe, and its
@@ -242,30 +182,6 @@ fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
     }
     written.context("writing generated source to rustfmt stdin")?;
     String::from_utf8(out.stdout).context("rustfmt produced non-UTF-8 output")
-}
-
-/// Collect every variant name the `SyntaxKind` source text declares (e.g.
-/// `TYPE_ARG`, `CLASS_DECL`). Used to tell a real wrapper node (which has its
-/// own kind and is produced by the parser) apart from a pure grouping
-/// alternation like `Expr`/`Stmt` (which has no kind and is never produced).
-fn parse_declared_kinds(src: &str) -> BTreeSet<String> {
-    let mut kinds = BTreeSet::new();
-    for line in src.lines() {
-        // Match `    NAME = 0x....,` enum-variant declarations.
-        let trimmed = line.trim_start();
-        if let Some((name, rest)) = trimmed.split_once(" = 0x")
-            && rest
-                .trim_end()
-                .trim_end_matches(',')
-                .starts_with(|c: char| c.is_ascii_hexdigit())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        {
-            kinds.insert(name.to_string());
-        }
-    }
-    kinds
 }
 
 #[cfg(test)]
@@ -303,52 +219,5 @@ mod tests {
             .expect("a configuration");
         let formatted = reformat(checkout.path(), "fn f() { g() }").expect("formatted source");
         assert_eq!(formatted, "fn f() {\n\tg()\n}\n");
-    }
-
-    // ── Token map: prose doc lines must not steal a lexeme (C1) ───────────
-
-    #[test]
-    fn parse_token_map_ignores_prose_doc_lines() {
-        // A prose doc line mentioning `}` must NOT bind `}` to TEMPLATE_ENTRY_END;
-        // only the bare-lexeme doc above R_BRACE may. Otherwise every `}` accessor
-        // resolves to a kind a real brace never carries and returns None.
-        let src = "\
-    /// Template entry end (`}` closing a `${`).
-    TEMPLATE_ENTRY_END = 0x0112,
-    /// `}`
-    R_BRACE = 0x0206,
-    /// `class`
-    CLASS_KW = 0x0408,
-";
-        let map = parse_token_map(src);
-        let brace: Vec<_> = map.iter().filter(|(lex, ..)| lex == "}").collect();
-        assert_eq!(brace.len(), 1, "exactly one kind owns `}}`");
-        assert_eq!(brace[0].1, "R_BRACE");
-        assert!(
-            !map.iter().any(|(_, name, _)| name == "TEMPLATE_ENTRY_END"),
-            "prose-documented kind gets no lexeme"
-        );
-        assert!(map.iter().any(|(l, n, _)| l == "class" && n == "CLASS_KW"));
-    }
-
-    #[test]
-    fn token_kind_for_is_language_scoped() {
-        let map = parse_token_map(
-            "\
-    /// `}`
-    R_BRACE = 0x0206,
-    /// `object`
-    KT_OBJECT_KW = 0x0511,
-    /// `class`
-    CLASS_KW = 0x0408,
-",
-        );
-        // Shared delimiter resolves for both languages.
-        assert_eq!(token_kind_for(&map, "}", false), Some("R_BRACE"));
-        assert_eq!(token_kind_for(&map, "}", true), Some("R_BRACE"));
-        // A Java keyword is invisible to Kotlin and vice-versa.
-        assert_eq!(token_kind_for(&map, "class", false), Some("CLASS_KW"));
-        assert_eq!(token_kind_for(&map, "object", false), None);
-        assert_eq!(token_kind_for(&map, "object", true), Some("KT_OBJECT_KW"));
     }
 }

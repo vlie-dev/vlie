@@ -25,7 +25,7 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_common::FileId;
 use vlie_def::persist::PerFileIndex;
 use vlie_def::{SymbolUnit, symbol_units, unit_files};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_store::Table;
 use vlie_stubs::{LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind};
 
@@ -527,7 +527,7 @@ fn symbol_at_slot(db: &dyn Db, (file, slot): (FileId, usize)) -> Option<FileSymb
 /// within two edits (REQ-8600, REQ-1316). A classpath type or public or
 /// protected member, which [`SearchScope::WorkspaceAndDeps`] adds, matches
 /// as a subsequence or better.
-pub fn workspace_symbols(db: &dyn Db, query: &str, scope: &SearchScope) -> Vec<FoundSymbol> {
+pub fn workspace_symbols(db: &VlieDatabase, query: &str, scope: &SearchScope) -> Vec<FoundSymbol> {
     symbol_matches(db, query, scope).symbols
 }
 
@@ -541,7 +541,7 @@ pub struct SymbolMatches {
 }
 
 /// [`workspace_symbols`] with the number of matches its bound left out.
-pub fn symbol_matches(db: &dyn Db, query: &str, scope: &SearchScope) -> SymbolMatches {
+pub fn symbol_matches(db: &VlieDatabase, query: &str, scope: &SearchScope) -> SymbolMatches {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return SymbolMatches::default();
     }
@@ -573,7 +573,7 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> SymbolMatc
 /// caller that applies its own limit and reports what it leaves out, so no
 /// bound applies here and nothing is memoized.
 pub fn all_symbol_matches(
-    db: &dyn Db,
+    db: &VlieDatabase,
     query: &str,
     scope: &SearchScope,
     kind: Option<SymbolKind>,
@@ -1008,7 +1008,7 @@ mod tests {
     }
 
     /// The workspace declarations matching `query` across the workspace.
-    fn search(db: &dyn Db, query: &str) -> Vec<FileSymbol> {
+    fn search(db: &VlieDatabase, query: &str) -> Vec<FileSymbol> {
         workspace_symbols(db, query, &SearchScope::Workspace)
             .into_iter()
             .filter_map(|found| match found {

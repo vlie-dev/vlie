@@ -101,6 +101,10 @@ impl GroupLanguage {
 
 /// A `javac -Xlint` category that at least one configurable descriptor names.
 ///
+/// A group is part of the configuration, which many compilations share, so a
+/// code belongs to its category in the newest javac Vlie supports, whatever
+/// javac a compilation uses.
+///
 /// Only [`DiagnosticGroup::parse`] and [`DiagnosticGroup::all`] build one.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct XlintCategory(&'static str);

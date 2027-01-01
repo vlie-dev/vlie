@@ -64,18 +64,23 @@ pub(crate) fn diagnostics_form(args: &[String]) -> &'static str {
 /// `-XDfind=diamond` or `-Xdoclint`, and stays off, because `-Xlint:all`
 /// doesn't turn it on.
 fn all_lints_toml() -> String {
-    lints_toml(&[], &[])
+    lints_toml(&[], &[], vlie_common::JavaVersion::LATEST)
 }
 
 /// [`all_lints_toml`] with the javac lint categories in `disabled` off, as
 /// `-Xlint:-<category>` turns one off after `-Xlint:all`, and each
 /// diagnostic whose category is one of the javac `options` on, as javac
 /// reports it under that option or the option with a value,
-/// `-Xdoclint:all/private`.
-fn lints_toml(disabled: &[String], options: &[String]) -> String {
+/// `-Xdoclint:all/private`. A category is the one the javac of version
+/// `compiler` gives the diagnostic.
+fn lints_toml(
+    disabled: &[String],
+    options: &[String],
+    compiler: vlie_common::JavaVersion,
+) -> String {
     let mut toml = String::from("[lint]\nenabled = true\n\n[lint.rules]\n");
     for kind in vlie_common::DiagnosticKind::ALL {
-        let Some(category) = kind.javac_lint() else {
+        let Some(category) = kind.javac_lint_at(compiler) else {
             continue;
         };
         let passed = options
@@ -328,6 +333,26 @@ mod tests {
     struct Cli {
         #[command(flatten)]
         args: OracleArgs,
+    }
+
+    /// An example's `-Xlint:-classfile` turns off what the pinned javac has in
+    /// that category: the notes on a missing enum constant from 27 on.
+    #[test]
+    fn a_disabled_lint_turns_off_what_its_javac_has_in_the_category() {
+        use vlie_common::{DiagnosticKind, JavaVersion};
+        let missing_constant = DiagnosticKind::UnknownEnumConstantReason.code();
+        let future_attribute = DiagnosticKind::ClassFileFutureAttribute.code();
+        for (compiler, disabled, level) in [
+            (JavaVersion::V25, &["classfile".to_owned()][..], "warning"),
+            (JavaVersion::V27, &["classfile".to_owned()], "off"),
+            (JavaVersion::V27, &[], "warning"),
+        ] {
+            let toml = lints_toml(disabled, &[], compiler);
+            let line = format!("{missing_constant} = \"{level}\"\n");
+            assert!(toml.contains(&line), "{compiler:?} {disabled:?}");
+            let off = toml.contains(&format!("{future_attribute} = \"off\"\n"));
+            assert_eq!(off, !disabled.is_empty(), "{compiler:?} {disabled:?}");
+        }
     }
 
     /// Without `--out` each mode has its own default; a given path is read

@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Guard mapped reads against `SIGBUS` from concurrent file truncation or I/O
-//! failures.
+//! Guard mapped reads against concurrent file truncation and I/O failures.
 //!
 //! LMDB reads values, B-tree pages and its own metadata straight from the
 //! map, so a data file truncated or failing I/O underneath a live process
@@ -10,15 +9,16 @@
 //! transaction runs inside [`guarded`]. Two recovery paths cooperate:
 //!
 //! - [`readable`] (`vlie_probe`) and [`try_read`] (`vlie_fault_try`) install a
-//!   thread-local `sigsetjmp` target so `SIGBUS` jumps back to C immediately
-//!   without substituting a zero page. `try_read` jumps over its Rust
-//!   trampoline, closure, and heed/LMDB read call; callers must ensure the
+//!   thread-local `sigsetjmp` target. A mapping fault (`SIGBUS` or an address
+//!   or protection `SIGSEGV`) jumps back to C without substituting a zero
+//!   page. `try_read` jumps over its Rust trampoline, closure, and heed/LMDB
+//!   read call. Callers must ensure the
 //!   wrapped operation acquires no locks, performs no heap allocations, and
 //!   holds no active values with non-trivial `Drop` glue across the jump.
 //! - Outside a `sigsetjmp` target (such as opening a read transaction or a
-//!   write transaction), the handler maps an anonymous zero page over the
-//!   faulting page and records the fault so the surrounding [`guarded`] region
-//!   discards the result without jumping over locks or destructors.
+//!   write transaction), only `SIGBUS` substitutes an anonymous zero page
+//!   and records the fault so the surrounding [`guarded`] region discards
+//!   the result without jumping over locks or destructors.
 
 /// A copy of the range protected by the store's resize gate.
 #[derive(Copy, Clone, Default)]
@@ -74,12 +74,12 @@ unsafe extern "C" {
 #[cfg(unix)]
 pub(super) fn install() -> std::io::Result<()> {
     // SAFETY: installation runs once per process under `pthread_once` and
-    // only replaces the SIGBUS disposition, chaining to the previous one.
+    // chains unrelated faults to each signal's previous disposition.
     if unsafe { vlie_fault_install() } != 0 {
         Ok(())
     } else {
         Err(std::io::Error::other(
-            "cannot install the store's SIGBUS handler",
+            "cannot install the store's mapping fault handlers",
         ))
     }
 }
@@ -136,13 +136,12 @@ pub(super) fn guarded<R>(_: Mapping, f: impl FnOnce() -> R) -> Result<R, Faulted
 
 /// Run a pure read-only operation (no locks, no heap allocations, no
 /// destructors that must run on jump) inside the active guarded region so a
-/// `SIGBUS` jumps straight out of C instead of resuming LMDB on a zeroed page.
+/// mapping fault jumps out of C instead of resuming LMDB on a zeroed page.
 ///
 /// # Safety
 ///
 /// `f` must not acquire locks, allocate resources that would leak, or hold
-/// active values with non-trivial `Drop` implementations across a `SIGBUS`
-/// `siglongjmp`.
+/// active values with non-trivial `Drop` implementations across a `siglongjmp`.
 #[cfg(unix)]
 pub(super) unsafe fn try_read<F: FnOnce() -> R, R>(f: F) -> Result<R, Faulted> {
     struct State<F, R> {
@@ -162,7 +161,7 @@ pub(super) unsafe fn try_read<F: FnOnce() -> R, R>(f: F) -> Result<R, Faulted> {
         f: Some(f),
         out: None,
     };
-    // SAFETY: caller upholds that `f` can be aborted by `siglongjmp` on SIGBUS.
+    // SAFETY: caller upholds that a mapping fault can abort `f` by `siglongjmp`.
     let ok = unsafe {
         vlie_fault_try(
             trampoline::<F, R>,
@@ -224,7 +223,7 @@ pub(super) struct Guard {
 }
 
 impl Guard {
-    pub(super) fn new(dir: &std::path::Path, env: &heed::Env) -> std::io::Result<Self> {
+    pub(super) fn new(dir: &std::path::Path, env: &crate::Env) -> std::io::Result<Self> {
         install()?;
         let file = std::fs::File::open(dir.join("data.mdb"))?;
         let page_size = env.unnamed_database_stat().page_size as usize;
@@ -232,7 +231,7 @@ impl Guard {
     }
 
     /// Resolve the mapping after LMDB opens or remaps it, under exclusive access.
-    pub(super) fn mapping(&self, env: &heed::Env) -> Mapping {
+    pub(super) fn mapping(&self, env: &crate::Env) -> Mapping {
         #[cfg(unix)]
         {
             use std::os::fd::AsRawFd;
@@ -251,7 +250,7 @@ impl Guard {
 
     /// Whether the file still holds the latest commit. Call it inside a
     /// [`guarded`] region, because the commit number is read from the map.
-    pub(super) fn extent_intact(&self, env: &heed::Env) -> bool {
+    pub(super) fn extent_intact(&self, env: &crate::Env) -> bool {
         if !self
             .file
             .metadata()
@@ -276,19 +275,56 @@ impl Guard {
 mod tests {
     use crate::{Store, StoreError, Table};
 
-    type Open = fn(&Store, &heed::RoTxn<'_>) -> Result<(), StoreError>;
+    type Read = fn(&Store, &heed::RoTxn<'_>) -> Result<(), StoreError>;
+
+    /// REQ-8632: force a protection fault without changing the file size,
+    /// so the extent checks alone cannot account for either failure.
+    #[test]
+    fn inaccessible_pages_abort_btree_and_metadata_reads() {
+        let lookup: Read = |store, txn| {
+            let db = store.tables()[Table::Stubs.index()];
+            store.db_get_exists(db, txn, b"key").map(|_| ())
+        };
+        let metadata: Read = |store, _| store.check_extent();
+        for read in [lookup, metadata] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::shared(dir.path()).unwrap();
+            let map = *store.gate.read();
+            assert_ne!(map.len, 0);
+            let result = store.read(|txn| {
+                let protect = |access| {
+                    // SAFETY: this test is the sole user of the store. The
+                    // read gate pins its mapping until permissions return.
+                    let rc =
+                        unsafe { libc::mprotect(map.base as *mut libc::c_void, map.len, access) };
+                    assert_eq!(rc, 0, "{}", std::io::Error::last_os_error());
+                };
+                protect(libc::PROT_NONE);
+                let result = read(&store, txn);
+                protect(libc::PROT_READ);
+                result
+            });
+            assert!(matches!(
+                result,
+                Err(StoreError::Corrupt { table: "data.mdb" })
+            ));
+            assert!(store.is_corrupt());
+            assert!(store.path().join("corrupt").exists());
+            assert_eq!(store.guard.mapping(store.env()).base, map.base);
+        }
+    }
 
     /// REQ-8632: opening a cursor reads the table's record from the B-tree, so
     /// pages lost there must abort the read. A zero page substituted under
     /// LMDB gives it root page 0, on which it aborts the process.
     #[test]
     fn a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page() {
-        let prefix: Open = |store, txn| {
+        let prefix: Read = |store, txn| {
             store
                 .prefix_cursor(store.meta(), txn, crate::references::META_CHECKOUT)
                 .map(drop)
         };
-        let keys: Open = |store, txn| {
+        let keys: Read = |store, txn| {
             let db = store.tables()[Table::Stubs.index()];
             store.key_range_cursor(db, txn, None).map(drop)
         };

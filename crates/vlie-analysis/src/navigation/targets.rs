@@ -400,7 +400,7 @@ fn declares_property(parameter: &SyntaxNode) -> bool {
         .any(|t| matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
 }
 
-/// The declaration node `ast_id` names in `file`'s expanded tree.
+/// The declaration node `ast_id` names in `file`'s diet tree.
 pub fn declaration_node(
     db: &dyn Db,
     file: FileId,
@@ -408,7 +408,7 @@ pub fn declaration_node(
 ) -> Option<SyntaxNode> {
     let source = db.lookup_file(file)?;
     let span = *declaration_spans(db, source).get(ast_id.0 as usize)?;
-    let parse = vlie_parser::queries::expanded_cst(db, source);
+    let parse = vlie_parser::queries::diet_cst(db, source);
     let root = SyntaxNode::new_root(parse.green().clone());
     declaration_node_at(&root, span)
 }

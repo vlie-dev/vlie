@@ -11,9 +11,9 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::kotlin::{
-    HasClassBody, HasContextReceiverList, HasReceiverType, HasTypeConstraintList, HasTypeParamList,
-    KtClassDecl, KtEnumEntry, KtFunDecl, KtObjectDecl, KtPrimaryConstructor, KtPropertyDecl,
-    KtTypealiasDecl,
+    HasClassBody, HasContextReceiverList, HasPrimaryConstructor, HasReceiverType,
+    HasTypeConstraintList, HasTypeParamList, KtClassDecl, KtEnumEntry, KtFunDecl, KtObjectDecl,
+    KtPrimaryConstructor, KtPropertyDecl, KtTypealiasDecl,
 };
 use vlie_types::Nullability;
 
@@ -420,8 +420,10 @@ pub(crate) fn collect_function(
     let annotations = kt_annotations(node);
 
     let name = kt_name_or_error(node);
+    // `fun foo<T>()` is a deprecated spelling of `fun <T> foo()`.
     let type_params = func
         .type_param_list()
+        .or_else(|| func.late_type_params())
         .map(|n| types::kotlin_type_params(n.syntax()).into_vec())
         .unwrap_or_default();
     // A function's `where T : Bound` constraints bound its parameters as a
@@ -620,8 +622,8 @@ pub(crate) fn collect_property(
 
     let type_ref = kt_property_type(node);
 
-    let has_getter = prop.getter().is_some();
-    let setter = prop.setter();
+    let has_getter = prop.getters().next().is_some();
+    let setter = prop.setters().next();
     let has_setter = is_var;
     let type_params = child_node(node, SyntaxKind::KT_TYPE_PARAM_LIST)
         .map(|n| types::kotlin_type_params(&n))

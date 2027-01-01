@@ -29,7 +29,8 @@ pub(crate) fn parse_for_header_before_iterable(p: &mut Parser) -> bool {
         p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);
     }
     if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
-        parse_destructuring_decl(p);
+        let keyword = EntryKeyword::in_header(p);
+        parse_destructuring_decl(p, keyword);
     } else if p.at(SyntaxKind::IDENT) {
         declarations::kt_parse_name(p);
         crate::parser::kotlin::types::parse_type_clause(p);

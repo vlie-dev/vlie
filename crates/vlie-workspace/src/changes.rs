@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::{Durability, Setter};
-use vlie_salsa::{Db, FileId, VfsChange, apply_vfs_changes};
+use vlie_salsa::{Db, FileId, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_vfs::{ChangeKind, ContentHash, FileDurability, ValidatedChange, Vfs};
 
 use crate::bootstrap::{SourceLayout, map_language, place_new_file};
@@ -91,8 +91,8 @@ impl PendingChanges {
     /// Expand `changes` across primary files and secondary compilation views in
     /// `vfs`, determining which files are added or removed relative to `db`.
     /// Duplicate events for the same physical file keep only the last change.
-    pub fn prepare<D: Db>(
-        db: &D,
+    pub fn prepare(
+        db: &VlieDatabase,
         vfs: &vlie_vfs::Vfs,
         changes: Vec<ValidatedChange>,
     ) -> PendingChanges {
@@ -169,7 +169,7 @@ impl PendingChanges {
     /// Whether [`Self::apply`] writes any input of `db` across all primary
     /// files, secondary compilation views, and the [`Workspace`](vlie_salsa::Workspace)
     /// file list.
-    pub fn writes<D: Db>(&self, db: &D) -> bool {
+    pub fn writes(&self, db: &VlieDatabase) -> bool {
         if self.vfs_changes.iter().any(|change| change.writes(db)) {
             return true;
         }
@@ -188,9 +188,9 @@ impl PendingChanges {
 
     /// Apply these prepared changes to `db` and keep the workspace file list
     /// synchronized.
-    pub fn apply<D: Db>(
+    pub fn apply(
         mut self,
-        db: &mut D,
+        db: &mut VlieDatabase,
         vfs: &vlie_vfs::Vfs,
         layout: &SourceLayout,
     ) -> ChangeSummary {
@@ -217,8 +217,8 @@ impl PendingChanges {
 /// in `vfs` too (ADR-0437). A file created that the database doesn't hold
 /// first gets the views and records `layout` gives a file at its path, so
 /// it belongs to every compilation that compiles it (REQ-9906).
-pub fn apply_validated_changes<D: Db>(
-    db: &mut D,
+pub fn apply_validated_changes(
+    db: &mut VlieDatabase,
     vfs: &mut vlie_vfs::Vfs,
     layout: &SourceLayout,
     changes: Vec<ValidatedChange>,
@@ -243,8 +243,8 @@ pub fn apply_validated_changes<D: Db>(
     PendingChanges::prepare(db, vfs, changes).apply(db, vfs, layout)
 }
 
-fn sync_workspace<D: Db>(
-    db: &mut D,
+fn sync_workspace(
+    db: &mut VlieDatabase,
     vfs: &vlie_vfs::Vfs,
     layout: &SourceLayout,
     summary: &ChangeSummary,
@@ -285,8 +285,8 @@ fn map_durability(durability: FileDurability) -> Durability {
 /// synchronous form of [`apply_disk_changes`] followed by
 /// [`reconcile_membership`], for a caller with no main loop to keep
 /// responsive, such as `vlie check --watch`.
-pub fn apply_watch_changes<D: Db>(
-    db: &mut D,
+pub fn apply_watch_changes(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     roots: &[PathBuf],
     changes: Vec<ValidatedChange>,
@@ -312,8 +312,8 @@ pub fn apply_watch_changes<D: Db>(
 /// each of its views, a member takes the new text with each of its views
 /// (ADR-0437), and any other file is listed in
 /// [`ChangeSummary::arrived`] for [`reconcile_membership`] to place.
-pub fn apply_disk_changes<D: Db>(
-    db: &mut D,
+pub fn apply_disk_changes(
+    db: &mut VlieDatabase,
     vfs: &Vfs,
     changes: Vec<ValidatedChange>,
 ) -> ChangeSummary {
@@ -372,8 +372,8 @@ pub fn apply_disk_changes<D: Db>(
 /// which leaves all but the first out (a file's undecodable bytes, which
 /// discovery also compares, are the one difference this check can't see, and
 /// so it may ask for a reconciliation that changes nothing).
-fn regroups<D: Db>(
-    db: &D,
+fn regroups(
+    db: &VlieDatabase,
     vfs: &Vfs,
     members: &FxHashSet<FileId>,
     edited: &[(FileId, ContentHash)],
@@ -440,7 +440,7 @@ fn last_change_per_file(vfs: &Vfs, changes: Vec<ValidatedChange>) -> Vec<Validat
 
 /// Take `removed` out of the workspace's file list, keeping the order of
 /// the rest (REQ-8540).
-pub(crate) fn remove_members<D: Db>(db: &mut D, removed: &[FileId]) {
+pub(crate) fn remove_members(db: &mut VlieDatabase, removed: &[FileId]) {
     if removed.is_empty() {
         return;
     }

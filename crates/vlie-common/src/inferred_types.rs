@@ -371,12 +371,8 @@ pub struct CompilerTypeRow {
 }
 
 impl CompilerTypeRow {
-    /// Convert offsets against the actual compiler input to a logical record.
-    pub fn into_record(self, file: String, source: &str) -> Result<TypeRecord, String> {
-        self.into_record_at(file, &TypeCoordinates::new(source))
-    }
-
-    /// Convert offsets using an index shared by all observations of a file.
+    /// The logical record of this observation, its offsets converted with the
+    /// index of the compiled source that every observation of the file shares.
     pub fn into_record_at(
         self,
         file: String,

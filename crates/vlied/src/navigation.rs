@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie::cli::{KindFilter, NavigationOperation, SymbolScope};
 use vlie_parser::LineIndex;
-use vlie_salsa::Db;
+use vlie_salsa::VlieDatabase;
 use vlie_service::navigation::{Destination, declaration_for_target, destination, symbol_at};
 use vlie_service::target::{TargetError, canonical_target, resolve_target, target_path};
 use vlie_service::{DefKind, hierarchy, implementation, library, references};
@@ -230,7 +230,7 @@ impl crate::WorkspaceSession {
     }
 }
 
-fn answer(db: &dyn Db, root: &Path, request: &Request) -> Answer {
+fn answer(db: &VlieDatabase, root: &Path, request: &Request) -> Answer {
     let logical_root = vlie_common::logical_path(root);
     let workspace = Workspace {
         db,
@@ -287,7 +287,7 @@ fn omit(locations: &mut Vec<Location>, limit: Option<NonZeroUsize>) -> Omitted {
 
 /// The loaded workspace a query reads, and how it names paths.
 struct Workspace<'a> {
-    db: &'a dyn Db,
+    db: &'a VlieDatabase,
     /// Its root on disk.
     directory: &'a Path,
     /// The logical path of its root.
@@ -489,7 +489,10 @@ fn navigate<'db>(
     }
 }
 
-fn expanded_type<'db>(db: &'db dyn Db, symbol: DefKind<'db>) -> Option<vlie_salsa::TypeId<'db>> {
+fn expanded_type<'db>(
+    db: &'db VlieDatabase,
+    symbol: DefKind<'db>,
+) -> Option<vlie_salsa::TypeId<'db>> {
     match symbol {
         DefKind::Type(ty) => Some(ty),
         DefKind::TypeAlias(_) => match destination(db, None, &symbol)? {

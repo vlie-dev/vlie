@@ -108,12 +108,13 @@ pub use contracts::{ContractCond, ContractEffect, ContractParam, ContractReturn}
 pub use decl_provider::SYNTHETIC_ENUM_ENTRIES_INDEX;
 pub use decl_provider::{
     ClassWalk, ClassWalkEvent, CompanionFact, DeclKind, DeclProvider, ErrorDecl, FieldScope,
-    InlineParamKind, ItemLoc, JavaMemberNullabilityInfo, KotlinApiAvailability, KotlinApiUseSite,
-    KotlinBuiltinDecl, KotlinDeclaration, KotlinMemberDeclaration, MemberDecl, MemberDeclKind,
-    MembersNamed, SchemaDecl, SinceKotlinVersion, SourceLocation, SourceTypeDecl, SupertypeTypeArg,
-    TypeDecl, TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
-    inline_param_kind, is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin,
-    jvm_mapped_name, kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
+    InlineParamKind, ItemLoc, JavaMemberNullabilityInfo, JavaNullabilityScopes,
+    KotlinApiAvailability, KotlinApiUseSite, KotlinBuiltinDecl, KotlinDeclaration,
+    KotlinMemberDeclaration, MemberDecl, MemberDeclKind, MembersNamed, SchemaDecl,
+    SinceKotlinVersion, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl, TypeDeclKind,
+    TypeParamDecl, class_member, compute_fqn, function_item, inline_param, inline_param_kind,
+    is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name,
+    kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
     kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref, mapped_java_super_signature,
     navigate_class_item, same_mapped_type, script_property_api_availability, shown_java_members,
     source_api_availability, source_property_api_availability, stub_type_ref_to_def_type_ref,
@@ -194,5 +195,5 @@ pub use vlie_stubs::KotlinValueParam;
 /// Whether the JDK marks a declaration a preview API.
 pub use vlie_stubs::PreviewApi;
 /// Bytecode Java nullability and mutability annotation provenance.
-pub use vlie_stubs::{JavaNullabilityAnnotation, MemberNullability};
+pub use vlie_stubs::{JavaTypeAnnotation, MemberNullability};
 pub use vlie_stubs::{kotlin_inherited_name, kotlin_mapped_name};

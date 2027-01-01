@@ -12,11 +12,12 @@ use std::cell::OnceCell;
 
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
+use salsa::Database as _;
 use vlie_common::SyntaxKind::{self, *};
 use vlie_hir::{BinaryOp, BindingId, DefKind, Expr, ExprId, FunctionLoc, Stmt};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::constant::body_constants;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_types::constant::Constant;
 use vlie_types::{PrimitiveType, Type, TypeKind};
 
@@ -44,7 +45,7 @@ pub(super) enum Narrowing {
 /// The constants that the member around one expression needs, found when the
 /// first constant of the member is asked about.
 pub(in crate::refactor::extract) struct Constants<'db> {
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     node: SyntaxNode,
     needed: OnceCell<Exprs<'db>>,
@@ -54,7 +55,7 @@ type Exprs<'db> = FxHashSet<(FunctionLoc<'db>, ExprId<'db>)>;
 
 impl<'db> Constants<'db> {
     pub(in crate::refactor::extract) fn around(
-        db: &'db dyn Db,
+        db: &'db VlieDatabase,
         file: SourceFile,
         node: &SyntaxNode,
     ) -> Self {
@@ -122,7 +123,7 @@ fn narrows(own: PrimitiveType, target: PrimitiveType) -> bool {
 /// The expressions of a method and of the classes in it that have to stay
 /// constant.
 struct Needed<'db> {
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     exprs: Exprs<'db>,
     /// Those whose operands aren't added yet.

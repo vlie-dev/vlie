@@ -188,7 +188,6 @@ pub(super) fn contains_integer_literal<'db>(db: &'db dyn Db, ty: Type<'db>) -> b
         | TypeKind::Function { .. }
         | TypeKind::Intersection(_)
         | TypeKind::Flexible { .. }
-        | TypeKind::Alias { .. }
         | TypeKind::Captured { .. } => {}
         _ => return false,
     }
@@ -229,7 +228,6 @@ pub(super) fn contains_integer_literal<'db>(db: &'db dyn Db, ty: Type<'db>) -> b
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             captured @ TypeKind::Captured { .. } => work.extend(captured.capture_bounds()),
             _ => {}
         }

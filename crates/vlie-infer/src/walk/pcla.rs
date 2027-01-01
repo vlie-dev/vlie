@@ -773,7 +773,6 @@ fn receiver_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<
                 work.push(*upper);
                 work.push(*lower);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             _ => {}
         }
     }
@@ -928,7 +927,6 @@ fn collect_builder_vars<'db>(
                 work.push(*upper);
                 work.push(*lower);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             captured @ TypeKind::Captured { .. } => {
                 work.extend(captured.capture_bounds());
             }

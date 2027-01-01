@@ -1,398 +1,468 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Rust source emission: classifying grammar nodes into structs and enums and
-//! writing the typed AST source for one grammar.
+//! Rust source emission: the typed AST of one grammar.
 
-use std::collections::BTreeSet;
-use std::fmt::Write as _;
+use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use ungrammar::{Grammar, Node, Rule};
 
-use super::accessors::{AccKind, Accessor, lower_tokens, pascal, plan_accessors, token_method};
-use super::token_kind_for;
+use super::accessors::{Accessor, Place, PlacedSlot, Plan, Planner, TokenAccessor};
+use super::naming::{node_to_kind, pascal};
+use super::tokens::{Kinds, Language, Token};
 
-/// Mapping from ungram node name to SyntaxKind variant name.
-/// Must be kept in sync with `vlie_common::SyntaxKind`.
-fn node_to_kind(name: &str) -> String {
-    // Convert PascalCase to SCREAMING_SNAKE_CASE
-    let mut result = String::new();
-    for (i, ch) in name.chars().enumerate() {
-        if ch.is_uppercase() && i > 0 {
-            result.push('_');
+/// A node of the grammar that has a kind of its own, and its accessors.
+pub(super) struct NodeType {
+    pub(super) name: String,
+    pub(super) kind: String,
+    pub(super) plan: Plan,
+}
+
+/// A node of the grammar that only groups others.
+struct Group {
+    name: String,
+    variants: Vec<String>,
+    kinds: BTreeSet<String>,
+}
+
+/// What the accessor of a `Has*` trait returns: the method, the node type, and
+/// whether it's a list.
+type Signature = (String, String, bool);
+
+/// The typed AST of one grammar.
+pub(super) struct Ast {
+    pub(super) nodes: Vec<NodeType>,
+    groups: Vec<Group>,
+    /// The name of the trait that provides each shared signature.
+    traits: BTreeMap<Signature, String>,
+}
+
+impl Ast {
+    /// Plans every node of `grammar`. A node whose name has a declared kind is
+    /// one the parser builds, also when its rule is an alternation
+    /// (`TYPE_ARG`); every other node must be an alternation of nodes.
+    pub(super) fn plan(grammar: &Grammar, kinds: &Kinds, language: Language) -> Result<Self> {
+        let planner = Planner {
+            grammar,
+            kinds,
+            language,
+        };
+        let mut nodes = Vec::new();
+        let mut groups = Vec::new();
+        for node in grammar.iter() {
+            let data = &grammar[node];
+            let kind = node_to_kind(&data.name);
+            if kinds.is_declared(&kind) {
+                nodes.push(NodeType {
+                    name: data.name.clone(),
+                    kind,
+                    plan: planner
+                        .plan(node)
+                        .with_context(|| format!("in the rule of `{}`", data.name))?,
+                });
+            } else {
+                groups.push(Group {
+                    name: data.name.clone(),
+                    variants: variants(grammar, node)?,
+                    kinds: planner.kinds_of(node),
+                });
+            }
         }
-        result.push(ch.to_ascii_uppercase());
+        let traits = shared_signatures(&nodes);
+        Ok(Self {
+            nodes,
+            groups,
+            traits,
+        })
     }
-    result
-}
 
-/// Classify nodes into structs (concrete nodes) vs enums (alternation-only nodes).
-fn classify_nodes(grammar: &Grammar, declared_kinds: &BTreeSet<String>) -> (Vec<Node>, Vec<Node>) {
-    let mut structs = Vec::new();
-    let mut enums = Vec::new();
-
-    for node in grammar.iter() {
-        let data = &grammar[node];
-        if is_enum_node(&data.rule) && !declared_kinds.contains(&node_to_kind(&data.name)) {
-            enums.push(node);
-        } else {
-            structs.push(node);
+    /// Writes the module source. It still has to go through `rustfmt`.
+    pub(super) fn module(&self, grammar_path: &str) -> String {
+        let mut out = header(grammar_path);
+        out += "use vlie_common::SyntaxKind;\n\n";
+        out += "use crate::parser::support::{self, Slot};\n";
+        out += "use crate::parser::{AstNode, SyntaxNode, SyntaxToken};\n\n";
+        for (signature, name) in &self.traits {
+            out += &trait_source(name, signature);
         }
+        for node in &self.nodes {
+            out += &self.node_source(node);
+        }
+        for group in &self.groups {
+            out += &group_source(group);
+        }
+        out
     }
 
-    (structs, enums)
-}
+    /// Writes the struct of a node with its accessors: inherent methods, and an
+    /// empty trait implementation for each shared one.
+    fn node_source(&self, node: &NodeType) -> String {
+        let NodeType { name, kind, plan } = node;
+        let mut out = format!(
+            "/// `{name}` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct {name} {{
+    pub(crate) syntax: SyntaxNode,
+}}
 
-/// A node's rule is a "pure alternation" if it is an alternation of bare node
-/// references (`A | B | C`). Such a rule is only generated as an enum when the node
-/// has no `SyntaxKind` of its own — see `classify_nodes`. A node that *does* have a
-/// kind (e.g. `TYPE_ARG`, `KT_WHEN_CONDITION`) is a real wrapper the parser produces
-/// and must be a struct, even though its rule looks like an alternation.
-fn is_enum_node(rule: &Rule) -> bool {
-    match rule {
-        Rule::Alt(alts) => alts.iter().all(|alt| matches!(alt, Rule::Node(_))),
-        _ => false,
-    }
-}
+impl AstNode for {name} {{
+    fn cast(node: SyntaxNode) -> Option<Self> {{
+        if node.kind() == SyntaxKind::{kind} {{
+            Some(Self {{ syntax: node }})
+        }} else {{
+            None
+        }}
+    }}
 
-/// Extract the alternation variants from an enum node's rule.
-fn enum_variants(rule: &Rule) -> Vec<Node> {
-    match rule {
-        Rule::Alt(alts) => alts
+    fn can_cast(kind: SyntaxKind) -> bool {{
+        kind == SyntaxKind::{kind}
+    }}
+
+    fn syntax(&self) -> &SyntaxNode {{
+        &self.syntax
+    }}
+}}
+
+"
+        );
+        let mut inherent = String::new();
+        let mut traits = String::new();
+        // Accessors with the same slots around theirs share one constant.
+        let mut orders: Vec<&[PlacedSlot]> = Vec::new();
+        for place in plan
+            .children
             .iter()
-            .filter_map(|alt| match alt {
-                Rule::Node(n) => Some(*n),
-                _ => None,
-            })
-            .collect(),
-        _ => vec![],
-    }
-}
-
-pub(super) fn generate(
-    grammar: &Grammar,
-    source_path: &str,
-    declared_kinds: &BTreeSet<String>,
-    token_map: &[(String, String, u32)],
-    is_kotlin: bool,
-) -> Result<String> {
-    let (struct_nodes, enum_nodes) = classify_nodes(grammar, declared_kinds);
-
-    // Build set of enum node ids for quick lookup
-    let enum_set: BTreeSet<Node> = enum_nodes.iter().copied().collect();
-
-    // Collect all concrete SyntaxKind names for a given node (recursing through enums)
-    fn collect_kinds(
-        grammar: &Grammar,
-        node: Node,
-        enum_set: &BTreeSet<Node>,
-        out: &mut Vec<String>,
-    ) {
-        if enum_set.contains(&node) {
-            let variants = enum_variants(&grammar[node].rule);
-            for v in variants {
-                collect_kinds(grammar, v, enum_set, out);
+            .filter_map(|child| child.place.as_ref())
+        {
+            if !orders.contains(&place.slots.as_slice()) {
+                inherent += &slots_source(orders.len(), &place.slots);
+                orders.push(&place.slots);
             }
-        } else {
-            out.push(node_to_kind(&grammar[node].name));
         }
-    }
-
-    use std::collections::BTreeMap;
-
-    // Plan accessors for every struct node, then derive shared `Has*` traits:
-    // any (method, type, cardinality) signature present on >= 2 nodes becomes a
-    // trait with a default method (rust-analyzer's HasName/HasModifiers pattern),
-    // letting polymorphic consumer code stay generic and typed.
-    let plans: Vec<Vec<Accessor>> = struct_nodes
-        .iter()
-        .map(|&n| plan_accessors(grammar, &grammar[n].rule))
-        .collect();
-
-    let mut sig_nodes: BTreeMap<(String, String, bool), usize> = BTreeMap::new();
-    for accs in &plans {
-        for a in accs {
-            let is_children = match a.kind {
-                AccKind::Children => true,
-                AccKind::Child => false,
-                AccKind::Nth(_) => continue,
-            };
-            *sig_nodes
-                .entry((a.method.clone(), a.ty.clone(), is_children))
-                .or_default() += 1;
-        }
-    }
-    // One trait per method name — the most widely shared signature wins.
-    let mut best_for_method: BTreeMap<String, (String, bool, usize)> = BTreeMap::new();
-    for ((method, ty, is_children), count) in &sig_nodes {
-        if *count < 2 {
-            continue;
-        }
-        let e = best_for_method
-            .entry(method.clone())
-            .or_insert((ty.clone(), *is_children, 0));
-        if *count > e.2 {
-            *e = (ty.clone(), *is_children, *count);
-        }
-    }
-    // (method, ty, is_children) -> trait name, and the reverse for emission.
-    let mut trait_of: BTreeMap<(String, String, bool), String> = BTreeMap::new();
-    let mut traits: BTreeMap<String, (String, String, bool)> = BTreeMap::new();
-    for (method, (ty, is_children, _)) in &best_for_method {
-        let tname = format!("Has{}", pascal(method));
-        trait_of.insert((method.clone(), ty.clone(), *is_children), tname.clone());
-        traits.insert(tname, (method.clone(), ty.clone(), *is_children));
-    }
-
-    let mut buf = String::with_capacity(32 * 1024);
-
-    // File header
-    writeln!(buf, "// SPDX-FileCopyrightText: 2026 Vlie Development Team")?;
-    writeln!(buf, "// SPDX-License-Identifier: Apache-2.0\n")?;
-    writeln!(buf, "//! Generated by `cargo xtask codegen`. DO NOT EDIT.")?;
-    writeln!(buf, "//!")?;
-    writeln!(buf, "//! Source: {source_path}")?;
-    writeln!(buf)?;
-    writeln!(buf, "use vlie_common::SyntaxKind;")?;
-    writeln!(buf)?;
-    writeln!(
-        buf,
-        "use crate::parser::{{support, AstNode, SyntaxNode, SyntaxToken}};"
-    )?;
-    writeln!(buf)?;
-
-    // Shared accessor traits (sorted for stable output).
-    for (tname, (method, ty, is_children)) in &traits {
-        let slot = if *is_children { "children" } else { "child" };
-        writeln!(buf, "/// Nodes that have `{method}` {slot}.")?;
-        writeln!(buf, "pub trait {tname}: AstNode {{")?;
-        if *is_children {
-            writeln!(
-                buf,
-                "    fn {method}(&self) -> support::AstChildren<{ty}> {{"
-            )?;
-            writeln!(buf, "        support::children(self.syntax())")?;
-        } else {
-            writeln!(buf, "    fn {method}(&self) -> Option<{ty}> {{")?;
-            writeln!(buf, "        support::child(self.syntax())")?;
-        }
-        writeln!(buf, "    }}")?;
-        writeln!(buf, "}}")?;
-        writeln!(buf)?;
-    }
-
-    // Generate structs
-    for (i, &node) in struct_nodes.iter().enumerate() {
-        let data = &grammar[node];
-        let name = &data.name;
-        let kind = node_to_kind(name);
-
-        writeln!(buf, "/// `{name}` node.")?;
-        writeln!(buf, "#[derive(Debug, Clone, PartialEq, Eq, Hash)]")?;
-        writeln!(buf, "pub struct {name} {{")?;
-        writeln!(buf, "    pub(crate) syntax: SyntaxNode,")?;
-        writeln!(buf, "}}")?;
-        writeln!(buf)?;
-        writeln!(buf, "impl AstNode for {name} {{")?;
-        writeln!(buf, "    fn cast(node: SyntaxNode) -> Option<Self> {{")?;
-        writeln!(buf, "        if node.kind() == SyntaxKind::{kind} {{")?;
-        writeln!(buf, "            Some(Self {{ syntax: node }})")?;
-        writeln!(buf, "        }} else {{")?;
-        writeln!(buf, "            None")?;
-        writeln!(buf, "        }}")?;
-        writeln!(buf, "    }}")?;
-        writeln!(buf)?;
-        writeln!(buf, "    fn can_cast(kind: SyntaxKind) -> bool {{")?;
-        writeln!(buf, "        kind == SyntaxKind::{kind}")?;
-        writeln!(buf, "    }}")?;
-        writeln!(buf)?;
-        writeln!(buf, "    fn syntax(&self) -> &SyntaxNode {{")?;
-        writeln!(buf, "        &self.syntax")?;
-        writeln!(buf, "    }}")?;
-        writeln!(buf, "}}")?;
-        writeln!(buf)?;
-
-        // Typed child accessors: inherent methods for node-unique children,
-        // empty trait impls for shared ones.
-        let accs = &plans[i];
-        let mut inherent: Vec<&Accessor> = Vec::new();
-        let mut impl_traits: BTreeSet<&str> = BTreeSet::new();
-        for a in accs {
-            let key = match a.kind {
-                AccKind::Children => Some((a.method.clone(), a.ty.clone(), true)),
-                AccKind::Child => Some((a.method.clone(), a.ty.clone(), false)),
-                AccKind::Nth(_) => None,
-            };
-            match key.and_then(|k| trait_of.get(&k)) {
-                Some(t) => {
-                    impl_traits.insert(t.as_str());
-                }
-                None => inherent.push(a),
+        for child in &plan.children {
+            match signature(child).and_then(|signature| self.traits.get(&signature)) {
+                Some(shared) => traits += &format!("impl {shared} for {name} {{}}\n"),
+                None => inherent += &child_source(child, &orders),
             }
+        }
+        for token in &plan.tokens {
+            inherent += &token_source(token);
         }
         if !inherent.is_empty() {
-            writeln!(buf, "impl {name} {{")?;
-            for a in inherent {
-                let (m, ty) = (&a.method, &a.ty);
-                match &a.kind {
-                    AccKind::Children => {
-                        writeln!(
-                            buf,
-                            "    pub fn {m}(&self) -> support::AstChildren<{ty}> {{"
-                        )?;
-                        writeln!(buf, "        support::children(&self.syntax)")?;
-                        writeln!(buf, "    }}")?;
-                    }
-                    AccKind::Child => {
-                        writeln!(buf, "    pub fn {m}(&self) -> Option<{ty}> {{")?;
-                        writeln!(buf, "        support::child(&self.syntax)")?;
-                        writeln!(buf, "    }}")?;
-                    }
-                    AccKind::Nth(n) => {
-                        writeln!(buf, "    pub fn {m}(&self) -> Option<{ty}> {{")?;
-                        writeln!(buf, "        support::children(&self.syntax).nth({n})")?;
-                        writeln!(buf, "    }}")?;
-                    }
-                }
-            }
-            writeln!(buf, "}}")?;
-            writeln!(buf)?;
+            out += &format!("impl {name} {{\n{inherent}}}\n\n");
         }
-        for t in &impl_traits {
-            writeln!(buf, "impl {t} for {name} {{}}")?;
+        if !traits.is_empty() {
+            out += &traits;
+            out.push('\n');
         }
-        if !impl_traits.is_empty() {
-            writeln!(buf)?;
-        }
+        out
+    }
+}
 
-        // Token accessors: keyword / punctuation tokens the node directly
-        // contains. A *keyword* always gets an accessor — it is a presence flag
-        // (`modifier_list.abstract_token().is_some()`), and a duplicate keyword is
-        // an error the first occurrence still reveals. Punctuation only gets an
-        // accessor when it occurs exactly once: a repeated separator (`,` in a
-        // list, the two `;` of a C-style `for`, the `[]` of `Dimensions`) would
-        // expose just the first of many, which is misleading.
-        let mut tokens = Vec::new();
-        lower_tokens(grammar, &data.rule, false, &mut tokens);
-        let mut kind_count: BTreeMap<&str, usize> = BTreeMap::new();
-        let mut kind_repeated: BTreeMap<&str, bool> = BTreeMap::new();
-        for (lex, repeated) in &tokens {
-            if let Some(kind) = token_kind_for(token_map, lex, is_kotlin) {
-                *kind_count.entry(kind).or_default() += 1;
-                *kind_repeated.entry(kind).or_default() |= *repeated;
-            }
-        }
-        let mut token_methods: Vec<(String, &str)> = Vec::new();
-        let mut seen_token_kinds: BTreeSet<&str> = BTreeSet::new();
-        let node_methods: BTreeSet<&str> = accs.iter().map(|a| a.method.as_str()).collect();
-        for (lex, _) in &tokens {
-            if let Some(kind) = token_kind_for(token_map, lex, is_kotlin)
-                && (kind.ends_with("_KW") || (kind_count[kind] == 1 && !kind_repeated[kind]))
-                && seen_token_kinds.insert(kind)
-            {
-                let method = token_method(kind);
-                if !node_methods.contains(method.as_str()) {
-                    token_methods.push((method, kind));
-                }
-            }
-        }
-        if !token_methods.is_empty() {
-            writeln!(buf, "impl {name} {{")?;
-            for (method, kind) in &token_methods {
-                writeln!(buf, "    pub fn {method}(&self) -> Option<SyntaxToken> {{")?;
-                writeln!(
-                    buf,
-                    "        support::token(&self.syntax, SyntaxKind::{kind})"
-                )?;
-                writeln!(buf, "    }}")?;
-            }
-            writeln!(buf, "}}")?;
-            writeln!(buf)?;
+/// The first lines of a generated file.
+pub(super) fn header(grammar_path: &str) -> String {
+    format!(
+        "// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Generated by `cargo xtask codegen`. DO NOT EDIT.
+//!
+//! Source: {grammar_path}
+
+"
+    )
+}
+
+/// The names of the alternatives of a grouping node.
+fn variants(grammar: &Grammar, node: Node) -> Result<Vec<String>> {
+    let data = &grammar[node];
+    let Rule::Alt(rules) = &data.rule else {
+        anyhow::bail!(
+            "`{}` has no `SyntaxKind` and is no alternation of nodes",
+            data.name
+        );
+    };
+    rules
+        .iter()
+        .map(|rule| match rule {
+            Rule::Node(variant) => Ok(grammar[*variant].name.clone()),
+            _ => anyhow::bail!(
+                "`{}` has no `SyntaxKind` and an alternative that is no node",
+                data.name
+            ),
+        })
+        .collect()
+}
+
+/// The signature under which a trait can share the accessor. One that depends
+/// on the slots of its node is no candidate.
+fn signature(child: &Accessor) -> Option<Signature> {
+    child
+        .place
+        .is_none()
+        .then(|| (child.method.clone(), child.ty.clone(), child.many))
+}
+
+/// Finds the signatures that two or more nodes share, and names a `Has*` trait
+/// for each. A method name has one trait: the most common signature takes it.
+fn shared_signatures(nodes: &[NodeType]) -> BTreeMap<Signature, String> {
+    let mut uses: BTreeMap<Signature, usize> = BTreeMap::new();
+    for child in nodes.iter().flat_map(|node| &node.plan.children) {
+        if let Some(signature) = signature(child) {
+            *uses.entry(signature).or_default() += 1;
         }
     }
-
-    // Generate enums
-    for &node in &enum_nodes {
-        let data = &grammar[node];
-        let name = &data.name;
-        let variants = enum_variants(&data.rule);
-
-        writeln!(buf, "/// `{name}` alternation.")?;
-        writeln!(buf, "#[derive(Debug, Clone, PartialEq, Eq, Hash)]")?;
-        writeln!(buf, "pub enum {name} {{")?;
-        for &variant in &variants {
-            let variant_name = &grammar[variant].name;
-            writeln!(buf, "    {variant_name}({variant_name}),")?;
+    let mut winners: BTreeMap<String, (Signature, usize)> = BTreeMap::new();
+    for (signature, count) in uses.into_iter().filter(|(_, count)| *count > 1) {
+        let winner = winners
+            .entry(signature.0.clone())
+            .or_insert_with(|| (signature.clone(), count));
+        if count > winner.1 {
+            *winner = (signature, count);
         }
-        writeln!(buf, "}}")?;
-        writeln!(buf)?;
+    }
+    winners
+        .into_iter()
+        .map(|(method, (signature, _))| (signature, format!("Has{}", pascal(&method))))
+        .collect()
+}
 
-        // AstNode impl for enum
-        writeln!(buf, "impl AstNode for {name} {{")?;
-        writeln!(buf, "    fn cast(node: SyntaxNode) -> Option<Self> {{")?;
-        for (i, &variant) in variants.iter().enumerate() {
-            let variant_name = &grammar[variant].name;
-            let arg = if i + 1 == variants.len() {
-                "node"
-            } else {
-                "node.clone()"
-            };
-            writeln!(
-                buf,
-                "        if let Some(v) = {variant_name}::cast({arg}) {{"
-            )?;
-            writeln!(buf, "            return Some(Self::{variant_name}(v));")?;
-            writeln!(buf, "        }}")?;
+fn trait_source(name: &str, (method, ty, many): &Signature) -> String {
+    let (slot, returns, helper) = if *many {
+        (
+            "children",
+            format!("support::AstChildren<{ty}>"),
+            "children",
+        )
+    } else {
+        ("child", format!("Option<{ty}>"), "child")
+    };
+    format!(
+        "/// Nodes that have `{method}` {slot}.
+pub trait {name}: AstNode {{
+    {}
+    fn {method}(&self) -> {returns} {{
+        support::{helper}(self.syntax())
+    }}
+}}
+
+",
+        child_doc(ty, *many, None)
+    )
+}
+
+/// The documentation of a child accessor: what it returns, and what an error in
+/// the source does to it. `slot` is the name of a slot that shares its node with
+/// slots of the same kinds.
+fn child_doc(ty: &str, many: bool, slot: Option<&str>) -> String {
+    let place = slot.map_or_else(String::new, |slot| format!(" in the `{slot}` slot"));
+    if many {
+        format!(
+            "/// The `{ty}` children{place}, in source order.
+/// Leaves out a child that an error wrapped in an `ERROR` node."
+        )
+    } else {
+        format!(
+            "/// The `{ty}` child{place}.
+/// `None` when it's absent, or when an error wrapped it in an `ERROR` node."
+        )
+    }
+}
+
+fn child_source(child: &Accessor, orders: &[&[PlacedSlot]]) -> String {
+    let Accessor {
+        method,
+        slot,
+        ty,
+        many,
+        place,
+    } = child;
+    let returns = if *many {
+        format!("support::AstChildren<{ty}>")
+    } else {
+        format!("Option<{ty}>")
+    };
+    let helper = if *many { "children" } else { "child" };
+    let body = match place {
+        None => format!("support::{helper}(&self.syntax)"),
+        Some(Place { index, slots }) => {
+            let order = orders.iter().position(|order| *order == slots.as_slice());
+            format!(
+                "support::slot_{helper}(&self.syntax, {index}, Self::{})",
+                slots_name(order.unwrap_or_default())
+            )
         }
-        writeln!(buf, "        None")?;
-        writeln!(buf, "    }}")?;
-        writeln!(buf)?;
-        writeln!(buf, "    fn can_cast(kind: SyntaxKind) -> bool {{")?;
-        let mut all_kinds = Vec::new();
-        for &variant in &variants {
-            collect_kinds(grammar, variant, &enum_set, &mut all_kinds);
-        }
-        // Deduplicate (preserving order) to avoid unreachable-pattern warnings
-        let mut seen = BTreeSet::new();
-        all_kinds.retain(|k| seen.insert(k.clone()));
-        if all_kinds.len() <= 3 {
-            write!(buf, "        matches!(kind, ")?;
-            for (i, kind) in all_kinds.iter().enumerate() {
-                if i > 0 {
-                    write!(buf, " | ")?;
-                }
-                write!(buf, "SyntaxKind::{kind}")?;
-            }
-            writeln!(buf, ")")?;
+    };
+    let doc = child_doc(ty, *many, place.as_ref().map(|_| slot.as_str()));
+    format!("{doc}\npub fn {method}(&self) -> {returns} {{ {body} }}\n\n")
+}
+
+/// The name of the constant with the slots `order` of a node.
+fn slots_name(order: usize) -> String {
+    match order {
+        0 => "SLOTS".to_owned(),
+        _ => format!("SLOTS_{}", order + 1),
+    }
+}
+
+fn slots_source(order: usize, slots: &[PlacedSlot]) -> String {
+    let kinds = |kinds: &BTreeSet<String>| {
+        let paths: Vec<String> = kinds
+            .iter()
+            .map(|kind| format!("SyntaxKind::{kind}"))
+            .collect();
+        paths.join(", ")
+    };
+    let slots: String = slots
+        .iter()
+        .map(|slot| {
+            let others = slot.others.as_ref().map_or_else(
+                || "None".to_owned(),
+                |others| format!("Some(&[{}])", kinds(others)),
+            );
+            format!(
+                "Slot {{ takes: {}::can_cast, many: {}, ends: &[{}], others: {others} }},",
+                slot.ty,
+                slot.many,
+                kinds(&slot.ends)
+            )
+        })
+        .collect();
+    format!(
+        "const {}: &'static [Slot] = &[{slots}];\n\n",
+        slots_name(order)
+    )
+}
+
+fn token_source(token: &TokenAccessor) -> String {
+    let find = match &token.token {
+        Token::Kind(kind) => format!("support::token(&self.syntax, SyntaxKind::{kind})"),
+        Token::Word(word) => format!("support::word(&self.syntax, {word:?})"),
+    };
+    let text = &token.text;
+    format!(
+        "/// The first `{text}` token among the children. `None` without one.
+pub fn {}(&self) -> Option<SyntaxToken> {{ {find} }}\n\n",
+        token.method
+    )
+}
+
+/// Writes the enum of a grouping node.
+fn group_source(group: &Group) -> String {
+    let Group {
+        name,
+        variants,
+        kinds,
+    } = group;
+    let each = |line: &dyn Fn(&str) -> String| {
+        variants
+            .iter()
+            .map(|variant| line(variant))
+            .collect::<String>()
+    };
+    let declarations = each(&|variant| format!("{variant}({variant}),\n"));
+    let casts = each(&|variant| {
+        let node = if variants.last().is_some_and(|last| last == variant) {
+            "node"
         } else {
-            writeln!(buf, "        matches!(")?;
-            writeln!(buf, "            kind,")?;
-            for (i, kind) in all_kinds.iter().enumerate() {
-                if i == 0 {
-                    writeln!(buf, "            SyntaxKind::{kind}")?;
-                } else {
-                    writeln!(buf, "                | SyntaxKind::{kind}")?;
-                }
-            }
-            writeln!(buf, "        )")?;
-        }
-        writeln!(buf, "    }}")?;
-        writeln!(buf)?;
-        writeln!(buf, "    fn syntax(&self) -> &SyntaxNode {{")?;
-        writeln!(buf, "        match self {{")?;
-        for &variant in &variants {
-            let variant_name = &grammar[variant].name;
-            writeln!(buf, "            Self::{variant_name}(v) => v.syntax(),")?;
-        }
-        writeln!(buf, "        }}")?;
-        writeln!(buf, "    }}")?;
-        writeln!(buf, "}}")?;
-        writeln!(buf)?;
+            "node.clone()"
+        };
+        format!(
+            "if let Some(v) = {variant}::cast({node}) {{
+            return Some(Self::{variant}(v));
+        }}\n"
+        )
+    });
+    let syntax = each(&|variant| format!("Self::{variant}(v) => v.syntax(),\n"));
+    let kinds: Vec<String> = kinds
+        .iter()
+        .map(|kind| format!("SyntaxKind::{kind}"))
+        .collect();
+    format!(
+        "/// `{name}` alternation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum {name} {{
+{declarations}}}
+
+impl AstNode for {name} {{
+    fn cast(node: SyntaxNode) -> Option<Self> {{
+        {casts}None
+    }}
+
+    fn can_cast(kind: SyntaxKind) -> bool {{
+        matches!(kind, {})
+    }}
+
+    fn syntax(&self) -> &SyntaxNode {{
+        match self {{
+{syntax}}}
+    }}
+}}
+
+",
+        kinds.join(" | ")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KINDS: &str = "    IDENT = 0x0001,\n    A = 0x0002,\n    B = 0x0003,\n    C = 0x0004,\n";
+
+    fn plan(source: &str) -> Result<Ast> {
+        plan_with(KINDS, source)
     }
 
-    // Trim trailing whitespace
-    let buf = buf.trim_end().to_string() + "\n";
+    fn plan_with(kinds: &str, source: &str) -> Result<Ast> {
+        let grammar: Grammar = source.parse().expect("a valid grammar");
+        Ast::plan(&grammar, &Kinds::parse(kinds), Language::Java)
+    }
 
-    Ok(buf)
+    #[test]
+    fn a_node_without_a_kind_groups_nodes_only() {
+        let ast = plan("A = 'ident'\nB = 'ident'\nEither = A | B\n").expect("a plan");
+        assert_eq!(ast.nodes.len(), 2);
+        assert_eq!(ast.groups[0].variants, ["A", "B"]);
+        for source in ["Missing = 'ident'\n", "A = 'ident'\nMixed = A | 'ident'\n"] {
+            assert!(plan(source).is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn the_most_common_signature_of_a_method_gets_its_trait() {
+        let ast = plan("A = 'ident'\nB = x:A\nC = x:A\n").expect("a plan");
+        let traits: Vec<_> = ast.traits.values().collect();
+        assert_eq!(traits, ["HasX"]);
+        assert!(ast.module("a.ungram").contains("impl HasX for C {}"));
+    }
+
+    #[test]
+    fn every_public_method_has_a_documentation() {
+        let source = "A = 'ident'\nB = x:A 'ident' y:A* 'ident'\nC = x:A y:B* A\n\
+            D = x:A\n";
+        let module = plan_with(&format!("{KINDS}    D = 0x0005,\n"), source)
+            .expect("a plan")
+            .module("a.ungram");
+        let lines: Vec<&str> = module.lines().map(str::trim).collect();
+        let methods: Vec<usize> = (0..lines.len())
+            .filter(|&at| {
+                lines[at].starts_with("pub fn ")
+                    || (lines[at].starts_with("fn ") && lines[at].contains("(&self) -> Option<A>"))
+            })
+            .collect();
+        assert!(methods.len() > 5, "{module}");
+        for at in methods {
+            assert!(lines[at - 1].starts_with("///"), "{}", lines[at]);
+        }
+    }
+
+    #[test]
+    fn a_fault_names_its_rule() {
+        let error = plan("A = 'ident'\nB = x:A? y:A\n")
+            .err()
+            .expect("ambiguous");
+        assert_eq!(error.to_string(), "in the rule of `B`");
+    }
 }

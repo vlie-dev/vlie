@@ -92,18 +92,6 @@ pub(crate) fn owner_enclosing<'db>(
         })
 }
 
-/// Unwrap outer `TypeKind::Alias` layers iteratively with cycle protection.
-fn peel_aliases<'db>(db: &'db dyn Db, mut ty: Type<'db>) -> Type<'db> {
-    let mut seen = rustc_hash::FxHashSet::default();
-    while seen.insert(ty) {
-        match ty.kind(db) {
-            TypeKind::Alias { expansion, .. } => ty = *expansion,
-            _ => break,
-        }
-    }
-    ty
-}
-
 /// Whether `sub`, already a subtype of `sup` to the subtype check, reaches
 /// `sup` only through an unchecked conversion (JLS 5.1.9): `sup` is
 /// non-reifiable and `sub` is raw, or reaches `sup`'s class only through a
@@ -114,19 +102,7 @@ pub(crate) fn unchecked_conversion<'db>(
     sub: Type<'db>,
     sup: Type<'db>,
 ) -> bool {
-    let sub = peel_aliases(db, sub);
-    let sup = peel_aliases(db, sup);
-    // Strip outer arrays iteratively before checking reifiability so deeply
-    // nested arrays cannot overflow the stack.
-    let mut sup_elem = sup;
-    loop {
-        sup_elem = peel_aliases(db, sup_elem);
-        match sup_elem.kind(db) {
-            TypeKind::Array(elem) => sup_elem = *elem,
-            _ => break,
-        }
-    }
-    if sup_elem.is_reifiable(db) {
+    if sup.is_reifiable(db) {
         return false;
     }
     crate::infer::java::raw_unchecked_conversion(db, view, sub, sup)

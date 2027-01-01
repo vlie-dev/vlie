@@ -196,21 +196,15 @@ pub(super) fn bare_java_property_call<'db>(
     })
 }
 
-/// Unwrap `TypeKind::Alias` (with cycle guard) and `TypeKind::Flexible`
-/// layers while preserving outer nullability.
+/// Read flexible lower bounds while preserving outer nullability.
 pub(super) fn unwrap_callable_type<'db>(
     db: &'db dyn vlie_salsa::Db,
     mut ty: Type<'db>,
 ) -> Type<'db> {
-    let mut nullable = ty.nullability(db) == Nullability::Nullable;
+    let nullable = ty.nullability(db) == Nullability::Nullable;
     let mut depth = 0;
     while depth < 16 {
         match ty.kind(db) {
-            TypeKind::Alias { expansion, .. } => {
-                ty = *expansion;
-                nullable |= ty.nullability(db) == Nullability::Nullable;
-                depth += 1;
-            }
             TypeKind::Flexible { lower, .. } => {
                 ty = *lower;
                 depth += 1;
@@ -902,7 +896,6 @@ pub(super) fn takes_receiver<'db>(
                 receiver: Some(receiver),
                 ..
             } if super::extension::receiver_accepts(ctx, *receiver, actual) => return true,
-            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
             TypeKind::Flexible { lower, upper } => pending.extend([*lower, *upper]),
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::Error | TypeKind::InferVar { .. } => return true,
@@ -984,8 +977,7 @@ fn extension_value_selection<'db>(
 
 /// The function type as which a value of the type `value` is called on a
 /// receiver: for a reference to an extension function, the one it is besides
-/// its reflection class, and `value` itself (unwrapped through aliases and
-/// flexible bounds) for any other.
+/// its reflection class, and the flexible lower bound or the value itself otherwise.
 pub(super) fn extension_function_of<'db>(
     ctx: &InferenceContext<'db>,
     value: Type<'db>,

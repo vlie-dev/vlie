@@ -15,6 +15,7 @@ fn diag(path: &str, start: u32, kind: DiagnosticKind, severity: Severity) -> Fil
         source: Arc::from("class A {\n  int a;\n  int b;\n}\n"),
         language: vlie_common::Language::Java,
         severity,
+        lint: None,
         related: Vec::new(),
         compilations: Vec::new(),
         partial: false,

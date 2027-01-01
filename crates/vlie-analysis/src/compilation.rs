@@ -31,6 +31,21 @@ pub struct CompilationDiagnostic {
     /// The level it is reported at: the most severe one of the files of the
     /// compilations that found it.
     pub severity: Severity,
+    /// The javac lint category that switches the diagnostic in the javac of
+    /// the compilation that found it.
+    pub lint: Option<&'static str>,
+}
+
+impl CompilationDiagnostic {
+    /// A finding of `module` whose lint category no javac version changes.
+    pub fn new(module: Option<SmolStr>, diagnostic: Diagnostic, severity: Severity) -> Self {
+        Self {
+            module,
+            lint: diagnostic.kind.javac_lint(),
+            diagnostic,
+            severity,
+        }
+    }
 }
 
 /// Whether `a` and `b` are one finding, at whatever level each compilation
@@ -44,7 +59,8 @@ fn same_finding(a: &CompilationDiagnostic, b: &CompilationDiagnostic) -> bool {
 /// most severe level one of them gives it.
 pub fn add_finding(reported: &mut Vec<CompilationDiagnostic>, finding: CompilationDiagnostic) {
     match reported.iter_mut().find(|r| same_finding(r, &finding)) {
-        Some(known) => known.severity = known.severity.min(finding.severity),
+        Some(known) if finding.severity < known.severity => *known = finding,
+        Some(_) => {}
         None => reported.push(finding),
     }
 }
@@ -383,10 +399,8 @@ fn push_captured(db: &dyn Db, decided: &FxHashSet<Decided>, out: &mut Vec<Compil
                         decided.contains(&(entry.module.clone(), code, Some(processor.clone())))
                     })
             })
-            .map(|entry| CompilationDiagnostic {
-                module: entry.module,
-                diagnostic: entry.diagnostic,
-                severity: entry.severity,
+            .map(|entry| {
+                CompilationDiagnostic::new(entry.module, entry.diagnostic, entry.severity)
             }),
     );
 }
@@ -664,11 +678,11 @@ impl Levels {
         args: Vec<SmolStr>,
     ) -> Option<CompilationDiagnostic> {
         let &(_, severity) = self.0.iter().find(|(on, _)| *on == kind)?;
-        Some(CompilationDiagnostic {
-            module: module.clone(),
-            diagnostic: Diagnostic::of_compilation(kind, args),
+        Some(CompilationDiagnostic::new(
+            module.clone(),
+            Diagnostic::of_compilation(kind, args),
             severity,
-        })
+        ))
     }
 }
 
@@ -1150,11 +1164,8 @@ fn diagnose(
 ) {
     let mut push = |diagnostic: Diagnostic| {
         out.extend(
-            level(diagnostic.kind).map(|severity| CompilationDiagnostic {
-                module: module.clone(),
-                diagnostic,
-                severity,
-            }),
+            level(diagnostic.kind)
+                .map(|severity| CompilationDiagnostic::new(module.clone(), diagnostic, severity)),
         );
     };
     // REQ-6901: javac's `BaseFileManager.decode` asks `Charset.forName`.
@@ -1343,10 +1354,12 @@ mod tests {
 
     #[test]
     fn merge_findings_preserves_multiset_maximum_and_discovery_order() {
-        let finding = |kind, argument: &str| CompilationDiagnostic {
-            module: Some(SmolStr::new(":m")),
-            diagnostic: Diagnostic::of_compilation(kind, [SmolStr::new(argument)]),
-            severity: kind.default_severity(),
+        let finding = |kind: DiagnosticKind, argument: &str| {
+            CompilationDiagnostic::new(
+                Some(SmolStr::new(":m")),
+                Diagnostic::of_compilation(kind, [SmolStr::new(argument)]),
+                kind.default_severity(),
+            )
         };
         let path = |argument| finding(DiagnosticKind::PathElementNotFound, argument);
         let elevated = |argument| CompilationDiagnostic {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::TextSize;
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 use vlie_service::{Destination, definition};
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {
@@ -32,7 +32,7 @@ fn kotlin_failed_overloads_go_to_all_candidates() {
     assert_failed_overloads(db.db(), file, text);
 }
 
-fn assert_failed_overloads(db: &dyn Db, file: SourceFile, text: &str) {
+fn assert_failed_overloads(db: &VlieDatabase, file: SourceFile, text: &str) {
     for call in [2, 3, 5, 6] {
         let targets = definition(db, file, at(text, "f(", call));
         let mut starts: Vec<_> = targets
@@ -55,7 +55,13 @@ fn assert_failed_overloads(db: &dyn Db, file: SourceFile, text: &str) {
         if t.focus_range.start() == at(text, "f(", 0)));
 }
 
-fn assert_targets(db: &dyn Db, file: SourceFile, text: &str, call: &str, declarations: &[&str]) {
+fn assert_targets(
+    db: &VlieDatabase,
+    file: SourceFile,
+    text: &str,
+    call: &str,
+    declarations: &[&str],
+) {
     let targets = definition(db, file, at(text, call, 0));
     let mut starts: Vec<_> = targets
         .iter()

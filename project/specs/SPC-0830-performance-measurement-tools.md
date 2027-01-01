@@ -108,7 +108,7 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 | `VLIE_PHASES=1`                                        | `vlie-common::phase_spans`, `crates/vlied/src/timings.rs`, `vlie-analysis::driver`              | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
 | `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/vlied/src/command.rs`                                         | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
 | `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/timings.rs`, `crates/vlied/src/check.rs`, `crates/vlied/src/check/metrics.rs` | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
-| `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/allocator.rs`                                     | Process allocation totals and per-thread attributed spans (16 `Phase` variants declared; 11 instrumented) when built with `--features alloc-stats`                                                                                     |
+| `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/allocator.rs`                                     | Process allocation totals and per-thread attributed spans (11 `Phase` variants) when built with `--features alloc-stats`                                                                                                               |
 | `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs`                 | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
 | `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                                | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                                 | Repeated `vlie check` runs on the multilingual probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
@@ -314,8 +314,7 @@ composer runs outside Salsa and reads the stage memos.
 `vlie-common::counters` maintains one `AtomicU64` execution counter per
 diagnostic descriptor in `CHECK_EXECUTIONS`, indexed by `DiagnosticKind`
 discriminant (`REQ-3916`). Stages increment non-configurable codes in
-bulk (`record_stage`) or per visited construct (`record_check` /
-`record_checks`):
+bulk (`record_stage`) or per visited construct (`record_check`):
 
 | Stage              | Construct counted              | Where raised                                                                                                                                   |
 | ------------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -723,26 +722,23 @@ feature is off (default), `record_alloc`, `record_dealloc`,
 When built with `--features alloc-stats` (~2.7% overhead):
 
 - `CountingAlloc` updates process-wide relaxed atomics (`ALLOC_COUNT`,
-  `ALLOC_BYTES`, `DEALLOC_COUNT`, `LIVE_BYTES`) and thread-local
-  `Cell<u64>` counters (`LOCAL_ALLOCS`, `LOCAL_DEALLOCS`). Per-thread
-  local counters prevent parallel workers' allocations from folding into
-  one thread's span (global counters report `Inference` at up to 688% of
-  process totals under 16 workers). Allocation and reallocation requests
-  count toward process totals even when the allocator returns null. Only
-  successful requests change live bytes or the thread-local allocation
-  count. A failed reallocation leaves the old block live.
+  `ALLOC_BYTES`, `LIVE_BYTES`) and thread-local `Cell<u64>` counters
+  (`LOCAL_ALLOCS`, `LOCAL_DEALLOCS`). Per-thread local counters prevent
+  parallel workers' allocations from folding into one thread's span
+  (global counters report `Inference` at up to 688% of process totals
+  under 16 workers). Allocation and reallocation requests count toward
+  process totals even when the allocator returns null. Only successful
+  requests change live bytes or the thread-local counts. A successful
+  reallocation counts as one allocation and one deallocation, because it
+  releases the old block, and a failed one leaves the old block live.
 - `vlie_common::alloc_stats::measure_allocs(Phase, f)` attributes gross
   allocations, entry count, and retained allocations (`gross - freed` on
   the calling thread, so cross-thread deallocations are not reflected in
   the allocating thread's span) from the calling thread's local counters
-  so parallel runs never cross-charge spans (`REQ-3909`). Sixteen
-  `Phase` variants are declared (`CallResolution`, `Overload`,
-  `Supertypes`, `Subtype`, `Parse`, `ItemTree`, `Lower`, `Inference`,
-  `Diagnostics`, `TypeIntern`, `TypeKindRead`, `EvalOne`, `EvalPath`,
-  `ResolveNameInBody`, `InferExpr`, `Substitute`), of which 11 have
-  active instrumentation call sites and 5 (`CallResolution`, `Overload`,
-  `TypeKindRead`, `InferExpr`, `Substitute`) currently have zero call
-  sites.
+  so parallel runs never cross-charge spans (`REQ-3909`). The `Phase`
+  variants are `Supertypes`, `Subtype`, `Parse`, `ItemTree`, `Lower`,
+  `Inference`, `Diagnostics`, `TypeIntern`, `EvalOne`, `EvalPath`, and
+  `ResolveNameInBody`.
 - `VLIE_ALLOC_STATS=1` prints process allocation totals and non-empty
   spans on `vlie check` exit.
 - `vlie_common::alloc_stats::live_bytes` exposes `Some(LIVE_BYTES)` for
@@ -1019,12 +1015,12 @@ is, so such a record compares only with one that names the same machine.
   start, which is time to `FullyParsed` plus the first search against
   `REQ-1320`'s 2 s; and the class and symbol indexes a hot run builds,
   which `REQ-7432` keeps at zero), and per-file retained bytes (`B/file`
-  and `B per KiB of source`) for `diet_cst`, `expanded_cst`, and
-  `item_tree` when built with `--features alloc-stats` (`REQ-9885`). The
-  `diet_cst` figure includes the file's `lexed` memo, which that query
-  fills. A sample with zero source bytes has no per-KiB normalization;
-  the report displays `n/a` for that ratio and retains the per-file
-  figure. Zero timing runs are refused before creating the cache.
+  and `B per KiB of source`) for `diet_cst` and `item_tree` when built
+  with `--features alloc-stats` (`REQ-9885`). The `diet_cst` figure
+  includes the file's `lexed` memo, which that query fills. A sample
+  with zero source bytes has no per-KiB normalization. The report
+  displays `n/a` for that ratio and retains the per-file figure. Zero
+  timing runs are refused before creating the cache.
 
 For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the

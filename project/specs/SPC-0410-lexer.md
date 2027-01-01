@@ -97,13 +97,11 @@ pub struct LexOutput {
   a 32-bit byte length), checked by a compile-time assertion in
   `crates/vlie-common/src/token.rs`, and stores no text (`REQ-8995`);
   callers slice the source using cumulative byte offsets.
-- `Token::is_erroneous` returns `true` only for `SyntaxKind::ERROR`.
+- Only a character no token starts with gets `SyntaxKind::ERROR`.
   Malformed literals with diagnostics (such as unterminated strings or
   bad numbers) retain their nominal token kind and report through
   `LexOutput::diagnostics` (`REQ-1507`).
-- `Token::synthetic(kind)` constructs a zero-length token, though
-  neither the Java nor Kotlin lexer ever emits zero-length synthetic
-  tokens (`INDENT`, `OUTDENT`, `SIGNIFICANT_NEWLINE`).
+- No lexer emits a zero-length token.
 
 ### Source encoding boundary
 
@@ -212,11 +210,13 @@ Kotlin's `dollar_count` and comment-nesting stack).
   crate `crates/vlie-java-ident/src/lib.rs` alongside
   `is_java_identifier_chars` and are re-exported by `vlie-common` (as
   `is_java_identifier` and the character predicates) and consumed by
-  `vlie-ext-abi` so every crate shares one JLS 3.8 implementation.
-  Between tokens, `is_illegal_char` rejects NUL, `U+0001..=U+0008`,
-  `U+000B`, `U+000E..=U+001F`, and `U+007F` as `ERROR` (`J00002`); form
-  feed (`U+000C`) is whitespace, and a trailing `Ctrl-Z` (`U+001A`) at
-  EOF is ignored as `WHITESPACE` per JLS §3.5.
+  `vlie-ext-abi` so every crate shares one JLS 3.8 implementation. The
+  categories are those of Unicode 16, which JDK 25 reads, so a letter
+  that Unicode 17 adds starts no identifier although JDK 26 and 27
+  accept it. Between tokens, `is_illegal_char` rejects NUL,
+  `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and `U+007F` as
+  `ERROR` (`J00002`); form feed (`U+000C`) is whitespace, and a trailing
+  `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE` per JLS §3.5.
 - **Whitespace, BOM, and comments**: `U+FEFF` becomes `BOM`; spaces,
   tabs, and `U+000C` become `WHITESPACE`; `\n`, `\r`, and `\r\n` become
   `NEWLINE`. `//` produces `LINE_COMMENT`; `/*` produces `BLOCK_COMMENT`

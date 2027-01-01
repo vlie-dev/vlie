@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use heed::types::{Bytes, DecodeIgnore};
-use heed::{CommitOrAbort, CompactionOption, Env, EnvFlags, EnvOpenOptions, RoTxn};
+use heed::{CommitOrAbort, CompactionOption, EnvFlags, RoTxn};
 
 use crate::lease::RecoveryLease;
 use crate::lock::{WRITE_LOCK_FILE, read_holder, record_holder};
-use crate::open::META_WRITER;
+use crate::open::{META_WRITER, environment_options};
 use crate::registry::{self, BusyGuard, InspectAccess};
-use crate::{Db, META_USED, StoreError, Table, doubled_map_size, format_path, sys};
+use crate::{Db, Env, META_USED, StoreError, Table, doubled_map_size, format_path, sys};
 
 const LAST_COMPACTION: &[u8] = b"last-compaction";
 
@@ -104,8 +104,7 @@ enum OpenMode {
 }
 
 fn environment(path: &Path, mode: OpenMode) -> Result<Env, StoreError> {
-    let mut options = EnvOpenOptions::new();
-    options.max_dbs(Table::ALL.len() as u32 + 1);
+    let mut options = environment_options();
     if matches!(mode, OpenMode::ReadOnly) {
         if path.join("data.mdb").metadata()?.len() == 0 {
             return Err(corrupt_map());

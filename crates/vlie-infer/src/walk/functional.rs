@@ -94,19 +94,6 @@ pub(super) enum Descriptor<'db> {
     Unknown,
 }
 
-/// Unwrap type aliases up to a fixed depth guard.
-fn peel_alias<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
-    let mut depth = 0u8;
-    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-        if depth >= 16 {
-            break;
-        }
-        depth += 1;
-        ty = *expansion;
-    }
-    ty
-}
-
 /// Whether `ty` is an interface that no lambda of the
 /// body's language implements: a Kotlin interface declared without `fun`
 /// (`SamRule::Kotlin`), or an interface whose complete hierarchy is known to
@@ -114,7 +101,6 @@ fn peel_alias<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> 
 /// `SeveralAbstracts`). Unlike an interface whose members can't be read,
 /// this is known.
 pub(crate) fn takes_no_lambda<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> bool {
-    let ty = peel_alias(ctx.db, ty);
     matches!(
         ty.kind(ctx.db),
         TypeKind::Applied { base, .. }
@@ -135,7 +121,6 @@ pub(crate) fn takes_no_lambda<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -
 /// `kotlin.Function`) accept callable references even though lambdas cannot
 /// target them.
 pub(crate) fn takes_no_callable_ref<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> bool {
-    let ty = peel_alias(ctx.db, ty);
     if matches!(
         ty.kind(ctx.db),
         TypeKind::Applied { base, .. }
@@ -150,7 +135,6 @@ pub(crate) fn takes_no_callable_ref<'db>(ty: Type<'db>, ctx: &InferenceContext<'
 /// than `java.lang.Object` or `kotlin.Any`, so no lambda or callable
 /// reference can convert to it.
 pub(crate) fn is_non_object_class<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> bool {
-    let ty = peel_alias(ctx.db, ty);
     let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
         return false;
     };
@@ -202,7 +186,6 @@ fn descriptor_for_rule<'db>(
     ctx: &InferenceContext<'db>,
     rule: SamRule,
 ) -> InternalDescriptor<'db> {
-    let ty = peel_alias(ctx.db, ty);
     match ty.kind(ctx.db) {
         TypeKind::Applied { base, .. } => {
             let shape = functional_shape(ctx.db, ctx.view, *base, rule);
@@ -303,8 +286,7 @@ fn intersection_descriptor<'db>(
     let mut groups: Vec<(Signature<'db>, Vec<FunctionType<'db>>)> = Vec::new();
     let mut several = false;
     let mut incompatible = false;
-    for &raw_part in parts {
-        let part = peel_alias(ctx.db, raw_part);
+    for &part in parts {
         let TypeKind::Applied { base, .. } = part.kind(ctx.db) else {
             return InternalDescriptor::Unknown;
         };

@@ -29,7 +29,7 @@ use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::AstNode;
 use vlie_parser::ast::{java::Expr, kotlin::KtExpr};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use crate::fixes::{ActionKind, FixData, FixProvider};
 use crate::formatting::FormatOptions;
@@ -218,7 +218,7 @@ impl Change<'_> {
 /// The symbol is stale, the parameter is invalid, or the change cannot
 /// preserve the existing calls.
 pub fn add_default_parameter(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     function: &SymbolId,
     index: usize,
@@ -254,7 +254,7 @@ impl FixProvider for RemoveParameter {
 
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -274,7 +274,7 @@ impl FixProvider for RemoveParameter {
     fn compute(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         _: &FormatOptions,
@@ -324,7 +324,7 @@ impl FixProvider for MoveParameter {
 
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -353,7 +353,7 @@ impl FixProvider for MoveParameter {
     fn compute(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         _: &FormatOptions,
@@ -390,7 +390,7 @@ type Offers = Vec<(String, FixData)>;
 /// The actions for the parameter `range` stands in, when the function's
 /// parameters can change at all.
 fn offered(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     range: TextRange,
     actions: impl FnOnce(&Declaration<'_>, usize, SymbolId, SmolStr) -> Option<Offers>,
@@ -408,7 +408,7 @@ fn offered(
 /// The declaration an action was offered for, checked again. The parameter
 /// at `index` must still be `name`.
 fn located<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     function: &SymbolId,
     index: u32,

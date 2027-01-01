@@ -50,9 +50,9 @@ pub struct DocumentColor {
  pub form: ColorForm,
 }
 
-pub fn document_colors(db: &dyn Db, file: SourceFile) -> Vec<DocumentColor>;
+pub fn document_colors(db: &VlieDatabase, file: SourceFile) -> Vec<DocumentColor>;
 pub fn color_presentation(
- db: &dyn Db,
+ db: &VlieDatabase,
  file: SourceFile,
  call: TextRange,
  rgba: [f64; 4],

@@ -374,6 +374,7 @@ pub(crate) fn render_introduced_diagnostics(
                     diagnostic: diagnostic.clone(),
                     partial: false,
                     severity: Severity::Error,
+                    lint: diagnostic.kind.javac_lint(),
                     compilations: Vec::new(),
                     module: None,
                 },

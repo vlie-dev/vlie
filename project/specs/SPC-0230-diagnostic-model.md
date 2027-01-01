@@ -97,7 +97,13 @@ pub struct TextReplacement {
  pub range: rowan::TextRange,
  pub text: SmolStr,
  pub title: SmolStr,
- pub import: Option<SmolStr>,
+ pub names: Box<[TypeName]>,
+}
+
+pub struct TypeName {
+ pub at: u32,
+ pub fqn: SmolStr,
+ pub import: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +126,8 @@ pub struct RelatedInformation {
   `with_replacement`) allocate it on demand. `replacement` holds the
   rewrite a quick fix applies when the analysis already computed it, as
   owned text and the range it replaces, the title the editor shows and
-  the type the text needs imported; it is no part of the message.
+  the types the text names by their simple names, each with whether it
+  needs an import; it is no part of the message.
 - Constructors:
 - `Diagnostic::new(kind, range)` and
   `Diagnostic::with_args(kind, range, args)` debug-assert
@@ -174,18 +181,20 @@ Each table entry specifies, in this order:
   `"-XDfind=diamond"`), followed by `mandatory`
   (`mandatory_javac_warning`, default `false`) for a warning `javac`
   reports as mandatory, which `-nowarn` leaves in place: the
-  `deprecation`, `removal`, `unchecked`, and `preview` categories and
-  `J30003` (`sun.proprietary`).
+  `deprecation` category except `J15017`, which `javac` logs as a plain
+  warning, the `removal`, `unchecked`, and `preview` categories, and
+  `J30003` (`sun.proprietary`). `javac_lint_at` gives the category in
+  one version of `javac`, for a warning that a release moved to another.
 - Optional `default = off` (`enabled_by_default`, default `true`) for a
   diagnostic reported only once a build option or the configuration
   turns it on: every `javac` warning whose lint category `javac` 25
   keeps off with no `-Xlint` option, every option-gated diagnostic
   (`-Xdoclint`, `-XD*`), the preview-only warnings `J27022` and
   `J33052`, every `kotlinc` warning reported only under `-Wextra`
-  (`K29001`–`K29006`) or only through its experimental checkers
-  (`K32002`, `-Xuse-fir-experimental-checkers`), the liveness advice
-  `J50002` and `J50003`, the declared-type advice `J43001`–`J43006`, and
-  the library-call advice `J54001`–`J54006`.
+  (`K20003`, `K29001`–`K29006`) or only through its experimental
+  checkers (`K32002`, `-Xuse-fir-experimental-checkers`), the liveness
+  advice `J50002` and `J50003`, the declared-type advice
+  `J43001`–`J43006`, and the library-call advice `J54001`–`J54006`.
 - Optional `doclint = "syntax" | "missing" | "reference"`
   (`doclint_group`, default `None`) for a diagnostic `javac` reports
   only under `-Xdoclint`: `syntax` for the 18 comment-parser errors
@@ -196,8 +205,8 @@ Each table entry specifies, in this order:
   (`javac_stage`, default `None`), overriding the default `javac` stage
   implied by the emitting query.
 - Optional `suppress = [Tool: "name", ...]` (`suppression_names`,
-  `vlie_suppression_name`, default empty), declaring neutral Vlie
-  synonyms (`SuppressionTool::Vlie`) and foreign-tool suppression names
+  default empty), declaring neutral Vlie synonyms
+  (`SuppressionTool::Vlie`) and foreign-tool suppression names
   (`ErrorProne`, `NullAway`, `CheckerFramework`, `Pmd`, `SpotBugs`,
   `Sonar`, `Detekt`, `Ktlint`, `Diktat`, `Eclipse`, `AndroidLint`,
   `Semgrep`, `DeepSource`, `Checkstyle`) indexed lazily in
@@ -222,36 +231,37 @@ Additional metadata is derived statically in
 - `default_severity`: calls `level_rule.base`, the level with no
   language feature enabled. `level(feature_enabled)` resolves the level
   for a file's enabled features.
-- `configurable_at(base)`: returns `false` for `Category::Internal` and
-  for a compiler error, a `base` of `Error` with a non-`VlieOnly`
-  counterpart and no `-`-prefixed option flag; it returns `true` for
-  every non-Error level, `Counterpart::VlieOnly` diagnostics, and
-  option-gated compiler errors such as `-Xdoclint`. `configurable` is
+- `configurable_at(base)`: returns `false` for `Category::Internal`, for
+  the stale project-model notice `J33063` and for a compiler error, a
+  `base` of `Error` with a non-`VlieOnly` counterpart and no
+  `-`-prefixed option flag; it returns `true` for every non-Error level,
+  `Counterpart::VlieOnly` diagnostics, and option-gated compiler errors
+  such as `-Xdoclint`. `configurable` is
   `configurable_at(default_severity)`. A feature-gated descriptor is
   therefore configurable in a file where the feature is off (its level
   is `Warning`) and fixed in a file where the feature is on (its level
   is `Error`) (REQ-3418, REQ-3425).
-- `suppressed_by_code(name, base)` matches the exact Vlie code for a
-  diagnostic configurable at `base`. Java `@SuppressWarnings` also
-  matches `javac_lint` through `suppressed_by_lint_or_code` (with
-  `"synchronization"` as an alias for `"identity"` and exceptions for
-  `"text-blocks"` and `"always"`, REQ-3434), `"all"` for configurable
+- A suppression matches the exact Vlie code of a diagnostic configurable
+  at `base`. Java `@SuppressWarnings` also matches `javac_lint` through
+  `suppressed_by_lint_or_code` (with `"synchronization"` as an alias for
+  `"identity"` and exceptions for `"text-blocks"` and `"always"`,
+  REQ-3434), `"all"` for configurable `Counterpart::VlieOnly`
+  diagnostics, and declared suppression names and tool forms via
+  `SuppressionIndex` (`REQ-7140`). Kotlin `@Suppress` also matches names
+  in `Counterpart::Kotlinc` ignoring ASCII case through
+  `suppressed_by_kotlinc_or_code` (`REQ-3427`), kotlinc's severity names
+  `"warnings"` and `"infos"` in lower case, `"all"` for configurable
   `Counterpart::VlieOnly` diagnostics, and declared suppression names
-  and tool forms via `SuppressionIndex` (`REQ-7140`). Kotlin `@Suppress`
-  also matches names in `Counterpart::Kotlinc` ignoring ASCII case
-  through `suppressed_by_kotlinc_or_code` (`REQ-3427`), kotlinc's
-  severity names `"warnings"` and `"infos"` in lower case, `"all"` for
-  configurable `Counterpart::VlieOnly` diagnostics, and declared
-  suppression names and tool forms case-sensitively. For a diagnostic
-  not configurable at `base`, `suppressed_by_kotlinc_or_code` matches
-  only the kotlinc names of the invisible-access errors `K04002`,
-  `K04003`, and `K04004` and of `K13005`
-  (`KAbstractMemberNotImplemented`). `// noinspection` matches Vlie
-  codes and declared `Vlie` or `AndroidLint` names through
-  `suppressed_by_comment` (`REQ-1268`), and `@SuppressLint` and XML
-  `tools:ignore` match Vlie codes and declared `AndroidLint` issue IDs
-  through `suppressed_by_android_lint`. `suppressed_by_marker` requires
-  a configurable `Counterpart::VlieOnly` diagnostic. A foreign marker
+  and tool forms case-sensitively. For a diagnostic not configurable at
+  `base`, `suppressed_by_kotlinc_or_code` matches only the kotlinc names
+  of the invisible-access errors `K04002`, `K04003`, and `K04004`, of
+  `K13005` (`KAbstractMemberNotImplemented`) and of `K15001`
+  (`KOptInUsageError`). `// noinspection` matches Vlie codes and
+  declared `Vlie` or `AndroidLint` names through `suppressed_by_comment`
+  (`REQ-1268`), and `@SuppressLint` and XML `tools:ignore` match Vlie
+  codes and declared `AndroidLint` issue IDs through
+  `suppressed_by_android_lint`. `suppressed_by_marker` requires a
+  configurable `Counterpart::VlieOnly` diagnostic. A foreign marker
   matches declared names belonging to its tool, and a Vlie marker uses
   the comment vocabulary. An unnamed marker covers all eligible
   diagnostics for its tool. Every matcher uses the per-file base level

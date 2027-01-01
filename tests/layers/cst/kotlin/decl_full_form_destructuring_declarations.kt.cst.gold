@@ -7,7 +7,7 @@ fun fullForm(source: Source) {
     (val first, val second) = source
     (val number: Int = first, val text = second) = source
     (var mutableNumber = first, var mutableText: String = second) = source
-    (@Ann val annotatedFirst, @Ann var annotatedSecond: String = second) = source
+    @Ann (val annotatedFirst = first, var annotatedSecond: String = second) = source
 }
 
 ## CST
@@ -186,31 +186,31 @@ KT_SOURCE_FILE
             WHITESPACE " "
             IDENT "source"
       KT_PROPERTY_DECL
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Ann"
         KT_DESTRUCTURING_DECL
-          NEWLINE "\n"
-          WHITESPACE "    "
+          WHITESPACE " "
           L_PAREN "("
           KT_DESTRUCTURING_COMPONENT
             KT_MODIFIER_LIST
-              KT_ANNOTATION
-                AT "@"
-                KT_ANNOTATION_ENTRY
-                  KT_NAME_REF
-                    IDENT "Ann"
-              WHITESPACE " "
               KT_VAL_KW "val"
             KT_NAME
               WHITESPACE " "
               IDENT "annotatedFirst"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "first"
           COMMA ","
           KT_DESTRUCTURING_COMPONENT
             KT_MODIFIER_LIST
-              KT_ANNOTATION
-                WHITESPACE " "
-                AT "@"
-                KT_ANNOTATION_ENTRY
-                  KT_NAME_REF
-                    IDENT "Ann"
               WHITESPACE " "
               KT_VAR_KW "var"
             KT_NAME

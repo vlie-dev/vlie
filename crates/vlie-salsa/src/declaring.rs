@@ -391,6 +391,23 @@ mod tests {
             }
         );
 
+        let schema = |file| DeclOrigin::Schema {
+            location: crate::SchemaLocation {
+                file,
+                top_level: Some(0),
+                nesting: Box::new([1]),
+                owner: crate::BodyOwner::Member(0),
+                inner: Box::new([]),
+                call: 4,
+            },
+            columns: Arc::from([SmolStr::new("name")]),
+        };
+        assert_eq!(schema(jvm).in_declaring_file(db), schema(common));
+        assert_eq!(
+            DeclOrigin::Source(jvm).in_declaring_file(db),
+            DeclOrigin::Source(common)
+        );
+
         assert_eq!(
             DeclOrigin::Bytecode.in_declaring_file(db),
             DeclOrigin::Bytecode

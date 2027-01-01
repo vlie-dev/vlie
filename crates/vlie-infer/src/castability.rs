@@ -1428,7 +1428,7 @@ fn same_depth<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'db>, depth: u8) -> bo
     }
 }
 
-/// `ty` with every nullness made `NotNull` and an alias read as its expansion.
+/// `ty` with every nullness made `NotNull`.
 fn strip<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<'db> {
     strip_depth(db, ty, 0)
 }
@@ -1444,7 +1444,6 @@ fn strip_depth<'db>(db: &'db dyn Db, ty: Type<'db>, depth: u8) -> Type<'db> {
         TypeArg::Star => TypeArg::Star,
     };
     let kind = match ty.kind(db) {
-        TypeKind::Alias { expansion, .. } => return strip_depth(db, *expansion, depth + 1),
         TypeKind::Applied { base, args, outer } => TypeKind::Applied {
             base: *base,
             args: args.iter().map(strip_arg).collect(),
@@ -1489,7 +1488,6 @@ fn judgeable_depth<'db>(db: &'db dyn Db, ty: Type<'db>, depth: u8) -> bool {
         captured @ TypeKind::Captured { .. } => captured
             .capture_bounds()
             .all(|bound| judgeable_depth(db, bound, depth + 1)),
-        TypeKind::Alias { expansion, .. } => judgeable_depth(db, *expansion, depth + 1),
         _ => false,
     }
 }

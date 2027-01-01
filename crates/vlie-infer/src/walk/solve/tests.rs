@@ -81,7 +81,13 @@ fn closing_a_capture_projects_each_position_that_leads_back_to_it() {
             upper: captures.applied("Box", [bound.clone()]),
             lower: None,
         }];
-        let capture = Type::capture_group(db, owner, CaptureSite::Receiver, &group)[0];
+        let capture = Type::capture_group(
+            db,
+            owner,
+            CaptureSite::Receiver,
+            &group,
+            Nullability::Unknown,
+        )[0];
         assert_eq!(
             closed(db, &captures, &[], capture),
             captures.applied("Box", [projected]),
@@ -91,7 +97,7 @@ fn closing_a_capture_projects_each_position_that_leads_back_to_it() {
 }
 
 #[test]
-fn close_preserves_infer_var_nullability_and_traverses_flexible_and_alias() {
+fn close_preserves_infer_var_nullability_and_traverses_flexible() {
     let (db, file) = mutual_db();
     let db = db.db();
     let captures = MutualCaptures::at(db, file, CaptureSite::Receiver);
@@ -127,22 +133,6 @@ fn close_preserves_infer_var_nullability_and_traverses_flexible_and_alias() {
     );
     let closed_flex = close(db, &sess, &kept, flex, &mut Closing::default());
     assert!(!closed_flex.has_infer_var(db));
-
-    let alias_id = vlie_salsa::TypeId::new(
-        db,
-        vlie_salsa::DeclOrigin::Error,
-        vlie_salsa::FqName::from_segments("", &["MyAlias"]),
-    );
-    let alias = Type::new(
-        db,
-        TypeKind::Alias {
-            alias_id,
-            expansion: sess.var_type(db, alpha),
-        },
-        Nullability::NotNull,
-    );
-    let closed_alias = close(db, &sess, &kept, alias, &mut Closing::default());
-    assert!(!closed_alias.has_infer_var(db));
 
     // Shared depth-28 DAG inside an `InferVar` instantiation closes iteratively
     // in linear time without exponential blowup or stack overflow.

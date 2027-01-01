@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use vlie_common::{FileId, Language, SyntaxKind};
 use vlie_parser::SyntaxNode;
-use vlie_parser::queries::expanded_cst;
+use vlie_parser::queries::diet_cst;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::{ClassKind, Item, ItemTree, Modifiers, Name, extract_item_tree};
@@ -32,7 +32,7 @@ pub fn item_tree_of_text(path: &str, root: &SyntaxNode, language: Language) -> I
 /// compilation unit declares implicitly is marked and has no name, since that
 /// comes from the file's path, so files with one text have one such tree.
 pub(crate) fn path_free_item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
-    let root = expanded_cst(db, file).cst();
+    let root = diet_cst(db, file).cst();
     let language = file.language(db);
     let mut tree = extract_item_tree(file.file_id(db), &root, language);
     if language == Language::Java {

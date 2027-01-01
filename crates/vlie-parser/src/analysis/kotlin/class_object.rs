@@ -18,7 +18,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use crate::analysis::kotlin::is_interface;
 use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
-use crate::ast::kotlin::KtClassDecl;
+use crate::ast::kotlin::{HasPrimaryConstructor, KtClassDecl};
 use crate::parser::{AstNode, SyntaxNode};
 
 /// Returns true if `node` is a companion object declaration.

@@ -9,7 +9,7 @@ use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::package_of;
 use crate::references::{Reference, ReferenceKind};
@@ -50,7 +50,7 @@ pub(super) fn is_selected(name: &SyntaxToken) -> bool {
 /// dot that disappears when a declaration moves into the default package.
 /// An extension receiver can have the same spelling as the package.
 pub(super) fn package_qualifier(
-    db: &dyn Db,
+    db: &VlieDatabase,
     source: SourceFile,
     reference: &Reference,
     package: &str,
@@ -97,7 +97,10 @@ pub(super) fn package_qualifier(
 
 /// The top-level declarations of `file`, including every overload, and
 /// its Kotlin facade class, which Java names.
-pub(super) fn top_level(db: &dyn Db, file: SourceFile) -> Vec<(SmolStr, Option<DefKind<'_>>)> {
+pub(super) fn top_level(
+    db: &VlieDatabase,
+    file: SourceFile,
+) -> Vec<(SmolStr, Option<DefKind<'_>>)> {
     let package = package_of(db, file);
     let mut names: Vec<(SmolStr, Option<DefKind<'_>>)> =
         crate::workspace_symbols::file_symbols(db, file)

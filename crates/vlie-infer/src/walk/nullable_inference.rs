@@ -106,7 +106,6 @@ fn mentions<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, part: Type<'db>) ->
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             captured @ TypeKind::Captured { .. } => {
                 work.extend(captured.capture_bounds());
             }
@@ -184,7 +183,6 @@ fn needs_exact<'db>(
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             _ => {}
         }
     }

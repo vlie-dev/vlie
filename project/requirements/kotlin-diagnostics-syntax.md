@@ -334,7 +334,8 @@ ExpectedLabelName.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/UnexpectedInDeclaration_block.kt]
+  [tests/diagnostics/kotlin/01-syntax/DestructuringOutsideBody.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInDeclaration_block.kt]
 
 When a token at the top of a Kotlin declaration is neither a declaration
 start nor a modifier, the parser MUST report K01020
@@ -388,7 +389,8 @@ MUST report K01023 UnexpectedInType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/UnexpectedInClassBody_block.kt]
+  [tests/diagnostics/kotlin/01-syntax/DestructuringOutsideBody.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInClassBody_block.kt]
 
 When a token inside a Kotlin class body cannot begin a member
 declaration, the parser MUST report K01024 UnexpectedInClassBody.
@@ -507,6 +509,10 @@ report K01034 UnexpectedInForHeader.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/DestructuringEntryErrors.kt,
+  tests/diagnostics/kotlin/01-syntax/DestructuringKeywordErrors.kt,
+  tests/diagnostics/kotlin/01-syntax/DestructuringRepeatedKeyword.kt]
 
 When a token cannot continue a component of a Kotlin destructuring
 declaration, the parser MUST report K01035

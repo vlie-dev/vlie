@@ -1662,7 +1662,7 @@ fn join_argument<'db>(
                     LambdaResult::Branches(_) => continue,
                 };
                 let rhs = if branch.nullable_target {
-                    crate::context::nullable_type(db, target)
+                    target.or_null(db)
                 } else {
                     target
                 };
@@ -1743,7 +1743,7 @@ fn join_argument<'db>(
                                 LambdaResult::Branches(_) => continue,
                             };
                             let rhs = if branch.nullable_target {
-                                crate::context::nullable_type(db, ret)
+                                ret.or_null(db)
                             } else {
                                 ret
                             };
@@ -2404,7 +2404,6 @@ fn is_denotable<'db>(
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             _ => {}
         }
     }
@@ -2566,7 +2565,6 @@ fn collect_captures<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>, out: &mut Ve
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             _ => {}
         }
     }
@@ -2712,10 +2710,6 @@ enum CloseFrame<'db> {
     },
     FinishFlexible {
         orig: Type<'db>,
-    },
-    FinishAlias {
-        orig: Type<'db>,
-        alias_id: TypeId<'db>,
     },
 }
 
@@ -2914,14 +2908,6 @@ fn close<'db>(
                         stack.push(CloseFrame::Enter(upper));
                         stack.push(CloseFrame::Enter(lower));
                     }
-                    TypeKind::Alias {
-                        alias_id,
-                        expansion,
-                    } => {
-                        let (alias_id, expansion) = (*alias_id, *expansion);
-                        stack.push(CloseFrame::FinishAlias { orig: t, alias_id });
-                        stack.push(CloseFrame::Enter(expansion));
-                    }
                     _ => {
                         closing.memo_insert(t, t);
                         results.push(t);
@@ -3063,19 +3049,6 @@ fn close<'db>(
                 let result = Type::new(
                     db,
                     TypeKind::Flexible { lower, upper },
-                    orig.nullability(db),
-                );
-                closing.memo_insert(orig, result);
-                results.push(result);
-            }
-            CloseFrame::FinishAlias { orig, alias_id } => {
-                let expansion = results.pop().unwrap_or_else(|| Type::new_error(db));
-                let result = Type::new(
-                    db,
-                    TypeKind::Alias {
-                        alias_id,
-                        expansion,
-                    },
                     orig.nullability(db),
                 );
                 closing.memo_insert(orig, result);

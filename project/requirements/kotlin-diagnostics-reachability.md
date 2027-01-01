@@ -68,7 +68,7 @@ local-property returns without an error-level K20002 (REQ-9716).
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_return.kt,
@@ -83,9 +83,13 @@ local-property returns without an error-level K20002 (REQ-9716).
   tests/diagnostics/kotlin/20-reachability-and-returns/NestedInPlaceLambdaNeverCompletes.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_postponed_lambda.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_default_off.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_wextra.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_in_place_lambda_paths.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt]
 
 When a Kotlin function's control-flow graph has expressions with no path
-from entry, the flow analysis MUST report the warning K20003
-UnreachableCode once, at the earliest such expression.
+from entry and the warning K20003 UnreachableCode is on, the flow
+analysis MUST report it once, at the earliest such expression. Every
+kotlinc from 2.0 on reports `UNREACHABLE_CODE` only under `-Wextra`, so
+the warning is off by default (REQ-9721).

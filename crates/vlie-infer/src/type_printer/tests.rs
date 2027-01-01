@@ -520,35 +520,6 @@ fn qualified_names_top_level_and_nested() {
 }
 
 #[test]
-fn alias_displays_name_not_expansion() {
-    let db = new_db();
-    let alias_id = class_id(db.db(), "app", &["Names"]);
-    let string = applied(db.db(), class_id(db.db(), "kotlin", &["String"]), vec![]);
-    let list = applied(
-        db.db(),
-        class_id(db.db(), "kotlin.collections", &["List"]),
-        vec![TypeArg::Invariant(string)],
-    );
-    let alias = Type::new(
-        db.db(),
-        TypeKind::Alias {
-            alias_id,
-            expansion: list,
-        },
-        Nullability::NotNull,
-    );
-    let p = printer(db.db());
-    assert_eq!(p.display_type(alias), "Names");
-    assert_eq!(
-        printer(db.db()).with_short_names(false).display_type(alias),
-        "app.Names"
-    );
-    let parts = p.display_parts(alias);
-    assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0].names, Some(alias_id));
-}
-
-#[test]
 fn kotlin_file_spells_jvm_mapped_types_in_kotlin() {
     let db = new_db();
     let string = class_id(db.db(), "java.lang", &["String"]);

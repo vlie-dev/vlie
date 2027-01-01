@@ -147,6 +147,7 @@ mod tests {
             source: Arc::from("class Foo {\n  bad\n}\n"),
             language: vlie_common::Language::Java,
             severity: Severity::Error,
+            lint: DiagnosticKind::UnresolvedName.javac_lint(),
             related: Vec::new(),
             compilations: Vec::new(),
             partial: false,

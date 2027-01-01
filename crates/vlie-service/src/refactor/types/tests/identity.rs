@@ -211,16 +211,6 @@ fn java_var_checks_the_whole_type() {
             Nullability::Unknown,
         )
     };
-    let alias = |expansion| {
-        Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id: list,
-                expansion,
-            },
-            Nullability::NotNull,
-        )
-    };
     let constant = Type::new(
         db,
         TypeKind::IntegerLiteral(IntegerConstant {
@@ -235,7 +225,7 @@ fn java_var_checks_the_whole_type() {
         (in_list(unresolved), Unrepresentable::NotDenotable),
         (constant, Unrepresentable::NotDenotable),
         (flexible(intersection), Unrepresentable::Intersection),
-        (in_list(alias(intersection)), Unrepresentable::Intersection),
+        (in_list(intersection), Unrepresentable::Intersection),
     ] {
         let mut writer = TypeWriter::new(db, case.file, case.at());
         assert_eq!(

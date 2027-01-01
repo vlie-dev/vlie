@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Interned handles (`Name`, `InternedPath`, `JarId`, `TypeId`) and value struct `MemberId`.
+//! Interned handles: `Name`, `InternedPath`, `JarId` and `TypeId`.
 
 use smol_str::SmolStr;
 
@@ -86,22 +86,6 @@ impl<'db> TypeId<'db> {
     }
 }
 
-/// Positional identifier of a member within an owner declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct MemberId {
-    /// Raw owner identifier.
-    pub owner_id: u32,
-    /// Document-order member index within the owner.
-    pub index: u32,
-}
-
-impl MemberId {
-    /// Creates a [`MemberId`] from its owner id and member index.
-    pub fn new(owner_id: u32, index: u32) -> Self {
-        Self { owner_id, index }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use smol_str::SmolStr;
@@ -150,8 +134,5 @@ mod tests {
         assert_eq!(t1.fqn_ref(&db), &fqn);
         assert_eq!(t1.origin(&db), DeclOrigin::Source(FileId::new(0)));
         assert_eq!(t1.origin_ref(&db), &DeclOrigin::Source(FileId::new(0)));
-
-        let m = MemberId::new(7, 2);
-        assert_eq!((m.owner_id, m.index), (7, 2));
     }
 }

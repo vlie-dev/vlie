@@ -77,7 +77,6 @@ fn is_captured<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
                 .is_none_or(|param| param.variance != vlie_def::Variance::Covariant)
         }
         TypeKind::Flexible { lower, .. } => is_captured(ctx, *lower),
-        TypeKind::Alias { expansion, .. } => is_captured(ctx, *expansion),
         TypeKind::Intersection(parts) => parts.iter().any(|&part| is_captured(ctx, part)),
         _ => false,
     }
@@ -276,7 +275,6 @@ fn bare_receiver<'db>(ctx: &InferenceContext<'db>, mut ty: Type<'db>) -> Type<'d
     loop {
         let next = match ty.kind(ctx.db) {
             TypeKind::Flexible { lower, .. } => *lower,
-            TypeKind::Alias { expansion, .. } => *expansion,
             TypeKind::Captured { .. } => match ty.captured_upper(ctx.db) {
                 Some(upper) => upper,
                 None => return ty,

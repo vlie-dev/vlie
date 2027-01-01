@@ -100,10 +100,7 @@ fn under_super<'db>(db: &'db dyn Db, ty: Type<'db>, owner: TypeId<'db>) -> bool 
             continue;
         }
         match t.kind(db) {
-            TypeKind::Array(element)
-            | TypeKind::Alias {
-                expansion: element, ..
-            } => stack.push(*element),
+            TypeKind::Array(element) => stack.push(*element),
             TypeKind::Applied { args, outer, .. } => {
                 stack.extend(outer.iter().copied());
                 for arg in args.iter() {

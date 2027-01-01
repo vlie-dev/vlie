@@ -199,17 +199,35 @@ fn the_profile_is_complete_once_its_writer_has_ended() -> Result<()> {
         .stdin(Stdio::piped())
         .spawn()?;
     let mut looks = 0;
-    let mut input = writer.stdin.take();
     let waited = wait_for_writer(&profile, TIMEOUT, Duration::from_millis(1), || {
         looks += 1;
+        // The writer can exit as soon as stdin closes. Observe it first
+        // so the third poll still sees it running.
         let running = writer.try_wait()?.is_none();
         if looks == 3 {
-            drop(input.take());
+            drop(writer.stdin.take());
         }
         Ok(running)
     })?;
-    assert!(looks > 3 && waited < TIMEOUT);
+    assert!(
+        looks > 3,
+        "expected another poll after releasing the writer"
+    );
+    assert!(waited < TIMEOUT);
     assert_eq!(fs::read_to_string(&profile)?, "half done");
+    Ok(())
+}
+
+#[test]
+fn an_already_finished_writer_needs_only_one_poll() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let profile = dir.path().join("profile.fdata");
+    let mut looks = 0;
+    wait_for_writer(&profile, Duration::ZERO, Duration::ZERO, || {
+        looks += 1;
+        Ok(false)
+    })?;
+    assert_eq!(looks, 1);
     Ok(())
 }
 

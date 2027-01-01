@@ -9,11 +9,8 @@
 //! boundary, and a "proxy" comparison — collection lengths, an index, any
 //! summary — silently suppresses invalidation after a real change.
 //!
-//! Five such impls have been found in this workspace. Four were replaced with
-//! derives during the salsa 0.28 migration; the fifth (`TypeDecl`,
-//! comparing only a `type_index`) was a **live correctness bug** that made
-//! `type_decl` backdate past an edited `extends` clause, and it was found only
-//! because a new memo was built on top of it.
+//! A `TypeDecl` that compared only its `type_index`, for example, would make
+//! `type_decl` backdate past an edited `extends` clause.
 //!
 //! None of that is visible to any batch instrument: `vlie check` never mutates
 //! an input, so a stale memo cannot be observed there. See the incremental
@@ -23,8 +20,11 @@
 //! This test is the compile-time-ish half: a new hand-written impl has to be
 //! added here deliberately, with a reason, rather than slipping in unnoticed.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+
+use proc_macro2::{TokenStream, TokenTree};
+
+use crate::rust_source::{each_level, generics_len, is_ident, read, rust_files, tokens, type_name};
 
 /// Hand-written `impl PartialEq` that have been reviewed for backdating safety.
 ///
@@ -121,41 +121,122 @@ fn workspace_crates() -> PathBuf {
         .to_path_buf()
 }
 
-fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            // `target/` can appear under a crate directory; never walk it.
-            if path.file_name().is_some_and(|n| n == "target") {
-                continue;
+/// The types that `stream` compares with themselves by hand, in every module
+/// and macro body.
+fn manual_partial_eq_targets(stream: TokenStream) -> Vec<String> {
+    let mut found = Vec::new();
+    each_level(stream, &mut |level| {
+        for (at, token) in level.iter().enumerate() {
+            if is_ident(Some(token), "impl") {
+                found.extend(manual_partial_eq_target(&level[at + 1..]));
             }
-            rust_sources(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
         }
-    }
+    });
+    found
 }
 
-/// The type name in `impl ... PartialEq for <Name>`, if the line is one.
-fn manual_partial_eq_target(line: &str) -> Option<&str> {
-    let line = line.trim_start();
-    if !line.starts_with("impl") {
+/// The type an `impl` whose header is at the start of `header` compares with
+/// itself by hand: `Name` in `impl PartialEq for path::Name<'_>` and in
+/// `impl PartialEq<Self> for Name`. A comparison with another type is no input
+/// to backdating.
+fn manual_partial_eq_target(header: &[TokenTree]) -> Option<String> {
+    // The trait's path, behind the parameters of the `impl`.
+    let mut rest = &header[generics_len(header)..];
+    while !is_ident(rest.first(), "PartialEq") {
+        let in_path = match rest.first()? {
+            TokenTree::Ident(_) => true,
+            TokenTree::Punct(punct) => punct.as_char() == ':',
+            _ => false,
+        };
+        if !in_path || is_ident(rest.first(), "for") {
+            return None;
+        }
+        rest = &rest[1..];
+    }
+    rest = &rest[1..];
+    let (arguments, rest) = rest.split_at(generics_len(rest));
+    // `-> impl PartialEq` names no type behind a `for`.
+    if !is_ident(rest.first(), "for") {
         return None;
     }
-    let rest = line.split_once("PartialEq for ")?.1;
-    let name = rest
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .find(|s| !s.is_empty())?;
-    Some(name)
+    let target = type_name(&rest[1..])?;
+    let same = match arguments.get(1..).and_then(type_name) {
+        None => arguments.is_empty(),
+        Some(other) => other == "Self" || other == target,
+    };
+    same.then_some(target)
+}
+
+/// Every spelling of a hand-written `PartialEq` for a type is found, and a
+/// bound or a comparison with another type isn't taken for one.
+#[test]
+fn a_hand_written_partial_eq_is_found_however_its_header_is_written() {
+    let targets = |text: &str| manual_partial_eq_targets(tokens(text).unwrap());
+    for (text, expected) in [
+        ("impl PartialEq for Plain {\n}", Some("Plain")),
+        (
+            "impl<'db, T> PartialEq\n    for Spread<'db, T>\nwhere\n    T: Eq,\n{\n}",
+            Some("Spread"),
+        ),
+        (
+            "impl<\n    // why it is generic\n    T: PartialEq,\n> std::cmp::PartialEq for Commented<T> {\n}",
+            Some("Commented"),
+        ),
+        ("impl PartialEq<Self> for Named {\n}", Some("Named")),
+        (
+            "impl PartialEq<Named<'_>> for Named<'_> {\n}",
+            Some("Named"),
+        ),
+        (
+            "impl PartialEq for crate::kind::Pathed {\n}",
+            Some("Pathed"),
+        ),
+        ("impl PartialEq /* by hand */ for Block {\n}", Some("Block")),
+        (
+            "impl /* a\n b */ PartialEq\nfor /* { */ Lines {\n}",
+            Some("Lines"),
+        ),
+        (
+            "impl PartialEq<Const<{ 1 }>>\n    for Const<{ 1 }>\n{\n}",
+            Some("Const"),
+        ),
+        (
+            "impl<const N: usize> PartialEq<Sized<{ N + 1 }>> for Sized<{ N + 1 }> {}",
+            Some("Sized"),
+        ),
+        (
+            "impl<F: Fn(u8) -> u8> PartialEq for Arrow<F> {}",
+            Some("Arrow"),
+        ),
+        (
+            "mod inner { fn f() { impl PartialEq for Local {} } }",
+            Some("Local"),
+        ),
+        (
+            "macro_rules! m { () => { impl PartialEq for Expanded {} } }",
+            Some("Expanded"),
+        ),
+        ("impl<'a> PartialEq for &'a Borrowed {}", Some("Borrowed")),
+        ("impl PartialEq<str> for Text {\n}", None),
+        ("impl<T: PartialEq> Clone for Bounded<T> {\n}", None),
+        (
+            "impl<T: PartialEq<u8>>\n    Clone\n    for Bounded<T>\n{\n}",
+            None,
+        ),
+        ("fn implicit() {}\n// impl PartialEq for Comment {\n", None),
+        ("/* impl PartialEq for Comment {} */", None),
+        ("const S: &str = \"impl PartialEq for Text {}\";", None),
+        ("fn f() -> impl PartialEq<u8> { 1 }", None),
+        ("impl PartialEq<Const<{ 1 }>> for Other<{ 1 }> {}", None),
+        ("#[derive(PartialEq)]\nstruct Derived;", None),
+    ] {
+        assert_eq!(targets(text), Vec::from_iter(expected), "input: {text:?}");
+    }
 }
 
 #[test]
 fn hand_written_partial_eq_impls_are_reviewed() {
-    let mut sources = Vec::new();
-    rust_sources(&workspace_crates(), &mut sources);
+    let sources = rust_files(&workspace_crates());
     assert!(
         !sources.is_empty(),
         "found no Rust sources under {:?}; the guard would pass vacuously",
@@ -168,13 +249,8 @@ fn hand_written_partial_eq_impls_are_reviewed() {
         if path.components().any(|c| c.as_os_str() == "tests") {
             continue;
         }
-        let Ok(text) = fs::read_to_string(path) else {
-            continue;
-        };
-        for line in text.lines() {
-            if let Some(name) = manual_partial_eq_target(line) {
-                found.push((name.to_string(), path.display().to_string()));
-            }
+        for name in manual_partial_eq_targets(read(path)) {
+            found.push((name, path.display().to_string()));
         }
     }
 

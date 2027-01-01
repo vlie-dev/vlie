@@ -15,7 +15,7 @@ use crate::parser::core::{
 use crate::parser::kotlin::declarations::{
     self, AnnotationKind, ClassBody, ConsumedModifiers, FunHeader, PropertyPart,
 };
-use crate::parser::kotlin::types;
+use crate::parser::kotlin::{statements, types};
 use crate::parser::marker::Marker;
 
 /// Continuation state for a `@Name(...)` or a `@[A B(...)]`.
@@ -159,8 +159,6 @@ pub(super) enum KtDeclTask {
     BackingFieldAfterType,
     /// Go on with an accessor after its return type.
     AccessorAfterType,
-    /// Parse a full-form destructuring property, `(val a = b) = rhs`.
-    FullFormDestructuringProperty,
     /// Complete a `KT_SECONDARY_CONSTRUCTOR` after its delegation's arguments.
     SecondaryCtorAfterDelegation { m: Marker, del: Marker },
 }
@@ -396,7 +394,6 @@ impl KtDriver<'_, '_> {
                 }
             }
             KtDeclTask::AccessorAfterType => self.step_accessor_after_type(),
-            KtDeclTask::FullFormDestructuringProperty => self.step_full_form_destructuring(),
             KtDeclTask::SecondaryCtorAfterDelegation { m, del } => {
                 del.complete(self.p, SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL);
                 self.push_constructor_body(m);
@@ -466,14 +463,13 @@ impl KtDriver<'_, '_> {
             self.push_annotation_segment(state);
             return;
         }
-        let type_annotation = state.kind != AnnotationKind::Declaration;
-        let has_args = self.p.at(SyntaxKind::L_PAREN)
-            && (state.kind == AnnotationKind::Declaration
-                || !matches!(self.p.nth(1), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW));
-        if !has_args {
+        if !declarations::annotation_arguments_at(self.p, 0) {
             self.step_annotation_entry_finish(state);
             return;
         }
+        // Parentheses after a bracketed list are the type's, never those after
+        // a name in it.
+        let type_annotation = state.kind != AnnotationKind::Declaration && !state.is_list;
         let finish =
             if type_annotation && self.p.previous_token_text_end() < self.p.current_token_start() {
                 let Some((at, cp, errors)) = self.p.begin_type_annotation_arguments() else {
@@ -565,13 +561,24 @@ impl KtDriver<'_, '_> {
         let start: fn(&mut Self, Marker, ConsumedModifiers) = match self.p.current() {
             SyntaxKind::KT_CLASS_KW | SyntaxKind::KT_INTERFACE_KW => Self::start_class_or_interface,
             SyntaxKind::KT_FUN_KW => Self::start_fun_decl,
-            SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW => Self::start_property_decl,
+            SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW if declaration_only => {
+                Self::start_file_or_member_property
+            }
+            SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW => Self::start_local_property,
             SyntaxKind::KT_OBJECT_KW => Self::start_object_decl,
             SyntaxKind::KT_TYPEALIAS_KW => |d, m, _| declarations::parse_typealias_decl(d.p, m),
             SyntaxKind::IDENT if self.p.at_ident("constructor") && self.p.in_class_body() => {
                 |d, m, _| d.start_secondary_constructor(m)
             }
             SyntaxKind::IDENT if self.p.at_ident("init") => |d, m, _| d.start_init_block(m),
+            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET
+                if statements::is_full_form_destructuring_start(self.p) =>
+            {
+                if declaration_only {
+                    self.report_destructuring_outside_a_body();
+                }
+                |d, m, _| d.start_full_form_destructuring(m)
+            }
             SyntaxKind::L_BRACE if declaration_only => |d, m, _| {
                 d.p.error_context_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
                 d.push_wrapper(m, SyntaxKind::KT_ANONYMOUS_FUN_EXPR);
@@ -662,7 +669,7 @@ impl KtDriver<'_, '_> {
                 // declaration. Keep the entries after the fault in the enum
                 // list until a member or the list's semicolon begins.
                 if !declarations::is_modifier_start(self.p)
-                    && crate::parser::kotlin::statements::declaration_ahead(self.p).is_none()
+                    && statements::declaration_ahead(self.p).is_none()
                     && !self.p.at_ident("constructor")
                     && !self.p.at_ident("init")
                     && !self.p.at(SyntaxKind::L_BRACE)

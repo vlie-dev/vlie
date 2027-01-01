@@ -34,7 +34,7 @@ use super::{bytecode_decl_for, setup_fixture_jar};
 fn null_marked_bytecode_preserves_flexible_fields_and_results() {
     let mut stub = ClassStub::new("api.Api".into());
     stub.nullability_default = vlie_stubs::Nullability::NonNull;
-    stub.nullability_default_annotation = Some("org.jspecify.annotations.NullMarked".into());
+    stub.nullability_scope_annotations = vec!["org.jspecify.annotations.NullMarked".into()];
     for kind in [
         MemberKind::Field {
             is_static: false,
@@ -46,10 +46,10 @@ fn null_marked_bytecode_preserves_flexible_fields_and_results() {
             is_vararg: false,
         },
     ] {
-        for fqn in [
+        for annotation in [
             None,
-            Some("javax.annotation.Nonnull"),
-            Some("org.jspecify.annotations.NullnessUnspecified"),
+            Some(("javax.annotation.Nonnull", Some("UNKNOWN"))),
+            Some(("org.jspecify.annotations.NullnessUnspecified", None)),
         ] {
             stub.members.push(MemberStub {
                 kind: kind.clone(),
@@ -57,12 +57,13 @@ fn null_marked_bytecode_preserves_flexible_fields_and_results() {
                     return_type: Some(StubTypeRef::simple("java.lang.String")),
                     ..Default::default()
                 },
-                nullability_annotation: fqn.map(|name| vlie_stubs::JavaNullabilityAnnotation {
-                    nullability: vlie_stubs::MemberNullability::Unknown,
-                    fqn: name.into(),
-                    is_jsr305_qualifier: false,
-                    mutability_fqn: None,
-                }),
+                type_annotations: annotation
+                    .map(|(fqn, when)| vlie_stubs::JavaTypeAnnotation {
+                        fqn: fqn.into(),
+                        when: when.map(Into::into),
+                    })
+                    .into_iter()
+                    .collect(),
                 ..Default::default()
             });
         }
@@ -77,10 +78,10 @@ fn null_marked_bytecode_preserves_flexible_fields_and_results() {
     );
     let db = TestDb::new();
     for (index, member) in decl.stub.members.iter().enumerate() {
-        let expected = if member.nullability_annotation.is_some() {
-            Nullability::Unknown
-        } else {
+        let expected = if member.type_annotations.is_empty() {
             Nullability::NotNull
+        } else {
+            Nullability::Unknown
         };
         assert!(
             matches!(

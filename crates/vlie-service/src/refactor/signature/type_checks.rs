@@ -15,7 +15,7 @@ use vlie_infer::SubtypeChecker;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
 use vlie_resolve::constant::body_constants;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use super::after::inside;
@@ -37,7 +37,7 @@ use crate::references::ReferenceKind;
 
 /// The code of one file as the changed types are checked in it.
 pub(super) struct TypeChecks<'a, 'db> {
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: &'a SyntaxNode,
     view: ClassViewKey<'db>,
@@ -53,7 +53,7 @@ fn is_numeric(kind: PrimitiveType) -> bool {
 
 impl<'a, 'db> TypeChecks<'a, 'db> {
     pub(super) fn new(
-        db: &'db dyn Db,
+        db: &'db VlieDatabase,
         file: SourceFile,
         root: &'a SyntaxNode,
         family: &'a [FamilyMember<'db>],

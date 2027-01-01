@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use salsa::Durability;
 use vlie_common::{ContentHash, FileId};
-use vlie_salsa::{Db, LazyText, VfsChange, apply_vfs_changes};
+use vlie_salsa::{LazyText, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_vfs::{DiskSender, DiskTextSource, LazyTextError, Vfs};
 
 use crate::bootstrap::map_language;
@@ -82,8 +82,8 @@ pub fn lazy_text_loader(
 /// [`ContentHash::UNKNOWN`], or [`LazyTextError::DisconnectedPipeline`] when
 /// `changes` is already disconnected (checked even when an overlay is active so
 /// callers cannot wire a broken change pipeline silently).
-pub fn intern_lazy_into_db<D: Db>(
-    db: &mut D,
+pub fn intern_lazy_into_db(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     file_id: FileId,
     expected_hash: ContentHash,

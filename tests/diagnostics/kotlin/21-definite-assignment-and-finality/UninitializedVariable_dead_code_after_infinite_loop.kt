@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 dead-code-after-infinite-loop
 // The code after a loop that never ends starts from the state the loop's
 // constant condition leaves, which an assignment in the body of a `while`

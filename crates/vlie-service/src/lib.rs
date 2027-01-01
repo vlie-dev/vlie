@@ -176,9 +176,8 @@ pub mod workspace_symbols;
 /// reference indexes and the classpath answer. An entry point that needs
 /// them answers its empty value below it, a success with nothing in it
 /// (REQ-1227), so no caller runs inference on a database that can't answer
-/// it yet. It reads the untracked level, so only untracked entry points
-/// call it, never a tracked query.
-pub(crate) fn semantic(db: &dyn vlie_salsa::Db) -> bool {
+/// it yet.
+pub(crate) fn semantic(db: &vlie_salsa::VlieDatabase) -> bool {
     db.availability() >= vlie_salsa::AvailabilityLevel::FullSemantic
 }
 

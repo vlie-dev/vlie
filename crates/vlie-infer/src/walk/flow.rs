@@ -1999,7 +1999,6 @@ fn mentions_rigid<'db>(
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             captured @ TypeKind::Captured { .. } => {
                 work.extend(captured.capture_bounds());
             }

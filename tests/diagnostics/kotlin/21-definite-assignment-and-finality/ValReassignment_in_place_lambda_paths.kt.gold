@@ -1,5 +1,6 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=2c7634713f937d22 VAL_REASSIGNMENT@13:9 VAL_REASSIGNMENT@21:5 VAL_REASSIGNMENT@55:9 VAL_REASSIGNMENT@69:5 VAL_REASSIGNMENT@76:5 UNINITIALIZED_VARIABLE@83:5 VAL_REASSIGNMENT@90:11 VAL_REASSIGNMENT@95:18 VAL_REASSIGNMENT@101:11
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 reject h=2c7634713f937d22 VAL_REASSIGNMENT@14:9 VAL_REASSIGNMENT@22:5 VAL_REASSIGNMENT@56:9 VAL_REASSIGNMENT@70:5 VAL_REASSIGNMENT@77:5 UNINITIALIZED_VARIABLE@84:5 VAL_REASSIGNMENT@91:11 VAL_REASSIGNMENT@96:18 VAL_REASSIGNMENT@102:11
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 fun catchAfterAssignment() {
@@ -110,15 +111,15 @@ fun validSecondInvocation() {
 
 ## Diagnostics
   (count: 12)
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  13:9..13:14   "a = 2"
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  21:5..21:10   "a = 2"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  42:13..42:18  "a = 1"
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  55:9..55:14   "a = 2"
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  69:5..69:10   "a = 2"
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  76:5..76:10   "a = 2"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  76:5..76:10   "a = 2"
-K21001    KUninitializedVariable               Variable 'a' is read before it is assigned. Assign it on every path before this use.  83:5..83:6    "a"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  83:5..83:6    "a"
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  90:11..90:16  "a = 2"
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  95:18..95:23  "a = 2"
-K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  101:11..101:16  "a = 2"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  14:9..14:14   "a = 2"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  22:5..22:10   "a = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  43:13..43:18  "a = 1"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  56:9..56:14   "a = 2"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  70:5..70:10   "a = 2"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  77:5..77:10   "a = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  77:5..77:10   "a = 2"
+K21001    KUninitializedVariable               Variable 'a' is read before it is assigned. Assign it on every path before this use.  84:5..84:6    "a"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  84:5..84:6    "a"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  91:11..91:16  "a = 2"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  96:18..96:23  "a = 2"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  102:11..102:16  "a = 2"

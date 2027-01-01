@@ -19,7 +19,7 @@ use salsa::Setter;
 use smol_str::SmolStr;
 use vlie_common::{LevelTable, PathLints, PathOverride, TargetVersions};
 use vlie_project::{Config, RuleSetting};
-use vlie_salsa::{Baseline, Db, DiagnosticsConfig, LanguageVersions};
+use vlie_salsa::{Baseline, DiagnosticsConfig, LanguageVersions, VlieDatabase};
 use vlie_vfs::Vfs;
 
 /// Overrides `db`'s [`LanguageVersions`] default with `config`'s
@@ -27,7 +27,7 @@ use vlie_vfs::Vfs;
 /// overrides bootstrap already recorded. A field `config` left unset takes
 /// the built-in default for that language, not the one in force, so applying
 /// a changed configuration drops a version the old one set (REQ-9950).
-pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
+pub fn apply_language_versions(db: &mut VlieDatabase, config: &Config) {
     let built_in = TargetVersions::default();
     let java = config.project.java_version.unwrap_or(built_in.java);
     let kotlin = config.project.kotlin_version.unwrap_or(built_in.kotlin);
@@ -72,7 +72,7 @@ pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
 }
 
 /// Apply workspace-wide refactoring options.
-pub fn apply_refactor_options<D: Db>(db: &mut D, config: &Config) {
+pub fn apply_refactor_options(db: &mut VlieDatabase, config: &Config) {
     db.set_rename_options(config.refactor.rename.options());
     db.set_extract_local_options(config.refactor.extract_local_variable.options());
 }
@@ -88,8 +88,8 @@ pub fn apply_refactor_options<D: Db>(db: &mut D, config: &Config) {
 /// ([`path_lints`]). Callers pass `min_severity`, the command line's
 /// `--min-severity` floor, and `baseline`, the loaded baseline matcher from
 /// `[lint].baseline` or `--baseline`.
-pub fn diagnostics_config<D: Db>(
-    db: &D,
+pub fn diagnostics_config(
+    db: &VlieDatabase,
     config: &Config,
     project_dir: &Path,
     min_severity: Option<vlie_common::Severity>,
@@ -122,8 +122,8 @@ pub fn diagnostics_config<D: Db>(
 
 /// Builds a [`DiagnosticsConfig`] with empty path lints for callers that query
 /// project-wide configured states without resolving filesystem paths.
-pub(crate) fn diagnostics_config_without_paths<D: Db>(
-    db: &D,
+pub(crate) fn diagnostics_config_without_paths(
+    db: &VlieDatabase,
     config: &Config,
 ) -> DiagnosticsConfig {
     let lint = &config.lint;

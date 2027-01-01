@@ -1,0 +1,17 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"d93ec6465d7dc86c",
+"files":["UnreachableCode_default_off.kt"],
+"records":[
+["4:5-8","d","kotlin.Unit!"],
+["4:22-24","e","kotlin.Unit!"],
+["6:5-9","d","kotlin.Unit!"],
+["6:12-9:2","e","kotlin.Unit!"],
+["7:5-11","e",":bottom"],
+["8:5-11","e","kotlin.Unit!"],
+["8:5-11","s","f(;kotlin.Any?;kotlin.Unit!)"],
+["8:9-10","e","kotlin.Int!"],
+["8:9-10","x","kotlin.Any?"]
+]
+}

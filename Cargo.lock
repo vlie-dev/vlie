@@ -4942,6 +4942,7 @@ dependencies = [
  "salsa",
  "smol_str",
  "text-size",
+ "ungrammar",
  "unicode-general-category",
  "unicode-ident",
  "vlie-common",
@@ -5011,6 +5012,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "dashmap",
  "parking_lot 0.13.0",
+ "proc-macro2",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
@@ -5203,6 +5205,7 @@ name = "vlie-types"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "expect-test",
+ "rustc-hash 2.1.4",
  "salsa",
  "serde",
  "vlie-salsa",

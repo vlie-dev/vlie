@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 
 use smol_str::SmolStr;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::options::checked;
 use super::registry::declared_options;
@@ -18,7 +18,7 @@ use crate::transaction::{RefactoringTransaction, TransactionError};
 /// against its current text (ADR-0454). Generated text follows `options`,
 /// the settings resolved for `file`.
 pub fn compute_fix(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     data: &FixData,
     options: &FormatOptions,
@@ -35,7 +35,7 @@ pub fn compute_fix(
 /// Returns [`TransactionError`] when the target is stale or invalid, an option
 /// is unsupported or malformed, or the resulting edits fail validation.
 pub fn compute_fix_with_options(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     data: &FixData,
     options: &FormatOptions,
@@ -47,7 +47,7 @@ pub fn compute_fix_with_options(
 /// [`compute_fix`] over `providers`.
 pub(super) fn compute_with(
     providers: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     data: &FixData,
     options: &FormatOptions,
@@ -57,7 +57,7 @@ pub(super) fn compute_with(
 
 fn compute_with_options(
     providers: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     data: &FixData,
     options: &FormatOptions,
@@ -113,7 +113,7 @@ pub(super) fn quick_owner<'a>(
 
 pub(super) fn quick_fix_allowed(
     providers: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     data: &FixData,
 ) -> bool {

@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 fun f() {
     while (true) {
         break
@@ -9,4 +10,4 @@ fun f() {
 
 ## Diagnostics
   (count: 1)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  4:17..4:18    "1"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  5:17..5:18    "1"

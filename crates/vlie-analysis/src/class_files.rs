@@ -643,6 +643,7 @@ fn collect_compilation_class_file_diagnostics<'db>(
                     .get(diagnostic.kind)
                     .map(|severity| CompilationDiagnostic {
                         module: module.clone(),
+                        lint: diagnostic.kind.javac_lint_at(versions.java_compiler),
                         diagnostic,
                         severity,
                     }),
@@ -886,6 +887,19 @@ mod tests {
         assert!(names(c_file).is_empty());
     }
 
+    /// Compile `db`'s Java with javac 25, which reports a missing enum
+    /// constant of a class file with no option.
+    fn compile_with_javac_25(db: &mut TestDb) {
+        let versions = vlie_common::TargetVersions {
+            java: vlie_common::JavaVersion::V25,
+            java_compiler: vlie_common::JavaVersion::V25,
+            ..Default::default()
+        };
+        let versions =
+            vlie_salsa::LanguageVersions::new(db.db(), std::collections::BTreeMap::new(), versions);
+        db.db_mut().set_language_versions(versions);
+    }
+
     /// A class file has no source file, so a compilation whose first file is
     /// generated gets its class-file warnings all the same.
     #[test]
@@ -924,14 +938,16 @@ mod tests {
             ]),
         );
         db.db_mut().set_module_assignments(assignments);
+        compile_with_javac_25(&mut db);
 
-        let kinds: Vec<DiagnosticKind> = class_file_diagnostics(db.db())
+        let found: Vec<_> = class_file_diagnostics(db.db())
             .iter()
-            .map(|d| d.diagnostic.kind)
+            .map(|d| (d.diagnostic.kind, d.lint))
             .collect();
+        // javac 25 reports the note with no lint category.
         assert!(
-            kinds.contains(&DiagnosticKind::UnknownEnumConstantReason),
-            "{kinds:?}"
+            found.contains(&(DiagnosticKind::UnknownEnumConstantReason, Some("always"))),
+            "{found:?}"
         );
     }
 
@@ -1034,6 +1050,7 @@ mod tests {
             .path_lints(path_lints.clone())
             .new(db.db());
             db.db_mut().set_diagnostics_config(config);
+            compile_with_javac_25(&mut db);
 
             let mut completed = CompletedClassFiles::new();
             completed.record_file(db.db(), user_file);

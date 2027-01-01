@@ -18,7 +18,7 @@ use rowan::TextRange;
 use vlie_common::FileId;
 use vlie_def::{DeclKind, Modifiers};
 use vlie_hir::DefKind;
-use vlie_salsa::{Db, Language, SourceFile};
+use vlie_salsa::{Db, Language, SourceFile, VlieDatabase};
 
 use crate::structure::SymbolKind;
 use crate::symbol::SymbolId;
@@ -45,7 +45,7 @@ pub struct Lens {
 }
 
 /// The lenses of `file`, in offset order.
-pub fn code_lenses(db: &dyn Db, file: SourceFile) -> Vec<Lens> {
+pub fn code_lenses(db: &VlieDatabase, file: SourceFile) -> Vec<Lens> {
     if !crate::semantic(db) {
         return Vec::new();
     }
@@ -111,7 +111,10 @@ pub fn code_lenses(db: &dyn Db, file: SourceFile) -> Vec<Lens> {
 
 /// Reference lenses over the declarations in a read-only library document.
 /// The identity retains the archive view, and its usage key spans copies.
-pub fn library_code_lenses(db: &dyn Db, document: &crate::library::LibraryDocument) -> Vec<Lens> {
+pub fn library_code_lenses(
+    db: &VlieDatabase,
+    document: &crate::library::LibraryDocument,
+) -> Vec<Lens> {
     if !crate::semantic(db) {
         return Vec::new();
     }
@@ -136,14 +139,18 @@ pub fn library_code_lenses(db: &dyn Db, document: &crate::library::LibraryDocume
 /// What a lens's count counts, as the places its command opens: the
 /// references of `symbol`, its declaration left out, or its
 /// implementations.
-pub fn lens_targets(db: &dyn Db, symbol: &SymbolId, kind: LensKind) -> Vec<(FileId, TextRange)> {
+pub fn lens_targets(
+    db: &VlieDatabase,
+    symbol: &SymbolId,
+    kind: LensKind,
+) -> Vec<(FileId, TextRange)> {
     lens_targets_shared(db, symbol, kind).to_vec()
 }
 
 /// The exact targets of a lens. Reference lenses share a bounded memo of
 /// their count and command locations, including a zero-result answer.
 pub fn lens_targets_shared(
-    db: &dyn Db,
+    db: &VlieDatabase,
     symbol: &SymbolId,
     kind: LensKind,
 ) -> Arc<[(FileId, TextRange)]> {

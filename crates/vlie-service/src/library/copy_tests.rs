@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 use vlie_common::FileId;
-use vlie_salsa::{Compilation, CompilationId, FileCompilations, JarEntry, SourceFile, TestDb};
+use vlie_salsa::{
+    Compilation, CompilationId, FileCompilations, JarEntry, SourceFile, TestDb, VlieDatabase,
+};
 
 fn at(text: &str, name: &str) -> TextSize {
     TextSize::try_from(text.find(name).unwrap()).unwrap()
@@ -243,7 +245,7 @@ fn navigation_across_library_copies() {
 }
 
 fn assert_copy_lenses<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     (b, kotlin, bid): (SourceFile, &str, FileId),
     expected: [(FileId, TextSize); 2],
     [id, other_id]: [crate::symbol::SymbolId; 2],
@@ -327,7 +329,7 @@ fn kotlin_copies(root: &Path) -> [JarEntry; 2] {
     })
 }
 
-fn check_uses(db: &dyn Db, files: [(SourceFile, &str, &str); 2], expected: usize) {
+fn check_uses(db: &VlieDatabase, files: [(SourceFile, &str, &str); 2], expected: usize) {
     for (file, text, name) in files {
         let symbol = crate::symbol_at(db, file, at(text, name)).expect("resolved library member");
         let view = crate::navigation::symbol_view(db, file);

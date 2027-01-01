@@ -1,3 +1,4 @@
+//! enable: K20003
 //! expect: none
 //! tests: K20003 break-through-finally
 fun f() {

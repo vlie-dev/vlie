@@ -93,7 +93,7 @@ pub struct FixpointResult {
 /// exactly one, which needs no choice from the user (REQ-9932).
 pub(super) fn sole_fixes(
     registry: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     shown: &[Diagnostic],
 ) -> Vec<FixData> {
@@ -290,7 +290,7 @@ impl<'a> Batch<'a> {
 /// to own and to serve at the file's language level.
 pub(super) fn compute(
     registry: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     fixes: &[FixData],
     options: &FormatOptions,

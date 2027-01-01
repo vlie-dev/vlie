@@ -49,23 +49,12 @@ pub struct ParseResult {
  green: Arc<rowan::GreenNode>,
  pub errors: Arc<[Diagnostic]>,
 }
-
-pub trait ParseDb: Db {
- fn diet_cst(&self, file: SourceFile) -> ParseResult;
- fn full_cst(&self, file: SourceFile) -> ParseResult;
- fn expanded_cst(&self, file: SourceFile) -> ParseResult;
- fn lexer_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
- fn parser_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
- fn syntax_check_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
- fn syntax_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
-}
 ```
 
 - **Crate ownership (`REQ-9101`)**: All tracked parse and Phase 0
   diagnostic queries live in `vlie-parser` rather than `vlie-salsa` so
   `vlie-salsa` has no upward dependency on parser, HIR, or semantic
-  crates (`SPC-0110`). `ParseDb` has a blanket implementation for every
-  `T: vlie_salsa::Db`. This means `vlie-parser` depends directly on
+  crates (`SPC-0110`). This means `vlie-parser` depends directly on
   `vlie-salsa` and `salsa` (so `vlie-parser` cannot be built
   independently of Salsa) and callers needing database-backed parses
   depend on `vlie-parser` rather than `vlie-salsa` alone.
@@ -136,11 +125,10 @@ closed files, and stubbing bodies in `ParseMode::Diet` for cross-file
 indexing mitigate the memory footprint of Vlie's lossless CST
 (`SPC-0450`).
 
-| Query          | Mode | Default LRU | Scaled capacity (`set_memo_capacity`)     | Purpose                                                                                                   |
-| -------------- | ---- | ----------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `diet_cst`     | Diet | `1024`      | `max(1024, 64 * threads) * max(scale, 1)` | Declaration-only CST for `ItemTree` (`REQ-1832`); persisted item trees outlive evicted memos (`SPC-0175`) |
-| `full_cst`     | Full | `64`        | `max(64, 4 * threads) * max(scale, 1)`    | Complete CST with all bodies for open or requested files and semantic dependencies (`REQ-1833`)           |
-| `expanded_cst` | Diet | `1024`      | Same bound and overrides as `diet_cst`    | Passthrough to `diet_cst`, returning the diet parse result unchanged                                      |
+| Query      | Mode | Default LRU | Scaled capacity (`set_memo_capacity`)     | Purpose                                                                                                   |
+| ---------- | ---- | ----------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `diet_cst` | Diet | `1024`      | `max(1024, 64 * threads) * max(scale, 1)` | Declaration-only CST for `ItemTree` (`REQ-1832`); persisted item trees outlive evicted memos (`SPC-0175`) |
+| `full_cst` | Full | `64`        | `max(64, 4 * threads) * max(scale, 1)`    | Complete CST with all bodies for open or requested files and semantic dependencies (`REQ-1833`)           |
 
 - **Structural equality and backdating (`REQ-1830`)**: `ParseResult`
   derives structural `PartialEq`/`Eq` over `Arc<rowan::GreenNode>` and
@@ -151,19 +139,19 @@ indexing mitigate the memory footprint of Vlie's lossless CST
   backdates downstream queries, trading O(file size) tree comparison on
   reparse for avoiding downstream recomputation.
 - **Diet vs. full consumers (`REQ-1831`, `REQ-1832`)**: `ItemTree`
-  (`vlie_def::queries::item_tree`) reads only `diet_cst` (via
-  `expanded_cst`, `REQ-1832`). The declaration hash and the subtype
-  edges, declaration links included (`SPC-0270`), in `vlie-service` and
-  `module_graph` pass 1 in `vlie-analysis` for `module-info.java` read
-  `diet_cst`. The word filter lexes source text directly. These
-  background index builders execute no `full_cst` queries. Post-index
-  `usages::collect` in `vlie-lsp` reads current archived usages and
-  resolves missing or stale usage lists only for open document views
-  (`REQ-1007`). No closed file is selected as a usage collection target.
-  When resolving an open Kotlin body, `implicit_return` can demand
-  `function_body` and `full_cst` of a closed file that supplies an
-  inferred return or property type. With no open files, collection
-  executes no `full_cst` queries.
+  (`vlie_def::queries::item_tree`) reads only `diet_cst` (`REQ-1832`).
+  The declaration hash and the subtype edges, declaration links included
+  (`SPC-0270`), in `vlie-service` and `module_graph` pass 1 in
+  `vlie-analysis` for `module-info.java` read `diet_cst`. The word
+  filter lexes source text directly. These background index builders
+  execute no `full_cst` queries. Post-index `usages::collect` in
+  `vlie-lsp` reads current archived usages and resolves missing or stale
+  usage lists only for open document views (`REQ-1007`). No closed file
+  is selected as a usage collection target. When resolving an open
+  Kotlin body, `implicit_return` can demand `function_body` and
+  `full_cst` of a closed file that supplies an inferred return or
+  property type. With no open files, collection executes no `full_cst`
+  queries.
 - **Language dispatch**: `diet_cst` and `full_cst` read `file.path(db)`
   beside the content and language, so a rename re-runs them.
   `parse_text` dispatches `Language::Java` to `parse_java_at` with that
@@ -181,9 +169,8 @@ indexing mitigate the memory footprint of Vlie's lossless CST
 - **LRU tuning (`vlie_common::memo_capacity`)**: `set_memo_capacity`
   skips calling Salsa's `set_lru_capacity` whenever the computed value
   equals the declared default attribute, avoiding allocation overhead on
-  default runs. `set_diet_capacity(db, trees)` updates both `diet_cst`
-  and `expanded_cst` (`0` = unbounded). Evicted memos are rebuilt on
-  demand (`REQ-1833`).
+  default runs. `set_diet_capacity(db, trees)` updates `diet_cst` (`0` =
+  unbounded). Evicted memos are rebuilt on demand (`REQ-1833`).
 
 ### Incremental open-document reparse
 

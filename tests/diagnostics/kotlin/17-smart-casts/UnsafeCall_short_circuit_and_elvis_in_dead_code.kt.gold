@@ -1,5 +1,6 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=665df62ea4469040 UNSAFE_CALL@25:17 UNSAFE_CALL@33:17 UNSAFE_CALL@41:13 UNSAFE_CALL@47:13 UNSAFE_CALL@53:13 UNSAFE_CALL@66:13 UNSAFE_CALL@74:13
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 reject h=665df62ea4469040 UNSAFE_CALL@26:17 UNSAFE_CALL@34:17 UNSAFE_CALL@42:13 UNSAFE_CALL@48:13 UNSAFE_CALL@54:13 UNSAFE_CALL@67:13 UNSAFE_CALL@75:13
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
@@ -77,20 +78,20 @@ fun inPlaceWriteInDeadCode(p: String?, open: Boolean): Int {
 
 ## Diagnostics
   (count: 17)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  7:5..7:59     "if (x != null && y != null) return x.length + y.length"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  13:5..13:43   "if (x != null && open) return x.length"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  19:5..19:73   "if (x == null || y == null) return 0 else return x.length + y.length"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  24:5..26:6    "if (x != null && open) { //~ K20003 after-nothing-call\n        return y.length //~ K12004 dead-condition-near-miss\n    }"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  25:16..25:17  "y"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  32:5..34:6    "if (x != null || y != null) { //~ K20003 after-nothing-call\n        return x.length //~ K12004 dead-condition-near-miss\n    }"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  33:16..33:17  "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  40:13..40:14  "x"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  41:12..41:13  "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  46:13..46:14  "x"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  47:12..47:13  "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  52:5..52:6    "x"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  53:12..53:13  "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  65:5..65:9    "open"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  66:12..66:13  "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  73:5..73:9    "open"
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  74:12..74:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  8:5..8:59     "if (x != null && y != null) return x.length + y.length"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  14:5..14:43   "if (x != null && open) return x.length"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  20:5..20:73   "if (x == null || y == null) return 0 else return x.length + y.length"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  25:5..27:6    "if (x != null && open) { //~ K20003 after-nothing-call\n        return y.length //~ K12004 dead-condition-near-miss\n    }"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  26:16..26:17  "y"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  33:5..35:6    "if (x != null || y != null) { //~ K20003 after-nothing-call\n        return x.length //~ K12004 dead-condition-near-miss\n    }"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  34:16..34:17  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  41:13..41:14  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  42:12..42:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  47:13..47:14  "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  48:12..48:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  53:5..53:6    "x"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  54:12..54:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  66:5..66:9    "open"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  67:12..67:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  74:5..74:9    "open"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  75:12..75:13  "x"

@@ -1,3 +1,4 @@
+//! enable: K20003
 //! varies: the dead read is a call argument of its own statement
 //! tests: K21001 read-in-dead-code
 // The dead call after the `return` starts from the state the `return` left,

@@ -365,9 +365,10 @@ is restricted. Libraries grant reads. Each confined call has one
 canonical workspace root and accepts request paths under that root or
 its authorized mapped library directories. Writes and LSP workspace
 folder attachments stay under the workspace root. Path translation
-resolves the symlinks of the names a request gives and refuses a name
-outside those roots or with an unresolved symlink. A translated name
-grants nothing: the worker authorizes each file as it opens it.
+resolves symlinks and refuses a name outside those roots, a name with an
+unresolved symlink, or a path with `..` after a missing directory. The
+worker authorizes each file as it opens it, independently of path
+translation.
 
 The attached root is the command's workspace argument, or the client's
 working directory for LSP and formatting. The daemon uses its existing
@@ -1133,10 +1134,12 @@ tasks. The scheduler carries the caller's context onto shared workers.
 The sum of batch and background permits is smaller than the worker
 count, reserving capacity for interactive work across all workspaces.
 Permits wait asynchronously before worker dispatch and remain held until
-work exits, including cancellation or unwind. Checks acquire the root
-lock before the batch permit. Eviction and GC acquire each root lock
-asynchronously before its background permit, with GC admitting one root
-at a time. Calls waiting for admission hold neither a worker nor a
+work exits, including cancellation or unwind. An unwind goes to the
+caller as the work's result. One from dropping a result or a panic
+payload that no caller waits for ends in the worker. Checks acquire the
+root lock before the batch permit. Eviction and GC acquire each root
+lock asynchronously before its background permit, with GC admitting one
+root at a time. Calls waiting for admission hold neither a worker nor a
 cloned database snapshot. Session tasks are canceled when their session
 ends, and queued or active work releases its resources on exit. Batch
 and background workers deliver their results and then return free

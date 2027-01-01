@@ -3173,6 +3173,7 @@ dependencies = [
 name = "vlie-types"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "rustc-hash 2.1.4",
  "salsa",
  "serde",
  "vlie-salsa",

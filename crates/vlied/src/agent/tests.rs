@@ -38,6 +38,7 @@ fn diag_with_severity(
         source: Arc::from(source),
         language,
         severity,
+        lint: diagnostic.kind.javac_lint(),
         related: Vec::new(),
         fixes: Vec::new(),
         compilations: Vec::new(),

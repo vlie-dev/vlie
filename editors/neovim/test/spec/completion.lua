@@ -40,7 +40,12 @@ local SETUP = {
     -- An item accepted before its resolve answers loses its import after
     -- blink's 100 ms, which a loaded machine exceeds (see the README).
     require('blink.cmp').setup({ fuzzy = { implementation = 'lua' },
-      completion = { accept = { resolve_timeout_ms = 30000 } },
+      completion = {
+        accept = { resolve_timeout_ms = 30000 },
+        -- Previewing intermediate items edits the query and can close the
+        -- menu before acceptance. Only <C-y> should change the typed text.
+        list = { selection = { auto_insert = false } },
+      },
       keymap = { preset = 'default' }, sources = { default = { 'lsp' } } })
   ]],
 }
@@ -51,20 +56,27 @@ local ADDED = {
   builtin = {},
 }
 
---- The label the menu has selected, per engine.
+--- The selected label and a key that changes even between identical labels.
+--- A closed menu has no next item to select.
 local SELECTED = {
   builtin = [[
+    if vim.fn.pumvisible() == 0 then return false end
     local info = vim.fn.complete_info({ 'selected', 'items' })
     local item = info.selected >= 0 and info.items[info.selected + 1]
-    return item and vim.tbl_get(item.user_data, 'nvim', 'lsp', 'completion_item', 'label') or ''
+    local label = item and vim.tbl_get(item.user_data, 'nvim', 'lsp', 'completion_item', 'label')
+    return { label or '', info.selected }
   ]],
   cmp = [[
-    local entry = require('cmp').get_selected_entry()
-    return entry and entry.completion_item.label or ''
+    local cmp = require('cmp')
+    if not cmp.visible() then return false end
+    local entry = cmp.get_selected_entry()
+    return entry and { entry.completion_item.label, entry.id } or { '', 0 }
   ]],
   blink = [[
-    local item = require('blink.cmp').get_selected_item()
-    return item and item.label or ''
+    local blink = require('blink.cmp')
+    if not blink.is_menu_visible() then return false end
+    local item = blink.get_selected_item()
+    return { item and item.label or '', blink.get_selected_item_idx() or 0 }
   ]],
 }
 
@@ -186,22 +198,29 @@ local function drive(engine, child)
   else
     wait('the menu', [[return require('blink.cmp').is_menu_visible()]], 30)
   end
-  -- Select the second type and accept it at once, as typing does: nothing
-  -- waits for the resolve.
-  for _ = 1, 10 do
-    if lua(SELECTED[engine]) == 'AbBeta' then break end
-    vim.rpcrequest(child, 'nvim_input', '<C-n>')
-    vim.wait(100)
-  end
-  local selected = lua(SELECTED[engine])
-  if selected ~= 'AbBeta' then
-    error(('selected %q, not AbBeta: %s'):format(selected, lua(STATE)))
+  -- nvim_input queues a key. Advance only when the editor has applied the
+  -- previous one. Accept the target without waiting for its resolve.
+  local visited = {}
+  local selected = vim.wait(1000, function()
+    local current = lua(SELECTED[engine])
+    if not current then error('menu closed during selection: ' .. lua(STATE)) end
+    if current[1] == 'AbBeta' then return true end
+    if not visited[current[2]] then
+      visited[current[2]] = true
+      vim.rpcrequest(child, 'nvim_input', '<C-n>')
+    end
+    return false
+  end, 10)
+  if not selected then error('could not select AbBeta: ' .. lua(STATE)) end
+  if engine == 'blink' then
+    H.eq(lua('return vim.api.nvim_get_current_line()'), '        Ab', 'before accepting')
   end
   vim.rpcrequest(child, 'nvim_input', '<C-y>')
   local ok = vim.wait(20000, function()
     return lua([[
       local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
       return text:find('import example.other.AbBeta;', 1, true) ~= nil
+        and text:find('\n        AbBeta\n', 1, true) ~= nil
         and vim.iter(_G.wire):any(function(e)
           return e.method == 'workspace/executeCommand' and e.answered == true
         end)]])

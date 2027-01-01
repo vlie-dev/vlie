@@ -11,7 +11,7 @@ use vlie_common::SyntaxKind::*;
 use vlie_def::Visibility;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::clash::ResolvedSignature;
 use super::declaration::effective_member_access;
@@ -28,7 +28,7 @@ use crate::refactor::change_signature::{Refusal, conflicts};
 /// # Errors
 /// Returns [`Refusal::InvalidAccess`] when it can't.
 pub(super) fn check_caller_access<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: &SyntaxNode,
     offset: TextSize,

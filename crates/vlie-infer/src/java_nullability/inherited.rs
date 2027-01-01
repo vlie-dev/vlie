@@ -60,6 +60,58 @@ impl<'db> Signature<'db> {
     }
 }
 
+/// The positions of a type that stay platform types whatever the overridden
+/// declarations say, because an annotation or its scope leaves them
+/// unspecified. Each position answers for itself, so the value is shaped
+/// like the type.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Flexibility {
+    /// The type itself.
+    pub(super) here: bool,
+    /// Its type arguments followed by its enclosing type, or its array element.
+    pub(super) inside: Vec<Flexibility>,
+    /// Every position inside it that `inside` doesn't list.
+    pub(super) elsewhere: bool,
+}
+
+impl Flexibility {
+    /// The positions of the child at `index`.
+    fn of_part(&self, index: usize) -> &Self {
+        self.inside.get(index).unwrap_or(self.of_unlisted())
+    }
+
+    /// The positions of a part that `inside` doesn't list.
+    fn of_unlisted(&self) -> &Self {
+        static FLEXIBLE: Flexibility = Flexibility {
+            here: true,
+            inside: Vec::new(),
+            elsewhere: true,
+        };
+        static OPEN: Flexibility = Flexibility {
+            here: false,
+            inside: Vec::new(),
+            elsewhere: false,
+        };
+        if self.elsewhere { &FLEXIBLE } else { &OPEN }
+    }
+}
+
+/// The [`Flexibility`] of each type of a signature.
+#[derive(Default)]
+pub(super) struct FlexibleSignature {
+    pub(super) params: Vec<Flexibility>,
+    pub(super) ret: Flexibility,
+}
+
+/// How a position takes its nullability from the inherited ones.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Inheritance {
+    /// The non-null one prevails, as in a return type.
+    Covariant,
+    /// They have to agree.
+    Invariant,
+}
+
 /// Transfer qualifiers from actual overridden declarations before receiver
 /// substitution. Collect every signature before applying qualifiers so that
 /// a supertype's position in the hierarchy walk cannot decide nullability.
@@ -69,6 +121,7 @@ pub(super) fn enhance<'db>(
     index: u32,
     params: &mut [Type<'db>],
     ret: &mut Option<Type<'db>>,
+    flexible: &FlexibleSignature,
 ) {
     let db = ctx.db;
     if !params
@@ -82,7 +135,7 @@ pub(super) fn enhance<'db>(
         return;
     };
     if let Some(signature) = predefined_signature(ctx, owner, owner, index) {
-        apply_signatures(ctx, &[signature], params, ret);
+        apply_signatures(ctx, &[signature], params, ret, flexible);
         return;
     }
     if !matches!(member.kind, vlie_def::MemberDeclKind::Method { .. })
@@ -96,7 +149,7 @@ pub(super) fn enhance<'db>(
             .iter()
             .filter_map(|member| inherited_signature(ctx, owner, member))
             .collect();
-    apply_signatures(ctx, &signatures, params, ret);
+    apply_signatures(ctx, &signatures, params, ret, flexible);
 }
 
 /// Apply qualifiers from the member's predefined signature or the complete
@@ -106,7 +159,9 @@ fn apply_signatures<'db>(
     signatures: &[Signature<'db>],
     params: &mut [Type<'db>],
     ret: &mut Option<Type<'db>>,
+    flexible: &FlexibleSignature,
 ) {
+    let unlisted = Flexibility::default();
     for (index, ty) in params.iter_mut().enumerate() {
         let inherited: Vec<_> = signatures
             .iter()
@@ -119,14 +174,15 @@ fn apply_signatures<'db>(
                     .map(|ty| signature.evidence(ty))
             })
             .collect();
-        *ty = inherit_type(ctx, *ty, &inherited, false);
+        let flexible = flexible.params.get(index).unwrap_or(&unlisted);
+        *ty = inherit_type(ctx, *ty, &inherited, Inheritance::Invariant, flexible);
     }
     if let Some(ty) = ret.as_mut() {
         let inherited: Vec<_> = signatures
             .iter()
             .filter_map(|signature| signature.ret.map(|ty| signature.evidence(ty)))
             .collect();
-        *ty = inherit_type(ctx, *ty, &inherited, true);
+        *ty = inherit_type(ctx, *ty, &inherited, Inheritance::Covariant, &flexible.ret);
     }
 }
 
@@ -206,13 +262,6 @@ fn predefined_signature<'db>(
     })
 }
 
-fn expanded<'db>(db: &'db dyn Db, mut ty: Type<'db>) -> Type<'db> {
-    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-        ty = *expansion;
-    }
-    ty
-}
-
 /// A definitely non-null variable is represented by `T & Any`, not simply
 /// a non-null occurrence of a variable whose replacement may hold null.
 fn definitely_non_null(db: &dyn Db, ty: Type<'_>) -> bool {
@@ -222,12 +271,14 @@ fn definitely_non_null(db: &dyn Db, ty: Type<'_>) -> bool {
 
 /// Merge qualifiers at the current position. Return types are covariant at
 /// the root; parameters and nested positions require agreement. Flexible
-/// inherited types supply no rigid qualifier.
+/// inherited types supply no rigid qualifier, and a position that is
+/// `flexible` takes none.
 fn inherit_type<'db>(
     ctx: &InferenceContext<'db>,
     ty: Type<'db>,
     inherited: &[InheritedType<'db>],
-    covariant: bool,
+    inheritance: Inheritance,
+    flexible: &Flexibility,
 ) -> Type<'db> {
     let db = ctx.db;
     if !ty.contains_platform_nullability(db) {
@@ -235,7 +286,7 @@ fn inherit_type<'db>(
     }
     let inherited: Vec<_> = inherited
         .iter()
-        .map(|&evidence| evidence.with_type(expanded(db, evidence.ty)))
+        .copied()
         .filter(|evidence| !evidence.ty.has_error(db))
         .collect();
     if inherited.is_empty() {
@@ -263,6 +314,7 @@ fn inherit_type<'db>(
                     _ => None,
                 })
                 .collect();
+            let outer_position = args.len();
             let args = args
                 .iter()
                 .enumerate()
@@ -273,16 +325,13 @@ fn inherit_type<'db>(
                             args[index].inner().map(|ty| evidence.with_type(ty))
                         })
                         .collect();
+                    let flexible = flexible.of_part(index);
+                    let inherit =
+                        |ty| inherit_type(ctx, ty, &nested, Inheritance::Invariant, flexible);
                     match arg {
-                        TypeArg::Invariant(t) => {
-                            TypeArg::Invariant(inherit_type(ctx, *t, &nested, false))
-                        }
-                        TypeArg::Covariant(t) => {
-                            TypeArg::Covariant(inherit_type(ctx, *t, &nested, false))
-                        }
-                        TypeArg::Contravariant(t) => {
-                            TypeArg::Contravariant(inherit_type(ctx, *t, &nested, false))
-                        }
+                        TypeArg::Invariant(t) => TypeArg::Invariant(inherit(*t)),
+                        TypeArg::Covariant(t) => TypeArg::Covariant(inherit(*t)),
+                        TypeArg::Contravariant(t) => TypeArg::Contravariant(inherit(*t)),
                         TypeArg::Star => TypeArg::Star,
                     }
                 })
@@ -292,7 +341,13 @@ fn inherit_type<'db>(
                     .iter()
                     .filter_map(|&(evidence, _, outer)| outer.map(|ty| evidence.with_type(ty)))
                     .collect();
-                inherit_type(ctx, outer, &nested, false)
+                inherit_type(
+                    ctx,
+                    outer,
+                    &nested,
+                    Inheritance::Invariant,
+                    flexible.of_part(outer_position),
+                )
             });
             Type::new_with_warning(
                 db,
@@ -305,58 +360,31 @@ fn inherit_type<'db>(
                 ty.warning_enhancement(db),
             )
         }
-        TypeKind::Array(element) => {
-            let nested: Vec<_> = inherited
-                .iter()
-                .filter_map(|&evidence| {
-                    crate::kotlin_view::array_element(db, ctx.view, evidence.ty)
-                        .map(|ty| evidence.with_type(ty))
-                })
-                .collect();
-            Type::new_with_warning(
-                db,
-                TypeKind::Array(inherit_type(ctx, *element, &nested, false)),
-                ty.nullability(db),
-                ty.warning_enhancement(db),
-            )
-        }
-        TypeKind::Flexible { lower, upper }
-            if crate::kotlin_view::array_element(db, ctx.view, ty).is_some() =>
-        {
-            // Fixed Java reference arrays keep a flexible element
-            // projection. Re-express inherited array evidence through
-            // the Kotlin Array classifier to enhance both bounds.
-            let evidence: Vec<_> = inherited
-                .iter()
-                .filter_map(|&candidate| {
-                    let element = crate::kotlin_view::array_element(db, ctx.view, candidate.ty)?;
-                    let TypeKind::Applied { base, .. } = lower.kind(db) else {
-                        return None;
-                    };
-                    Some(candidate.with_type(Type::new(
-                        db,
-                        TypeKind::Applied {
-                            base: *base,
-                            args: Box::new([TypeArg::Covariant(element)]),
-                            outer: None,
-                        },
-                        candidate.nullability(db),
-                    )))
-                })
-                .collect();
-            Type::new_with_warning(
-                db,
-                TypeKind::Flexible {
-                    lower: inherit_type(ctx, *lower, &evidence, false),
-                    upper: inherit_type(ctx, *upper, &evidence, false),
-                },
-                ty.nullability(db),
-                ty.warning_enhancement(db),
-            )
-        }
-        _ => ty,
+        _ => match crate::kotlin_view::array_element(db, ctx.view, ty) {
+            Some(element) => {
+                let nested: Vec<_> = inherited
+                    .iter()
+                    .filter_map(|&evidence| {
+                        crate::kotlin_view::array_element(db, ctx.view, evidence.ty)
+                            .map(|ty| evidence.with_type(ty))
+                    })
+                    .collect();
+                let element = inherit_type(
+                    ctx,
+                    element,
+                    &nested,
+                    Inheritance::Invariant,
+                    flexible.of_part(0),
+                );
+                crate::kotlin_view::with_array_element(db, ty, element)
+            }
+            None => ty,
+        },
     };
-    if ty.nullability(db) != Nullability::Unknown || ty.warning_enhancement(db).is_some() {
+    if flexible.here
+        || ty.nullability(db) != Nullability::Unknown
+        || ty.warning_enhancement(db).is_some()
+    {
         return ty;
     }
     let non_null = inherited
@@ -365,7 +393,7 @@ fn inherit_type<'db>(
     let nullable = inherited
         .iter()
         .any(|evidence| evidence.nullability(db) == Nullability::Nullable);
-    if non_null && (covariant || !nullable) {
+    if non_null && (inheritance == Inheritance::Covariant || !nullable) {
         if inherited
             .iter()
             .any(|evidence| definitely_non_null(db, evidence.ty))

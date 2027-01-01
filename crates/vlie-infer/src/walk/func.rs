@@ -4856,17 +4856,9 @@ fn extract_function_type<'db>(
     ty: &InferTy<'db>,
     ctx: &InferenceContext<'db>,
 ) -> Option<(Option<Type<'db>>, Vec<Type<'db>>, Type<'db>, bool)> {
-    let &InferTy::Resolved(mut resolved) = ty else {
+    let &InferTy::Resolved(resolved) = ty else {
         return None;
     };
-    let mut depth = 0u8;
-    while let TypeKind::Alias { expansion, .. } = resolved.kind(ctx.db) {
-        if depth >= 16 {
-            break;
-        }
-        depth += 1;
-        resolved = *expansion;
-    }
     match resolved.kind(ctx.db) {
         TypeKind::Function {
             receiver,
@@ -6538,22 +6530,6 @@ fn is_own_type_param<'db>(
     )
 }
 
-fn unwrap_alias<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
-    let mut depth = 0u8;
-    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-        if depth >= 16 {
-            break;
-        }
-        depth += 1;
-        ty = if ty.nullability(db) == Nullability::Nullable {
-            crate::context::nullable_type(db, *expansion)
-        } else {
-            *expansion
-        };
-    }
-    ty
-}
-
 pub(super) fn same_candidate_type<'db>(
     db: &'db dyn vlie_salsa::Db,
     a: Type<'db>,
@@ -6573,8 +6549,6 @@ fn same_candidate_type_within<'db>(
     depth: u8,
 ) -> bool {
     const MAX_DEPTH: u8 = 32;
-    let a = unwrap_alias(db, a);
-    let b = unwrap_alias(db, b);
     if a == b {
         return true;
     }
@@ -6648,8 +6622,8 @@ fn same_candidate_type_within<'db>(
                 suspend: sb,
             },
         ) => {
-            let ret_agrees = (is_own_type_param(db, unwrap_alias(db, *reta), a_owner)
-                && is_own_type_param(db, unwrap_alias(db, *retb), b_owner))
+            let ret_agrees = (is_own_type_param(db, *reta, a_owner)
+                && is_own_type_param(db, *retb, b_owner))
                 || same_candidate_type_within(db, *reta, a_owner, *retb, b_owner, next);
             sa == sb
                 && pa.len() == pb.len()
@@ -7499,7 +7473,6 @@ fn only_enclosing_variables<'db>(
                     .all(|s| check(s.upper) && s.lower.is_none_or(check))
         }
         TypeKind::Flexible { lower, upper } => check(*lower) && check(*upper),
-        TypeKind::Alias { expansion, .. } => check(*expansion),
         TypeKind::Error
         | TypeKind::Never
         | TypeKind::Unit

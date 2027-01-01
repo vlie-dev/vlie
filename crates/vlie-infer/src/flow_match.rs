@@ -233,7 +233,6 @@ fn subject_components<'db>(
                 let origin = origin.max(Origin::Part);
                 pending.extend(ty.captured_upper(db).map(|bound| (bound, nonnull, origin)));
             }
-            TypeKind::Alias { expansion, .. } => pending.push((*expansion, nonnull, origin)),
             TypeKind::TypeParam { owner, index } => {
                 components.push((component, origin));
                 pending.extend(

@@ -96,7 +96,10 @@ language-feature overrides, and an unknown Kotlin compiler):
 - `java_compiler: JavaVersion` — feature version of the compiling JDK
   (`max_class_major = java_compiler + 44`), populated per compilation in
   workspace bootstrap from the compilation's toolchain JDK
-  (`java_home`'s `release` file), defaulting to the detected JDK's
+  (`java_home`'s `release` file, read by `jdk_feature_version`: the
+  first number of `JAVA_VERSION`, or the second after `1.`, whatever
+  early-access, build or vendor suffix follows, as in `"26-ea+12"`,
+  `"17.0.9-graal"` and `"1.8.0_402"`), defaulting to the detected JDK's
   feature version (falling back to `JavaVersion::LATEST`), and preserved
   across `.vlie.toml` `[project]` overrides (`apply_language_versions`).
   `java_compiler` determines the class-file version ceiling and the
@@ -107,23 +110,27 @@ language-feature overrides, and an unknown Kotlin compiler):
 - `kotlin_features: KotlinFeatures` — a `Copy` bit set of Kotlin
   language features turned on or off by name (parsed from `kotlinc`'s
   `-XXLanguage:+Feature` / `-XXLanguage:-Feature` compiler arguments via
-  `KotlinFeatures::from_compiler_args`, with the last setting for a
-  feature winning; `-progressive` turns on each listed bug fix that has
-  a default-on language version unless a named switch turns it off) or
-  by a kotlinc opt-in flag (`-Xwhen-guards`, `-Xnested-type-aliases`,
-  `-Xcontext-parameters`, `-Xcontext-receivers`,
-  `-Xmulti-dollar-interpolation`, `-Xnon-local-break-continue`,
-  `-Xexplicit-backing-fields`, `-Xname-based-destructuring` (including
-  `=only-syntax`, `=name-mismatch`, and `=complete`),
-  `-Xlocal-type-aliases`, `-Xcollection-literals`), for the features
-  listed in `KOTLIN_FEATURES`: the bug fixes
+  `KotlinFeatures::from_compiler_args`; a named switch beats
+  `-progressive` and the feature's opt-in flag wherever they stand, and
+  the last named switch wins; `-progressive` turns on each listed bug
+  fix that has a default-on language version) or by a kotlinc opt-in
+  flag (`-Xwhen-guards`, `-Xdata-flow-based-exhaustiveness`,
+  `-Xnested-type-aliases`, `-Xcontext-sensitive-resolution`,
+  `-Xintrinsic-const-evaluation`, `-Xcontext-parameters`,
+  `-Xcontext-receivers`, `-Xmulti-dollar-interpolation`,
+  `-Xnon-local-break-continue`, `-Xexplicit-backing-fields`,
+  `-Xname-based-destructuring` (including `=only-syntax`,
+  `=name-mismatch`, and `=complete`), `-Xlocal-type-aliases`,
+  `-Xcollection-literals`), for the features listed in
+  `KOTLIN_FEATURES`: the bug fixes
   `ForbidParenthesizedLhsInAssignments`,
   `ForbidGetSetValueWithTooManyParameters` (default from 2.4),
   `ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects` (default from
   2.5),
   `ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces`
-  (default from 2.1), and
-  `DontMakeExplicitNullableJavaTypeArgumentsFlexible` (default from 2.4)
+  and `ProhibitNothingAsCatchParameter` (both default from 2.1), the
+  behavior change `DontMakeExplicitNullableJavaTypeArgumentsFlexible`
+  (default from 2.4), which `-progressive` leaves off as kotlinc does,
   and the language features `WhenGuards` (default from 2.2),
   `DataFlowBasedExhaustiveness` (2.3), `NestedTypeAliases` (2.3),
   `ContextParameters` (2.4), `ContextReceivers` (never on by default),
@@ -134,10 +141,9 @@ language-feature overrides, and an unknown Kotlin compiler):
   `UnstableSmartcastOnDelegatedProperties` (2.3, a bug fix),
   `NameBasedDestructuring` (2.5), and the experimental
   `LocalTypeAliases`, `CollectionLiterals`, `ContractSyntaxV2` and
-  `ContextSensitiveResolutionUsingExpectedType`
-  (`-Xcontext-sensitive-resolution`), which no released version turns
-  on. `-progressive` turns on only bug fixes, and preserved across
-  `.vlie.toml` `[project]` overrides (`apply_language_versions`).
+  `ContextSensitiveResolutionUsingExpectedType`, which no released
+  version turns on. The set is preserved across `.vlie.toml` `[project]`
+  overrides (`apply_language_versions`).
   `TargetVersions::kotlin_feature_enabled(feature)` returns `true` when
   the feature is explicitly enabled or on by default from a version at
   most `kotlin` and not explicitly disabled, driving `LevelRule::Gated`
@@ -354,6 +360,7 @@ compiler.
 | 2.0.20 | `DestructuringInWhenSubject`       | `K22005` for a destructured subject; for another variable at every release                                                      |
 | 2.0.20 | `RedundantProjectionInAnyType`     | `K09018` in a type of an expression, receiver, bound or getter; in a declaration's type at every release                        |
 | 2.0.20 | `SamConstructorResult`             | `K12017`                                                                                                                        |
+| 2.0.20 | `JavaScopeDefaults`                | Every report that needs contradicting defaults of one Java scope to cancel, or `@NullUnmarked`                                  |
 | 2.1.20 | `WhenOverCompoundType`             | `K22006` for a `when` statement over an intersection or a captured type, and over a type parameter from language version 2.1 on |
 | 2.1.20 | `InlineValueConflict`              | `K02010` for `inline value`, below language version 2.5                                                                         |
 | 2.1.20 | `SuperCallInheritedDefault`        | `K13012` for a default that the called override inherits; for its own at every release                                          |
@@ -367,6 +374,7 @@ compiler.
 | 2.3.0  | `RedundantNullable`                | `K12012`                                                                                                                        |
 | 2.3.0  | `ContextSensitiveAmbiguity`        | `K06016`                                                                                                                        |
 | 2.3.20 | `JavaMutabilityAnnotations`        | Every report of `@Unmodifiable` and `@UnmodifiableView`                                                                         |
+| 2.3.20 | `VertxAnnotations`                 | Every report of `io.vertx.codegen.annotations.Nullable`                                                                         |
 | 2.4.0  | `TypeParameterEquality`            | Errors that need the smart cast by `==` on a left operand of a type parameter's type (SPC-0560)                                 |
 | 2.5.0  | `NoSamConversionToSealedJava`      | `K08001` and `K11003` for a lambda where a `sealed` Java interface is expected                                                  |
 

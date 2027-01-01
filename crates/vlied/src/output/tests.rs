@@ -23,6 +23,7 @@ fn diag_with_severity(
         source: Arc::from(source),
         language: vlie_common::Language::Java,
         severity,
+        lint: kind.javac_lint(),
         related: Vec::new(),
         compilations: Vec::new(),
         partial: false,
@@ -42,6 +43,7 @@ fn compilation_diag(path: &str, module: &str, kind: DiagnosticKind) -> FileDiagn
         source: Arc::from(""),
         language: vlie_common::Language::Java,
         severity: kind.default_severity(),
+        lint: kind.javac_lint(),
         related: Vec::new(),
         compilations: Vec::new(),
         partial: false,
@@ -1209,6 +1211,24 @@ fn all_four_severities_map_correctly_in_text_compact_json_and_sarif() {
             sarif["runs"][0]["tool"]["driver"]["rules"][0]["defaultConfiguration"]["level"],
             "error"
         );
+    }
+}
+
+/// `rule` is the category in the javac of the finding's own compilation, not
+/// the one the newest javac gives the code.
+#[test]
+fn the_rule_is_the_lint_category_of_the_compilations_javac() {
+    let kind = DiagnosticKind::UnknownEnumConstantReason;
+    for (compiler, rule) in [
+        (vlie_common::JavaVersion::V25, "always"),
+        (vlie_common::JavaVersion::V27, "classfile"),
+    ] {
+        let finding = FileDiagnostic {
+            lint: kind.javac_lint_at(compiler),
+            ..compilation_diag("pom.xml", ":app", kind)
+        };
+        let json: serde_json::Value = serde_json::from_str(format_json(&[finding]).trim()).unwrap();
+        assert_eq!(json["rule"], rule, "javac {compiler:?}");
     }
 }
 

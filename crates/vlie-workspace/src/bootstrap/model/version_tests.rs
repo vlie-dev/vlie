@@ -400,15 +400,15 @@ fn a_modules_wextra_turns_on_the_k29_checks() {
     let (on, off) = (true, false);
     assert_eq!(
         check(&["-Wextra"], &[], &[]),
-        [on, on, on, on, on, on, off],
-        "`-Wextra` turns on the theme-29 warnings and not EMPTY_RANGE"
+        [on, on, on, on, on, on, on, off],
+        "`-Wextra` turns on UNREACHABLE_CODE and the theme-29 warnings, not EMPTY_RANGE"
     );
     assert_eq!(
         check(&["-Xuse-fir-experimental-checkers"], &[], &[]),
-        [off, off, off, off, off, off, on]
+        [off, off, off, off, off, off, off, on]
     );
-    assert_eq!(check(&["-progressive"], &[], &[]), [off; 7]);
-    assert_eq!(check(&[], &[], &[]), [off; 7]);
+    assert_eq!(check(&["-progressive"], &[], &[]), [off; 8]);
+    assert_eq!(check(&[], &[], &[]), [off; 8]);
     // kotlinc prints no warning under `-nowarn`, the flags included.
     assert_eq!(
         check(
@@ -416,26 +416,26 @@ fn a_modules_wextra_turns_on_the_k29_checks() {
             &[],
             &[]
         ),
-        [off; 7]
+        [off; 8]
     );
     // A `[lint.rules]` entry decides per code: `"off"` silences one
     // code and leaves the others on, and a level turns a code on in a
     // module without `-Wextra`.
     assert_eq!(
         check(&["-Wextra"], &["K29001"], &[]),
-        [off, on, on, on, on, on, off]
+        [on, off, on, on, on, on, on, off]
     );
     assert_eq!(
         check(&["-Wextra"], &[], &[("K29002", Severity::Error)]),
-        [on, on, on, on, on, on, off]
+        [on, on, on, on, on, on, on, off]
     );
     assert_eq!(
         check(&[], &[], &[("K29002", Severity::Error)]),
-        [off, on, off, off, off, off, off]
+        [off, off, on, off, off, off, off, off]
     );
     assert_eq!(
         check(&[], &[], &[("K32002", Severity::Warning)]),
-        [off, off, off, off, off, off, on]
+        [off, off, off, off, off, off, off, on]
     );
 }
 

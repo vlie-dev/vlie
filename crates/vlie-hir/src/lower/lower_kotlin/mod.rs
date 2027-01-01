@@ -7,7 +7,7 @@ use rowan::NodeOrToken;
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
-use vlie_parser::ast::kotlin::KtParamList;
+use vlie_parser::ast::kotlin::{HasParams, KtParamList};
 use vlie_parser::{AstNode, SyntaxNode};
 
 use super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};

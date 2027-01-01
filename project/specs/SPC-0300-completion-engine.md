@@ -88,7 +88,7 @@ flowchart TD
 
 `vlie_service::completion` exposes three plain (non-Salsa) entry points:
 
-- `completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions`
+- `completion(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions`
 - `inline_suggestion(found: Completions) -> Option<InlineSuggestion>`
 - `override_insertion(db: &dyn Db, file: SourceFile, replace: TextRange, item: &CompletionItem, options: &FormatOptions) -> Option<OverrideInsertion>`
 

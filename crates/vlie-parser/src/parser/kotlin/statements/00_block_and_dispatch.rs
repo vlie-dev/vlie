@@ -234,13 +234,23 @@ pub(crate) fn annotations_followed_by_unnamed_object(p: &Parser) -> bool {
     p.nth(at) == SyntaxKind::KT_OBJECT_KW && p.nth(at + 1) != SyntaxKind::IDENT
 }
 
-/// Returns true when `(` or `[` opens a full-form destructuring declaration: the first
-/// entry starts with `val` or `var`, optionally after annotations and modifier keywords
-/// (`(val a, val b) = x`, `[@Ann val a] = x`). A parenthesized annotated expression
-/// (`(@Ann x as T)`) or a collection literal (`[x, y]`) has no `val`/`var` there.
+/// Returns true when `(` or `[` opens a full-form destructuring declaration:
+/// `(val a, val b) = x`. The `val` or `var` of its first entry can stand after
+/// annotations and modifier keywords, which the entry reports. A parenthesized
+/// annotated expression (`(@Ann x as T)`) or a collection literal (`[x, y]`)
+/// has no `val` or `var` there.
 pub(crate) fn is_full_form_destructuring_start(p: &Parser) -> bool {
-    let entry = declarations::skip_modifiers(p, 1);
-    matches!(p.nth(entry), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
+    is_full_form_entry(p, 1)
+}
+
+/// Whether the destructuring entry at `offset` has a `val` or a `var`, past
+/// annotations and modifier keywords.
+pub(crate) fn is_full_form_entry(p: &Parser, offset: usize) -> bool {
+    let keyword = declarations::skip_modifiers(p, offset);
+    matches!(
+        p.nth(keyword),
+        SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW
+    )
 }
 
 /// Whether the identifier at the current token starts a declaration and not an

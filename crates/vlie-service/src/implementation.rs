@@ -13,7 +13,7 @@ use vlie_def::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
 use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 use vlie_types::{Type, TypeKind};
 
 pub(crate) use vlie_analysis::reference_types::{all_supertypes, class_of, member_supertypes};
@@ -33,7 +33,7 @@ use crate::references::OverrideFamily;
 /// The declaration of the type of the expression or declaration at
 /// `offset` (REQ-8607): inside a body the type inference gave the
 /// expression around the name, and on a declaration its declared type.
-pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
+pub fn type_definition(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Vec<Destination> {
     if !crate::semantic(db) {
         return Vec::new();
     }
@@ -130,7 +130,7 @@ pub(crate) fn declared_type<'db>(
 /// The implementations of the declaration at `offset` (REQ-8608): every
 /// workspace subtype of a type, at any depth, every declaration that
 /// overrides a method or property, and every `actual` of an `expect`.
-pub fn implementation(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<NavTarget> {
+pub fn implementation(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Vec<NavTarget> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
     }

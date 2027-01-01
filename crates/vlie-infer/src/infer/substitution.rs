@@ -67,7 +67,6 @@ impl<'db> InferenceSession<'db> {
                     work.push(*lower);
                     work.push(*upper);
                 }
-                TypeKind::Alias { expansion, .. } => work.push(*expansion),
                 _ => {}
             }
         }
@@ -139,7 +138,6 @@ impl<'db> InferenceSession<'db> {
                     work.push(*lower);
                     work.push(*upper);
                 }
-                TypeKind::Alias { expansion, .. } => work.push(*expansion),
                 _ => {}
             }
         }
@@ -205,7 +203,6 @@ impl<'db> InferenceSession<'db> {
                     work.push(*lower);
                     work.push(*upper);
                 }
-                TypeKind::Alias { expansion, .. } => work.push(*expansion),
                 TypeKind::Error
                 | TypeKind::Never
                 | TypeKind::Unit
@@ -344,7 +341,6 @@ impl<'db> InferenceSession<'db> {
                             stack.push(Frame::Enter(*upper));
                             stack.push(Frame::Enter(*lower));
                         }
-                        TypeKind::Alias { expansion, .. } => stack.push(Frame::Enter(*expansion)),
                         TypeKind::InferVar { .. }
                         | TypeKind::Error
                         | TypeKind::Never
@@ -528,25 +524,6 @@ impl<'db> InferenceSession<'db> {
                                 )
                             }
                         }
-                        TypeKind::Alias {
-                            alias_id,
-                            expansion,
-                        } => {
-                            let ne = lookup(*expansion);
-                            if ne == *expansion && !warning_changed {
-                                ty
-                            } else {
-                                Type::new_with_warning(
-                                    db,
-                                    TypeKind::Alias {
-                                        alias_id: *alias_id,
-                                        expansion: ne,
-                                    },
-                                    ty.nullability(db),
-                                    new_warning,
-                                )
-                            }
-                        }
                         TypeKind::Error
                         | TypeKind::Never
                         | TypeKind::Unit
@@ -631,10 +608,6 @@ mod tests {
                 lower: Some(leaf),
                 site: CaptureSite::Receiver,
                 siblings: Box::default(),
-            },
-            TypeKind::Alias {
-                alias_id: owner,
-                expansion: leaf,
             },
             TypeKind::Flexible {
                 lower: leaf,
@@ -739,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn compound_owner_substitution_rewrites_bounds_and_expansions() {
+    fn compound_owner_substitution_rewrites_bounds() {
         let db = TestDb::default();
         let db = db.db();
         let owner = TypeId::new(db, DeclOrigin::Bytecode, FqName::empty());

@@ -15,9 +15,9 @@ use rustc_hash::FxHashSet;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_parser::LineIndex;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
-use crate::navigation::{NavTarget, def_name, def_target, symbol_at};
+use crate::navigation::{NavTarget, def_name, def_target, symbol_at_level};
 use crate::symbol::owner_of;
 
 /// The declaration selected in the current database revision.
@@ -66,10 +66,10 @@ pub enum TargetError<'db> {
 /// declaration matches, `Ambiguous` with independently named candidates for
 /// multiple matches, or `Unnameable` if a declaration cannot be printed uniquely.
 pub fn resolve_target<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     target: &str,
 ) -> Result<Resolved<'db>, TargetError<'db>> {
-    let matches = matching(db, target)?;
+    let matches = matching(db, db.availability(), target)?;
     match matches.as_slice() {
         [] => Err(TargetError::NotFound),
         [decl] => {
@@ -95,7 +95,7 @@ pub fn resolve_target<'db>(
 /// Resolve a target relative to a workspace's logical root, and present any
 /// ambiguous candidates relative to the same root.
 pub fn resolve_target_in_root<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     root: &str,
     target: &str,
 ) -> Result<Resolved<'db>, TargetError<'db>> {
@@ -164,8 +164,10 @@ pub(crate) fn source_alias_name<'db>(
 }
 
 /// The alias selected by the source spelling stored in its symbol identity.
+/// An identity names a declaration, which the headers settle, so it means the
+/// same at every availability level and inside a tracked query.
 pub(crate) fn resolve_alias<'db>(db: &'db dyn Db, target: &str) -> Option<Resolved<'db>> {
-    let mut found = matching(db, target)
+    let mut found = matching(db, AvailabilityLevel::FullyParsed, target)
         .ok()?
         .into_iter()
         .filter(|symbol| matches!(symbol, DefKind::TypeAlias(_)));
@@ -430,6 +432,7 @@ fn matches_name<'db>(db: &'db dyn Db, decl: Resolved<'db>, query: &str, simple: 
 
 fn source_matches<'db>(
     db: &'db dyn Db,
+    level: AvailabilityLevel,
     file: SourceFile,
     query: &str,
     simple: bool,
@@ -454,7 +457,7 @@ fn source_matches<'db>(
         {
             continue;
         }
-        let Some(decl) = declaration_at_position(db, file, symbol.selection_range.start()) else {
+        let Some(decl) = declaration_at(db, level, file, symbol.selection_range.start()) else {
             continue;
         };
         if matches_name(db, decl, query, simple) {
@@ -555,14 +558,23 @@ pub fn target_path(input: &str) -> Option<(&str, &str)> {
 
 /// The declaration the name at `offset` declares or names.
 pub fn declaration_at_position<'db>(
+    db: &'db VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<Resolved<'db>> {
+    declaration_at(db, db.availability(), file, offset)
+}
+
+fn declaration_at<'db>(
     db: &'db dyn Db,
+    level: AvailabilityLevel,
     file: SourceFile,
     offset: TextSize,
 ) -> Option<Resolved<'db>> {
     // Preserve normal references to the supertype and to members inside
     // the expression. Only the start of its own name selects a local class,
     // and only its opening keyword an anonymous one.
-    if let Some(symbol) = symbol_at(db, file, offset) {
+    if let Some(symbol) = symbol_at_level(db, level, file, offset) {
         return Some(symbol);
     }
     if let Some(ty) = crate::navigation::unnamed_companion_at(db, file, offset) {
@@ -573,7 +585,11 @@ pub fn declaration_at_position<'db>(
     (position_start(db, decl, &nav) == offset).then_some(decl)
 }
 
-fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, TargetError<'db>> {
+fn matching<'db>(
+    db: &'db dyn Db,
+    level: AvailabilityLevel,
+    input: &str,
+) -> Result<Vec<Resolved<'db>>, TargetError<'db>> {
     let input = input.trim();
     if input.is_empty() {
         return Err(TargetError::Invalid);
@@ -588,7 +604,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
                 db.unwind_if_revision_cancelled();
             }
             if file.path(db) == path {
-                source_matches(db, file, name, true, &mut out);
+                source_matches(db, level, file, name, true, &mut out);
             }
         }
     } else if let Some((path, line, column)) = split_position(input)? {
@@ -598,7 +614,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
             }
             if file.path(db) == path
                 && let Some(offset) = position_offset(file.content(db), line, column)
-                && let Some(decl) = declaration_at_position(db, file, offset)
+                && let Some(decl) = declaration_at(db, level, file, offset)
                 && !matches!(decl, DefKind::Package(_))
             {
                 out.insert(library::declared_part(db, decl));
@@ -630,7 +646,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
             .filter_map(|file| db.lookup_file(file))
         {
             db.unwind_if_revision_cancelled();
-            source_matches(db, file, &query, simple, &mut out);
+            source_matches(db, level, file, &query, simple, &mut out);
         }
         library::matches(db, &query, simple, &mut out);
     }
@@ -644,7 +660,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
 ///
 /// Returns `Unnameable` if no supported form resolves uniquely to `decl`.
 pub fn canonical_target<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     decl: Resolved<'db>,
 ) -> Result<String, TargetError<'db>> {
     let decl = library::declared_part(db, decl);
@@ -652,7 +668,9 @@ pub fn canonical_target<'db>(
     // Prefer the qualified source or binary library spelling, then add a
     // written parameter list or JVM descriptor if necessary.
     names.dedup();
-    let unique = |target: &str| matching(db, target).is_ok_and(|found| found.as_slice() == [decl]);
+    let level = db.availability();
+    let unique =
+        |target: &str| matching(db, level, target).is_ok_and(|found| found.as_slice() == [decl]);
     if let Some(name) = names.iter().find(|name| unique(name)) {
         return Ok(name.clone());
     }

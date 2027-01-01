@@ -8,12 +8,13 @@ use std::cmp::Reverse;
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_common::{FileId, SyntaxKind::*};
 use vlie_hir::DefKind;
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::FileEditsMap;
 use super::call_checks::{Receiver, check_caller_access, check_not_shadowed, receiver};
@@ -43,7 +44,7 @@ use crate::transaction::TransactionError;
 
 /// The change of one file's calls.
 pub(super) struct FileCalls<'a, 'db> {
-    pub(super) db: &'db dyn Db,
+    pub(super) db: &'db VlieDatabase,
     pub(super) evaluation: &'a Evaluation<'a>,
     pub(super) sig: &'a ResolvedSignature<'db>,
     pub(super) family: &'a [FamilyMember<'db>],
@@ -61,7 +62,7 @@ type Sites = Vec<(TextRange, bool)>;
 /// # Errors
 /// Returns the [`Refusal`] of a use that can't mean the same afterwards.
 pub(super) fn rewrite_all_calls<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     family: &[FamilyMember<'db>],
     sig: &ResolvedSignature<'db>,
     file_edits: &mut FileEditsMap,
@@ -79,7 +80,7 @@ pub(super) fn rewrite_all_calls<'db>(
 
 /// The uses of `family` by file. A file of several compilations counts once.
 fn use_sites(
-    db: &dyn Db,
+    db: &VlieDatabase,
     family: &[FamilyMember<'_>],
 ) -> Result<Vec<(FileId, Sites)>, TransactionError> {
     let mut by_file: Vec<(FileId, Sites)> = Vec::new();
@@ -119,7 +120,7 @@ fn use_sites(
 }
 
 fn rewrite_file_calls<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     family: &[FamilyMember<'db>],
     symbols: &[DefKind<'db>],
     sig: &ResolvedSignature<'db>,
@@ -215,7 +216,7 @@ fn rewrite_file_calls<'db>(
 /// Checks that the method reference `node`, whose name is at `name`, still
 /// fits where it stands.
 fn check_reference<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: &SyntaxNode,
     (node, name): (&SyntaxNode, TextRange),

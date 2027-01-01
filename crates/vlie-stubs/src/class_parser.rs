@@ -713,12 +713,11 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
         .access_flags
         .contains(ClassAccessFlags::INTERFACE);
     let owner_local = is_directly_or_indirectly_local(class_file);
-    let defaults = crate::nullability::class_defaults(&class_file.attributes);
-    if defaults.nullability_default != crate::class_stub::Nullability::Unknown {
-        stub.nullability_default = defaults.nullability_default;
+    stub.nullability_scope_annotations =
+        crate::nullability::scope_annotations(&class_file.attributes);
+    if let Some(default) = stub.null_marking() {
+        stub.nullability_default = default;
     }
-    stub.nullability_default_annotation = defaults.nullability_default_annotation;
-    stub.params_default_annotation = defaults.params_default_annotation.clone();
     for method in &class_file.methods {
         if let Some((mut member, generic)) =
             parse_method(method, inner_outer_fqn, &stub.fqn, owner_interface)
@@ -735,20 +734,19 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
                     stub.requires_identity.params.push((index, param));
                 }
             }
-            let (param_nullability, param_nullability_annotations) =
-                crate::nullability::parameter_nullability_info(
-                    &method.attributes,
-                    member.signature.param_types.len(),
-                    |entries| {
-                        shape
-                            .as_ref()
-                            .map(|s| parameter_annotation_slots(entries, s))
-                            .unwrap_or_default()
-                    },
-                    defaults.params_default_annotation.as_ref(),
-                );
-            member.param_nullability = param_nullability;
-            member.param_nullability_annotations = param_nullability_annotations;
+            let arity = member.signature.param_types.len();
+            member.param_type_annotations =
+                crate::nullability::parameter_annotations(&method.attributes, arity, |entries| {
+                    shape
+                        .as_ref()
+                        .map(|s| parameter_annotation_slots(entries, s))
+                        .unwrap_or_default()
+                });
+            member.param_nullability = crate::nullability::default_parameter_nullability(
+                &member.param_type_annotations,
+                arity,
+                &stub.nullability_scope_annotations,
+            );
             for type_param in identity_type_params(&method.attributes) {
                 stub.requires_identity
                     .method_type_params
@@ -1129,18 +1127,17 @@ fn parse_field(field: &FieldInfo) -> Option<MemberStub> {
         ..Default::default()
     };
 
-    let (nullability, nullability_annotation) =
-        crate::nullability::declared_nullability_info(&field.attributes);
+    let type_annotations = crate::nullability::declared_annotations(&field.attributes);
     Some(MemberStub {
         name: SmolStr::from(name),
         kind,
         visibility,
         modality,
         signature,
-        nullability,
+        nullability: crate::nullability::default_nullability(&type_annotations),
         param_nullability: Vec::new(),
-        nullability_annotation,
-        param_nullability_annotations: Vec::new(),
+        type_annotations,
+        param_type_annotations: Vec::new(),
         jvm_descriptor: SmolStr::new(field.descriptor.to_string()),
         kotlin_only: false,
         kotlin_info: None,
@@ -1751,8 +1748,7 @@ fn parse_method(
         }
     }
 
-    let (nullability, nullability_annotation) =
-        crate::nullability::declared_nullability_info(&method.attributes);
+    let type_annotations = crate::nullability::declared_annotations(&method.attributes);
     Some((
         MemberStub {
             name: SmolStr::from(name),
@@ -1760,10 +1756,10 @@ fn parse_method(
             visibility,
             modality,
             signature,
-            nullability,
+            nullability: crate::nullability::default_nullability(&type_annotations),
             param_nullability: Vec::new(),
-            nullability_annotation,
-            param_nullability_annotations: Vec::new(),
+            type_annotations,
+            param_type_annotations: Vec::new(),
             jvm_descriptor: SmolStr::new(method.descriptor.to_string()),
             kotlin_only: false,
             kotlin_info: None,
@@ -2386,8 +2382,10 @@ mod tests {
 
     /// The fixtures in `tests/fixtures/nullability` are javac 25's output,
     /// with `--release 17`, for these classes, compiled against local
-    /// declarations of the annotations they use (JSpecify `@Nullable` a
-    /// `TYPE_USE` annotation, the others declaration annotations):
+    /// declarations of the annotations they use. JSpecify `@Nullable` is a
+    /// `TYPE_USE` annotation, those on `Contested.both` but `@Nonnull` are
+    /// declaration annotations too, and the others are declaration
+    /// annotations alone:
     ///
     /// ```java
     /// @org.jspecify.annotations.NullMarked
@@ -2398,6 +2396,12 @@ mod tests {
     /// public class Defaulted {
     ///     @javax.annotation.CheckForNull public String name;
     ///     @org.jetbrains.annotations.NotNull public String get(String a, @CheckForNull String b) { return a; }
+    /// }
+    /// @NullMarked
+    /// @ParametersAreNonnullByDefault
+    /// public interface Contested {
+    ///     @io.vertx.codegen.annotations.Nullable @org.jetbrains.annotations.NotNull
+    ///     String both(@Nonnull(when = When.UNKNOWN) @Unmodifiable List<String> list, int plain);
     /// }
     /// ```
     fn nullability_fixture(name: &str) -> ClassStub {
@@ -2439,6 +2443,48 @@ mod tests {
             get.jvm_descriptor,
             "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
         );
+    }
+
+    /// A stub keeps every annotation, because the options of the compilation
+    /// that reads the class decide which of them count.
+    #[test]
+    fn a_stub_keeps_every_annotation_of_a_type() {
+        let stub = nullability_fixture("Contested");
+        assert_eq!(
+            stub.nullability_scope_annotations,
+            [
+                "org.jspecify.annotations.NullMarked",
+                "javax.annotation.ParametersAreNonnullByDefault"
+            ]
+        );
+        let names = |annotations: &[crate::class_stub::JavaTypeAnnotation]| -> Vec<_> {
+            annotations
+                .iter()
+                .map(|a| (a.fqn.to_string(), a.when.as_deref().map(str::to_owned)))
+                .collect()
+        };
+        let both = member(&stub, "both");
+        assert_eq!(
+            names(&both.type_annotations),
+            [
+                ("io.vertx.codegen.annotations.Nullable".to_owned(), None),
+                ("org.jetbrains.annotations.NotNull".to_owned(), None),
+            ]
+        );
+        let [list, plain] = both.param_type_annotations.as_slice() else {
+            panic!("two parameters: {:?}", both.param_type_annotations);
+        };
+        assert_eq!(
+            names(list),
+            [
+                (
+                    "javax.annotation.Nonnull".to_owned(),
+                    Some("UNKNOWN".to_owned())
+                ),
+                ("org.jetbrains.annotations.Unmodifiable".to_owned(), None),
+            ]
+        );
+        assert!(plain.is_empty());
     }
 
     fn constructor_params(stub: &ClassStub) -> Vec<TypeRef> {

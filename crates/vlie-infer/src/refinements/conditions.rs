@@ -401,27 +401,14 @@ pub(crate) fn is_null_value<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'d
 
 /// The null component of a nullable intersection is still a null-only type.
 pub(crate) fn is_null_only_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+    if ty.nullability(db) != Nullability::Nullable {
+        return false;
+    }
     let mut pending = vec![ty];
     let mut seen = FxHashSet::default();
-    let mut first = true;
     while let Some(ty) = pending.pop() {
         if !seen.insert(ty) {
             continue;
-        }
-        if let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-            let expanded = if ty.nullability(db) == Nullability::Nullable {
-                expansion.or_null(db)
-            } else {
-                *expansion
-            };
-            pending.push(expanded);
-            continue;
-        }
-        if first {
-            first = false;
-            if ty.nullability(db) != Nullability::Nullable {
-                return false;
-            }
         }
         if ty.is_nullable_nothing(db) {
             return true;

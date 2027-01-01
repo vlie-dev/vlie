@@ -112,7 +112,7 @@ impl<'db> Reference<'db> {
     fn qualified(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> Self {
         match super::func::method_ref_qualifier(ctx, id, None) {
             Some((ty, bound)) => Self::Qualified {
-                ty: Some(super::callable_ref::peel_alias(ctx.db, ty)),
+                ty: Some(ty),
                 unbound: !bound,
             },
             None => Self::Qualified {

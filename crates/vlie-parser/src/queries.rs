@@ -3,7 +3,7 @@
 
 //! Salsa tracked queries for parsing and diagnostics.
 //!
-//! Provides [`ParseResult`], [`diet_cst`], [`full_cst`], [`expanded_cst`],
+//! Provides [`ParseResult`], [`diet_cst`], [`full_cst`],
 //! and the diagnostic phase queries [`lexer_diagnostics`], [`parser_diagnostics`],
 //! [`full_parser_diagnostics`], [`syntax_check_diagnostics`], and
 //! [`syntax_diagnostics`].
@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::counters::AnalysisPhase;
 use vlie_common::{Diagnostic, DiagnosticKind, JavacStage};
@@ -326,14 +327,15 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     );
     let parser_errors = full_parser_diagnostics(db, file);
     let mut redundant_nullable = None;
-    let mut java_version = None;
+    let mut versions = None;
+    let mut target_versions = || {
+        *versions.get_or_insert_with(|| vlie_salsa::resolve_target_versions(db, file.file_id(db)))
+    };
     for error in parser_errors.iter() {
         // A semicolon before an import is an error from Java 21 and a
         // warning below it (JLS 7.3), and the parse can't know the release.
         if error.kind == DiagnosticKind::JExtraneousSemicolon
-            && *java_version.get_or_insert_with(|| {
-                vlie_salsa::resolve_target_versions(db, file.file_id(db)).java
-            }) < vlie_common::JavaVersion::V21
+            && target_versions().java < vlie_common::JavaVersion::V21
         {
             let kind = DiagnosticKind::JExtraneousSemicolonBeforeImport;
             if vlie_salsa::check_enabled(db, file.file_id(db), kind) {
@@ -354,9 +356,7 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
             }
             _ => None,
         };
-        if change.is_some_and(|change| {
-            !vlie_salsa::resolve_target_versions(db, file.file_id(db)).kotlinc_has(change)
-        }) {
+        if change.is_some_and(|change| !target_versions().kotlinc_has(change)) {
             continue;
         }
         if error.kind == DiagnosticKind::KNullableTypeMultiple {
@@ -376,15 +376,12 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     }
     // javac's log keeps one error at each offset, and a token a check finds
     // missing yields to the error the parser found there first.
-    let parser_reports_at = |d: &Diagnostic| {
-        parser_errors
-            .iter()
-            .any(|error| error.reported_at() == d.reported_at())
-    };
+    let parser_offsets: FxHashSet<TextSize> =
+        parser_errors.iter().map(Diagnostic::reported_at).collect();
     diagnostics.extend(
         syntax_check_diagnostics(db, file)
             .iter()
-            .filter(|d| !(d.range.is_empty() && parser_reports_at(d)))
+            .filter(|d| !(d.range.is_empty() && parser_offsets.contains(&d.reported_at())))
             .map(|d| staged(d.clone(), JavacStage::Attribution)),
     );
     sorted(diagnostics)
@@ -592,62 +589,6 @@ pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::Tex
     }
 }
 
-/// Macro expansion query (currently a passthrough).
-///
-/// Returns the diet-parse result unchanged. Future Groovy AST / Kotlin
-/// compiler plugins will replace this with real macro expansion. It holds the
-/// same tree as [`diet_cst`], so it shares that query's bound.
-#[salsa::tracked(lru = 1024, returns(clone))]
-pub fn expanded_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
-    diet_cst(db, file)
-}
-
-/// Ergonomic trait for parse query access.
-///
-/// Automatically implemented for any type implementing [`salsa::Database`].
-pub trait ParseDb: Db {
-    fn diet_cst(&self, file: SourceFile) -> ParseResult;
-    fn full_cst(&self, file: SourceFile) -> ParseResult;
-    fn expanded_cst(&self, file: SourceFile) -> ParseResult;
-    fn lexer_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
-    fn parser_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
-    fn syntax_check_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
-    fn syntax_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]>;
-}
-
-impl<T> ParseDb for T
-where
-    T: Db,
-{
-    fn diet_cst(&self, file: SourceFile) -> ParseResult {
-        diet_cst(self, file)
-    }
-
-    fn full_cst(&self, file: SourceFile) -> ParseResult {
-        full_cst(self, file)
-    }
-
-    fn expanded_cst(&self, file: SourceFile) -> ParseResult {
-        expanded_cst(self, file)
-    }
-
-    fn lexer_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
-        lexer_diagnostics(self, file)
-    }
-
-    fn parser_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
-        parser_diagnostics(self, file)
-    }
-
-    fn syntax_check_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
-        syntax_check_diagnostics(self, file)
-    }
-
-    fn syntax_diagnostics(&self, file: SourceFile) -> Arc<[Diagnostic]> {
-        syntax_diagnostics(self, file)
-    }
-}
-
 /// The diet tree memo's default capacity, matching its `lru` attribute, and
 /// what `[analysis] diet_trees` overrides.
 const DIET_CAPACITY: usize = vlie_common::config_defaults::DIET_TREES;
@@ -656,7 +597,6 @@ const DIET_CAPACITY: usize = vlie_common::config_defaults::DIET_TREES;
 /// `0`, as `[analysis] diet_trees` asks.
 pub fn set_diet_capacity(db: &mut dyn Db, trees: usize) {
     diet_cst::set_lru_capacity(db, trees);
-    expanded_cst::set_lru_capacity(db, trees);
 }
 
 /// Size this crate's memo capacities for `budget`.
@@ -674,7 +614,6 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     // worker's neighborhood of referenced files stays parsed.
     if let Some(cap) = budget.capacity(DIET_CAPACITY, 64) {
         diet_cst::set_lru_capacity(db, cap);
-        expanded_cst::set_lru_capacity(db, cap);
     }
     let Some(others) = budget.capacity(128, 8) else {
         return;
@@ -749,27 +688,6 @@ mod tests {
                 assert_eq!(lexer.is_empty(), text == first, "input: {text:?}");
             }
         }
-    }
-
-    #[test]
-    fn expand_macros_passthrough() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(4);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from("package com.example; public class Foo {}"),
-            ContentHash::of("package com.example; public class Foo {}"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let expanded = expanded_cst(&db, db.lookup_file(file_id).unwrap());
-        let diet = diet_cst(&db, db.lookup_file(file_id).unwrap());
-
-        assert_eq!(expanded.cst().text(), diet.cst().text());
-        assert_eq!(expanded.errors.len(), diet.errors.len());
     }
 
     #[test]

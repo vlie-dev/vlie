@@ -16,7 +16,7 @@ use smol_str::SmolStr;
 use vlie_common::{FileId, Language};
 use vlie_def::{MemberDeclKind, Modifiers};
 use vlie_hir::{DefKind, MemberId};
-use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, VlieDatabase};
 
 use crate::navigation::{
     def_location, def_name, def_target, named_symbols_at, symbol_at, symbol_view, type_decl,
@@ -79,7 +79,7 @@ impl std::fmt::Display for RenameError {
 /// The name at `offset` and its range, when rename accepts the symbol
 /// there (REQ-9861).
 pub fn prepare_rename(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     offset: TextSize,
 ) -> Result<(TextRange, SmolStr), RenameError> {
@@ -99,7 +99,7 @@ pub fn prepare_rename(
 /// passing the position to the editor rename operations. Constructors share
 /// the class name, and a record component shares the name of its accessor.
 pub fn rename_declaration<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     declaration: DefKind<'db>,
     new_name: &str,
 ) -> Result<RefactoringTransaction, RenameError> {
@@ -147,7 +147,7 @@ struct Renamed<'db> {
 /// Kotlin pairs with it: `getCount` for `getSize` renames `setSize` to
 /// `setCount` (REQ-9971).
 pub fn rename(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     offset: TextSize,
     new_name: &str,
@@ -236,7 +236,7 @@ pub fn rename(
 
 /// Validate the new declared names of every member of one rename family.
 fn checked_names<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     target: &Renamed<'db>,
 ) -> Result<FamilyNames<'db>, RenameError> {
@@ -293,7 +293,7 @@ type WithFamily<'db> = (DefKind<'db>, Vec<DefKind<'db>>);
 /// The symbols at `offset`, each with its family, when rename accepts them:
 /// one, or the getter and the setter a compound write names.
 fn renamable<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     offset: TextSize,
 ) -> Result<Vec<WithFamily<'db>>, RenameError> {
@@ -316,7 +316,7 @@ fn renamable<'db>(
 
 /// `symbol` with its family, when rename accepts it.
 fn accepted<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     view: vlie_def::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Result<WithFamily<'db>, RenameError> {
@@ -394,7 +394,7 @@ fn named_together<'db>(
 /// [`named_together`] gives, edits, with those of the record members that its
 /// first member stands for, each with the member it names.
 fn renamed_references<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     view: vlie_def::ClassViewKey<'db>,
     family: &[DefKind<'db>],
 ) -> impl Iterator<Item = ResolvedReference<'db>> {
@@ -474,7 +474,7 @@ pub(crate) fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKi
 /// and the parameter of an explicit canonical constructor, which must carry
 /// the component's name (JLS 8.10.3, 8.10.4).
 fn record_component_family<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     view: vlie_def::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Vec<DefKind<'db>> {
@@ -539,7 +539,7 @@ fn record_component_family<'db>(
 /// The parameter named `name` of the explicit constructor `constructor`, as
 /// the local it declares; `None` for a constructor the header implies.
 fn canonical_parameter<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     constructor: MemberId<'db>,
     name: &vlie_def::Name,
 ) -> Option<DefKind<'db>> {
@@ -644,7 +644,7 @@ pub(crate) fn renamed_facade<'db>(
 /// once the file is named `file_name`: every Java name of it, imports
 /// included.
 pub(crate) fn facade_edits(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     file_name: &str,
 ) -> Vec<(FileId, TextRange, SmolStr)> {

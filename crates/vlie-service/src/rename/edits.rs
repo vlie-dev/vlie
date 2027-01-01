@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use salsa::Database as _;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::java::make::NameContext;
 
@@ -11,7 +12,7 @@ use super::*;
 /// that the rename changes; the first, the getter of two accessors, decides
 /// the new name of a property that both spell.
 pub(super) fn rename_uses<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     target: &Renamed<'db>,
     targets: &[Renamed<'db>],

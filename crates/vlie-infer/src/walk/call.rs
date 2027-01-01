@@ -2633,7 +2633,7 @@ fn takes_receiver_arguments<'db>(
     };
     let needs_arguments = match formal.kind(ctx.db) {
         TypeKind::Applied { args, outer, .. } => !args.is_empty() || outer.is_some(),
-        TypeKind::Alias { .. } | TypeKind::Function { .. } => true,
+        TypeKind::Function { .. } => true,
         _ => false,
     };
     if !needs_arguments || formal.has_error(ctx.db) {
@@ -7503,9 +7503,7 @@ pub(super) fn extract_postponed_bindings<'db>(
     extract_related_bindings(ctx, param_ty, arg_ty, BoundKind::Lower, out);
 }
 
-/// Unwrap transparent `Alias` wrappers and, optionally, `Flexible` intervals
-/// to inspect structural shape while preserving the original type for leaf
-/// bounds.
+/// Read flexible bounds for structural matching, keeping the original leaf types.
 fn unwrap_structural<'db>(
     db: &'db dyn vlie_salsa::Db,
     mut ty: Type<'db>,
@@ -7513,7 +7511,6 @@ fn unwrap_structural<'db>(
 ) -> Type<'db> {
     loop {
         match ty.kind(db) {
-            TypeKind::Alias { expansion, .. } => ty = *expansion,
             TypeKind::Flexible { lower, upper } => {
                 ty = match relation {
                     BoundKind::Lower | BoundKind::Equal => *lower,
@@ -7538,9 +7535,6 @@ fn extract_related_bindings<'db>(
         return;
     }
     match param_ty.kind(ctx.db) {
-        TypeKind::Alias { expansion, .. } => {
-            extract_related_bindings(ctx, *expansion, arg_ty, relation, out);
-        }
         TypeKind::Flexible { lower, upper } => match relation {
             BoundKind::Lower => extract_related_bindings(ctx, *upper, arg_ty, relation, out),
             BoundKind::Upper => extract_related_bindings(ctx, *lower, arg_ty, relation, out),
@@ -7970,9 +7964,6 @@ pub(super) fn extract_postponed_from_expected<'db>(
         return;
     }
     match actual.kind(ctx.db) {
-        TypeKind::Alias { expansion, .. } => {
-            extract_postponed_from_expected(ctx, *expansion, expected, relation, out);
-        }
         TypeKind::Flexible { lower, upper } => match relation {
             BoundKind::Upper => {
                 extract_postponed_from_expected(ctx, *lower, expected, relation, out);
@@ -8250,10 +8241,8 @@ pub(super) fn callback_return_type<'db>(
 ) -> Option<Type<'db>> {
     match pt.kind(ctx.db) {
         TypeKind::Function { ret, .. } => Some(*ret),
-        TypeKind::Applied { .. } | TypeKind::Alias { .. } => {
-            super::callable_ref::callable_target_return(ctx, pt)
-                .or_else(|| super::func::extract_sam_signature(pt, ctx).map(|(_, ret)| ret))
-        }
+        TypeKind::Applied { .. } => super::callable_ref::callable_target_return(ctx, pt)
+            .or_else(|| super::func::extract_sam_signature(pt, ctx).map(|(_, ret)| ret)),
         _ => None,
     }
 }
@@ -8323,7 +8312,6 @@ fn type_contains_postponed<'db>(
                 || params.iter().any(|p| type_contains_postponed(ctx, *p, id))
                 || type_contains_postponed(ctx, *ret, id)
         }
-        TypeKind::Alias { expansion, .. } => type_contains_postponed(ctx, *expansion, id),
         TypeKind::Flexible { lower, upper } => {
             type_contains_postponed(ctx, *lower, id) || type_contains_postponed(ctx, *upper, id)
         }
@@ -8383,7 +8371,6 @@ fn type_contains_outer_postponed<'db>(
                     .any(|p| type_contains_outer_postponed(ctx, *p, call))
                 || type_contains_outer_postponed(ctx, *ret, call)
         }
-        TypeKind::Alias { expansion, .. } => type_contains_outer_postponed(ctx, *expansion, call),
         TypeKind::Flexible { lower, upper } => {
             type_contains_outer_postponed(ctx, *lower, call)
                 || type_contains_outer_postponed(ctx, *upper, call)
@@ -8594,13 +8581,6 @@ pub(super) fn replace_infer_vars<'db>(
         TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
             lower: recur(*lower),
             upper: recur(*upper),
-        },
-        TypeKind::Alias {
-            alias_id,
-            expansion,
-        } => TypeKind::Alias {
-            alias_id: *alias_id,
-            expansion: recur(*expansion),
         },
         TypeKind::Error
         | TypeKind::Never
@@ -10251,7 +10231,7 @@ pub(super) fn finalize_nested_kotlin_args_against_params<'db>(
                 .filter(|(leaf, _)| ctx.nested_calls.contains_key(leaf))
                 .map(|(leaf, nullable_target)| {
                     let target = if nullable_target {
-                        crate::context::nullable_type(ctx.db, param)
+                        param.or_null(ctx.db)
                     } else {
                         param
                     };

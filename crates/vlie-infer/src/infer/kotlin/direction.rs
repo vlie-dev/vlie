@@ -215,9 +215,6 @@ pub(super) fn walk_type_variances<'db>(
                 work.push((*lower, outer));
                 work.push((*upper, outer));
             }
-            TypeKind::Alias { expansion, .. } => {
-                work.push((*expansion, outer));
-            }
             TypeKind::Captured {
                 upper,
                 lower,

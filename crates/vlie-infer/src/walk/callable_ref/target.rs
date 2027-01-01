@@ -68,22 +68,6 @@ pub(super) struct ExpectedCallable<'db> {
     pub(super) kind: TargetKind<'db>,
 }
 
-/// Unwrap type aliases up to a fixed depth guard.
-pub(in crate::walk) fn peel_alias<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    mut ty: Type<'db>,
-) -> Type<'db> {
-    let mut depth = 0u8;
-    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-        if depth >= 16 {
-            break;
-        }
-        depth += 1;
-        ty = *expansion;
-    }
-    ty
-}
-
 /// Extract the expected callable signature from `ty`, covering Kotlin function
 /// types, `FunctionN`/`SuspendFunctionN`, `KFunctionN`/`KSuspendFunctionN`,
 /// `KProperty*`/`KMutableProperty*`, base reflection interfaces, and Kotlin
@@ -93,7 +77,6 @@ pub(super) fn expected_callable_of<'db>(
     ty: Type<'db>,
 ) -> Option<ExpectedCallable<'db>> {
     let db = ctx.db;
-    let ty = peel_alias(db, ty);
     match ty.kind(db) {
         TypeKind::Function {
             receiver,

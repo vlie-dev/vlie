@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 jump-in-condition-or-operand
 // What a jump inside an expression keeps from running, the rest of its operands
 // and the branches of its condition, starts from the state the jump leaves.

@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use salsa::Database as _;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::SyntaxKind::*;
 use vlie_def::{ClassViewKey, TypeRef};
@@ -14,7 +15,7 @@ use vlie_hir::{DefKind, Expr, FunctionLoc, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_range;
 use vlie_resolve::FileImportMap;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_types::{Type, TypeKind};
 
 use super::clash::{ParamSource, ResolvedSignature};
@@ -132,7 +133,7 @@ pub(super) fn implicit_super<'db>(
 
 /// The code of one Java file as exceptions are looked up in it.
 struct Thrown<'a, 'db> {
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     view: ClassViewKey<'db>,
     imports: Arc<FileImportMap<'db>>,
@@ -191,7 +192,7 @@ fn initialized_by(member: &SyntaxNode) -> Initialized {
 }
 
 impl<'a, 'db> Thrown<'a, 'db> {
-    fn new(db: &'db dyn Db, file: SourceFile, family: &'a [FamilyMember<'db>]) -> Self {
+    fn new(db: &'db VlieDatabase, file: SourceFile, family: &'a [FamilyMember<'db>]) -> Self {
         let view = symbol_view(db, file);
         Self {
             db,
@@ -459,7 +460,7 @@ fn initializers(body: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
 /// # Errors
 /// Returns [`Refusal::UnhandledException`] for one that it doesn't.
 pub(super) fn check_java_checked_exceptions<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     site: &SyntaxNode,
     family: &[FamilyMember<'db>],
@@ -485,7 +486,7 @@ pub(super) fn check_java_checked_exceptions<'db>(
 /// # Errors
 /// Returns [`Refusal::UnhandledException`] for one that it doesn't.
 pub(super) fn check_reference_exceptions<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     node: &SyntaxNode,
     family: &[FamilyMember<'db>],
@@ -512,7 +513,7 @@ pub(super) fn check_reference_exceptions<'db>(
 /// # Errors
 /// Returns [`Refusal::InvalidOption`] naming an exception that one throws.
 pub(super) fn check_bodies_throw_less<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     family: &[FamilyMember<'db>],
     sig: &ResolvedSignature<'db>,
 ) -> Result<(), Refusal> {
@@ -568,7 +569,7 @@ fn body_throws(db: &dyn Db, thrown: Type<'_>) -> Refusal {
 /// # Errors
 /// Returns [`Refusal::InvalidOption`] naming the exception of one that can't.
 pub(super) fn check_catches_stay_reachable<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     site: &SyntaxNode,
     family: &[FamilyMember<'db>],

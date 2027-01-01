@@ -141,7 +141,7 @@ fn locate_all(diagnostics: &[FileDiagnostic]) -> Vec<Located<'_>> {
                 .map(|r| locate_related(r, &mut line_indices))
                 .collect();
             Located {
-                rule: d.diagnostic.kind.javac_lint(),
+                rule: d.lint,
                 fixes: &d.fixes,
                 path: d.path.clone(),
                 start_line,

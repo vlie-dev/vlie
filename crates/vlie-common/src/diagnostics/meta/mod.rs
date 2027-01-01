@@ -33,13 +33,30 @@ pub(super) fn assigned_category(code: &str) -> Category {
 }
 
 impl DiagnosticKind {
+    /// Returns the lint category that switches this warning in the javac of
+    /// version `compiler`: [`DiagnosticKind::javac_lint`], except for the two
+    /// notes on a missing enum constant of a class file. javac 27 reports
+    /// them under `-Xlint:classfile`, and every javac before it with no
+    /// option, which `always` states.
+    pub fn javac_lint_at(self, compiler: crate::JavaVersion) -> Option<&'static str> {
+        match self {
+            Self::UnknownEnumConstantReason | Self::UnknownEnumConstant
+                if compiler < crate::JavaVersion::V27 =>
+            {
+                Some("always")
+            }
+            _ => self.javac_lint(),
+        }
+    }
+
     /// Returns whether kotlinc reports this warning only under `-Wextra`,
     /// so a module whose compiler arguments carry it runs the check at its
     /// default level while every other module leaves it off.
     pub fn kotlinc_extra_warning(self) -> bool {
         matches!(
             self,
-            Self::KUnusedVariable
+            Self::KUnreachableCode
+                | Self::KUnusedVariable
                 | Self::KVariableNeverRead
                 | Self::KAssignedValueIsNeverRead
                 | Self::KVariableInitializerIsRedundant
@@ -111,15 +128,6 @@ impl DiagnosticKind {
         base != Severity::Error
             || self.counterpart() == Counterpart::VlieOnly
             || self.javac_lint().is_some_and(|lint| lint.starts_with('-'))
-    }
-
-    /// Returns whether a suppression entry naming `name` by code, as
-    /// `@Suppress`, `@SuppressWarnings` and `// noinspection` all can,
-    /// silences this diagnostic in a file where its level before any
-    /// override is `base`: a diagnostic configurable there answers to its
-    /// code (REQ-1267, REQ-1268, REQ-3412).
-    pub fn suppressed_by_code(self, name: &str, base: Severity) -> bool {
-        self.configurable_at(base) && self.code() == name
     }
 
     /// Returns whether a `@SuppressWarnings` entry naming `name` silences this

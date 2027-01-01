@@ -137,16 +137,8 @@ pub(crate) fn is_kotlin_function_class(db: &dyn vlie_salsa::Db, base: TypeId<'_>
 /// class type — which an `inline` function parameter can inline.
 pub fn is_kotlin_function_type<'db>(
     db: &'db dyn vlie_salsa::Db,
-    mut ty: vlie_types::Type<'db>,
+    ty: vlie_types::Type<'db>,
 ) -> bool {
-    let mut depth = 0u8;
-    while let vlie_types::TypeKind::Alias { expansion, .. } = ty.kind(db) {
-        if depth >= 16 {
-            return false;
-        }
-        ty = *expansion;
-        depth += 1;
-    }
     if ty.nullability(db) == vlie_types::Nullability::Nullable {
         return false;
     }

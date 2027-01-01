@@ -14,7 +14,8 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
 use vlie_hir::DefKind;
-use vlie_parser::ast::kotlin::{KtParamList, KtPropertyDecl};
+use vlie_parser::ast::java::{AnnotatedDeclarations, Annotation};
+use vlie_parser::ast::kotlin::{HasParamList, HasParams, KtPropertyDecl};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, WellKnownAnnotation};
 use vlie_types::constant::Constant;
@@ -29,6 +30,7 @@ use crate::semantic::java::annotation_values::element_values;
 pub(super) struct Annotations<'db> {
     db: &'db dyn Db,
     file: SourceFile,
+    declarations: AnnotatedDeclarations,
     found: Vec<Found>,
 }
 
@@ -52,6 +54,7 @@ impl<'db> Annotations<'db> {
         Self {
             db,
             file,
+            declarations: AnnotatedDeclarations::default(),
             found: Vec::new(),
         }
     }
@@ -126,7 +129,7 @@ impl<'db> Annotations<'db> {
                     vlie_resolve::constant::kotlin_constant_value(self.db, func, expr)
                 };
                 if let Some(Constant::String(value)) = value
-                    && let Some(text) = value.as_str()
+                    && let Some(text) = value.text().and_then(|text| text.as_str())
                 {
                     values.insert(range, SmolStr::new(text));
                 }
@@ -189,8 +192,8 @@ impl<'db> Annotations<'db> {
             Some(WellKnownAnnotation::AndroidSuppressLint) => SuppressionSource::AndroidLint,
             _ => return,
         };
-        let Some(target) = vlie_parser::ast::java::Annotation::cast(annotation.clone())
-            .and_then(|a| a.annotated_declaration())
+        let Some(target) =
+            Annotation::cast(annotation.clone()).and_then(|a| self.declarations.annotated_by(&a))
         else {
             return;
         };
@@ -422,11 +425,16 @@ fn kotlin_scope(root: &SyntaxNode, annotation: &SyntaxNode) -> Option<TextRange>
             }
             let property = KtPropertyDecl::cast(declaration)?;
             match target {
-                "get" => property.getter().map(|getter| getter.syntax().text_range()),
-                "set" => property.setter().map(|setter| setter.syntax().text_range()),
+                "get" => property
+                    .getters()
+                    .next()
+                    .map(|getter| getter.syntax().text_range()),
+                "set" => property
+                    .setters()
+                    .next()
+                    .map(|setter| setter.syntax().text_range()),
                 "setparam" => {
-                    let setter = property.setter()?;
-                    let params = setter.syntax().children().find_map(KtParamList::cast)?;
+                    let params = property.setters().next()?.param_list()?;
                     params
                         .params()
                         .next()

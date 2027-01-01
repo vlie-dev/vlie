@@ -6,15 +6,14 @@
 
 use crate::KotlinVersion;
 
-/// What kind of change a [`KotlinFeature`] is, which decides whether
-/// kotlinc's `-progressive` mode turns it on early.
+/// Whether kotlinc's `-progressive` mode turns a [`KotlinFeature`] on early,
+/// as the `enabledInProgressiveMode` of its `LanguageFeature` says.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum KotlinFeatureKind {
-    /// A language bug fix, which `-progressive` enables before its
-    /// release.
+    /// A bug fix, which `-progressive` enables before its release.
     BugFix,
-    /// A language feature, which only its own opt-in enables before its
-    /// release.
+    /// A language feature, or a change of behavior kotlinc keeps out of
+    /// `-progressive`, which only its own opt-in enables before its release.
     Language,
 }
 
@@ -130,7 +129,7 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
     KotlinFeature {
         name: "DontMakeExplicitNullableJavaTypeArgumentsFlexible",
         since: Some(KotlinVersion::V2_4),
-        kind: KotlinFeatureKind::BugFix,
+        kind: KotlinFeatureKind::Language,
         opt_in_flag: None,
     },
     KotlinFeature {
@@ -150,7 +149,7 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         name: "IntrinsicConstEvaluation",
         since: Some(KotlinVersion::V2_5),
         kind: KotlinFeatureKind::Language,
-        opt_in_flag: None,
+        opt_in_flag: Some("-Xintrinsic-const-evaluation"),
     },
     KotlinFeature {
         name: "AllowReturnInExpressionBodyWithExplicitType",
@@ -219,13 +218,14 @@ pub struct KotlinFeatures {
 }
 
 impl KotlinFeatures {
-    /// The features kotlinc's arguments `args` turn on or off, the last
-    /// argument naming a feature winning, as kotlinc reads them. An argument
-    /// naming a feature no check depends on changes nothing.
+    /// The features kotlinc's arguments `args` turn on or off, as kotlinc
+    /// reads them: a switch that names a feature beats `-progressive` and the
+    /// feature's opt-in flag wherever they stand, and the last such switch
+    /// wins. An argument naming a feature no check depends on changes
+    /// nothing.
     pub fn from_compiler_args<S: AsRef<str>>(args: &[S]) -> Self {
         // Progressive mode opts into versioned bug fixes early. A feature
         // without a release version still requires an explicit switch.
-        // Named switches take precedence regardless of argument order.
         let mut features = Self::default();
         if args.iter().any(|arg| arg.as_ref() == "-progressive") {
             for f in KOTLIN_FEATURES {
@@ -234,16 +234,17 @@ impl KotlinFeatures {
                 }
             }
         }
-        for arg in args {
-            let arg = arg.as_ref();
-            if let Some(setting) = arg.strip_prefix("-XXLanguage:") {
-                match (setting.strip_prefix('+'), setting.strip_prefix('-')) {
-                    (Some(name), _) => features = features.with(name, true),
-                    (_, Some(name)) => features = features.with(name, false),
-                    _ => {}
-                }
-            } else if let Some(f) = Self::opt_in(arg) {
-                features = features.with(f.name, true);
+        for f in args.iter().filter_map(|arg| Self::opt_in(arg.as_ref())) {
+            features = features.with(f.name, true);
+        }
+        for setting in args
+            .iter()
+            .filter_map(|arg| arg.as_ref().strip_prefix("-XXLanguage:"))
+        {
+            if let Some(name) = setting.strip_prefix('+') {
+                features = features.with(name, true);
+            } else if let Some(name) = setting.strip_prefix('-') {
+                features = features.with(name, false);
             }
         }
         features
@@ -323,10 +324,7 @@ mod tests {
         assert!(!off_again.enabled(feature, KotlinVersion::LATEST));
         let progressive = KotlinFeatures::from_compiler_args(&["-progressive"]);
         assert!(!progressive.enabled(feature, KotlinVersion::LATEST));
-        assert!(progressive.enabled(
-            "DontMakeExplicitNullableJavaTypeArgumentsFlexible",
-            KotlinVersion::V2_0
-        ));
+        assert!(progressive.enabled("ProhibitNothingAsCatchParameter", KotlinVersion::V2_0));
         let explicit = KotlinFeatures::from_compiler_args(&[
             "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
             "-progressive",
@@ -339,6 +337,43 @@ mod tests {
             KotlinFeatures::from_compiler_args(&["-XXLanguage:+NoSuchFeature"]),
             KotlinFeatures::default()
         );
+    }
+
+    /// kotlinc's own table keeps this change out of `-progressive`, so only
+    /// its language version or its name turns it on.
+    #[test]
+    fn progressive_leaves_the_flexible_type_argument_change_off() {
+        let feature = "DontMakeExplicitNullableJavaTypeArgumentsFlexible";
+        let progressive = KotlinFeatures::from_compiler_args(&["-progressive"]);
+        assert!(!progressive.enabled(feature, KotlinVersion::V2_3));
+        assert!(progressive.enabled(feature, KotlinVersion::V2_4));
+    }
+
+    /// A named switch beats the opt-in flag of the same feature wherever the
+    /// two stand, and the last of two named switches wins.
+    #[test]
+    fn a_named_switch_beats_an_opt_in_flag_in_either_order() {
+        for args in [
+            ["-Xwhen-guards", "-XXLanguage:-WhenGuards"],
+            ["-XXLanguage:-WhenGuards", "-Xwhen-guards"],
+        ] {
+            let features = KotlinFeatures::from_compiler_args(&args);
+            assert!(
+                !features.enabled("WhenGuards", KotlinVersion::V2_5),
+                "{args:?}"
+            );
+        }
+        let last = KotlinFeatures::from_compiler_args(&[
+            "-XXLanguage:-WhenGuards",
+            "-XXLanguage:+WhenGuards",
+        ]);
+        assert!(last.enabled("WhenGuards", KotlinVersion::V2_1));
+    }
+
+    #[test]
+    fn the_intrinsic_const_evaluation_flag_opts_in() {
+        let features = KotlinFeatures::from_compiler_args(&["-Xintrinsic-const-evaluation"]);
+        assert!(features.enabled("IntrinsicConstEvaluation", KotlinVersion::V2_4));
     }
 
     /// `-Wextra` is the whole argument, as kotlinc reads it.

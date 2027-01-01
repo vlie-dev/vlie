@@ -65,13 +65,13 @@ pub fn return_target(jump: &SyntaxNode, label: &str) -> ReturnTarget {
 /// The label that the `KT_LABELED_EXPR` `labeled` defines.
 #[must_use]
 pub fn defined_label(labeled: &SyntaxNode) -> Option<SmolStr> {
-    name_child(labeled, SyntaxKind::KT_NAME).or_else(|| identifier(labeled))
+    name_child(labeled, SyntaxKind::KT_NAME)
 }
 
-/// The label that the `KT_LABEL` `label` of a jump or of `this` names.
+/// The label that the `KT_LABEL` `label` of a jump names.
 #[must_use]
 pub fn used_label(label: &SyntaxNode) -> Option<SmolStr> {
-    name_child(label, SyntaxKind::KT_NAME_REF).or_else(|| identifier(label))
+    name_child(label, SyntaxKind::KT_NAME_REF)
 }
 
 /// Whether no `return` inside a node of this kind leaves a function outside

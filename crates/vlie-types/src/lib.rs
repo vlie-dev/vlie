@@ -17,12 +17,23 @@
 //! | A capture that is its own bound is bounded by the error type. | an error path that no source file can reach | REQ-1202 | `kind::capture::tests::a_capture_that_is_its_own_bound_is_bounded_by_the_error_type` |
 //! | Following upper bounds ends for a chain that leads back into itself. | an error path that no source file can reach | REQ-1202 | `kind::capture::tests::a_chain_of_upper_bounds_that_never_ends_reads_as_the_error_type` |
 //! | `InferTy` does not implement `salsa::SalsaValue` and cannot enter Salsa outputs. | pure data structure or algorithm | REQ-2007 | `infer_ty::tests::infer_ty_does_not_implement_salsa_value` |
+//! | Making a group of captures takes work proportional to its parameters and the names in their bounds. | pure data structure or algorithm | REQ-9889 | `kind::capture::tests::a_capture_groups_work_grows_with_its_bounds` |
+//! | The bounds of a cycle of captures are rewritten once. | pure data structure or algorithm | REQ-9889 | `kind::capture::tests::the_bounds_of_a_cycle_are_rewritten_once` |
+//! | A component of a dependency graph comes after the ones it leads to. | pure data structure or algorithm | — | `graph::tests::a_component_comes_after_the_ones_it_leads_to` |
+//! | A part a type holds many times is walked once. | pure data structure or algorithm | REQ-9889 | `kind::tests::a_part_a_type_holds_many_times_is_walked_once` |
+//! | A walk over a deeply nested type doesn't recurse. | pure data structure or algorithm | REQ-9889 | `kind::tests::a_deeply_nested_type_is_walked_without_recursion` |
+//! | A chain of constants that double each other's length stays bounded. | pure data structure or algorithm | REQ-6806 | `constant::text::tests::a_long_string_keeps_its_length_and_no_text` |
+//! | Two constant strings too long to keep are equal when their units are. | pure data structure or algorithm | — | `constant::text::tests::long_strings_are_equal_when_their_units_are` |
+//! | A surrogate pair split between two constant strings too long to keep joins. | pure data structure or algorithm | — | `constant::text::tests::a_pair_split_between_long_strings_joins` |
+//! | A string of any length is folded as a constant. | pure data structure or algorithm | REQ-6806 | `constant::tests::a_string_far_beyond_what_a_class_file_holds_is_still_a_constant` |
+//! | Every `NaN` is one constant, whatever its bits. | pure data structure or algorithm | — | `constant::tests::every_nan_is_one_constant` |
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 pub mod constant;
 mod flags;
+pub mod graph;
 mod infer_ty;
 mod kind;
 pub mod mapping;

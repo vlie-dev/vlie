@@ -58,8 +58,9 @@ pub(crate) use source_supertypes::expand_alias_in;
 pub use type_decl::{TypeDecl, TypeDeclKind};
 pub use types::{
     CompanionFact, DeclKind, ErrorDecl, FieldScope, InlineParamKind, ItemLoc,
-    JavaMemberNullabilityInfo, MemberDecl, MemberDeclKind, ParamDecl, SYNTHETIC_ENUM_ENTRIES_INDEX,
-    SourceLocation, SupertypeTypeArg, TypeParamDecl, inline_param, inline_param_kind,
+    JavaMemberNullabilityInfo, JavaNullabilityScopes, MemberDecl, MemberDeclKind, ParamDecl,
+    SYNTHETIC_ENUM_ENTRIES_INDEX, SourceLocation, SupertypeTypeArg, TypeParamDecl, inline_param,
+    inline_param_kind,
 };
 
 use std::fmt::Debug;

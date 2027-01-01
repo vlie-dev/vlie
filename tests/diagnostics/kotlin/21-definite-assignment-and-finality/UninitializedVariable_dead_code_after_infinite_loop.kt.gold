@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21001 dead-code-after-infinite-loop
 // The code after a loop that never ends starts from the state the loop's
 // constant condition leaves, which an assignment in the body of a `while`
@@ -49,8 +50,8 @@ fun breakKeepsItLive(c: Boolean) {
 
 ## Diagnostics
   (count: 5)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  13:5..13:17   "use(missing)"
-K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  13:9..13:16   "missing"
-K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  23:5..23:10   "x = 2"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  23:5..23:10   "x = 2"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  33:14..33:18  "true"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  14:5..14:17   "use(missing)"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  14:9..14:16   "missing"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  24:5..24:10   "x = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  24:5..24:10   "x = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  34:14..34:18  "true"

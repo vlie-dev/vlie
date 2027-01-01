@@ -7,16 +7,16 @@
 
 use smol_str::SmolStr;
 use vlie_common::{
-    JavaAnnotationKind, JavaAnnotationReportLevel, is_known_jsr305_qualifier_fqn,
-    is_mutability_annotation_fqn,
+    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness,
+    JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePositions,
+    java_nullness_annotation,
 };
 use vlie_def::{Annotation, ClassViewKey, TypeRef};
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{Nullability, TypeKind};
 
-use super::source::{ResolvedQualifier, ScopeDefaults};
-use super::{JavaTypeTarget, fqn_dotted};
+use super::{Qualifiers, fqn_dotted};
 
 /// Whether an unannotated type in a signature of the Java class `owner` is
 /// non-null, as the innermost JSpecify annotation of the class, the classes
@@ -26,8 +26,24 @@ pub fn java_null_marked<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, owner: Ty
     match owner.origin(db) {
         DeclOrigin::Source(file) => db.lookup_file(file).is_some_and(|file| {
             let imports = vlie_resolve::file_import_map(db, file);
-            let defaults = collect_scope_defaults(db, view, owner, &imports, &[]);
-            matches!(defaults.null_marked, Some((true, _)))
+            // Override generation needs the declaration's marking even when
+            // the caller ignores annotations.
+            let mut marked = false;
+            visit_class_scopes(db, view, owner, &imports, |imports, annotations| {
+                for ann in annotations {
+                    let Some((_, fqn)) = resolve_annotation_target(db, view, imports, ann) else {
+                        continue;
+                    };
+                    match fqn.as_str() {
+                        "org.jspecify.annotations.NullMarked"
+                        | "org.jspecify.nullness.NullMarked" => marked = true,
+                        "org.jspecify.annotations.NullUnmarked"
+                        | "org.jspecify.nullness.NullUnmarked" => marked = false,
+                        _ => {}
+                    }
+                }
+            });
+            marked
         }),
         // A class file states the default of its scope with each member.
         DeclOrigin::Bytecode => {
@@ -36,24 +52,20 @@ pub fn java_null_marked<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, owner: Ty
                 .members(db)
                 .iter()
                 .find_map(|member| class.java_member_nullability_info(db, member.member_index))
-                .is_some_and(|info| info.class_default_fqn.is_some())
+                .is_some_and(|info| info.scopes.null_marked)
         }
         _ => false,
     }
 }
 
-/// Collect `@NullMarked` / `@NullUnmarked` and JSR-305 `@TypeQualifierDefault`
-/// defaults from `owner`'s module (`module-info.java`), package
-/// (`package-info.java`), lexically enclosing classes, owner and member
-/// (outermost -> innermost, so inner annotations override outer ones).
-pub(super) fn collect_scope_defaults<'db>(
+/// Visit the scopes of the class from outermost to innermost.
+fn visit_class_scopes<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,
     owner_fim: &FileImportMap<'db>,
-    member_anns: &[Annotation],
-) -> ScopeDefaults {
-    let mut defaults = ScopeDefaults::default();
+    mut visit: impl FnMut(&FileImportMap<'db>, &[Annotation]),
+) {
     if let DeclOrigin::Source(owner_file) = owner.origin(db) {
         if let Some(mod_file) = vlie_def::owning_module_info_file(db, owner_file)
             && let Some(mod_sf) = db.lookup_file(mod_file)
@@ -61,13 +73,7 @@ pub(super) fn collect_scope_defaults<'db>(
             let mod_tree = vlie_def::declarations_in(db, view, mod_sf);
             if !mod_tree.file_annotations.is_empty() {
                 let mod_fim = vlie_resolve::file_import_map(db, mod_sf);
-                apply_scope_annotations(
-                    db,
-                    view,
-                    &mod_fim,
-                    &mod_tree.file_annotations,
-                    &mut defaults,
-                );
+                visit(&mod_fim, &mod_tree.file_annotations);
             }
         }
         let pkg = owner.fqn(db).package;
@@ -77,13 +83,7 @@ pub(super) fn collect_scope_defaults<'db>(
             let pkg_tree = vlie_def::declarations_in(db, view, pkg_sf);
             if !pkg_tree.file_annotations.is_empty() {
                 let pkg_fim = vlie_resolve::file_import_map(db, pkg_sf);
-                apply_scope_annotations(
-                    db,
-                    view,
-                    &pkg_fim,
-                    &pkg_tree.file_annotations,
-                    &mut defaults,
-                );
+                visit(&pkg_fim, &pkg_tree.file_annotations);
             }
         }
     }
@@ -106,9 +106,27 @@ pub(super) fn collect_scope_defaults<'db>(
         let Some(cls) = vlie_def::class_item_for_fqn(tree, &tid.fqn(db)) else {
             continue;
         };
-        apply_scope_annotations(db, view, owner_fim, &cls.annotations, &mut defaults);
+        visit(owner_fim, &cls.annotations);
     }
-    apply_scope_annotations(db, view, owner_fim, member_anns, &mut defaults);
+}
+
+/// Collect `@NullMarked` / `@NullUnmarked` and JSR-305 `@TypeQualifierDefault`
+/// defaults from `owner`'s module (`module-info.java`), package
+/// (`package-info.java`), lexically enclosing classes, owner and member
+/// (outermost -> innermost, so inner annotations override outer ones).
+pub(super) fn collect_scope_defaults<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    owner_fim: &FileImportMap<'db>,
+    settings: &JavaNullabilitySettings,
+    member_anns: &[Annotation],
+) -> JavaScopeDefaults {
+    let mut defaults = JavaScopeDefaults::default();
+    visit_class_scopes(db, view, owner, owner_fim, |imports, annotations| {
+        apply_scope_annotations(db, view, imports, settings, annotations, &mut defaults);
+    });
+    apply_scope_annotations(db, view, owner_fim, settings, member_anns, &mut defaults);
     defaults
 }
 
@@ -116,89 +134,17 @@ pub(super) fn apply_scope_annotations<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner_fim: &FileImportMap<'db>,
+    settings: &JavaNullabilitySettings,
     annotations: &[Annotation],
-    defaults: &mut ScopeDefaults,
+    defaults: &mut JavaScopeDefaults,
 ) {
-    for ann in annotations {
-        let Some((tid, fqn)) = resolve_annotation_target(db, view, owner_fim, ann) else {
-            continue;
-        };
-        if matches!(
-            fqn.as_str(),
-            "org.jspecify.annotations.NullMarked" | "org.jspecify.nullness.NullMarked"
-        ) {
-            defaults.null_marked = Some((true, fqn));
-            continue;
-        }
-        if matches!(
-            fqn.as_str(),
-            "org.jspecify.annotations.NullUnmarked" | "org.jspecify.nullness.NullUnmarked"
-        ) {
-            defaults.null_marked = Some((false, fqn));
-            continue;
-        }
-        if matches!(
-            fqn.as_str(),
-            "javax.annotation.ParametersAreNonnullByDefault"
-                | "jakarta.annotation.ParametersAreNonnullByDefault"
-                | "org.jetbrains.annotations.ParametersAreNonnullByDefault"
-        ) {
-            let kind = if is_known_jsr305_qualifier_fqn(&fqn) {
-                JavaAnnotationKind::Jsr305Qualifier
-            } else {
-                JavaAnnotationKind::DirectNullability
-            };
-            defaults.param_default = Some(ResolvedQualifier {
-                nullability: Some(Nullability::NotNull),
-                fqn,
-                kind,
-                under_migration: None,
-            });
-            continue;
-        }
-        if fqn == "javax.annotation.ParametersAreNullableByDefault" {
-            defaults.param_default = Some(ResolvedQualifier {
-                nullability: Some(Nullability::Nullable),
-                fqn,
-                kind: JavaAnnotationKind::Jsr305Qualifier,
-                under_migration: None,
-            });
-            continue;
-        }
-        if fqn == "org.springframework.lang.NonNullApi" {
-            let q = ResolvedQualifier {
-                nullability: Some(Nullability::NotNull),
-                fqn,
-                kind: JavaAnnotationKind::Jsr305Qualifier,
-                under_migration: None,
-            };
-            defaults.param_default = Some(q.clone());
-            defaults.method_default = Some(q);
-            continue;
-        }
-        if fqn == "org.springframework.lang.NonNullFields" {
-            defaults.field_default = Some(ResolvedQualifier {
-                nullability: Some(Nullability::NotNull),
-                fqn,
-                kind: JavaAnnotationKind::Jsr305Qualifier,
-                under_migration: None,
-            });
-            continue;
-        }
-        // Check custom JSR-305 `@TypeQualifierDefault` meta-annotations in workspace source.
-        if let Some(ann_tid) = tid
-            && let Some((q, targets)) =
-                resolve_custom_type_qualifier_default(db, view, ann_tid, &fqn)
-        {
-            for t in targets {
-                match t {
-                    JavaTypeTarget::Parameter => defaults.param_default = Some(q.clone()),
-                    JavaTypeTarget::MethodReturn => defaults.method_default = Some(q.clone()),
-                    JavaTypeTarget::Field => defaults.field_default = Some(q.clone()),
-                }
-            }
-        }
-    }
+    let declared = annotations.iter().filter_map(|ann| {
+        let (tid, fqn) = resolve_annotation_target(db, view, owner_fim, ann)?;
+        settings
+            .scope_default_of(&fqn)
+            .or_else(|| resolve_custom_type_qualifier_default(db, view, settings, tid?, &fqn))
+    });
+    defaults.enter(settings, declared);
 }
 
 /// Resolve a Java source annotation usage to its `(Option<TypeId>, FQN)`.
@@ -295,44 +241,31 @@ pub(super) fn is_type_use_annotation<'db>(
         .is_some_and(|targets| targets.iter().any(|target| target == "TYPE_USE"))
 }
 
-/// Resolve a Java source annotation usage into a nullability/mutability fact.
+/// Resolve both qualifiers of a source annotation in the caller's compilation.
 pub(super) fn resolve_java_annotation<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner_fim: &FileImportMap<'db>,
     ann: &Annotation,
-) -> Option<ResolvedQualifier> {
+    settings: &JavaNullabilitySettings,
+) -> Option<Qualifiers> {
     let (tid, fqn) = resolve_annotation_target(db, view, owner_fim, ann)?;
-
-    if is_mutability_annotation_fqn(&fqn) {
-        return Some(ResolvedQualifier {
-            nullability: None,
-            fqn,
-            kind: JavaAnnotationKind::Mutability,
-            under_migration: None,
-        });
-    }
-
-    if let Some(n) = direct_nullability(&fqn, ann) {
-        let kind = if is_known_jsr305_qualifier_fqn(&fqn) {
-            JavaAnnotationKind::Jsr305Qualifier
-        } else {
-            JavaAnnotationKind::DirectNullability
-        };
-        return Some(ResolvedQualifier {
-            nullability: Some(n),
-            fqn,
-            kind,
-            under_migration: None,
-        });
-    }
-
-    // Check custom JSR-305 `@TypeQualifierNickname` in workspace source.
-    if let Some(ann_tid) = tid {
-        return resolve_custom_type_qualifier_nickname(db, view, ann_tid, &fqn);
-    }
-
-    None
+    let nullness = if java_nullness_annotation(&fqn, None).is_some() {
+        settings.nullness_of(&fqn, jsr305_when_arg(ann))
+    } else if let Some(ann_tid) = tid
+        && let Some((nullness, under_migration)) =
+            resolve_custom_type_qualifier_nickname(db, view, ann_tid)
+    {
+        let level =
+            settings.report_level_for(&fqn, JavaAnnotationKind::Jsr305Qualifier, under_migration);
+        JavaQualifier::at_level(nullness, level)
+    } else {
+        None
+    };
+    Some(Qualifiers {
+        nullness,
+        read_only: settings.read_only_of(&fqn),
+    })
 }
 
 fn jsr305_when_arg(ann: &Annotation) -> Option<&str> {
@@ -342,59 +275,6 @@ fn jsr305_when_arg(ann: &Annotation) -> Option<&str> {
             .then(|| arg.enum_constant.as_ref().map(vlie_def::Name::as_str))
             .flatten()
     })
-}
-
-/// A direct qualifier has the same meaning on a use, a nickname or a
-/// default. Unknown forces a flexible type, while absence leaves the
-/// enclosing scope in effect.
-fn direct_nullability(fqn: &str, ann: &Annotation) -> Option<Nullability> {
-    match fqn {
-        "javax.annotation.Nonnull" => Some(match jsr305_when_arg(ann) {
-            Some("MAYBE" | "NEVER") => Nullability::Nullable,
-            Some("UNKNOWN") => Nullability::Unknown,
-            _ => Nullability::NotNull,
-        }),
-        "org.jspecify.annotations.NullnessUnspecified"
-        | "org.jspecify.nullness.NullnessUnspecified" => Some(Nullability::Unknown),
-        "javax.annotation.Nullable"
-        | "javax.annotation.CheckForNull"
-        | "jakarta.annotation.Nullable"
-        | "android.annotation.Nullable"
-        | "android.annotation.RecentlyNullable"
-        | "androidx.annotation.Nullable"
-        | "androidx.annotation.RecentlyNullable"
-        | "android.support.annotation.Nullable"
-        | "org.jetbrains.annotations.Nullable"
-        | "org.jspecify.annotations.Nullable"
-        | "org.jspecify.nullness.Nullable"
-        | "edu.umd.cs.findbugs.annotations.Nullable"
-        | "edu.umd.cs.findbugs.annotations.CheckForNull"
-        | "org.eclipse.jdt.annotation.Nullable"
-        | "org.checkerframework.checker.nullness.qual.Nullable"
-        | "org.checkerframework.checker.nullness.compatqual.NullableDecl"
-        | "com.google.errorprone.annotations.Nullable"
-        | "io.reactivex.rxjava3.annotations.Nullable"
-        | "org.springframework.lang.Nullable" => Some(Nullability::Nullable),
-        "jakarta.annotation.Nonnull"
-        | "android.annotation.NonNull"
-        | "android.annotation.RecentlyNonNull"
-        | "androidx.annotation.NonNull"
-        | "androidx.annotation.RecentlyNonNull"
-        | "android.support.annotation.NonNull"
-        | "org.jetbrains.annotations.NotNull"
-        | "org.jetbrains.annotations.NonNull"
-        | "org.jspecify.annotations.NonNull"
-        | "org.jspecify.nullness.NonNull"
-        | "edu.umd.cs.findbugs.annotations.NonNull"
-        | "org.eclipse.jdt.annotation.NonNull"
-        | "org.checkerframework.checker.nullness.qual.NonNull"
-        | "org.checkerframework.checker.nullness.compatqual.NonNullDecl"
-        | "com.google.errorprone.annotations.NonNull"
-        | "io.reactivex.rxjava3.annotations.NonNull"
-        | "org.springframework.lang.NonNull"
-        | "lombok.NonNull" => Some(Nullability::NotNull),
-        _ => None,
-    }
 }
 
 fn source_annotation_annotations<'db>(
@@ -438,91 +318,79 @@ fn extract_under_migration<'db>(
     None
 }
 
+/// What a `@TypeQualifierNickname` annotation declared in source stands for,
+/// with the level its `@UnderMigration` states.
 fn resolve_custom_type_qualifier_nickname<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     tid: TypeId<'db>,
-    fqn: &SmolStr,
-) -> Option<ResolvedQualifier> {
+) -> Option<(JavaNullness, Option<JavaAnnotationReportLevel>)> {
     let (fim, annotations) = source_annotation_annotations(db, view, tid)?;
     let mut has_nickname = false;
-    let mut nullability = None;
+    let mut nullness = None;
     for meta in annotations {
         let Some((_, meta_fqn)) = resolve_annotation_target(db, view, &fim, meta) else {
             continue;
         };
         if meta_fqn == "javax.annotation.meta.TypeQualifierNickname" {
             has_nickname = true;
-        } else if let Some(n) = direct_nullability(&meta_fqn, meta) {
-            nullability = Some(n);
+        } else if let Some(n) = java_nullness_annotation(&meta_fqn, jsr305_when_arg(meta)) {
+            nullness = Some(n);
         }
     }
     if !has_nickname {
         return None;
     }
-    let nullability = nullability?;
     let under_migration = extract_under_migration(db, view, &fim, annotations);
-    Some(ResolvedQualifier {
-        nullability: Some(nullability),
-        fqn: fqn.clone(),
-        kind: JavaAnnotationKind::Jsr305Qualifier,
-        under_migration,
-    })
+    Some((nullness?, under_migration))
 }
 
+/// The default that a `@TypeQualifierDefault` annotation declared in source
+/// gives its scope in a compilation with `settings`.
 fn resolve_custom_type_qualifier_default<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
+    settings: &JavaNullabilitySettings,
     tid: TypeId<'db>,
     fqn: &SmolStr,
-) -> Option<(ResolvedQualifier, Vec<JavaTypeTarget>)> {
+) -> Option<JavaScopeDefault> {
     let (fim, annotations) = source_annotation_annotations(db, view, tid)?;
-    let mut targets = Vec::new();
-    let mut nullability = None;
+    let mut positions = JavaTypePositions::default();
+    let mut nullness = None;
     for meta in annotations {
         let Some((meta_tid, meta_fqn)) = resolve_annotation_target(db, view, &fim, meta) else {
             continue;
         };
         if meta_fqn == "javax.annotation.meta.TypeQualifierDefault" {
             for arg in &meta.arguments {
-                collect_element_type_targets(arg, &mut targets);
+                collect_element_types(arg, &mut positions);
             }
-        } else if let Some(n) = direct_nullability(&meta_fqn, meta) {
-            nullability = Some(n);
+        } else if let Some(n) = java_nullness_annotation(&meta_fqn, jsr305_when_arg(meta)) {
+            nullness = Some(n);
         } else if let Some(m_tid) = meta_tid
-            && let Some(nick) = resolve_custom_type_qualifier_nickname(db, view, m_tid, &meta_fqn)
+            && let Some((n, _)) = resolve_custom_type_qualifier_nickname(db, view, m_tid)
         {
-            nullability = nick.nullability;
+            nullness = Some(n);
         }
     }
-    if targets.is_empty() {
+    if positions.is_empty() {
         return None;
     }
-    let nullability = nullability?;
     let under_migration = extract_under_migration(db, view, &fim, annotations);
-    Some((
-        ResolvedQualifier {
-            nullability: Some(nullability),
-            fqn: fqn.clone(),
-            kind: JavaAnnotationKind::Jsr305Qualifier,
-            under_migration,
-        },
-        targets,
-    ))
+    let level =
+        settings.report_level_for(fqn, JavaAnnotationKind::Jsr305Qualifier, under_migration);
+    Some(JavaScopeDefault {
+        nullness: JavaQualifier::at_level(nullness?, level)?,
+        positions,
+        keeps_type_variables: false,
+    })
 }
 
-fn collect_element_type_targets(arg: &vlie_def::AnnotationArgument, out: &mut Vec<JavaTypeTarget>) {
-    if let Some(c) = &arg.enum_constant {
-        match c.as_str() {
-            "PARAMETER" => out.push(JavaTypeTarget::Parameter),
-            "METHOD" => out.push(JavaTypeTarget::MethodReturn),
-            "FIELD" => out.push(JavaTypeTarget::Field),
-            _ => {}
-        }
+fn collect_element_types(arg: &vlie_def::AnnotationArgument, positions: &mut JavaTypePositions) {
+    if let Some(name) = &arg.enum_constant {
+        positions.insert_element_type(name.as_str());
     }
-    if let Some(elements) = &arg.elements {
-        for elem in elements {
-            collect_element_type_targets(elem, out);
-        }
+    for element in arg.elements.iter().flatten() {
+        collect_element_types(element, positions);
     }
 }

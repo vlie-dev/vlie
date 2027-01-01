@@ -47,7 +47,7 @@ pub struct InlineLookup {
 }
 
 pub fn inline_values(
- db: &dyn Db,
+ db: &VlieDatabase,
  file: SourceFile,
  range: TextRange,
  stopped: TextRange,

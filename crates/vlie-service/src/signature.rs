@@ -10,7 +10,9 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_def::{KotlinValueParam, MemberDeclKind, TypeRef};
 use vlie_hir::{DefKind, FunctionLoc, MemberId};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, WellKnownType};
+use vlie_salsa::{
+    AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, VlieDatabase, WellKnownType,
+};
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::access::Access;
@@ -63,7 +65,11 @@ pub struct SignatureHelp {
 
 /// Signature help at `offset`: the innermost call whose `(` precedes the
 /// cursor, so in `outer(inner(|))` it is `inner` (REQ-1370).
-pub fn signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<SignatureHelp> {
+pub fn signature_help(
+    db: &VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<SignatureHelp> {
     let level = db.availability();
     if level == AvailabilityLevel::Lexical {
         return None;
@@ -330,11 +336,8 @@ fn declared_type_of<'db>(
 }
 
 /// Whether a parameter of the type `ty` takes a lambda.
-fn lambda_for<'db>(access: &Access<'db>, mut ty: Type<'db>) -> Lambda {
+fn lambda_for<'db>(access: &Access<'db>, ty: Type<'db>) -> Lambda {
     let db = access.db;
-    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-        ty = *expansion;
-    }
     match ty.kind(db) {
         TypeKind::Function { .. } | TypeKind::TypeParam { .. } => Lambda::Taken,
         TypeKind::Applied { base, .. } => {

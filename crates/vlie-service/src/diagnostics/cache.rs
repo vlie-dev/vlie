@@ -15,7 +15,7 @@ use std::time::Duration;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_analysis::UnitReport;
 use vlie_common::{Diagnostic, FileId};
-use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 
 use crate::{DeclarationHash, file_declaration_hash};
 
@@ -34,7 +34,7 @@ pub struct CrossFileSurface {
 /// import `kotlin.contracts` for an unqualified `contract` call, this reads
 /// only diet-parsed item-tree data without triggering a full parse or body
 /// lowering.
-pub fn file_cross_file_surface(db: &dyn Db, file: SourceFile) -> CrossFileSurface {
+pub fn file_cross_file_surface(db: &VlieDatabase, file: SourceFile) -> CrossFileSurface {
     let declarations = file_declaration_hash(db, file);
     let contracts = vlie_hir::file_contracts(db, file);
     CrossFileSurface {
@@ -180,7 +180,10 @@ impl DiagnosticCache {
     ///
     /// Returns `(file_id, None)` when `report.partial` is `true` so partial
     /// reports are never cached.
-    pub fn prepare_report(db: &dyn Db, report: &UnitReport) -> (FileId, Option<CachedReport>) {
+    pub fn prepare_report(
+        db: &VlieDatabase,
+        report: &UnitReport,
+    ) -> (FileId, Option<CachedReport>) {
         let id = report.unit.file_id(db);
         if report.partial {
             return (id, None);
@@ -247,7 +250,7 @@ impl DiagnosticCache {
     /// Returns `true` if retained, or `false` when `report.partial` is `true`.
     pub fn insert_report(
         &mut self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         report: &UnitReport,
         level: AvailabilityLevel,
     ) -> bool {

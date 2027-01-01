@@ -1,0 +1,132 @@
+## Source
+//! language-version: 2.4
+//! tests: K12004 java-annotation-of-an-array
+//! tests: K12002 java-annotation-of-an-array
+//! verdict: kotlinc 2.5.0 reject h=cc4f236f803979dd UNSAFE_CALL@79:24 UNSAFE_CALL@81:30 NULL_FOR_NONNULL_TYPE@85:18 NULL_FOR_NONNULL_TYPE@87:17 UNSAFE_CALL@94:20 UNSAFE_CALL@96:24 UNSAFE_CALL@98:30 UNSAFE_CALL@104:22 ARGUMENT_TYPE_MISMATCH@106:20 NULL_FOR_NONNULL_TYPE@107:18 NULL_FOR_NONNULL_TYPE@109:17 ARGUMENT_TYPE_MISMATCH@110:17
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// An annotation before a Java array type is about the array when it is only
+// a declaration annotation. One that is a type-use annotation is about the
+// element (JLS 9.7.4), also when it is both.
+
+// ===== file: classpath/lib/org/jetbrains/annotations/Nullable.java =====
+package org.jetbrains.annotations;
+
+import java.lang.annotation.*;
+
+@Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.TYPE_USE})
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Nullable {}
+
+// ===== file: classpath/lib/org/jetbrains/annotations/NotNull.java =====
+package org.jetbrains.annotations;
+
+import java.lang.annotation.*;
+
+@Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.TYPE_USE})
+@Retention(RetentionPolicy.RUNTIME)
+public @interface NotNull {}
+
+// ===== file: classpath/lib/androidx/annotation/Nullable.java =====
+package androidx.annotation;
+
+import java.lang.annotation.*;
+
+@Target({ElementType.METHOD, ElementType.PARAMETER})
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Nullable {}
+
+// ===== file: classpath/lib/androidx/annotation/NonNull.java =====
+package androidx.annotation;
+
+import java.lang.annotation.*;
+
+@Target({ElementType.METHOD, ElementType.PARAMETER})
+@Retention(RetentionPolicy.RUNTIME)
+public @interface NonNull {}
+
+// ===== file: classpath/lib/lib/Arrays.java =====
+package lib;
+
+public interface Arrays {
+    @org.jetbrains.annotations.Nullable String[] elementOrNull();
+    @androidx.annotation.Nullable String[] arrayOrNull();
+    String @org.jetbrains.annotations.Nullable [] writtenOnTheArray();
+    @org.jetbrains.annotations.Nullable String[][] innermostOrNull();
+    void element(@org.jetbrains.annotations.NotNull String[] a);
+    void array(@androidx.annotation.NonNull String[] a);
+    void both(@org.jetbrains.annotations.NotNull String @org.jetbrains.annotations.NotNull [] a);
+}
+
+// ===== file: src/Arrays.java =====
+package src;
+
+public interface Arrays {
+    @org.jetbrains.annotations.Nullable String[] elementOrNull();
+    @androidx.annotation.Nullable String[] arrayOrNull();
+    String @org.jetbrains.annotations.Nullable [] writtenOnTheArray();
+    @org.jetbrains.annotations.Nullable String[][] innermostOrNull();
+    void element(@org.jetbrains.annotations.NotNull String[] a);
+    void array(@androidx.annotation.NonNull String[] a);
+    void both(@org.jetbrains.annotations.NotNull String @org.jetbrains.annotations.NotNull [] a);
+}
+
+// ===== file: usage.kt =====
+fun fromAClassFile(arrays: lib.Arrays, nulls: Array<String?>) {
+    val elementOrNull = arrays.elementOrNull()
+    println(elementOrNull.size) //~ K46001
+    val arrayOrNull = arrays.arrayOrNull()
+    println(arrayOrNull.size) //~ K12004 java-annotation-of-an-array
+    val writtenOnTheArray = arrays.writtenOnTheArray()
+    println(writtenOnTheArray.size) //~ K12004 java-annotation-of-an-array
+    val innermostOrNull = arrays.innermostOrNull()
+    println(innermostOrNull.size) //~ K46001
+    arrays.element(null)
+    arrays.array(null) //~ K12002 java-annotation-of-an-array
+    arrays.array(nulls)
+    arrays.both(null) //~ K12002 java-annotation-of-an-array
+}
+
+fun fromSource(arrays: src.Arrays, nulls: Array<String?>) {
+    val elementOrNull = arrays.elementOrNull()
+    println(elementOrNull.size) //~ K46001
+    val element = elementOrNull[0]
+    println(element.length) //~ K12004 java-annotation-of-an-array
+    val arrayOrNull = arrays.arrayOrNull()
+    println(arrayOrNull.size) //~ K12004 java-annotation-of-an-array
+    val writtenOnTheArray = arrays.writtenOnTheArray()
+    println(writtenOnTheArray.size) //~ K12004 java-annotation-of-an-array
+    val innermostOrNull = arrays.innermostOrNull()
+    println(innermostOrNull.size) //~ K46001
+    val row = innermostOrNull[0]
+    println(row.size) //~ K46001
+    val innermost = row[0]
+    println(innermost.length) //~ K12004 java-annotation-of-an-array
+    arrays.element(null)
+    arrays.element(nulls) //~ K11003
+    arrays.array(null) //~ K12002 java-annotation-of-an-array
+    arrays.array(nulls)
+    arrays.both(null) //~ K12002 java-annotation-of-an-array
+    arrays.both(nulls) //~ K11003
+}
+
+## Diagnostics
+  (count: 17)
+K46001    KPlatformTypeCoercion                Java platform type 'Array<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  77:13..77:31  "elementOrNull.size"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Array<String!>?'. Use '?.', assert non-null with '!!', or guard with a null check.  79:13..79:24  "arrayOrNull"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Array<String!>?'. Use '?.', assert non-null with '!!', or guard with a null check.  81:13..81:30  "writtenOnTheArray"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<...!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  83:13..83:33  "innermostOrNull.size"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'Array<String!>'. Make the type nullable ('Array<String!>?'), or provide a non-null value.  85:18..85:22  "null"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'Array<String!>'. Make the type nullable ('Array<String!>?'), or provide a non-null value.  87:17..87:21  "null"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<String?>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  92:13..92:31  "elementOrNull.size"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  94:13..94:20  "element"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Array<String!>?'. Use '?.', assert non-null with '!!', or guard with a null check.  96:13..96:24  "arrayOrNull"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Array<String!>?'. Use '?.', assert non-null with '!!', or guard with a null check.  98:13..98:30  "writtenOnTheArray"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<...!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  100:13..100:33  "innermostOrNull.size"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<String?>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  102:13..102:21  "row.size"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  104:13..104:22  "innermost"
+K11003    KInapplicableCandidate               None of the candidates for 'element' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  106:5..106:26  "arrays.element(nulls)"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'Array<String!>'. Make the type nullable ('Array<String!>?'), or provide a non-null value.  107:18..107:22  "null"
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'Array<String>'. Make the type nullable ('Array<String>?'), or provide a non-null value.  109:17..109:21  "null"
+K11003    KInapplicableCandidate               None of the candidates for 'both' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  110:5..110:23  "arrays.both(nulls)"

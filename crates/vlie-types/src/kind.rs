@@ -3,19 +3,20 @@
 
 //! The interned `Type` struct and its structural shape, `TypeKind`.
 
-use std::ops::BitOr;
-
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 
 use crate::flags::TypeFlags;
-use crate::infer_ty::InferTy;
 use crate::nullability::Nullability;
 use crate::primitive::PrimitiveType;
 use crate::type_arg::TypeArg;
 
 mod capture;
+mod nullability;
+mod structure;
+mod warning;
 
 pub use capture::{CaptureBounds, CaptureSite};
+pub use warning::{WarningEnhancement, WarningEnhancementOrigin};
 
 /// A resolved, Salsa-interned semantic type: a [`TypeKind`] paired with a
 /// [`Nullability`] and the [`TypeFlags`] its structure implies. Interning
@@ -28,40 +29,14 @@ pub use capture::{CaptureBounds, CaptureSite};
 /// anywhere else, because a type interned with flags that disagree with its
 /// kind would answer every flag test wrongly.
 // `TypeKind<'db>` carries the database lifetime, so it cannot satisfy the
-// `'static` fallback Salsa accepts for ordinary field types. It instead derives
-// `SalsaValue` (see [`TypeKind`]), which is the checked replacement for the
-// `unsafe(non_update_types)` opt-out this used to need under Salsa's old
-// `Update` assertion: the derive verifies the requirement structurally through
-// the type's own fields rather than asserting it by hand.
-/// Why a flexible Java [`Type`] carries a stricter warning-mode enhancement.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
-pub enum WarningEnhancementOrigin {
-    /// From a Java nullability or mutability annotation evaluated in `warn` mode.
-    JavaAnnotation,
-    /// From an explicit nullable type argument to a Java generic made flexible
-    /// synthetically (`NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA`).
-    ExplicitTypeArgument,
-}
-
-/// The stricter type checked for warning-mode diagnostics while inference
-/// continues to use the outer flexible Java [`Type`].
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
-pub struct WarningEnhancement<'db> {
-    /// The enhanced type compared when checking for warning-mode mismatches.
-    pub ty: Type<'db>,
-    /// What produced this warning-mode enhancement.
-    pub origin: WarningEnhancementOrigin,
-}
-
+// `'static` fallback Salsa accepts for ordinary field types. It derives
+// `SalsaValue` instead, which verifies through the type's own fields that
+// Salsa can retain it.
 #[salsa::interned(debug, constructor = new_raw)]
 pub struct Type<'db> {
-    /// Salsa 0.28 returns fields by reference by default, and this field is the
-    /// reason to take that default rather than opt out of it: `TypeKind` is
-    /// read 17.1 million times on a single vavr run, and `Applied`,
-    /// `Function`, and `Intersection` each own a boxed slice, so cloning on
-    /// every read allocated 2.8 million times. Callers that genuinely need
-    /// ownership clone explicitly, which puts the cost at the site that pays
-    /// it.
+    /// Returned by reference: `Applied`, `Function` and `Intersection` each
+    /// own a boxed slice, and inference reads this field constantly. A caller
+    /// that needs ownership clones it.
     #[returns(ref)]
     pub kind: TypeKind<'db>,
     #[returns(clone)]
@@ -152,7 +127,7 @@ pub enum TypeKind<'db> {
     /// `T` and `kotlin.Any`, in this order, are Kotlin's definitely non-null
     /// `T & Any`. It is one only for a type variable: [`Type::new`] interns
     /// it for any other type, which substitution gives, as that type made
-    /// non-null.
+    /// non-null, and a nullable one as `T?`.
     Intersection(Box<[Type<'db>]>),
     /// A type interval whose lower and upper bounds differ in more than
     /// top-level nullability: Kotlin's reading of a Java reference array
@@ -163,14 +138,6 @@ pub enum TypeKind<'db> {
     /// Subtyping uses `lower` on the subtype side and `upper` on the
     /// supertype side.
     Flexible { lower: Type<'db>, upper: Type<'db> },
-    /// A type alias reference. Transparent for subtyping — checkers should
-    /// unwrap to `expansion` — but preserved as `Alias` for display so error
-    /// messages show the name the user wrote. A Kotlin type reference is
-    /// expanded before it becomes a type, so inference makes none.
-    Alias {
-        alias_id: TypeId<'db>,
-        expansion: Type<'db>,
-    },
     /// An **inference variable** — a type that is not yet known but is
     /// constrained, live only for the duration of one call's own inference.
     ///
@@ -268,9 +235,6 @@ pub enum InferVarFlavour {
     /// *materialized inside a lambda body* so member calls against it can
     /// proceed, with the constraints collected there folded back into the
     /// enclosing system. K2 calls the materialized form a stub type.
-    ///
-    /// This is what `TypeKind::Postponed` used to be, before Java needed the
-    /// same concept.
     BuilderReceiver,
 }
 
@@ -294,18 +258,25 @@ impl<'db> Type<'db> {
         nullability: Nullability,
         warning_enhancement: Option<WarningEnhancement<'db>>,
     ) -> Self {
-        if warning_enhancement.is_none()
-            && let Some(non_null) = Self::settled_non_null(db, &kind)
-        {
-            return non_null;
+        if let Some(settled) = Self::settled_non_null(db, &kind, nullability) {
+            return match warning_enhancement {
+                Some(ew) => settled.with_warning_enhancement(db, ew.ty, ew.origin),
+                None => settled,
+            };
         }
         debug_assert!(
             Self::is_canonical(&kind, nullability),
             "non-canonical nullability {nullability:?} for {kind:?}"
         );
         let mut flags = Self::flags_of(db, &kind);
+        if nullability == Nullability::Unknown {
+            flags = flags | TypeFlags::HAS_PLATFORM_NULLABILITY;
+        }
         if let Some(ew) = warning_enhancement {
-            flags = flags | TypeFlags::HAS_ENHANCED_FOR_WARNING | ew.ty.flags(db);
+            // The enhancement is no part of the type a reader of the platform
+            // nullability asks about.
+            let enhanced = ew.ty.flags(db).without(TypeFlags::HAS_PLATFORM_NULLABILITY);
+            flags = flags | TypeFlags::HAS_ENHANCED_FOR_WARNING | enhanced;
         }
         // Counts *entries*, not the argument slice: `TypeKind::Applied`'s
         // `Box<[TypeArg]>` is built by the caller and moved in, so the
@@ -316,222 +287,69 @@ impl<'db> Type<'db> {
         })
     }
 
-    /// Returns this type with `warning_enhancement` attached (keeping its
-    /// flexible `kind` and `nullability`). If `enhanced` is identical to
-    /// `self` with no enhancement, returns `self` unchanged.
-    pub fn with_warning_enhancement(
-        self,
+    /// What Kotlin's `T & Any` is interned as where that isn't the
+    /// intersection itself: `T?` for a nullable one, and `T` with
+    /// `nullability` for a `T` that is no type variable.
+    fn settled_non_null(
         db: &'db dyn vlie_salsa::Db,
-        enhanced: Type<'db>,
-        origin: WarningEnhancementOrigin,
-    ) -> Self {
-        let base = self.without_warning_enhancement(db);
-        if enhanced == base {
-            return self;
-        }
-        Self::new_with_warning(
-            db,
-            self.kind(db).clone(),
-            self.nullability(db),
-            Some(WarningEnhancement {
-                ty: enhanced,
-                origin,
-            }),
-        )
-    }
-
-    /// Returns this type with its top-level warning enhancement stripped.
-    pub fn without_warning_enhancement(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        if self.warning_enhancement(db).is_none() {
-            return self;
-        }
-        Self::new(db, self.kind(db).clone(), self.nullability(db))
-    }
-
-    /// Whether this type or any descendant carries a [`WarningEnhancement`].
-    pub fn has_enhanced_for_warning(self, db: &'db dyn vlie_salsa::Db) -> bool {
-        self.flags(db)
-            .intersects(TypeFlags::HAS_ENHANCED_FOR_WARNING)
-    }
-
-    /// Recursively substitutes every [`WarningEnhancement`] in this type with
-    /// its enhanced counterpart, returning `self` in O(1) when no enhancement
-    /// is present anywhere in the type.
-    pub fn enhanced_for_warning(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        self.enhanced_for_warning_impl(db, None)
-    }
-
-    /// Recursively substitutes only [`WarningEnhancement`] entries whose origin
-    /// equals `origin`, leaving enhancements of other origins unapplied so
-    /// callers can attribute a mismatch to the specific enhancement that caused
-    /// it.
-    pub fn enhanced_for_warning_with_origin(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        origin: WarningEnhancementOrigin,
-    ) -> Self {
-        self.enhanced_for_warning_impl(db, Some(origin))
-    }
-
-    fn enhanced_for_warning_impl(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        only_origin: Option<WarningEnhancementOrigin>,
-    ) -> Self {
-        if !self.has_enhanced_for_warning(db) {
-            return self;
-        }
-        if let Some(ew) = self.warning_enhancement(db)
-            && only_origin.is_none_or(|wanted| ew.origin == wanted)
-        {
-            return ew.ty.enhanced_for_warning_impl(db, only_origin);
-        }
-        let recur = |t: Type<'db>| t.enhanced_for_warning_impl(db, only_origin);
-        let kind = match self.kind(db) {
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
-                        TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
-                        TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-                outer: outer.map(recur),
-            },
-            TypeKind::Array(elem) => TypeKind::Array(recur(*elem)),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(recur),
-                params: params.iter().map(|p| recur(*p)).collect(),
-                ret: recur(*ret),
-                suspend: *suspend,
-            },
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
-            }
-            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-                lower: recur(*lower),
-                upper: recur(*upper),
-            },
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: recur(*expansion),
-            },
-            captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
-            _ => return self.without_warning_enhancement(db),
-        };
-        Type::new(db, kind, self.nullability(db))
-    }
-
-    /// Whether this type or any descendant carries a warning enhancement whose
-    /// origin is [`WarningEnhancementOrigin::ExplicitTypeArgument`].
-    pub fn has_explicit_type_arg_warning_enhancement(self, db: &'db dyn vlie_salsa::Db) -> bool {
-        if !self.has_enhanced_for_warning(db) {
-            return false;
-        }
-        if let Some(ew) = self.warning_enhancement(db) {
-            return ew.origin == WarningEnhancementOrigin::ExplicitTypeArgument
-                || ew.ty.has_explicit_type_arg_warning_enhancement(db);
-        }
-        let recur = |t: Type<'db>| t.has_explicit_type_arg_warning_enhancement(db);
-        match self.kind(db) {
-            TypeKind::Applied { args, outer, .. } => {
-                args.iter().filter_map(TypeArg::inner).any(recur) || outer.is_some_and(recur)
-            }
-            TypeKind::Array(elem) => recur(*elem),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => receiver.is_some_and(recur) || params.iter().copied().any(recur) || recur(*ret),
-            TypeKind::Intersection(parts) => parts.iter().copied().any(recur),
-            TypeKind::Flexible { lower, upper } => recur(*lower) || recur(*upper),
-            TypeKind::Alias { expansion, .. } => recur(*expansion),
-            captured @ TypeKind::Captured { .. } => captured.capture_bounds().any(recur),
-            _ => false,
-        }
-    }
-
-    /// The type `kind` is where it is Kotlin's `T & Any` with a `T` that is no
-    /// longer a type variable: `T` made non-null.
-    fn settled_non_null(db: &'db dyn vlie_salsa::Db, kind: &TypeKind<'db>) -> Option<Self> {
+        kind: &TypeKind<'db>,
+        nullability: Nullability,
+    ) -> Option<Self> {
         let TypeKind::Intersection(parts) = kind else {
             return None;
         };
         let [part, any] = &**parts else {
             return None;
         };
-        let settled = any.is_bare(db, WellKnownType::KotlinAny)
-            && !matches!(
-                part.kind(db),
-                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. } | TypeKind::Captured { .. }
-            );
-        settled.then(|| Self::new(db, part.kind(db).clone(), Nullability::NotNull))
+        let is_variable = matches!(
+            part.kind(db),
+            TypeKind::TypeParam { .. } | TypeKind::InferVar { .. } | TypeKind::Captured { .. }
+        );
+        (any.is_bare(db, WellKnownType::KotlinAny)
+            && (!is_variable || nullability == Nullability::Nullable))
+            .then(|| part.with_top_nullability(db, nullability))
     }
 
     /// The flags of a type of shape `kind`: its own, joined with each direct
     /// child's, which were computed when the child was interned.
     fn flags_of(db: &'db dyn vlie_salsa::Db, kind: &TypeKind<'db>) -> TypeFlags {
-        let of = |ty: &Type<'db>| ty.flags(db);
-        let all = |tys: &[Type<'db>]| tys.iter().map(of).fold(TypeFlags::NONE, BitOr::bitor);
-        match kind {
-            TypeKind::Never | TypeKind::IntegerLiteral(_) => TypeFlags::NONE,
-            TypeKind::Unit | TypeKind::Primitive(_) => TypeFlags::HAS_JAVA_TYPE,
+        let own = match kind {
+            TypeKind::Unit | TypeKind::Primitive(_) | TypeKind::Array(_) => {
+                TypeFlags::HAS_JAVA_TYPE
+            }
             TypeKind::Error => TypeFlags::HAS_ERROR,
             TypeKind::TypeParam { .. } => TypeFlags::HAS_TYPE_PARAM,
             TypeKind::InferVar { .. } => TypeFlags::HAS_INFER_VAR,
-            TypeKind::Applied { base, args, outer } => {
-                let unresolved = matches!(base.origin_ref(db), DeclOrigin::Error)
-                    && !is_kotlin_value_class(db, *base);
+            TypeKind::Applied { base, .. } => {
                 let mut own = TypeFlags::NONE;
-                if unresolved {
+                if matches!(base.origin_ref(db), DeclOrigin::Error)
+                    && !is_kotlin_value_class(db, *base)
+                {
                     own = own | TypeFlags::HAS_ERROR;
                 }
                 if base.fqn_ref(db).package.starts_with("java.lang") {
                     own = own | TypeFlags::HAS_JAVA_TYPE;
                 }
-                args.iter()
-                    .filter_map(TypeArg::inner)
-                    .map(|t| of(&t))
-                    .fold(own, BitOr::bitor)
-                    | outer.as_ref().map_or(TypeFlags::NONE, of)
+                own
             }
-            TypeKind::Array(elem) => TypeFlags::HAS_JAVA_TYPE | of(elem),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => receiver.as_ref().map_or(TypeFlags::NONE, of) | all(params) | of(ret),
-            TypeKind::Intersection(parts) => all(parts),
-            TypeKind::Flexible { lower, upper } => of(lower) | of(upper),
-            TypeKind::Alias { expansion, .. } => of(expansion),
-            captured @ TypeKind::Captured { site, .. } => {
-                let own = match site {
-                    CaptureSite::Expression(_) => TypeFlags::NONE,
-                    CaptureSite::Receiver
-                    | CaptureSite::ExtensionReceiver(_)
-                    | CaptureSite::Argument(_)
-                    | CaptureSite::MethodReference(_)
-                    | CaptureSite::JoinedArgument(_)
-                    | CaptureSite::Resolution(_) => TypeFlags::HAS_TRANSIENT_CAPTURE,
-                };
-                captured
-                    .capture_bounds()
-                    .fold(own, |flags, bound| flags | of(&bound))
-            }
-        }
+            TypeKind::Captured { site, .. } => match site {
+                CaptureSite::Expression(_) => TypeFlags::NONE,
+                CaptureSite::Receiver
+                | CaptureSite::ExtensionReceiver(_)
+                | CaptureSite::Argument(_)
+                | CaptureSite::MethodReference(_)
+                | CaptureSite::JoinedArgument(_)
+                | CaptureSite::Resolution(_) => TypeFlags::HAS_TRANSIENT_CAPTURE,
+            },
+            TypeKind::Never
+            | TypeKind::IntegerLiteral(_)
+            | TypeKind::Function { .. }
+            | TypeKind::Intersection(_)
+            | TypeKind::Flexible { .. } => TypeFlags::NONE,
+        };
+        let mut flags = own;
+        kind.for_each_part(|part| flags = flags | part.flags(db));
+        flags
     }
 
     /// Whether this type is or contains an inference variable.
@@ -638,356 +456,6 @@ impl<'db> Type<'db> {
     pub fn new_primitive(db: &'db dyn vlie_salsa::Db, primitive: PrimitiveType) -> Self {
         Type::new(db, TypeKind::Primitive(primitive), Nullability::NotNull)
     }
-
-    /// Resolves this type for use during inference, where it stands in for
-    /// an already-resolved [`InferTy::Resolved`].
-    pub fn into_infer_ty(self) -> InferTy<'db> {
-        InferTy::Resolved(self)
-    }
-
-    /// This type with its nullness stripped to the platform state
-    /// ([`Nullability::Unknown`]) at every level: the top, and recursively
-    /// every type argument, wildcard bound, array element, intersection
-    /// component and function signature position take `Nullability::Unknown`.
-    /// The null type (`Never`), inference variables, and kinds whose
-    /// nullability is canonical (such as primitives and `Error`) keep their
-    /// own nullability, so `null` still converts to no primitive and Java
-    /// inferred types accept `null` wherever their declared counterparts do.
-    ///
-    /// Java annotations do not participate in subtyping (JLS §4.10), so two
-    /// types that differ only in where a `@NonNull`/`@Nullable` was written
-    /// describe the same JVM type; a comparison that must be decided on shape
-    /// alone strips both sides first. Kotlin nullability is part of its type
-    /// system, so only a caller that has established a platform (`Unknown`)
-    /// side should reach for this.
-    pub fn with_nullability_stripped(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        self.with_nullability_everywhere(db, Nullability::Unknown)
-    }
-
-    /// This type with `null` added, `T?`. A kind with one canonical
-    /// nullability, such as `Error`, stays as it is.
-    pub fn or_null(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        self.with_top_nullability(db, Nullability::Nullable)
-    }
-
-    /// This type with `nullability` at its top level, its arguments as they
-    /// are. A kind that can't have that nullability, such as `Error` or a
-    /// primitive, stays as it is. An inference variable takes any, `α!`
-    /// included.
-    ///
-    /// An attached [`WarningEnhancement`] is transformed to the same top-level
-    /// nullability so independent mutability or nested enhancements survive
-    /// `!!`, `?.`, and smart casts, while a pure-nullability enhancement that
-    /// now matches the base type is dropped cleanly.
-    pub fn with_top_nullability(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        nullability: Nullability,
-    ) -> Self {
-        let kind = self.kind(db);
-        if !Self::is_canonical(kind, nullability) {
-            return self;
-        }
-        let base = Type::new(db, kind.clone(), nullability);
-        match self.warning_enhancement(db) {
-            Some(ew) => {
-                let enhanced = ew.ty.with_top_nullability(db, nullability);
-                if enhanced == base {
-                    base
-                } else {
-                    base.with_warning_enhancement(db, enhanced, ew.origin)
-                }
-            }
-            None => base,
-        }
-    }
-
-    /// The replacement of a platform type-variable occurrence. The base
-    /// becomes flexible while its warning projection keeps its own
-    /// nullability and origin. Unlike narrowing, this does not assert
-    /// anything about the value described by the warning projection.
-    pub fn with_platform_occurrence(self, db: &'db dyn vlie_salsa::Db) -> Self {
-        if self.nullability(db) == Nullability::Unknown
-            || !Self::is_canonical(self.kind(db), Nullability::Unknown)
-        {
-            return self;
-        }
-        let base = Self::new(db, self.kind(db).clone(), Nullability::Unknown);
-        match self.warning_enhancement(db) {
-            Some(ew) => base.with_warning_enhancement(db, ew.ty, ew.origin),
-            None => base,
-        }
-    }
-
-    /// Whether this type is, or contains anywhere in its structure, a type
-    /// parameter `TypeParam { owner, index }` for which `wanted(owner,
-    /// index)` holds. A capture's bounds count as part of its structure.
-    pub fn mentions_type_param_where(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        wanted: &dyn Fn(vlie_salsa::TypeId<'db>, u16) -> bool,
-    ) -> bool {
-        if !self.has_type_param(db) {
-            return false;
-        }
-        let recur = |t: &Type<'db>| t.mentions_type_param_where(db, wanted);
-        if self.warning_enhancement(db).is_some_and(|ew| recur(&ew.ty)) {
-            return true;
-        }
-        match self.kind(db) {
-            TypeKind::TypeParam { owner, index } => wanted(*owner, *index),
-            TypeKind::Applied { args, outer, .. } => {
-                args.iter().filter_map(TypeArg::inner).any(|t| recur(&t))
-                    || outer.as_ref().is_some_and(recur)
-            }
-            TypeKind::Array(elem) => recur(elem),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => receiver.as_ref().is_some_and(recur) || params.iter().any(recur) || recur(ret),
-            TypeKind::Intersection(parts) => parts.iter().any(recur),
-            TypeKind::Flexible { lower, upper } => recur(lower) || recur(upper),
-            TypeKind::Alias { expansion, .. } => recur(expansion),
-            captured @ TypeKind::Captured { .. } => captured.capture_bounds().any(|t| recur(&t)),
-            TypeKind::Never
-            | TypeKind::IntegerLiteral(_)
-            | TypeKind::Unit
-            | TypeKind::Primitive(_)
-            | TypeKind::Error
-            | TypeKind::InferVar { .. } => false,
-        }
-    }
-
-    /// Whether this type mentions a type parameter `owner` declares, as
-    /// [`Type::mentions_type_param_where`] reads it.
-    pub fn mentions_type_param_of(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        owner: vlie_salsa::TypeId<'db>,
-    ) -> bool {
-        self.mentions_type_param_where(db, &|o, _| o == owner)
-    }
-
-    /// Whether this type mentions `owner`'s `index`-th type parameter, as
-    /// [`Type::mentions_type_param_where`] reads it.
-    pub fn mentions_type_param(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        owner: vlie_salsa::TypeId<'db>,
-        index: u16,
-    ) -> bool {
-        self.mentions_type_param_where(db, &|o, i| o == owner && i == index)
-    }
-
-    fn with_nullability_everywhere(
-        self,
-        db: &'db dyn vlie_salsa::Db,
-        nullability: Nullability,
-    ) -> Self {
-        use salsa::plumbing::AsId as _;
-        let mut memo: std::collections::BTreeMap<salsa::Id, Type<'db>> =
-            std::collections::BTreeMap::new();
-        let mut stack: Vec<(Type<'db>, bool)> = vec![(self, false)];
-        while let Some((cur, expanded)) = stack.pop() {
-            if memo.contains_key(&cur.as_id()) {
-                continue;
-            }
-            if !expanded {
-                stack.push((cur, true));
-                match cur.kind(db) {
-                    TypeKind::Applied { args, outer, .. } => {
-                        if let Some(o) = outer {
-                            stack.push((*o, false));
-                        }
-                        for a in args.iter() {
-                            if let Some(t) = a.inner() {
-                                stack.push((t, false));
-                            }
-                        }
-                    }
-                    TypeKind::Array(elem) => stack.push((*elem, false)),
-                    TypeKind::Function {
-                        receiver,
-                        params,
-                        ret,
-                        ..
-                    } => {
-                        if let Some(r) = receiver {
-                            stack.push((*r, false));
-                        }
-                        for &p in params.iter() {
-                            stack.push((p, false));
-                        }
-                        stack.push((*ret, false));
-                    }
-                    captured @ TypeKind::Captured { .. } => {
-                        for b in captured.capture_bounds() {
-                            stack.push((b, false));
-                        }
-                    }
-                    TypeKind::Intersection(parts) => {
-                        for &p in parts.iter() {
-                            stack.push((p, false));
-                        }
-                    }
-                    TypeKind::Flexible { lower, upper } => {
-                        stack.push((*lower, false));
-                        stack.push((*upper, false));
-                    }
-                    TypeKind::Alias { expansion, .. } => stack.push((*expansion, false)),
-                    TypeKind::Error
-                    | TypeKind::Never
-                    | TypeKind::Unit
-                    | TypeKind::Primitive(_)
-                    | TypeKind::IntegerLiteral(_)
-                    | TypeKind::TypeParam { .. }
-                    | TypeKind::InferVar { .. } => {}
-                }
-                continue;
-            }
-
-            let lookup = |t: Type<'db>| memo.get(&t.as_id()).copied().unwrap_or(t);
-            let kind = match cur.kind(db) {
-                TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                    base: *base,
-                    outer: outer.map(lookup),
-                    args: args
-                        .iter()
-                        .map(|a| match a {
-                            TypeArg::Invariant(t) => TypeArg::Invariant(lookup(*t)),
-                            TypeArg::Covariant(t) => TypeArg::Covariant(lookup(*t)),
-                            TypeArg::Contravariant(t) => TypeArg::Contravariant(lookup(*t)),
-                            TypeArg::Star => TypeArg::Star,
-                        })
-                        .collect(),
-                },
-                TypeKind::Array(elem) => TypeKind::Array(lookup(*elem)),
-                TypeKind::Function {
-                    receiver,
-                    params,
-                    ret,
-                    suspend,
-                } => TypeKind::Function {
-                    receiver: receiver.map(lookup),
-                    params: params.iter().map(|p| lookup(*p)).collect(),
-                    ret: lookup(*ret),
-                    suspend: *suspend,
-                },
-                captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(lookup),
-                TypeKind::Intersection(parts) => {
-                    TypeKind::Intersection(parts.iter().map(|p| lookup(*p)).collect())
-                }
-                TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-                    lower: lookup(*lower),
-                    upper: lookup(*upper),
-                },
-                TypeKind::Alias {
-                    alias_id,
-                    expansion,
-                } => TypeKind::Alias {
-                    alias_id: *alias_id,
-                    expansion: lookup(*expansion),
-                },
-                kind @ (TypeKind::Error
-                | TypeKind::Never
-                | TypeKind::Unit
-                | TypeKind::Primitive(_)
-                | TypeKind::IntegerLiteral(_)
-                | TypeKind::TypeParam { .. }
-                | TypeKind::InferVar { .. }) => kind.clone(),
-            };
-            // A kind with one canonical nullability, such as `Error` or a
-            // primitive, passes through untouched, because rebuilding it with
-            // another is an assertion failure. So does the null type when the
-            // target is the platform one, because its nullability is what keeps
-            // `null` from converting to a primitive, and an inference variable,
-            // whose `!` marks a platform occurrence that no deep rewrite adds.
-            let rebuilt = if !Self::is_canonical(&kind, nullability)
-                || (nullability == Nullability::Unknown
-                    && matches!(kind, TypeKind::Never | TypeKind::InferVar { .. }))
-            {
-                cur
-            } else {
-                Type::new(db, kind, nullability)
-            };
-            memo.insert(cur.as_id(), rebuilt);
-        }
-        memo.get(&self.as_id()).copied().unwrap_or(self)
-    }
-
-    /// Whether this type carries a platform (`Unknown`) nullability anywhere —
-    /// at the top or within any compound kind. Only Java produces
-    /// `Unknown`, so this is also the
-    /// test for "a Java unannotated reference is involved".
-    pub fn contains_platform_nullability(self, db: &'db dyn vlie_salsa::Db) -> bool {
-        if self.nullability(db) == Nullability::Unknown {
-            return true;
-        }
-        match self.kind(db) {
-            TypeKind::Applied { args, outer, .. } => {
-                args.iter().any(|a| match a {
-                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                        t.contains_platform_nullability(db)
-                    }
-                    TypeArg::Star => false,
-                }) || outer.is_some_and(|o| o.contains_platform_nullability(db))
-            }
-            TypeKind::Array(elem) => elem.contains_platform_nullability(db),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                receiver.is_some_and(|r| r.contains_platform_nullability(db))
-                    || params.iter().any(|p| p.contains_platform_nullability(db))
-                    || ret.contains_platform_nullability(db)
-            }
-            TypeKind::Intersection(parts) => {
-                parts.iter().any(|p| p.contains_platform_nullability(db))
-            }
-            captured @ TypeKind::Captured { .. } => captured
-                .capture_bounds()
-                .any(|bound| bound.contains_platform_nullability(db)),
-            TypeKind::Flexible { lower, upper } => {
-                lower.contains_platform_nullability(db) || upper.contains_platform_nullability(db)
-            }
-            TypeKind::Alias { expansion, .. } => expansion.contains_platform_nullability(db),
-            TypeKind::Error
-            | TypeKind::Never
-            | TypeKind::Unit
-            | TypeKind::Primitive(_)
-            | TypeKind::IntegerLiteral(_)
-            | TypeKind::TypeParam { .. }
-            | TypeKind::InferVar { .. } => false,
-        }
-    }
-
-    /// Whether this Java type is reifiable (JLS 4.7): a primitive, a raw or
-    /// non-generic class type, a parameterization whose every argument is an
-    /// unbounded wildcard with a reifiable enclosing type, or an array of a
-    /// reifiable type. `? extends Object` counts as unbounded (JLS 4.5.1). A
-    /// type variable, a captured variable and an intersection never are.
-    pub fn is_reifiable(self, db: &'db dyn vlie_salsa::Db) -> bool {
-        match self.kind(db) {
-            TypeKind::Primitive(_) | TypeKind::Never | TypeKind::Unit | TypeKind::Error => true,
-            TypeKind::Applied { args, outer, .. } => {
-                args.iter().all(|a| a.is_unbounded_wildcard(db))
-                    && outer.is_none_or(|o| o.is_reifiable(db))
-            }
-            TypeKind::Array(elem) => elem.is_reifiable(db),
-            TypeKind::Alias { expansion, .. } => expansion.is_reifiable(db),
-            TypeKind::Flexible { .. }
-            | TypeKind::Function { .. }
-            | TypeKind::IntegerLiteral(_)
-            | TypeKind::TypeParam { .. }
-            | TypeKind::Intersection(_)
-            | TypeKind::InferVar { .. }
-            | TypeKind::Captured { .. } => false,
-        }
-    }
 }
 
 /// Whether `class` is `kotlin.Unit` or a class Kotlin gives a number, a
@@ -1004,661 +472,4 @@ fn is_kotlin_value_class(db: &dyn vlie_salsa::Db, class: TypeId<'_>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    fn compound_bounds<'db>(db: &'db dyn vlie_salsa::Db, leaf: Type<'db>) -> Vec<TypeKind<'db>> {
-        let owner = TypeId::new(db, DeclOrigin::Bytecode, vlie_salsa::FqName::empty());
-        let other = Type::new_unit(db);
-        vec![
-            TypeKind::Intersection(Box::new([other, leaf])),
-            TypeKind::Captured {
-                owner,
-                index: 0,
-                upper: leaf,
-                lower: None,
-                site: CaptureSite::Receiver,
-                siblings: Box::default(),
-            },
-            TypeKind::Captured {
-                owner,
-                index: 0,
-                upper: other,
-                lower: Some(leaf),
-                site: CaptureSite::Receiver,
-                siblings: Box::default(),
-            },
-            TypeKind::Alias {
-                alias_id: owner,
-                expansion: leaf,
-            },
-            TypeKind::Flexible {
-                lower: leaf,
-                upper: other,
-            },
-            TypeKind::Flexible {
-                lower: other,
-                upper: leaf,
-            },
-        ]
-    }
-
-    #[test]
-    fn compound_platform_nullability_checks_each_bound() {
-        let db = TestDb::default();
-        let db = db.db();
-        let plain = class(db, vec![]);
-        let platform = plain.with_top_nullability(db, Nullability::Unknown);
-        for kind in compound_bounds(db, plain) {
-            let ty = Type::new(db, kind, Nullability::NotNull);
-            assert!(!ty.contains_platform_nullability(db), "{:?}", ty.kind(db));
-        }
-        for kind in compound_bounds(db, platform) {
-            let ty = Type::new(db, kind, Nullability::NotNull);
-            assert!(ty.contains_platform_nullability(db), "{:?}", ty.kind(db));
-        }
-    }
-
-    #[test]
-    fn compound_platform_nullability_rewrites_each_bound() {
-        let db = TestDb::default();
-        let db = db.db();
-        let plain = class(db, vec![]);
-        let platform = plain.with_top_nullability(db, Nullability::Unknown);
-        for (kind, expected) in compound_bounds(db, plain)
-            .into_iter()
-            .zip(compound_bounds(db, platform))
-        {
-            let ty = Type::new(db, kind, Nullability::NotNull);
-            assert_eq!(
-                ty.with_nullability_stripped(db),
-                Type::new(db, expected, Nullability::Unknown),
-                "{:?}",
-                ty.kind(db)
-            );
-        }
-    }
-
-    #[test]
-    fn primitive_is_canonically_not_null() {
-        let db = TestDb::default();
-        let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
-        assert_eq!(ty.nullability(db.db()), Nullability::NotNull);
-        assert_eq!(*ty.kind(db.db()), TypeKind::Primitive(PrimitiveType::Int));
-    }
-
-    #[test]
-    fn unit_is_canonically_not_null() {
-        let db = TestDb::default();
-        let ty = Type::new_unit(db.db());
-        assert_eq!(ty.nullability(db.db()), Nullability::NotNull);
-    }
-
-    #[test]
-    fn error_is_canonically_not_null() {
-        let db = TestDb::default();
-        let ty = Type::new_error(db.db());
-        assert_eq!(ty.nullability(db.db()), Nullability::NotNull);
-    }
-
-    /// `x as? T` is a `T?`, except where the kind has one nullability only.
-    #[test]
-    fn adding_null_keeps_a_kind_with_one_nullability() {
-        let db = TestDb::default();
-        let error = Type::new_error(db.db());
-        assert_eq!(error.or_null(db.db()), error);
-        let never = Type::new_never(db.db(), Nullability::NotNull);
-        assert_eq!(never.or_null(db.db()), Type::null_type(db.db()));
-    }
-
-    #[test]
-    fn warning_enhancement_substitutes_recursively_and_sets_flag() {
-        let db = TestDb::default();
-        let string_id = TypeId::new(
-            db.db(),
-            DeclOrigin::Bytecode,
-            vlie_salsa::FqName::from_segments("kotlin", &["String"]),
-        );
-        let list_id = TypeId::new(
-            db.db(),
-            DeclOrigin::Bytecode,
-            vlie_salsa::FqName::from_segments("java.util", &["List"]),
-        );
-        let flex_string = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: string_id,
-                args: Box::default(),
-                outer: None,
-            },
-            Nullability::Unknown,
-        );
-        let nullable_string = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: string_id,
-                args: Box::default(),
-                outer: None,
-            },
-            Nullability::Nullable,
-        );
-        assert!(!flex_string.has_enhanced_for_warning(db.db()));
-        assert_eq!(flex_string.enhanced_for_warning(db.db()), flex_string);
-
-        let warned_string = flex_string.with_warning_enhancement(
-            db.db(),
-            nullable_string,
-            WarningEnhancementOrigin::JavaAnnotation,
-        );
-        assert!(warned_string.has_enhanced_for_warning(db.db()));
-        assert_eq!(warned_string.nullability(db.db()), Nullability::Unknown);
-        assert_eq!(warned_string.enhanced_for_warning(db.db()), nullable_string);
-        assert!(!warned_string.has_explicit_type_arg_warning_enhancement(db.db()));
-
-        let list_of_warned = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: list_id,
-                args: Box::new([TypeArg::Invariant(warned_string)]),
-                outer: None,
-            },
-            Nullability::Unknown,
-        );
-        assert!(list_of_warned.has_enhanced_for_warning(db.db()));
-        let expected_list = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: list_id,
-                args: Box::new([TypeArg::Invariant(nullable_string)]),
-                outer: None,
-            },
-            Nullability::Unknown,
-        );
-        assert_eq!(list_of_warned.enhanced_for_warning(db.db()), expected_list);
-
-        let explicit = flex_string.with_warning_enhancement(
-            db.db(),
-            nullable_string,
-            WarningEnhancementOrigin::ExplicitTypeArgument,
-        );
-        assert!(explicit.has_explicit_type_arg_warning_enhancement(db.db()));
-
-        // Pure-nullability enhancement drops when top-level nullability settles
-        // to the same non-null type, whereas an independent mutability
-        // enhancement survives with its top-level nullability updated.
-        let non_null_string = flex_string.with_top_nullability(db.db(), Nullability::NotNull);
-        assert_eq!(
-            warned_string.with_top_nullability(db.db(), Nullability::NotNull),
-            non_null_string
-        );
-        let ro_list_id = TypeId::new(
-            db.db(),
-            DeclOrigin::Bytecode,
-            vlie_salsa::FqName::from_segments("kotlin.collections", &["List"]),
-        );
-        let flex_list = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: list_id,
-                args: Box::new([TypeArg::Invariant(flex_string)]),
-                outer: None,
-            },
-            Nullability::Unknown,
-        );
-        let ro_list_nullable = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: ro_list_id,
-                args: Box::new([TypeArg::Invariant(flex_string)]),
-                outer: None,
-            },
-            Nullability::Nullable,
-        );
-        let unmod_nullable = flex_list.with_warning_enhancement(
-            db.db(),
-            ro_list_nullable,
-            WarningEnhancementOrigin::JavaAnnotation,
-        );
-        let asserted = unmod_nullable.with_top_nullability(db.db(), Nullability::NotNull);
-        assert_eq!(asserted.nullability(db.db()), Nullability::NotNull);
-        let expected_ro_nn = ro_list_nullable.with_top_nullability(db.db(), Nullability::NotNull);
-        assert_eq!(asserted.enhanced_for_warning(db.db()), expected_ro_nn);
-
-        // Origin-filtered enhancement separates JavaAnnotation from ExplicitTypeArgument.
-        let mixed = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: list_id,
-                args: Box::new([TypeArg::Invariant(explicit)]),
-                outer: None,
-            },
-            Nullability::Unknown,
-        )
-        .with_warning_enhancement(
-            db.db(),
-            Type::new(
-                db.db(),
-                TypeKind::Applied {
-                    base: list_id,
-                    args: Box::new([TypeArg::Invariant(explicit)]),
-                    outer: None,
-                },
-                Nullability::Nullable,
-            ),
-            WarningEnhancementOrigin::JavaAnnotation,
-        );
-        assert_eq!(
-            mixed
-                .enhanced_for_warning_with_origin(db.db(), WarningEnhancementOrigin::JavaAnnotation)
-                .nullability(db.db()),
-            Nullability::Nullable
-        );
-        assert_eq!(
-            mixed
-                .enhanced_for_warning_with_origin(
-                    db.db(),
-                    WarningEnhancementOrigin::ExplicitTypeArgument
-                )
-                .nullability(db.db()),
-            Nullability::Unknown
-        );
-    }
-
-    #[test]
-    fn null_type_is_never_nullable() {
-        let db = TestDb::default();
-        let ty = Type::null_type(db.db());
-        assert_eq!(*ty.kind(db.db()), TypeKind::Never);
-        assert_eq!(ty.nullability(db.db()), Nullability::Nullable);
-    }
-
-    /// `T & Any` stays an intersection for a type variable alone; for the
-    /// type substitution puts in its place it is that type made non-null.
-    #[test]
-    fn a_definitely_non_null_type_is_one_for_a_type_variable_alone() {
-        use vlie_salsa::{DeclOrigin, FqName, TypeId};
-        let db = TestDb::default();
-        let db = db.db();
-        let class = |package: &str, name: &str| {
-            TypeId::new(
-                db,
-                DeclOrigin::Error,
-                FqName::from_segments(package, &[name]),
-            )
-        };
-        let applied = |base, nullability| {
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base,
-                    args: Box::new([]),
-                    outer: None,
-                },
-                nullability,
-            )
-        };
-        let any = applied(class("kotlin", "Any"), Nullability::NotNull);
-        let non_null = |ty| {
-            let parts = Box::new([ty, any]);
-            Type::new(db, TypeKind::Intersection(parts), Nullability::NotNull)
-        };
-        let owner = class("a", "Owner");
-        let variable = Type::new(
-            db,
-            TypeKind::TypeParam { owner, index: 0 },
-            Nullability::NotNull,
-        );
-        assert!(matches!(
-            non_null(variable).kind(db),
-            TypeKind::Intersection(_)
-        ));
-        let string = class("kotlin", "String");
-        assert_eq!(
-            non_null(applied(string, Nullability::Nullable)),
-            applied(string, Nullability::NotNull)
-        );
-    }
-
-    #[test]
-    fn a_bare_type_is_the_class_without_type_arguments() {
-        use vlie_salsa::{DeclOrigin, FqName, TypeId, WellKnownType};
-        fn applied<'db>(
-            db: &'db dyn vlie_salsa::Db,
-            package: &str,
-            name: &str,
-            args: Vec<TypeArg<'db>>,
-            nullability: Nullability,
-        ) -> Type<'db> {
-            let base = TypeId::new(
-                db,
-                DeclOrigin::Error,
-                FqName::from_segments(package, &[name]),
-            );
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base,
-                    args: args.into(),
-                    outer: None,
-                },
-                nullability,
-            )
-        }
-        let db = TestDb::default();
-        let db = db.db();
-        let bare = applied(db, "java.lang", "Object", vec![], Nullability::Nullable);
-        assert!(bare.is_bare(db, WellKnownType::JavaLangObject));
-        assert!(!bare.is_bare(db, WellKnownType::KotlinAny));
-        let string = applied(db, "java.lang", "String", vec![], Nullability::NotNull);
-        let list_of_string = applied(
-            db,
-            "java.util",
-            "List",
-            vec![TypeArg::Invariant(string)],
-            Nullability::NotNull,
-        );
-        assert!(!list_of_string.is_bare(db, WellKnownType::JavaUtilList));
-        assert!(!Type::new_unit(db).is_bare(db, WellKnownType::KotlinUnit));
-    }
-
-    #[test]
-    fn a_type_parameter_is_found_under_every_kind_that_holds_types() {
-        use vlie_salsa::{DeclOrigin, FqName, TypeId};
-        let db = TestDb::default();
-        let db = db.db();
-        let class = |name: &str| {
-            TypeId::new(
-                db,
-                DeclOrigin::Bytecode,
-                FqName::from_segments("p", &[name]),
-            )
-        };
-        let (m, other, list) = (class("M"), class("O"), class("List"));
-        let t = Type::new(
-            db,
-            TypeKind::TypeParam { owner: m, index: 0 },
-            Nullability::Unknown,
-        );
-        let u = Type::new(
-            db,
-            TypeKind::TypeParam {
-                owner: other,
-                index: 0,
-            },
-            Nullability::Unknown,
-        );
-        fn list_of<'db>(
-            db: &'db dyn vlie_salsa::Db,
-            list: TypeId<'db>,
-            args: Vec<TypeArg<'db>>,
-            outer: Option<Type<'db>>,
-        ) -> Type<'db> {
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base: list,
-                    args: args.into(),
-                    outer,
-                },
-                Nullability::Unknown,
-            )
-        }
-        let applied = |args, outer| list_of(db, list, args, outer);
-        let outer_of_t = applied(vec![], Some(applied(vec![TypeArg::Invariant(t)], None)));
-        let wildcard = applied(vec![TypeArg::Covariant(t)], None);
-        let intersection = Type::new(
-            db,
-            TypeKind::Intersection([u, t].into()),
-            Nullability::Unknown,
-        );
-        let array = Type::new(db, TypeKind::Array(wildcard), Nullability::Unknown);
-        for holder in [t, outer_of_t, wildcard, intersection, array] {
-            assert!(
-                holder.mentions_type_param_of(db, m),
-                "{:?}",
-                holder.kind(db)
-            );
-        }
-        assert!(!applied(vec![TypeArg::Invariant(u)], None).mentions_type_param_of(db, m));
-        assert!(!Type::new_primitive(db, PrimitiveType::Int).mentions_type_param_of(db, m));
-    }
-
-    #[test]
-    fn equal_types_intern_to_same_id() {
-        let db = TestDb::default();
-        let a = Type::new_primitive(db.db(), PrimitiveType::Int);
-        let b = Type::new_primitive(db.db(), PrimitiveType::Int);
-        assert_eq!(a, b);
-    }
-
-    // `Type::new`'s canonical-nullability check is a `debug_assert!`, so the
-    // panic the next test asserts does not exist in a release build and
-    // neither can the test — without the gate `cargo test --release` reported permanent
-    // failures unrelated to the code under test.
-    #[cfg(debug_assertions)]
-    #[test]
-    #[should_panic(expected = "non-canonical nullability")]
-    fn new_rejects_nullable_primitive() {
-        let db = TestDb::default();
-        Type::new(
-            db.db(),
-            TypeKind::Primitive(PrimitiveType::Int),
-            Nullability::Nullable,
-        );
-    }
-
-    #[test]
-    fn postponed_is_canonically_not_null() {
-        let db = TestDb::default();
-        let ty = Type::new(
-            db.db(),
-            TypeKind::InferVar {
-                id: InferVarId::new(0),
-                flavour: InferVarFlavour::BuilderReceiver,
-            },
-            Nullability::NotNull,
-        );
-        assert_eq!(ty.nullability(db.db()), Nullability::NotNull);
-        assert_eq!(
-            *ty.kind(db.db()),
-            TypeKind::InferVar {
-                id: InferVarId::new(0),
-                flavour: InferVarFlavour::BuilderReceiver
-            }
-        );
-    }
-
-    #[test]
-    fn a_deep_rewrite_leaves_an_inference_variable_off_platform_nullability() {
-        let db = TestDb::default();
-        let db = db.db();
-        let kind = TypeKind::InferVar {
-            id: InferVarId::new(0),
-            flavour: InferVarFlavour::Invocation,
-        };
-        let var = Type::new(db, kind.clone(), Nullability::NotNull);
-        assert_eq!(var.with_nullability_stripped(db), var);
-        assert_eq!(
-            var.with_top_nullability(db, Nullability::Unknown),
-            Type::new(db, kind, Nullability::Unknown)
-        );
-    }
-
-    #[test]
-    fn a_nullable_inference_variable_is_another_type_than_the_variable() {
-        let db = TestDb::default();
-        let of = |nullability| {
-            let kind = TypeKind::InferVar {
-                id: InferVarId::new(0),
-                flavour: InferVarFlavour::BuilderReceiver,
-            };
-            Type::new(db.db(), kind, nullability)
-        };
-        assert_ne!(of(Nullability::Nullable), of(Nullability::NotNull));
-    }
-
-    #[test]
-    fn distinct_postponed_ids_are_distinct_types() {
-        let db = TestDb::default();
-        let a = Type::new(
-            db.db(),
-            TypeKind::InferVar {
-                id: InferVarId::new(0),
-                flavour: InferVarFlavour::BuilderReceiver,
-            },
-            Nullability::NotNull,
-        );
-        let b = Type::new(
-            db.db(),
-            TypeKind::InferVar {
-                id: InferVarId::new(1),
-                flavour: InferVarFlavour::BuilderReceiver,
-            },
-            Nullability::NotNull,
-        );
-        assert_ne!(a, b);
-    }
-
-    #[test]
-    fn applied_type_permits_any_nullability() {
-        use vlie_salsa::{DeclOrigin, FqName, TypeId};
-
-        let db = TestDb::default();
-        let base = TypeId::new(db.db(), DeclOrigin::Error, FqName::empty());
-        let ty = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::Unknown,
-        );
-        assert_eq!(ty.nullability(db.db()), Nullability::Unknown);
-    }
-
-    fn class<'db>(db: &'db dyn vlie_salsa::Db, args: Vec<TypeArg<'db>>) -> Type<'db> {
-        use vlie_salsa::FqName;
-
-        let base = TypeId::new(db, DeclOrigin::Bytecode, FqName::empty());
-        Type::new(
-            db,
-            TypeKind::Applied {
-                base,
-                args: args.into_boxed_slice(),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )
-    }
-
-    fn infer_var(db: &dyn vlie_salsa::Db) -> Type<'_> {
-        Type::new(
-            db,
-            TypeKind::InferVar {
-                id: InferVarId::new(0),
-                flavour: InferVarFlavour::Invocation,
-            },
-            Nullability::NotNull,
-        )
-    }
-
-    #[test]
-    fn a_ground_class_type_carries_no_flag() {
-        let db = TestDb::default();
-        let string = class(db.db(), vec![]);
-        let list = class(db.db(), vec![TypeArg::Covariant(string)]);
-        assert_eq!(list.flags(db.db()), TypeFlags::NONE);
-    }
-
-    #[test]
-    fn a_variable_nested_in_type_arguments_flags_every_enclosing_type() {
-        let db = TestDb::default();
-        let string = class(db.db(), vec![]);
-        let map = class(
-            db.db(),
-            vec![
-                TypeArg::Invariant(infer_var(db.db())),
-                TypeArg::Invariant(string),
-            ],
-        );
-        let list = class(db.db(), vec![TypeArg::Invariant(map)]);
-        assert!(list.has_infer_var(db.db()));
-        assert!(list.has_solver_state(db.db()));
-        assert!(!list.has_error(db.db()));
-    }
-
-    #[test]
-    fn a_capture_carries_its_bounds_flags_and_its_site_decides_transience() {
-        let db = TestDb::default();
-        let owner = TypeId::new(db.db(), DeclOrigin::Bytecode, vlie_salsa::FqName::empty());
-        let capture = |site| {
-            Type::new(
-                db.db(),
-                TypeKind::Captured {
-                    owner,
-                    index: 0,
-                    upper: Type::new(
-                        db.db(),
-                        TypeKind::TypeParam { owner, index: 1 },
-                        Nullability::NotNull,
-                    ),
-                    lower: None,
-                    site,
-                    siblings: Box::default(),
-                },
-                Nullability::NotNull,
-            )
-        };
-        let at_expression = capture(CaptureSite::Expression(3));
-        let at_argument = capture(CaptureSite::Argument(0));
-        assert!(at_expression.has_type_param(db.db()));
-        assert!(!at_expression.has_solver_state(db.db()));
-        assert!(at_argument.has_solver_state(db.db()));
-        assert!(!at_expression.has_transient_capture(db.db()));
-        assert!(at_argument.has_transient_capture(db.db()));
-        // An argument's capture inside a function type's parameter is found.
-        let function = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([at_argument]),
-                ret: Type::new_unit(db.db()),
-                suspend: false,
-            },
-            Nullability::NotNull,
-        );
-        assert!(function.has_transient_capture(db.db()));
-    }
-
-    #[test]
-    fn an_unresolved_class_or_a_nested_error_flags_the_type_as_error() {
-        use vlie_salsa::FqName;
-
-        let db = TestDb::default();
-        let unresolved = TypeId::new(db.db(), DeclOrigin::Error, FqName::empty());
-        let missing = Type::new(
-            db.db(),
-            TypeKind::Applied {
-                base: unresolved,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        );
-        let function = Type::new(
-            db.db(),
-            TypeKind::Function {
-                receiver: None,
-                params: Box::new([Type::new_error(db.db())]),
-                ret: Type::new_unit(db.db()),
-                suspend: false,
-            },
-            Nullability::NotNull,
-        );
-        assert!(missing.has_error(db.db()));
-        assert!(function.has_error(db.db()));
-        assert!(!function.has_infer_var(db.db()));
-    }
-}
+mod tests;

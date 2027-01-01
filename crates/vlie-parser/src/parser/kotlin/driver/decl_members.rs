@@ -10,7 +10,8 @@ use super::decl::KtDeclTask;
 use super::{KtDriver, KtTask};
 use crate::parser::core::MemberBodies;
 use crate::parser::kotlin::declarations::{self, ConsumedModifiers, FunHeader, PropertyPart};
-use crate::parser::kotlin::{statements, types};
+use crate::parser::kotlin::statements::{self, EntryKeyword};
+use crate::parser::kotlin::types;
 use crate::parser::marker::Marker;
 
 impl KtDriver<'_, '_> {
@@ -134,12 +135,33 @@ impl KtDriver<'_, '_> {
 
     // === Properties ===
 
+    /// Report the pattern at the current token: only a local variable can be
+    /// destructured.
+    pub(super) fn report_destructuring_outside_a_body(&mut self) {
+        self.p
+            .error_context_diagnostic(DiagnosticKind::KUnexpectedInDeclaration);
+    }
+
+    /// Parse a property of a file or a class.
+    pub(super) fn start_file_or_member_property(
+        &mut self,
+        m: Marker,
+        modifiers: ConsumedModifiers,
+    ) {
+        self.start_property_decl(m, modifiers, false);
+    }
+
+    /// Parse a property in a body: a local variable.
+    pub(super) fn start_local_property(&mut self, m: Marker, modifiers: ConsumedModifiers) {
+        self.start_property_decl(m, modifiers, true);
+    }
+
     /// Parse a property: `val name: Type = expr` or `var name by delegate`.
     ///
     /// In diet mode the initializer is skipped into an `EXPRESSION_BODY_STUB`
     /// unless the property is `const`: a declaration extracted from the diet tree
     /// reads only explicit types, so an initializer carries nothing it needs.
-    pub(super) fn start_property_decl(&mut self, m: Marker, modifiers: ConsumedModifiers) {
+    fn start_property_decl(&mut self, m: Marker, modifiers: ConsumedModifiers, is_local: bool) {
         let Some(depth) = vlie_common::depth::enter() else {
             self.p.depth_exceeded(DiagnosticKind::KInternalLimit);
             m.complete(self.p, SyntaxKind::KT_PROPERTY_DECL);
@@ -153,7 +175,10 @@ impl KtDriver<'_, '_> {
         if self.p.at(SyntaxKind::L_BRACKET)
             || (self.p.at(SyntaxKind::L_PAREN) && !declarations::looks_like_paren_receiver(self.p))
         {
-            statements::parse_destructuring_decl(self.p);
+            if !is_local {
+                self.report_destructuring_outside_a_body();
+            }
+            statements::parse_destructuring_decl(self.p, EntryKeyword::None);
         } else {
             declarations::parse_property_name_and_receiver(self.p);
         }
@@ -260,9 +285,8 @@ impl KtDriver<'_, '_> {
 
     /// Parse a full-form name-based destructuring declaration:
     /// `(val local = selected, var other: Type) = source`.
-    pub(super) fn step_full_form_destructuring(&mut self) {
-        let m = self.p.start();
-        statements::parse_destructuring_decl(self.p);
+    pub(super) fn start_full_form_destructuring(&mut self, m: Marker) {
+        statements::parse_destructuring_decl(self.p, EntryKeyword::ValOrVar);
         self.push_wrapper(m, SyntaxKind::KT_PROPERTY_DECL);
         if self
             .p

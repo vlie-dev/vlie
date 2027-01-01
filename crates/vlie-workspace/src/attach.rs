@@ -21,7 +21,7 @@ use rustc_hash::FxHashSet;
 use vlie_common::{
     ContentHash, FileId, SnapshotIdentityError, SnapshotIdentityNamespace, Undecodable,
 };
-use vlie_salsa::Db;
+use vlie_salsa::VlieDatabase;
 use vlie_vfs::{SourceEncoding, Vfs};
 
 use self::fast::{FastAttachContext, apply_fast_attach};
@@ -152,8 +152,8 @@ pub struct AttachReport {
 }
 
 /// Install a [`PreparedAttach`] onto `db` and `vfs` without performing disk I/O.
-pub fn apply_prepared_attach<D: Db>(
-    db: &mut D,
+pub fn apply_prepared_attach(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     prepared: PreparedAttach,
     interner: &ContentInterner,
@@ -230,8 +230,8 @@ pub fn apply_prepared_attach<D: Db>(
 /// Cold bootstrap that interns every loaded source file into `interner`,
 /// attaches [`vlie_salsa::SharedContent`] to each `SourceFile`, and publishes a
 /// [`SiblingBase`].
-pub fn bootstrap_workspace_interned<D: Db>(
-    db: &mut D,
+pub fn bootstrap_workspace_interned(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     workspace_root: &Path,
     interner: &ContentInterner,
@@ -245,8 +245,8 @@ pub fn bootstrap_workspace_interned<D: Db>(
 
 /// Attach a sibling worktree at `workspace_root` to warm sibling `base`,
 /// sharing unchanged texts, item trees, and word filters through `interner`.
-pub fn attach_sibling_workspace<D: Db>(
-    db: &mut D,
+pub fn attach_sibling_workspace(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     base: &SiblingBase,
     workspace_root: &Path,

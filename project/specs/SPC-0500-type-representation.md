@@ -2,7 +2,7 @@
 id: SPC-0500
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2000,
@@ -80,9 +80,8 @@ flowchart LR
 - **`vlie-types`**: Owns `Type<'db>`, `TypeKind<'db>`, `CaptureSite`,
   `InferVarId`, `InferVarFlavour`, `Nullability`, `TypeArg<'db>`,
   `PrimitiveType`, `InferTy<'db>`, `InferenceVarId`, `mapping`
-  (primitive lookup and nullability-annotation family classification),
-  and `constant` (pure database-free Java operator promotion and
-  constant folding).
+  (nullability-annotation family classification), and `constant` (pure
+  database-free Java operator promotion and constant folding).
 - **`vlie-def`**: Depends on `vlie-types` and re-exports
   `vlie_types::Nullability`. Owns `jvm_projection` (projecting Kotlin
   source declarations to JVM signatures for Java callers), `jvm_names`
@@ -103,15 +102,15 @@ flowchart LR
 
 ### Core types
 
-| Type            | Crate        | Purpose                                                                                                                                                                                                    |
-| --------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability, Option<WarningEnhancement<'db>>)` with cached `TypeFlags` and `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                     |
-| `TypeKind<'db>` | `vlie-types` | Structural type shape across 14 variants (nominal, integer literal, array, primitive, function, type parameter, intersection, flexible, alias, inference variable, captured variable, error, never, unit). |
-| `Nullability`   | `vlie-types` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                                             |
-| `TypeArg<'db>`  | `vlie-types` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                                               |
-| `PrimitiveType` | `vlie-types` | Eight JVM primitives (`Boolean`, `Byte`, `Short`, `Int`, `Long`, `Char`, `Float`, `Double`) with widening, boxing FQN, and Kotlin array class helpers.                                                     |
-| `InferTy<'db>`  | `vlie-types` | Body-local inference-only type (`Resolved`, `Var`, and four numeric literal kinds), never stored in Salsa outputs (REQ-2007).                                                                              |
-| `TypeId<'db>`   | `vlie-salsa` | Interned declaration identity `(DeclOrigin, FqName)`.                                                                                                                                                      |
+| Type            | Crate        | Purpose                                                                                                                                                                                             |
+| --------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability, Option<WarningEnhancement<'db>>)` with cached `TypeFlags` and `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                              |
+| `TypeKind<'db>` | `vlie-types` | Structural type shape across 13 variants (nominal, integer literal, array, primitive, function, type parameter, intersection, flexible, inference variable, captured variable, error, never, unit). |
+| `Nullability`   | `vlie-types` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                                      |
+| `TypeArg<'db>`  | `vlie-types` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                                        |
+| `PrimitiveType` | `vlie-types` | Eight JVM primitives (`Boolean`, `Byte`, `Short`, `Int`, `Long`, `Char`, `Float`, `Double`) with widening, boxing FQN, and Kotlin array class helpers.                                              |
+| `InferTy<'db>`  | `vlie-types` | Body-local inference-only type (`Resolved`, `Var`, and four numeric literal kinds), never stored in Salsa outputs (REQ-2007).                                                                       |
+| `TypeId<'db>`   | `vlie-salsa` | Interned declaration identity `(DeclOrigin, FqName)`.                                                                                                                                               |
 
 Every resolved `Type<'db>` is Salsa-interned
 (`#[salsa::interned(debug, constructor = new_raw)]`) over a flat
@@ -132,12 +131,14 @@ interned handles (enforced via `#[derive(salsa::SalsaValue)]`), never
 borrowed syntax nodes. This representation gives up lazy `WrappedType`
 evaluation, requires touching every exhaustive `match` across
 `vlie-types`, `vlie-infer`, and analyses when adding a variant, and pays
-a Salsa interner hash-table lookup per construction with interned
-entries living for the database's lifetime (never freed when a query
-drops them). Revisit if profiling shows interner lookups or permanent
-interned-type memory growth dominating inference beyond what hot-path
-`TypeKind` reads amortize, or if Salsa's `#[salsa::interned]` stops
-providing stable `Copy` handles with `O(1)` equality across revisions.
+a Salsa interner hash-table lookup per construction. Salsa reuses the
+slot of a type that only queries of low durability interned once no
+query of the current revision reads it. A type interned outside a query
+or by one of a higher durability stays for the database's lifetime.
+Revisit if profiling shows interner lookups or memory growth of retained
+types dominating inference beyond what hot-path `TypeKind` reads
+amortize, or if Salsa's `#[salsa::interned]` stops providing stable
+`Copy` handles with `O(1)` equality across revisions.
 
 ```rust
 #[salsa::interned(debug, constructor = new_raw)]
@@ -179,10 +180,6 @@ pub enum TypeKind<'db> {
  lower: Type<'db>,
  upper: Type<'db>,
  },
- Alias {
- alias_id: TypeId<'db>,
- expansion: Type<'db>,
- },
  InferVar {
  id: InferVarId,
  flavour: InferVarFlavour,
@@ -198,8 +195,10 @@ pub enum TypeKind<'db> {
 }
 ```
 
-Key structural invariants in `crates/vlie-types/src/kind.rs` and, for
-captures, `crates/vlie-types/src/kind/capture.rs`:
+Key structural invariants in `crates/vlie-types/src/kind.rs` and its
+submodules `kind/capture.rs` (captures), `kind/nullability.rs`
+(nullability operations), `kind/structure.rs` (walks over a type's
+parts) and `kind/warning.rs` (warning enhancements):
 
 - **Canonical nullability**: `Type::new` debug-asserts
   `Nullability::NotNull` for `Error`, `Unit` and `Primitive(_)`. An
@@ -222,17 +221,18 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   Solving settles it, and a stored type never holds it.
 - **Definitely non-null types**: Kotlin's `T & Any` is
   `Intersection([T, kotlin.Any])` for a type variable `T`. `Type::new`
-  interns that shape for any other first component as the component made
-  `NotNull`, so substituting `String?` for `T` gives `String`.
-- **Type aliases**: `TypeKind::Alias { alias_id, expansion }` is
-  transparent to subtyping and prints the alias name. No production path
-  constructs it: Kotlin typealiases expand in `vlie-def` into an
-  `Arc`-shared `ExpandedAliasType` DAG (`SPC-0600`) retaining resolved
-  `TypeId` class and inner-class enclosing identities (`outer`),
-  `ExpandedTypeArg` slices, three-state `Nullability`, remaining lexical
-  parameters (`AliasParam`, `EnclosingTypeParam`), function types, and
-  explicit `AliasError` recovery nodes; `vlie_def::expand_type_alias`
-  and its sibling entry points project that resolved shape to `TypeRef`
+  interns that shape for any other first component as the component with
+  the intersection's own nullability, so substituting `String?` for `T`
+  gives `String`. A nullable `T & Any` is `T?` whatever `T` is. A
+  warning enhancement given with the shape goes to the type it becomes.
+- **Type aliases**: No type kind stands for an alias. Kotlin typealiases
+  expand in `vlie-def`, before a type is made, into an `Arc`-shared
+  `ExpandedAliasType` DAG (`SPC-0600`) retaining resolved `TypeId` class
+  and inner-class enclosing identities (`outer`), `ExpandedTypeArg`
+  slices, three-state `Nullability`, remaining lexical parameters
+  (`AliasParam`, `EnclosingTypeParam`), function types, and explicit
+  `AliasError` recovery nodes; `vlie_def::expand_type_alias` and its
+  sibling entry points project that resolved shape to `TypeRef`
   (preserving `qualifier_args` from `outer`) so two spellings of one
   type become one interned `Type`.
 - **Null literal types**: `Type::null_type` constructs
@@ -339,31 +339,33 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   that is in no such cycle. `Type::capture_group` makes the captures of
   one conversion from their bounds: it puts a capture outside the cycle
   in place of its placeholder and leaves those of the cycle to
-  `siblings`. `Type::captured_upper` replaces the placeholders with the
-  capture itself and its siblings, so every capture it returns is the
-  one the conversion made, with its whole cycle. A bound that leads back
-  to its capture unfolds without end. A walk through a type's structure
-  (upward projection, closing a solution, least containing arguments,
-  wildcard rewriting, and printing) therefore keeps the captures it is
-  inside of and stops where it meets one again: at `?` for a type
-  argument and at `Object` elsewhere when it projects (JLS §4.10.5), and
-  at the capture's number when it prints. A type variable that is its
-  own bound, directly or through others (`<A extends B, B extends A>`),
-  is an error at its declaration. `Type::capture_group` gives its
-  capture the error type for a bound, as javac's `Check.checkNonCyclic`
-  does, and `Type::capture_upper_bound` returns the error type for any
-  chain of bounds that leads back into itself. Code outside inference
-  expecting a class type (semantic checks, switch selectors,
-  `instanceof` operands, version gates, and LSP `class_of` and member
-  completion) reads top-level captures through
-  `Type::capture_upper_bound` (JLS §4.9).
+  `siblings`. It makes them by the strongly connected components of the
+  bounds (`vlie_types::graph`), each component after the ones it names,
+  and rewrites each bound once. `Type::captured_upper` replaces the
+  placeholders with the capture itself and its siblings, so every
+  capture it returns is the one the conversion made, with its whole
+  cycle. A bound that leads back to its capture unfolds without end. A
+  walk through a type's structure (upward projection, closing a
+  solution, least containing arguments, wildcard rewriting, and
+  printing) therefore keeps the captures it is inside of and stops where
+  it meets one again: at `?` for a type argument and at `Object`
+  elsewhere when it projects (JLS §4.10.5), and at the capture's number
+  when it prints. A type variable that is its own bound, directly or
+  through others (`<A extends B, B extends A>`), is an error at its
+  declaration. `Type::capture_group` gives its capture the error type
+  for a bound, as javac's `Check.checkNonCyclic` does, and
+  `Type::capture_upper_bound` returns the error type for any chain of
+  bounds that leads back into itself. Code outside inference expecting a
+  class type (semantic checks, switch selectors, `instanceof` operands,
+  version gates, and LSP `class_of` and member completion) reads
+  top-level captures through `Type::capture_upper_bound` (JLS §4.9).
 - **Structural traversal**: Session and final fixup inference-variable
   substitution, owner type parameter substitution, occurrence checks,
   and deep nullability operations visit every compound kind, including
   enclosing applied types, function receivers, parameters and results,
-  intersection components, both flexible and captured bounds, and alias
-  expansions. These operations inspect the stored capture bounds, those
-  of the siblings included, through `TypeKind::capture_bounds` and
+  intersection components, and both flexible and captured bounds. These
+  operations inspect the stored capture bounds, those of the siblings
+  included, through `TypeKind::capture_bounds` and
   `TypeKind::map_capture_bounds`, so self-references remain acyclic and
   the captures of one cycle stay one group. Owner substitution preserves
   capture self-placeholders. A platform type parameter occurrence
@@ -371,28 +373,33 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   inference variable. When the proper replacement is nullable, both
   bounds coincide and the result is nullable (SPC-0510). Java signatures
   that inherit Kotlin nullability or have predefined JDK qualifiers
-  receive those qualifiers before substitution (SPC-0530).
-  Declaration-variable renaming uses the same structural walk and
-  preserves the nullability of each occurrence, including occurrences
-  nested in bounds and warning enhancements. Variables with no
-  corresponding destination position retain their owner. The placeholder
-  replacement used by `Type::captured_upper` traverses alias expansions
-  and the bounds of captures of other classes, and leaves a nested
-  capture of the same class intact, since its placeholders name its own
-  group.
+  receive those qualifiers before substitution (SPC-0530). A type can
+  hold one part many times (`Pair<X, X>`) and nest as deep as a chain of
+  inferred declarations is long. The walks in `kind/structure.rs`
+  (`mentions_type_param_where`, warning enhancement substitution, deep
+  nullability changes and placeholder replacement) therefore visit each
+  distinct part once and keep their own stack (REQ-9889). Placeholder
+  replacement also rewrites and keeps the warning enhancements in a
+  bound, and deep nullability changes drop them. Declaration-variable
+  renaming uses the same structural walk and preserves the nullability
+  of each occurrence, including occurrences nested in bounds and warning
+  enhancements. Variables with no corresponding destination position
+  retain their owner. The placeholder replacement used by
+  `Type::captured_upper` traverses the bounds of captures of other
+  classes, and leaves a nested capture of the same class intact, since
+  its placeholders name its own group.
 - **Type flags**: `Type::new` computes `TypeFlags` by combining a kind's
   own flags with the flags of every direct child. `Type::has_infer_var`
   and `Type::has_error` answer structural presence without walking the
   type again.
 - **Reifiability and nullability helpers**: `Type` provides
-  `is_reifiable`, `with_nullability_stripped`,
-  `with_nullability_everywhere`, and `contains_platform_nullability`.
-  The latter detects `Nullability::Unknown` at any level. Deep
-  nullability changes preserve types whose nullability is canonical and
-  preserve `TypeKind::Never`'s nullability when stripping to
-  `Nullability::Unknown` so `null` continues to fail against primitives
-  and Kotlin `Nothing?` keeps Kotlin null semantics. Deep platform
-  rewrites also preserve an inference variable's occurrence nullability.
+  `is_reifiable`, `with_nullability_stripped`, and
+  `contains_platform_nullability`. The latter reads the type flags to
+  detect `Nullability::Unknown` at any level outside a warning
+  enhancement. Stripping nullability preserves canonical nullability and
+  the nullability of `TypeKind::Never`, so `null` still fails against
+  primitives and Kotlin `Nothing?` keeps its null semantics. It also
+  preserves an inference variable's occurrence nullability.
 
 ### Nullability
 
@@ -510,14 +517,16 @@ variable (`has_infer_var`), solver state of one call
 parameter (`has_type_param`) is one bit test. The children are a class
 type's arguments and enclosing type, an array's element, a function
 type's receiver, parameters and return, an intersection's parts, a
-flexible type's bounds, an alias's expansion and a capture's bounds.
-`HAS_JAVA_TYPE` marks a type that contains a Java-only kind or a
-`java.lang` class, which is what Kotlin reads as a class of its own.
-`HAS_ENHANCED_FOR_WARNING` marks a type that carries a
-`WarningEnhancement` directly or in any descendant. A class type whose
-class has `DeclOrigin::Error` counts as unresolved. Every type is
-interned through `Type::new`: Clippy rejects a call to Salsa's generated
-`new_raw`, which would store flags that disagree with the kind.
+flexible type's bounds and a capture's bounds. `HAS_JAVA_TYPE` marks a
+type that contains a Java-only kind or a `java.lang` class, which is
+what Kotlin reads as a class of its own. `HAS_ENHANCED_FOR_WARNING`
+marks a type that carries a `WarningEnhancement` directly or in any
+descendant, and a type with an enhancement also has the enhancement's
+own flags, except `HAS_PLATFORM_NULLABILITY`. That flag marks a type
+with the platform nullability at any level. A class type whose class has
+`DeclOrigin::Error` counts as unresolved. Every type is interned through
+`Type::new`: Clippy rejects a call to Salsa's generated `new_raw`, which
+would store flags that disagree with the kind.
 
 ### Error absorption
 
@@ -641,11 +650,29 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 `vlie_types::constant` (`crates/vlie-types/src/constant.rs`) provides
 database-free JLS §5.6 numeric promotion, JLS §15 operator typing
 (`unary_promotion`, `binary_promotion`, `unary_result`,
-`binary_result`), and JLS §15.28 compile-time constant representation
+`binary_result`), and JLS §15.29 compile-time constant representation
 and folding (`Constant`, `fold_unary`, `fold_binary`, `Constant::cast`,
-`Constant::fits`, `Constant::java_string`). Floating-point constants use
-bitwise equality and hashing so `Constant` derives `Eq` and `Hash`
-cleanly for Salsa-safe analysis.
+`Constant::fits`, `Constant::java_string`).
+
+`Constant` equality and hashing compare floating-point values as
+`Double.equals` does: every `NaN` is one value and `0.0` differs from
+`-0.0`. Java's numeric `==` on constants follows IEEE 754 instead. `==`
+and `!=` of two constant strings compare their contents, because equal
+constant strings are one object at run time (JLS §3.10.5), as javac
+folds them.
+
+`Constant::String` holds a `ConstantString` (`constant/text.rs`), which
+is a constant at any length. It keeps the text of a string of up to 2^20
+UTF-16 units. A longer one keeps its length, its first units and a
+fingerprint of all its units, so a chain of constants that each double
+the one before stays bounded in memory. The fingerprint of a
+concatenation follows from those of its parts, and two strings are equal
+when their lengths and fingerprints are, however each was put together.
+`ConstantString::text` gives no text for a long string: a Kotlin
+intrinsic that reads the characters then has no constant value, while
+length, concatenation and equality do. Both languages' evaluators build
+concatenations with it. `J08040` reports a constant string of any length
+a class file can't hold.
 
 ### Kotlin unsigned constant values
 

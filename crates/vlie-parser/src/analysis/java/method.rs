@@ -7,7 +7,7 @@
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language};
 
 use crate::analysis::{ParentMap, SyntaxCheck};
-use crate::ast::java::{HasModifierList, MethodDecl};
+use crate::ast::java::{HasBody, HasModifierList, MethodDecl};
 use crate::parser::{AstNode, SyntaxNode};
 
 pub(super) struct MethodDeclCheck;

@@ -348,7 +348,9 @@ One compact JSON object per line (`format_json` in
 - `relatedInformation`: array of `{ file, range, message }` using the
   same path and 0-indexed range shape.
 - `rule` contains the diagnostic's javac lint category or `null` when it
-  has none.
+  has none. The category is the one in the javac of the compilation that
+  reports it: `J33056` and `J33057` are in `classfile` from javac 27 on,
+  and `always` before it.
 - `fixes` contains one object per validated quick fix (`REQ-9801`). Each
   has an `id`, the stable identifier of the kind of fix (`REQ-0732`,
   `SPC-0370`), a `title`, and an `edit` containing a `WorkspaceEdit`

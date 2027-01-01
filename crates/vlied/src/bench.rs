@@ -462,18 +462,15 @@ fn measure_retained(project_dir: &Path, sample: usize) -> Option<Vec<QueryRetain
 
     // Listed in dependency order, so each query's delta excludes what the
     // queries before it already retained for the same file.
-    let queries: [(&str, ComputeQuery); 3] = [
+    let queries: [(&str, ComputeQuery); 2] = [
         ("diet_cst", |db, file| {
             vlie_parser::queries::diet_cst(db, file);
-        }),
-        ("expanded_cst", |db, file| {
-            vlie_parser::queries::expanded_cst(db, file);
         }),
         ("item_tree", |db, file| {
             vlie_def::queries::item_tree(db, file);
         }),
     ];
-    let mut retained = [0i64; 3];
+    let mut retained = [0i64; 2];
     let mut source_bytes = 0usize;
     for &file in &sampled {
         source_bytes += file.content(&db).len();

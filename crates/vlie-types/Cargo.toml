@@ -12,6 +12,7 @@ description = "Unified type representation for Java and Kotlin — Type, TypeKin
 workspace = true
 
 [dependencies]
+rustc-hash = { workspace = true }
 salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 vlie-salsa = { path = "../vlie-salsa" }

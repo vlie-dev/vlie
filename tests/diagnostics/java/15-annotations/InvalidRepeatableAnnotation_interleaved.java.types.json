@@ -1,0 +1,10 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"a81cd187d2ddcfbc",
+"files":["InvalidRepeatableAnnotation_interleaved.java"],
+"records":[
+["11:52-56","e",":bottom?"],
+["11:52-56","x","'T"]
+]
+}

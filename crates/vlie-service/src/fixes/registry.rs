@@ -7,7 +7,7 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::Diagnostic;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::{
     ActionKind, CodeAction, FixData, FixProvider, LanguageLevel, PROVIDERS, QuickFixContext,
@@ -64,7 +64,7 @@ impl FixRegistry {
     /// [`code_actions`] lists them over the built-in providers.
     pub fn code_actions(
         self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         listing: &Listing<'_>,
     ) -> Vec<CodeAction> {
@@ -75,7 +75,7 @@ impl FixRegistry {
     /// influence whether a refactoring provider offers an action for `range`.
     pub fn code_actions_with_options(
         self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         listing: &Listing<'_>,
         refactor_options: &[(String, String)],
@@ -101,12 +101,22 @@ impl FixRegistry {
 
     /// The options the action `data` names needs answered, empty when it
     /// needs none or no longer applies to `file`.
-    pub fn options(self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
+    pub fn options(
+        self,
+        db: &VlieDatabase,
+        file: SourceFile,
+        data: &FixData,
+    ) -> Vec<RefactoringOption> {
         declared_options(self.0, db, file, data)
     }
 
     /// The CLI option keys the owning provider accepts for this action.
-    pub fn cli_option_keys(self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
+    pub fn cli_option_keys(
+        self,
+        db: &VlieDatabase,
+        file: SourceFile,
+        data: &FixData,
+    ) -> Vec<SmolStr> {
         let level = LanguageLevel::of_file(db, file);
         self.0
             .iter()
@@ -118,7 +128,12 @@ impl FixRegistry {
 
     /// Whether the action `data` names requires an interactive option prompt
     /// from the editor to run meaningfully.
-    pub fn requires_input_prompt(self, db: &dyn Db, file: SourceFile, data: &FixData) -> bool {
+    pub fn requires_input_prompt(
+        self,
+        db: &VlieDatabase,
+        file: SourceFile,
+        data: &FixData,
+    ) -> bool {
         let level = LanguageLevel::of_file(db, file);
         self.0
             .iter()
@@ -137,7 +152,7 @@ impl FixRegistry {
     /// missing or refused, and any error of the transaction's validation.
     pub fn compute_fix(
         self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,
@@ -149,7 +164,7 @@ impl FixRegistry {
 /// The options the first eligible provider declares for `data`.
 pub(super) fn declared_options(
     registry: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     data: &FixData,
 ) -> Vec<RefactoringOption> {
@@ -174,7 +189,7 @@ pub(super) fn declared_options(
 /// nothing (REQ-9925). `layout` gives the file's import layout, which only
 /// a source action that orders imports calls (REQ-3313).
 pub fn code_actions(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
@@ -192,7 +207,7 @@ pub fn code_actions(
     reason = "matches code_actions signature plus refactor_options slice"
 )]
 pub fn code_actions_with_options(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
@@ -220,7 +235,7 @@ pub(super) struct SourceContext<'a> {
 
 pub(super) fn actions_of(
     registry: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],
@@ -236,7 +251,7 @@ pub(super) fn actions_of(
 )]
 pub(super) fn actions_of_with_options(
     registry: &[&dyn FixProvider],
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     range: Option<TextRange>,
     diagnostics: &[Diagnostic],

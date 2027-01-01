@@ -28,12 +28,4 @@ proptest! {
         let total: usize = output.tokens.iter().map(|t| t.len as usize).sum();
         prop_assert_eq!(total, input.len());
     }
-
-    #[test]
-    fn prop_kt_is_erroneous_no_panic(input in "[\\x00-\\x7f]{0,100}") {
-        let output = token_stream(&input);
-        for token in &output.tokens {
-            let _ = token.is_erroneous();
-        }
-    }
 }

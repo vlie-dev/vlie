@@ -134,12 +134,8 @@ use crate::supertypes;
 /// the stack.
 const MAX_SUBTYPE_DEPTH: usize = 64;
 
-/// Maximum enclosing-class and alias steps inspected by [`has_type_args`].
+/// Maximum enclosing-class steps inspected by [`has_type_args`].
 const MAX_ENCLOSING_TYPE_ARG_DEPTH: u8 = 16;
-
-/// Maximum type-alias expansion steps unwrapped in [`SubtypeChecker::check_assignable`]
-/// and [`SubtypeChecker::invariant_arg_compatible`].
-const MAX_ALIAS_UNWRAP_DEPTH: u8 = 16;
 
 /// Upper bound on entries retained in `SubtypeChecker::subtype_memo` and
 /// `SubtypeChecker::invariant_memo`; reaching the limit clears the map before
@@ -172,7 +168,6 @@ fn has_type_args<'db>(db: &'db dyn Db, mut ty: Type<'db>) -> bool {
                     None => return false,
                 }
             }
-            TypeKind::Alias { expansion, .. } => ty = *expansion,
             _ => return false,
         }
         depth += 1;
@@ -479,14 +474,6 @@ impl<'db> SubtypeChecker<'db> {
     fn check_subtype_impl(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool {
         let sub_kind = sub.kind(self.db);
         let sup_kind = sup.kind(self.db);
-        // Alias transparency precedes the remaining rules: they must see the
-        // expansion's kind and nullability, including for top and bottom types.
-        if let TypeKind::Alias { expansion, .. } = sub_kind {
-            return self.check_subtype(*expansion, sup);
-        }
-        if let TypeKind::Alias { expansion, .. } = sup_kind {
-            return self.check_subtype(sub, *expansion);
-        }
         // A flexible type's appropriate end determines subtyping, including
         // comparisons against rigid variables, captures, and bottom types.
         if let TypeKind::Flexible { lower, .. } = sub_kind {
@@ -1220,7 +1207,6 @@ impl<'db> SubtypeChecker<'db> {
                 return false;
             }
             match current.kind(self.db) {
-                TypeKind::Alias { expansion, .. } => work.push(*expansion),
                 TypeKind::Flexible { upper, .. } => work.push(*upper),
                 TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
                 // Only the bottom type is below it, and no declared bound is.
@@ -1397,8 +1383,8 @@ impl<'db> SubtypeChecker<'db> {
     /// is a `MutableMap<String, List<String>>` and a `MutableMap<String,
     /// MutableList<String>>`.
     ///
-    /// Aliases are transparent to invariant comparisons. The rigid-variable
-    /// guard applies at every invariant position, including array elements.
+    /// The rigid-variable guard applies at every invariant position, including
+    /// array elements.
     /// Unresolved markers retain the applicability leniency, including its
     /// indifference to nullability.
     fn invariant_arg_compatible(&mut self, a: Type<'db>, b: Type<'db>) -> bool {
@@ -1406,21 +1392,6 @@ impl<'db> SubtypeChecker<'db> {
         {
             self.invariant_steps += 1;
         }
-        if a == b {
-            return true;
-        }
-        let expand_alias = |mut ty: Type<'db>| {
-            let mut depth = 0u8;
-            while let TypeKind::Alias { expansion, .. } = ty.kind(self.db) {
-                if depth >= MAX_ALIAS_UNWRAP_DEPTH {
-                    break;
-                }
-                ty = *expansion;
-                depth += 1;
-            }
-            ty
-        };
-        let (a, b) = (expand_alias(a), expand_alias(b));
         if a == b {
             return true;
         }
@@ -1828,22 +1799,6 @@ impl<'db> SubtypeChecker<'db> {
             return true;
         }
 
-        // Expand type aliases before Steps 2–7 so assignability conversions
-        // see the underlying source and target types.
-        let db = self.db;
-        let expand_alias = |mut ty: Type<'db>| {
-            let mut depth = 0u8;
-            while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-                if depth >= MAX_ALIAS_UNWRAP_DEPTH {
-                    break;
-                }
-                ty = *expansion;
-                depth += 1;
-            }
-            ty
-        };
-        let source = expand_alias(source);
-        let target = expand_alias(target);
         let src_kind = source.kind(self.db);
         let tgt_kind = target.kind(self.db);
 
@@ -2228,13 +2183,6 @@ fn erase_sam_descriptor_type<'db>(
                 }
             } else {
                 crate::kotlin_view::top_class(db, view).with_top_nullability(db, ty.nullability(db))
-            }
-        }
-        TypeKind::Alias { expansion, .. } => {
-            if depth < MAX_BOUND_CHAIN {
-                erase_sam_descriptor_type(db, view, *expansion, depth + 1)
-            } else {
-                crate::kotlin_view::top_class(db, view)
             }
         }
         TypeKind::Flexible { lower, .. } => {

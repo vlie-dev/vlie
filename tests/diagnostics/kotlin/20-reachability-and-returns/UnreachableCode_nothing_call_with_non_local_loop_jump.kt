@@ -1,3 +1,4 @@
+//! enable: K20003
 //! verdict: kotlinc 2.5.0 accept h=0148c8a151f01cb4
 //! expect: none
 //! tests: K20003 nothing-call-with-non-local-loop-jump

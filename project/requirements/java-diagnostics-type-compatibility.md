@@ -732,9 +732,15 @@ lambda, because the lambda makes that candidate inapplicable (JLS
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-analysis/src/semantic/java/string_limits.rs,
+- tests: [crates/vlie-analysis/src/hir/java/string_limits.rs,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_beyond_a_megabyte.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_switch_label.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_never_loaded_negative.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_long_operand_release_8.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_in_parentheses.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_generated_all_the_same.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_escaped_characters_negative.java]
 
 When a class, an anonymous class or an enum constant's body writes a
@@ -752,7 +758,10 @@ that class, because javac 25's `Gen.checkStringConstant` reports
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-analysis/src/semantic/java/string_limits.rs,
+- tests: [crates/vlie-analysis/src/hir/java/string_limits.rs,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_concatenation_recipe.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_long_operand.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_pattern_switch_label.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_recovery_continues_analysis.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,

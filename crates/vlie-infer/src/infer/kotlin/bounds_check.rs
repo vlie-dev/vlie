@@ -202,7 +202,6 @@ pub(crate) fn contains_unresolved_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> b
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             captured @ TypeKind::Captured { .. } => {
                 work.extend(captured.capture_bounds());
             }

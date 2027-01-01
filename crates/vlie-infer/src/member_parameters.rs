@@ -1518,10 +1518,7 @@ fn type_variable_owners<'db>(db: &'db dyn Db, ty: Type<'db>, out: &mut FxHashSet
             TypeKind::TypeParam { owner, .. } => {
                 out.insert(*owner);
             }
-            TypeKind::Array(element)
-            | TypeKind::Alias {
-                expansion: element, ..
-            } => stack.push(*element),
+            TypeKind::Array(element) => stack.push(*element),
             TypeKind::Applied { args, outer, .. } => {
                 stack.extend(args.iter().filter_map(TypeArg::inner));
                 if let Some(outer) = outer {
@@ -1641,17 +1638,6 @@ fn erase_peeling_arrays<'db>(
                     return None;
                 }
                 cur = lower.with_top_nullability(db, nullability);
-            }
-            TypeKind::Alias { expansion, .. } => {
-                unwrap_depth += 1;
-                if unwrap_depth > MAX_UNWRAP_DEPTH {
-                    return None;
-                }
-                cur = if nullability == Nullability::Nullable {
-                    expansion.or_null(db)
-                } else {
-                    *expansion
-                };
             }
             TypeKind::Intersection(parts) => {
                 unwrap_depth += 1;

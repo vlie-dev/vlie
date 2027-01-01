@@ -5,19 +5,36 @@
 //
 // This grammar specifies the structure of Kotlin's concrete syntax tree.
 // It does not specify parsing rules (ambiguities, precedence, etc are out of scope).
-// Tokens are processed — contextual keywords are recognised, compound operators glued.
+//
+// Each rule lists every child the parser gives the node in a full parse without a
+// syntax error, tokens included, in source order. That covers constructs the parser
+// keeps for the syntax analysis to report. A diet parse puts a BLOCK_STUB or an
+// EXPRESSION_BODY_STUB in the place of a body, a syntax error can leave out any child
+// or add an ERROR node, and the root of a parsed fragment (a type, an expression)
+// holds that fragment alone; the rules don't repeat these.
+//
+// The parser reads a loop, an assignment or a function with a name wherever Kotlin
+// takes an expression, and leaves it to the syntax analysis to report. A KtExpr slot
+// can therefore hold one of those, and its accessor then returns nothing.
 //
 // Legend:
 //
 //   //          — comment
 //   Name =     — non-terminal definition
-//   'ident'    — token (terminal)
+//   'text'     — token with this text; a word that is no keyword of the lexer is an
+//                identifier token with this text
+//   'ident', 'int_literal' — any token of the kind of this name
 //   A B        — sequence
 //   A | B      — alternation
 //   A*         — zero or more repetition
 //   A?         — zero or one repetition
 //   (A)        — same as A
-//   label:A    — suggested name for field of AST node
+//   label:A    — name of the accessor for A; without one the type names it
+//
+// The annotations and modifiers of a type stand ahead of it as children of the node
+// that takes the type: `type_modifiers:KtModifierList? type_annotation:KtAnnotation*
+// KtType`. A `suspend` that modifies a nullable type in parentheses, as in
+// `suspend (() -> Unit)?`, is an identifier token there; the rules don't repeat it.
 
 //*************************//
 //     Top-level           //
@@ -25,19 +42,22 @@
 
 // Import directives are flat children of the source file (no list wrapper),
 // mirroring the Kotlin compiler's PSI tree, which flattens imports the same way.
+// Only a script has statements that are no declaration.
 KtSourceFile =
-  KtPackageDirective? KtImportDirective* KtDeclaration*
+  'shebang'? KtAnnotation* KtPackageDirective? KtImportDirective* (KtDeclaration | KtForStmt | KtWhileStmt | KtDoWhileStmt | KtAssignmentStmt | KtExpr | ';')*
 
 KtPackageDirective =
-  KtModifierList? 'package' KtNameRef ('.' KtNameRef)*
+  'package' KtNameRef ('.' KtNameRef)* ';'?
 
 KtImportDirective =
-  'import' KtNameRef ('.' KtNameRef)* ('.' '*')? ('as' KtName)?
+  'import' KtNameRef ('.' KtNameRef)* ('.' '*')? ('as' KtName)? ';'?
 
 //*************************//
 //     Declarations        //
 //*************************//
 
+// Context parameters can stand between a declaration's modifiers, which are then two
+// lists.
 KtDeclaration =
   KtClassDecl
 | KtObjectDecl
@@ -49,48 +69,51 @@ KtDeclaration =
 | KtEnumEntry
 
 KtClassDecl =
-  KtModifierList? 'class' KtName KtTypeParamList? KtPrimaryConstructor? KtSuperTypeList? KtTypeConstraintList? KtClassBody?
+  KtModifierList? KtContextReceiverList? KtModifierList? ('class' | 'interface') KtName KtTypeParamList? KtPrimaryConstructor? KtSuperTypeList? ('where' KtTypeConstraintList)? KtClassBody?
 
 // A companion object is a KtObjectDecl carrying the `companion` soft keyword in its
 // KtModifierList — not a distinct node (mirrors the Kotlin compiler's KtObjectDeclaration).
 KtObjectDecl =
-  KtModifierList? 'object' KtName? KtSuperTypeList? KtClassBody?
+  KtModifierList? KtContextReceiverList? KtModifierList? 'object' KtName? KtTypeParamList? KtPrimaryConstructor? KtSuperTypeList? KtClassBody?
 
-// The `contract [ ... ]` clause is consumed as raw tokens (the `contract` soft
-// keyword, brackets, and a comma-separated expression list) — no wrapper node.
+// The `contract [ ... ]` clause is raw tokens and expressions, before or after the
+// type constraints; there is no wrapper node. The annotations ahead of the receiver
+// are its own.
 KtFunDecl =
-  KtModifierList? KtContextReceiverList? 'fun' KtTypeParamList? KtReceiverType? KtName KtParamList KtType? KtTypeConstraintList? ('contract' '[' KtExpr* ']')? KtBlock? KtExpr?
+  KtModifierList? KtContextReceiverList? KtModifierList? 'fun' KtTypeParamList? KtAnnotation* (KtReceiverType '.')? KtName late_type_params:KtTypeParamList? KtParamList (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('contract' '[' (effect:KtExpr (',' effect:KtExpr)* ','?)? ']')? ('where' KtTypeConstraintList)? ('contract' '[' (effect:KtExpr (',' effect:KtExpr)* ','?)? ']')? (KtBlock | '=' KtExpr)?
 
+// `(val a, var b) = pair` has no keyword of its own.
 KtPropertyDecl =
-  KtModifierList? KtContextReceiverList? ('val' | 'var') KtTypeParamList? KtReceiverType? (KtName | KtDestructuringDecl) KtType? KtTypeConstraintList? KtExpr? KtPropertyDelegate? KtGetter? KtSetter? KtBackingField*
+  KtModifierList? KtContextReceiverList? KtModifierList? ('val' | 'var')? KtTypeParamList? KtAnnotation* (KtReceiverType '.')? (KtName | KtDestructuringDecl) (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('where' KtTypeConstraintList)? ('=' KtExpr | KtPropertyDelegate)? (';'? (KtGetter | KtSetter | KtBackingField))*
 
 KtTypealiasDecl =
-  KtModifierList? 'typealias' KtName KtTypeParamList? KtType
+  KtModifierList? KtContextReceiverList? KtModifierList? 'typealias' KtName KtTypeParamList? '=' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType
 
 KtSecondaryConstructor =
-  KtModifierList? 'constructor' KtParamList KtConstructorDelegationCall? KtBlock?
+  KtModifierList? KtContextReceiverList? KtModifierList? 'constructor' KtParamList (':' KtConstructorDelegationCall)? KtBlock?
 
 KtInitBlock =
-  'init' KtBlock
+  KtModifierList? KtContextReceiverList? KtModifierList? 'init' KtBlock
 
 KtEnumEntry =
-  KtModifierList? KtName KtValueArgList? KtClassBody?
+  KtModifierList? KtName KtValueArgList? KtClassBody? (',' | ';')?
 
 KtPrimaryConstructor =
   KtModifierList? 'constructor'? KtClassParamList
 
 KtClassParam =
-  KtModifierList? ('val' | 'var')? KtName KtType?
+  KtModifierList? ('val' | 'var')? KtName (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('=' KtExpr)?
 
 KtClassParamList =
-  KtClassParam*
+  '(' (KtClassParam (',' KtClassParam)* ','?)? ')'
 
 //*************************//
 //     Statements          //
 //*************************//
 
+// The block of a lambda has no braces; they belong to the KtLambdaExpr.
 KtBlock =
-  KtStatement*
+  '{'? (KtStatement | ';')* '}'?
 
 // A block statement is a local declaration (local fun/class/object/property/
 // typealias, dispatched through the shared declaration parser), a loop/assignment
@@ -103,14 +126,19 @@ KtStatement =
 | KtAssignmentStmt
 | KtExpr
 
+// What a branch or a loop runs.
+KtBody =
+  KtBlock
+| KtStatement
+
 KtForStmt =
-  'for' '(' KtParam 'in' KtExpr ')' KtStatement?
+  'for' '(' KtParam 'in' iterable:KtExpr ')' body:KtBody?
 
 KtWhileStmt =
-  'while' '(' KtExpr ')' KtStatement?
+  'while' '(' condition:KtExpr ')' body:KtBody?
 
 KtDoWhileStmt =
-  'do' KtStatement? 'while' '(' KtExpr ')'
+  'do' body:KtBody? 'while' '(' condition:KtExpr ')'
 
 KtAssignmentStmt =
   lhs:KtExpr ('=' | '+=' | '-=' | '*=' | '/=' | '%=') rhs:KtExpr
@@ -153,97 +181,106 @@ KtExpr =
 | KtAnonymousFunExpr
 
 KtBinaryExpr =
-  lhs:KtExpr rhs:KtExpr
+  lhs:KtExpr op:('||' | '&&' | '==' | '!=' | '===' | '!==' | '<' | '>' | '<=' | '>=' | '+' | '-' | '*' | '/' | '%') rhs:KtExpr
 
 KtUnaryExpr =
-  KtExpr
+  op:('-' | '+' | '!' | '++' | '--') KtExpr
 
 KtPostfixExpr =
-  KtExpr
+  KtExpr op:('++' | '--' | '!!')
 
 KtAsExpr =
-  KtExpr KtType
+  KtExpr ('as' | 'as?') type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType
 
 KtIsExpr =
-  KtExpr KtType
+  KtExpr '!'? 'is' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType
 
 KtInExpr =
-  KtExpr KtExpr
+  lhs:KtExpr '!'? 'in' rhs:KtExpr
 
 KtElvisExpr =
-  lhs:KtExpr rhs:KtExpr
+  lhs:KtExpr '?:' rhs:KtExpr
 
 KtInfixExpr =
-  lhs:KtExpr rhs:KtExpr
+  lhs:KtExpr 'ident' rhs:KtExpr
 
+// A call with type arguments and a value argument list is two calls, the inner one
+// with the type arguments.
 KtCallExpr =
-  callee:KtExpr KtValueArgList? KtLambdaExpr?
+  callee:KtExpr KtTypeArgList? KtValueArgList? trailing_lambda:KtTrailingLambda*
 
+KtTrailingLambda =
+  KtLambdaExpr
+| KtLabeledExpr
+| KtAnnotatedExpr
+
+// A selector that is no name, such as the lambda in `a.{ }`, is an expression.
 KtDotExpr =
-  receiver:KtExpr KtNameRef
+  receiver:KtExpr '.' (KtNameRef | selector:KtExpr)
 
 KtSafeAccessExpr =
-  receiver:KtExpr KtNameRef
+  receiver:KtExpr '?.' (KtNameRef | selector:KtExpr)
 
 KtIndexExpr =
-  receiver:KtExpr KtExpr*
+  receiver:KtExpr '[' (argument:KtExpr (',' argument:KtExpr)* ','?)? ']'
 
 KtLambdaExpr =
-  KtLambdaParamList? KtBlock
+  '{' (KtLambdaParamList? '->')? KtBlock '}'
 
 KtIfExpr =
-  condition:KtExpr then_branch:KtExpr? else_branch:KtExpr?
+  'if' '(' condition:KtExpr ')' then_branch:KtBody? ';'? ('else' else_branch:KtBody?)?
 
 KtWhenExpr =
-  KtWhenSubject? KtWhenEntry*
+  'when' KtWhenSubject? '{' (KtWhenEntry ';'?)* '}'
 
 KtTryExpr =
-  KtBlock KtCatchClause* KtFinallyClause?
+  'try' KtBlock KtCatchClause* KtFinallyClause?
 
 KtJumpExpr =
-  KtExpr?
+  ('return' | 'throw' | 'break' | 'continue') KtLabel? KtExpr?
 
 KtObjectLiteral =
-  KtSuperTypeList? KtClassBody?
+  'object' KtSuperTypeList? KtClassBody?
 
 KtCallableRef =
-  KtExpr? KtNameRef
+  KtExpr? '?'* '::' (KtNameRef | 'class')
 
 KtParenExpr =
-  KtExpr
+  '(' KtExpr ')'
 
 KtLiteralExpr =
-  'literal'
+  value:('int_literal' | 'long_literal' | 'uint_literal' | 'ulong_literal' | 'float_literal' | 'double_literal' | 'char_literal' | 'true' | 'false' | 'null')
 
 KtNameExpr =
   KtNameRef
 
 KtThisExpr =
-  ('@' KtNameRef)?
+  'this' ('@' KtNameRef)?
 
 KtSuperExpr =
-  ('<' KtType '>')? ('@' KtNameRef)?
+  'super' ('<' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType '>')? ('@' KtNameRef)?
 
 KtStringTemplateExpr =
-  'string_content'
+  'interpolation_prefix'? 'string_template_start' ('string_template_part' | 'string_ref' | 'template_entry_start' KtExpr 'template_entry_end')* 'string_template_end'
 
 KtLabeledExpr =
-  KtLabel KtExpr
+  KtName '@' body:KtBody
 
 KtAnnotatedExpr =
-  KtAnnotation* KtExpr
+  KtAnnotation* body:KtBody
 
 KtSpreadExpr =
-  KtExpr
+  '*' KtExpr
 
 KtRangeExpr =
-  lhs:KtExpr rhs:KtExpr
+  lhs:KtExpr op:('..' | '..<') rhs:KtExpr
 
 KtCollectionLiteralExpr =
-  KtExpr*
+  '[' (KtExpr (',' KtExpr)* ','?)? ']'
 
+// A lambda with context parameters is one too.
 KtAnonymousFunExpr =
-  KtParamList? KtType? KtBlock? KtExpr?
+  KtModifierList? KtContextReceiverList? KtModifierList? (lambda:KtLambdaExpr | 'fun' KtTypeParamList? KtAnnotation* (KtReceiverType '.' KtName? late_type_params:KtTypeParamList? | KtName late_type_params:KtTypeParamList?)? KtParamList? (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('contract' '[' (effect:KtExpr (',' effect:KtExpr)* ','?)? ']')? ('where' KtTypeConstraintList)? ('contract' '[' (effect:KtExpr (',' effect:KtExpr)* ','?)? ']')? (KtBlock | '=' KtExpr)?)
 
 //*************************//
 //     Types               //
@@ -257,54 +294,54 @@ KtType =
 | KtDefinitelyNonNullType
 
 KtNullableType =
-  KtType
+  KtType '?'
 
 KtFunctionType =
-  KtReceiverType? KtParamList? KtType
+  'suspend'* KtContextReceiverList? 'suspend'* (receiver:KtType '.')? KtParamList '->' type_modifiers:KtModifierList? type_annotation:KtAnnotation* return_type:KtType
 
+// A qualified type is flat. The segments of a receiver type have no KtNameRef.
 KtUserType =
-  KtNameRef KtTypeArgList?
+  (KtNameRef | 'ident') KtTypeArgList? ('.' (KtNameRef | 'ident') KtTypeArgList?)*
 
 KtParenType =
-  KtType
+  KtModifierList? '(' type_modifiers:KtModifierList? KtType ')'
 
 KtDefinitelyNonNullType =
-  KtType
+  KtType '&' type_modifiers:KtModifierList? type_annotation:KtAnnotation* bound:KtType
 
 KtTypeArgList =
-  KtTypeProjection*
+  '<' (KtTypeProjection (',' KtTypeProjection)* ','?)? '>'
 
 KtTypeProjection =
-  KtType?
+  KtModifierList? ('*' | KtAnnotation* KtType)
 
 KtTypeParamList =
-  KtTypeParam*
+  '<' (KtTypeParam (',' KtTypeParam)* ','?)? '>'
 
 KtTypeParam =
-  KtModifierList? KtName KtType?
+  KtModifierList? KtAnnotation* KtName (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)?
 
 KtTypeConstraintList =
-  KtTypeConstraint*
+  KtTypeConstraint (',' KtTypeConstraint)*
 
 KtTypeConstraint =
-  KtAnnotation* KtName KtType
+  KtAnnotation* KtNameRef ':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType
 
 KtReceiverType =
-  KtAnnotation* KtType
+  KtType
 
 //*************************//
 //     When                //
 //*************************//
 
 KtWhenSubject =
-  KtExpr
+  '(' (KtPropertyDecl | KtModifierList? KtExpr) ')'
 
 KtWhenEntry =
-  KtWhenCondition* KtWhenGuard? KtExpr?
+  (KtWhenCondition (',' KtWhenCondition)* ','? | 'else') KtWhenGuard? '->' body:KtBody
 
 KtWhenCondition =
-  KtInExpr
-| KtIsExpr
+  '!'? ('is' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType | 'in' KtExpr)
 | KtExpr
 
 KtWhenGuard =
@@ -320,76 +357,83 @@ KtName =
 KtNameRef =
   'ident'
 
+// `fun` modifies an interface, and the components of a destructuring declaration
+// take `val` and `var` here.
 KtModifierList =
-  (KtAnnotation | 'public' | 'private' | 'protected' | 'internal' | 'open' | 'abstract' | 'final' | 'override' | 'lateinit' | 'tailrec' | 'inline' | 'noinline' | 'crossinline' | 'reified' | 'suspend' | 'external' | 'actual' | 'expect' | 'inner' | 'const' | 'vararg' | 'operator' | 'infix' | 'data' | 'sealed' | 'value' | 'annotation' | 'enum' | 'companion' | 'in' | 'out')*
+  (KtAnnotation | 'public' | 'private' | 'protected' | 'internal' | 'open' | 'abstract' | 'final' | 'override' | 'lateinit' | 'tailrec' | 'inline' | 'noinline' | 'crossinline' | 'reified' | 'suspend' | 'external' | 'actual' | 'expect' | 'inner' | 'const' | 'vararg' | 'operator' | 'infix' | 'data' | 'sealed' | 'value' | 'annotation' | 'enum' | 'companion' | 'in' | 'out' | 'fun' | 'val' | 'var')*
 
+// The annotation of a type has no KtAnnotationEntry: its name and arguments are direct
+// children.
 KtAnnotation =
-  KtAnnotationEntry*
+  '@' ('ident' ':')? '['? (KtAnnotationEntry | 'ident' KtTypeArgList? ('.' 'ident' KtTypeArgList?)* KtValueArgList?)* ']'?
 
 KtAnnotationEntry =
-  KtNameRef ('.' KtNameRef)* KtValueArgList?
+  KtNameRef KtTypeArgList? ('.' KtNameRef KtTypeArgList?)* KtValueArgList?
 
 KtParamList =
-  KtParam*
+  '(' (KtParam (',' KtParam)* ','?)? ')'
 
+// A context parameter's name is an identifier token, and a function type's parameter
+// can be a type alone.
 KtParam =
-  KtModifierList? ('val' | 'var')? KtName KtType? KtExpr?
+  KtModifierList? ('val' | 'var')? ((KtName | 'ident' | KtDestructuringDecl) (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? | KtType) ('=' KtExpr)?
 
 KtValueArgList =
-  KtValueArg*
+  '(' (KtValueArg (',' KtValueArg)* ','?)? ')'
 
 KtValueArg =
-  KtName? KtExpr
+  (KtNameRef '=')? KtExpr
 
 // Enum bodies are KtClassBody too (KtDeclaration includes KtEnumEntry) — there is
 // no dedicated enum-body node, matching the Kotlin compiler's KtClassBody.
 KtClassBody =
-  KtDeclaration*
+  '{' (KtDeclaration | ';')* '}'
 
 KtBackingField =
-  KtModifierList? 'field' KtType? KtExpr?
+  KtModifierList? 'field' (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('=' KtExpr)?
 
 KtGetter =
-  KtModifierList? KtType? ('contract' '[' KtExpr* ']')? KtBlock? KtExpr?
+  KtModifierList? 'get' KtParamList? (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('contract' '[' (effect:KtExpr (',' effect:KtExpr)* ','?)? ']')? (KtBlock | '=' KtExpr)?
 
 KtSetter =
-  KtModifierList? KtParam? ('contract' '[' KtExpr* ']')? KtBlock? KtExpr?
+  KtModifierList? 'set' KtParamList? (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('contract' '[' (effect:KtExpr (',' effect:KtExpr)* ','?)? ']')? (KtBlock | '=' KtExpr)?
 
 KtPropertyDelegate =
-  KtExpr
+  'by' KtExpr
 
 // One supertype entry: an interface/class type (with optional constructor args)
 // or interface delegation via `by`. The parser emits a single
 // KT_DELEGATION_SPECIFIER wrapping the type and the optional `by expr`, so these
 // are one sequence, not alternatives.
 KtDelegationSpecifier =
-  KtType KtValueArgList? ('by' KtExpr)?
+  type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType KtValueArgList? ('by' KtExpr)?
 
 KtConstructorDelegationCall =
-  KtValueArgList?
+  ('this' | 'super') KtValueArgList?
 
 KtLambdaParamList =
-  KtLambdaParam*
+  (KtLambdaParam (',' KtLambdaParam)* ','?)?
 
 KtLambdaParam =
-  KtName? KtDestructuringDecl? KtType?
+  (KtName | KtDestructuringDecl) (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)?
 
 KtCatchClause =
-  KtParamList KtBlock
+  'catch' KtParamList KtBlock
 
 KtFinallyClause =
-  KtBlock
+  'finally' KtBlock
 
 KtDestructuringDecl =
-  KtDestructuringComponent*
+  ('(' | '[') (KtDestructuringComponent (',' KtDestructuringComponent)* ','?)? (')' | ']')
+
 KtDestructuringComponent =
-  KtModifierList? KtName
+  KtModifierList? KtName (':' type_modifiers:KtModifierList? type_annotation:KtAnnotation* KtType)? ('=' KtNameRef)?
 
 KtContextReceiverList =
-  KtType*
+  'context' '(' ((KtParam | KtAnnotation* KtType) (',' (KtParam | KtAnnotation* KtType))* ','?)? ')'
 
 KtLabel =
-  'ident'
+  '@' KtNameRef
 
 KtSuperTypeList =
-  KtDelegationSpecifier*
+  ':' KtDelegationSpecifier (',' KtDelegationSpecifier)*

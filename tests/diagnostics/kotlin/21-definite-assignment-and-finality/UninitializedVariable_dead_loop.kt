@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 dead-loop
 // A loop in dead code is checked like a live one: what a pass over its body
 // assigns, a later pass and the code after the loop may see.

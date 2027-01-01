@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21001 dead-loop
 // A loop in dead code is checked like a live one: what a pass over its body
 // assigns, a later pass and the code after the loop may see.
@@ -31,8 +32,8 @@ fun branchesInDeadCode(c: Boolean): Int {
 
 ## Diagnostics
   (count: 5)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  9:5..13:6     "while (c) {\n // ^ K20003\n        x = 1\n     // ^ K21002\n    }"
-K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  11:9..11:14   "x = 1"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  14:9..14:10   "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  21:5..26:6    "if (c) {\n // ^ K20003\n        return 2\n    } else {\n        x = 1\n    }"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  27:9..27:10   "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:5..14:6    "while (c) {\n // ^ K20003\n        x = 1\n     // ^ K21002\n    }"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  12:9..12:14   "x = 1"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  15:9..15:10   "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  22:5..27:6    "if (c) {\n // ^ K20003\n        return 2\n    } else {\n        x = 1\n    }"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  28:9..28:10   "x"

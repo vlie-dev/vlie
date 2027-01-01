@@ -92,8 +92,9 @@
 //! | Rendered declarations preserve identity across databases. | pure data structure or algorithm | REQ-9420 | `incremental_property::render::rendered_declarations_preserve_identity_across_databases` |
 //! | Incremental observations include parameterized supertype arguments. | incremental recomputation | REQ-9420 | `incremental_property::single_file::rendered_parameterized_supertypes_preserve_arguments` |
 //! | Type variable bound walks inspect each edge once even on a long path to a cycle. | a pure data structure or algorithm | REQ-4750 | `semantic::java::redeclaration::tests::bound_cycle_walk_visits_each_edge_once` |
-//! | Folded constants skip enclosed ranges in one pass after sorting. | a pure data structure or algorithm | REQ-6806, REQ-6807 | `semantic::java::string_limits::tests::constant_ranges_are_visited_once` |
 //! | A serializable superclass cycle visits each owner at most once. | a pure data structure or algorithm | REQ-5690 | `semantic::java::serial::tests::serial_superclass_cycles_stop_before_revisiting_an_owner` |
+//! | A chain of additions reads each operand once in the search for strings that are too long. | a pure data structure or algorithm | REQ-6806, REQ-6807 | `hir::java::string_limits::tests::a_chain_of_additions_reads_each_operand_once` |
+//! | A constant string whose length saturates overflows the recipe of its concatenation. | a pure data structure or algorithm | REQ-6807 | `hir::java::string_limits::tests::a_string_of_saturated_length_overflows_its_recipe` |
 
 #[cfg(test)]
 use vlie_test_support as _;

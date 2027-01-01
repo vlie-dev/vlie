@@ -131,7 +131,7 @@ pub(super) fn has_api_hidden_target<'db>(
     else {
         return false;
     };
-    let self_ty = super::peel_alias(ctx.db, raw_self_ty);
+    let self_ty = raw_self_ty;
     if self_ty.has_error(ctx.db) {
         return false;
     }
@@ -221,7 +221,7 @@ pub(super) fn declared_candidates<'db>(
             candidates_complete: false,
         };
     };
-    let self_ty = super::peel_alias(ctx.db, raw_self_ty);
+    let self_ty = raw_self_ty;
     if self_ty.has_error(ctx.db) {
         return CallableCandidates {
             candidates: Vec::new(),
@@ -430,7 +430,7 @@ fn effective_unbound_receiver<'db>(
     if !args.is_empty() || vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty() {
         return qualifier;
     }
-    let Some(first) = expected_first.map(|t| super::peel_alias(ctx.db, t)) else {
+    let Some(first) = expected_first else {
         return qualifier;
     };
     if first.has_error(ctx.db) || first.has_infer_var(ctx.db) {

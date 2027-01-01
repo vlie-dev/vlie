@@ -132,7 +132,7 @@ fn import(db: &dyn Db, source: SourceFile, index: u32) -> Option<NavTarget> {
         .zip(spans.iter())
         .filter(|(item, _)| !matches!(item, ImportItem::Module { .. }))
         .nth(index as usize)?;
-    let parse = vlie_parser::queries::expanded_cst(db, source);
+    let parse = vlie_parser::queries::diet_cst(db, source);
     let root = SyntaxNode::new_root(parse.green().clone());
     let node = root
         .children()
@@ -148,7 +148,7 @@ fn import(db: &dyn Db, source: SourceFile, index: u32) -> Option<NavTarget> {
 /// declaration that lists it. A lambda's parameter, which is part of an
 /// expression, is none.
 pub fn part_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<(DefKind<'_>, Part)> {
-    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let parse = vlie_parser::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let language = file.language(db);
     let is_here = |range: TextRange| range.contains(offset);

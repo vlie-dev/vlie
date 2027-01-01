@@ -20,35 +20,18 @@ use super::kotlin_builtins::{
 };
 use super::kotlin_types;
 use super::source_supertypes::enclosing_type_param;
-use super::{DeclProvider, SupertypeTypeArg};
+use super::{DeclProvider, JavaNullabilityScopes, SupertypeTypeArg};
 
-/// Composed nullability-default scope for a Java class file within its archive.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct ScopeDefaults {
-    pub(super) nullability: vlie_stubs::Nullability,
-    pub(super) class_default_annotation: Option<SmolStr>,
-    pub(super) params_default_annotation: Option<SmolStr>,
-}
-
-fn apply_scope_defaults(
-    stub: &vlie_stubs::ClassStub,
-    null_def: &mut vlie_stubs::Nullability,
-    null_ann: &mut Option<SmolStr>,
-    params_ann: &mut Option<SmolStr>,
-) {
-    if stub.nullability_default == vlie_stubs::Nullability::NonNull {
-        *null_def = vlie_stubs::Nullability::NonNull;
-        *null_ann = stub.nullability_default_annotation.clone();
-    } else if stub
-        .nullability_default_annotation
-        .as_deref()
-        .is_some_and(vlie_stubs::is_null_unmarked_fqn)
-    {
-        *null_def = vlie_stubs::Nullability::Unknown;
-        *null_ann = None;
+/// Adds what `stub` states for the types in its scope to the `scopes` around
+/// it.
+fn apply_scope_defaults(stub: &vlie_stubs::ClassStub, scopes: &mut JavaNullabilityScopes) {
+    if let Some(marking) = stub.null_marking() {
+        scopes.null_marked = marking == vlie_stubs::Nullability::NonNull;
     }
-    if let Some(p) = &stub.params_default_annotation {
-        *params_ann = Some(p.clone());
+    if !stub.nullability_scope_annotations.is_empty() {
+        scopes
+            .annotations
+            .push(stub.nullability_scope_annotations.clone());
     }
 }
 
@@ -61,26 +44,16 @@ fn jar_class_scope_defaults<'db>(
     db: &'db dyn Db,
     jar_id: vlie_salsa::JarId<'db>,
     class_path: vlie_salsa::InternedPath<'db>,
-) -> Option<ScopeDefaults> {
+) -> Option<JavaNullabilityScopes> {
     let stub = vlie_stubs::lookup_class_stub(db, jar_id, class_path)?;
-    if stub.kotlin_info.is_some() {
-        return Some(ScopeDefaults {
-            nullability: stub.nullability_default,
-            class_default_annotation: None,
-            params_default_annotation: None,
-        });
-    }
-
-    let mut null_def = vlie_stubs::Nullability::Unknown;
-    let mut null_ann = None;
-    let mut params_ann = None;
+    let mut scopes = JavaNullabilityScopes::default();
 
     let index = vlie_stubs::jar_class_index(db, jar_id);
     let mut apply_fqn = |fqn: &str| {
         if let Some(path) = index.class_path_for(fqn) {
             let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
             if let Some(owner) = vlie_stubs::lookup_class_stub(db, jar_id, interned) {
-                apply_scope_defaults(&owner, &mut null_def, &mut null_ann, &mut params_ann);
+                apply_scope_defaults(&owner, &mut scopes);
             }
         }
     };
@@ -117,16 +90,12 @@ fn jar_class_scope_defaults<'db>(
             enclosing_stubs.push(owner_stub);
         }
         for owner_stub in enclosing_stubs.iter().rev() {
-            apply_scope_defaults(owner_stub, &mut null_def, &mut null_ann, &mut params_ann);
+            apply_scope_defaults(owner_stub, &mut scopes);
         }
     }
 
-    apply_scope_defaults(&stub, &mut null_def, &mut null_ann, &mut params_ann);
-    Some(ScopeDefaults {
-        nullability: null_def,
-        class_default_annotation: null_ann,
-        params_default_annotation: params_ann,
-    })
+    apply_scope_defaults(&stub, &mut scopes);
+    Some(scopes)
 }
 
 impl BytecodeTypeDecl {
@@ -140,8 +109,7 @@ impl BytecodeTypeDecl {
                 == other.modifiers(db).contains(Modifiers::STATIC)
             && a.is_inner == b.is_inner
             && a.unreadable.is_some() == b.unreadable.is_some()
-            && self.effective_scope_defaults(db).nullability
-                == other.effective_scope_defaults(db).nullability
+            && self.default_nullability(db) == other.default_nullability(db)
             && a.type_params == b.type_params
             && a.superclass == b.superclass
             && a.interfaces == b.interfaces
@@ -205,43 +173,38 @@ impl BytecodeTypeDecl {
         FqName::new(SmolStr::new(pkg), segments.into_boxed_slice())
     }
 
-    /// Effective `(nullability, class_default_annotation,
-    /// params_default_annotation)` composed outermost-to-innermost across
+    /// The scopes that default the nullability of this class's types:
     /// `module-info` -> `<pkg>.package-info` -> enclosing outer classes ->
     /// `self` within the same archive, memoized via a Salsa tracked query.
-    pub(super) fn effective_scope_defaults(&self, db: &dyn Db) -> ScopeDefaults {
-        if self.stub.kotlin_info.is_some() {
-            return ScopeDefaults {
-                nullability: self.stub.nullability_default,
-                class_default_annotation: None,
-                params_default_annotation: None,
-            };
-        }
+    /// An inner `@NullUnmarked` cancels an outer `@NullMarked`, and an inner
+    /// `@NullMarked` re-enables it.
+    pub(super) fn nullability_scopes(&self, db: &dyn Db) -> JavaNullabilityScopes {
         if let Some(classpath) = db.classpath()
             && let Some(entry) = classpath.jars(db).get(self.copy.jar_index as usize)
             && !entry.jdk_platform
         {
             let jar_id = entry.jar_id(db);
             let path = vlie_salsa::InternedPath::new(db, self.copy.class_path.clone());
-            if let Some(defaults) = jar_class_scope_defaults(db, jar_id, path) {
-                return defaults;
+            if let Some(scopes) = jar_class_scope_defaults(db, jar_id, path) {
+                return scopes;
             }
         }
-        let mut null_def = vlie_stubs::Nullability::Unknown;
-        let mut null_ann = None;
-        let mut params_ann = None;
-        apply_scope_defaults(&self.stub, &mut null_def, &mut null_ann, &mut params_ann);
-        ScopeDefaults {
-            nullability: null_def,
-            class_default_annotation: null_ann,
-            params_default_annotation: params_ann,
-        }
+        let mut scopes = JavaNullabilityScopes::default();
+        apply_scope_defaults(&self.stub, &mut scopes);
+        scopes
     }
 
     /// The nullability every type reference in this declaration's own
     /// signatures carries.
     pub(super) fn default_nullability(&self, db: &dyn Db) -> Nullability {
-        match self.effective_scope_defaults(db).nullability {
+        let default = if self.stub.kotlin_info.is_some() {
+            self.stub.nullability_default
+        } else if self.nullability_scopes(db).null_marked {
+            vlie_stubs::Nullability::NonNull
+        } else {
+            vlie_stubs::Nullability::Unknown
+        };
+        match default {
             vlie_stubs::Nullability::NonNull => Nullability::NotNull,
             vlie_stubs::Nullability::Nullable => Nullability::Nullable,
             vlie_stubs::Nullability::Unknown => Nullability::Unknown,

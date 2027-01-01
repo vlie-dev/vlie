@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{ContentHash, Undecodable};
-use vlie_salsa::Db;
+use vlie_salsa::{Db, VlieDatabase};
 use vlie_vfs::{DiskRead, SourceEncoding, Vfs};
 
 use crate::bootstrap::{
@@ -57,7 +57,7 @@ impl WorkingTreeSnapshot {
     /// buffers and outdated retained-session texts never leak into a ref
     /// overlay.
     #[must_use]
-    pub fn from_workspace<D: Db>(db: &D, vfs: &Vfs) -> Self {
+    pub fn from_workspace(db: &VlieDatabase, vfs: &Vfs) -> Self {
         let Some(workspace) = db.workspace() else {
             return Self::default();
         };
@@ -130,8 +130,8 @@ pub struct RefOverlayReport {
 /// when build or configuration inputs differ between `reference` and the
 /// working tree, or another [`GitFallback`] when Git cannot resolve or read
 /// `reference`.
-pub fn bootstrap_ref_overlay<D: Db>(
-    db: &mut D,
+pub fn bootstrap_ref_overlay(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     workspace_root: &Path,
     reference: &str,
@@ -149,8 +149,8 @@ pub fn bootstrap_ref_overlay<D: Db>(
 }
 
 /// Populate `db` and `vfs` from a pre-computed [`GitRefDelta`].
-pub fn bootstrap_ref_overlay_from_delta<D: Db>(
-    db: &mut D,
+pub fn bootstrap_ref_overlay_from_delta(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     workspace_root: &Path,
     delta: GitRefDelta,

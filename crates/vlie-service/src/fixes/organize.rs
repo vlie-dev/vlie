@@ -6,7 +6,7 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::import::import_candidates;
 use super::{ActionKind, code_actions, compute_fix, unused_imports};
@@ -81,7 +81,7 @@ pub(super) fn removable_imports(shown: &[Diagnostic]) -> Vec<(u32, u32)> {
 /// `options`, or `None` when the block is organized already or the file
 /// can't be organized. `shown` holds the diagnostics of `file` (REQ-9931).
 pub fn organized_text(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     shown: &[Diagnostic],
     options: &FormatOptions,

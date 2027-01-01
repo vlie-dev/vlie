@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, OnceLock};
 
 use heed::types::Bytes;
-use heed::{CommitOrAbort, Env, EnvOpenOptions};
+use heed::{CommitOrAbort, EnvOpenOptions, WithoutTls};
 use parking_lot::RwLock;
 
 #[cfg(test)]
@@ -17,8 +17,8 @@ use crate::lease::LeaseCounters;
 use crate::lease::{PublisherRegistry, RecoveryLease};
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
 use crate::{
-    Db, LeaseKind, ReaderLease, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles,
-    StoreLease, Table, Tables, doubled_map_size, registry, sys,
+    Db, Env, LeaseKind, ReaderLease, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError,
+    StoreHandles, StoreLease, Table, Tables, doubled_map_size, registry, sys,
 };
 
 /// The map size an environment opens with.
@@ -33,6 +33,17 @@ pub(crate) const INITIAL_MAP_SIZE: usize = if cfg!(test) { 1 << 20 } else { 1 <<
 const META_FORMAT: &[u8] = b"format";
 /// The meta key naming the Vlie version that last opened the store.
 pub(super) const META_WRITER: &[u8] = b"writer";
+
+/// Tie reader slots to transactions. A worker's thread-local destructors
+/// can run after the last store lease closes and unmaps the reader table
+/// in `lock.mdb`. Dropping a transaction still borrows the environment.
+pub(super) fn environment_options() -> EnvOpenOptions<WithoutTls> {
+    let mut options = EnvOpenOptions::new().read_txn_without_tls();
+    // Every table and the meta table.
+    options.max_dbs(Table::ALL.len() as u32 + 1);
+    options
+}
+
 impl Store {
     /// Open or attach to the store at `dir` with an explicit [`StoreLease`]
     /// for `kind`. Dropping the last lease retires the environment from the
@@ -103,11 +114,8 @@ impl Store {
         let mut recovery_lease = RecoveryLease::open_shared(dir)?;
         let marker = dir.join("corrupt");
         recovery_lease.recover_if_corrupt(dir, &marker)?;
-        let mut options = EnvOpenOptions::new();
-        // Every table and the meta table.
-        options
-            .map_size(map_size)
-            .max_dbs(Table::ALL.len() as u32 + 1);
+        let mut options = environment_options();
+        options.map_size(map_size);
         // SAFETY: only LMDB writes the mapped file, under its own locking.
         // The shared lease prevents recovery from replacing it during use.
         let env = match unsafe { options.open(dir) } {

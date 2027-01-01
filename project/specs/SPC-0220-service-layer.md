@@ -69,14 +69,18 @@ flowchart LR
 
 - **Protocol-agnostic portable types (`REQ-1225`, `REQ-1229`)**:
   `vlie-service` has no dependency on `gen-lsp-types`, `async-lsp`,
-  `clap`, or any MCP/protocol crate. Functions accept
-  `&dyn vlie_salsa::Db`, `SourceFile` or `SyntaxDocument`, `FileId`, and
+  `clap`, or any MCP/protocol crate. Functions accept a database,
+  `SourceFile` or `SyntaxDocument`, `FileId`, and
   `rowan::{TextSize, TextRange}`, and return plain owned structs with
-  byte ranges. Protocol adapters convert byte offsets to negotiated
-  line/character encodings and URIs at the edge.
+  byte ranges. The database is `&VlieDatabase` where the answer depends
+  on the availability level, as for `hover`, `definition` and
+  `completion`, and `&dyn vlie_salsa::Db` everywhere else. Protocol
+  adapters convert byte offsets to negotiated line/character encodings
+  and URIs at the edge.
 - **Read-only over Salsa (`REQ-1230`)**: Every service function reads
-  from an immutable `&dyn Db` snapshot and never mutates database
-  inputs. Edits are returned as `RefactoringTransaction` values
+  from an immutable snapshot, `&VlieDatabase` or `&dyn Db`, and never
+  mutates database inputs. Edits are returned as
+  `RefactoringTransaction` values
   (`crates/vlie-service/src/transaction.rs`) validated against current
   file content hashes and, by default, full-parse error counts before a
   front end applies or sends them. The script transaction mode can omit
@@ -233,9 +237,11 @@ and `FullSemantic`, stored outside Salsa so level changes invalidate no
 memos.
 
 The LSP executor checks the method before taking a snapshot. Untracked
-service entry points read `db.availability()` and return successful
-partial answers immediately (`REQ-1226`, `REQ-1227`). Tracked queries
-never branch on this untracked value.
+service entry points take `&VlieDatabase`, read `db.availability()` and
+return successful partial answers immediately (`REQ-1226`, `REQ-1227`).
+Tracked queries take `&dyn Db`, which has no such method, so they can't
+branch on this untracked value. `SymbolId::resolve`, which both call,
+resolves a declaration's identity alike at every level.
 
 - At `Lexical`, progressive services return empty results.
 - At `OpenFilesParsed`, the open tree supplies declaration hover, local

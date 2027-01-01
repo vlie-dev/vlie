@@ -15,8 +15,8 @@ mod namespace;
 
 pub use namespace::{SnapshotIdentityError, SnapshotIdentityNamespace};
 
-/// Opaque file identifier. Cheap to copy, compare, hash.
-/// Stable across sessions (restored from disk snapshot).
+/// Opaque file identifier, stable for the VFS session (REQ-8253).
+/// A validated snapshot can supply preferred IDs for a new session.
 /// Valid indices span `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with
 /// [`FileId::RESERVED_BIT`] reserved and [`FileId::INVALID`] inside the
 /// reserved range.
@@ -150,6 +150,8 @@ pub fn classpath_service_name(path: &str) -> Option<&str> {
         .filter(|name| !name.is_empty() && !name.contains('/'))
 }
 
+/// What tells a file on disk from any other content the file has had.
+///
 /// Size and modification time alone can be preserved across a replacement
 /// (`touch -r`, an archive extractor, a build cache restoring timestamps).
 /// On Unix the inode and the status-change time also take part: the kernel
@@ -524,7 +526,12 @@ impl ContentHash {
         }
         let mut bytes = [0u8; 16];
         for (i, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+            let digits = hex.get(2 * i..2 * i + 2)?;
+            // The number parser also takes a sign.
+            if digits.starts_with('+') {
+                return None;
+            }
+            *byte = u8::from_str_radix(digits, 16).ok()?;
         }
         Some(Self(bytes))
     }
@@ -747,6 +754,32 @@ mod tests {
         let h1 = ContentHash::of("a");
         let h2 = ContentHash::of("b");
         assert_ne!(h1, h2);
+    }
+
+    #[test]
+    fn a_hash_reads_back_from_hexadecimal_digits_alone() {
+        let hash = ContentHash::of("hello world");
+        assert_eq!(ContentHash::from_hex(&hash.to_string()), Some(hash));
+        for text in ["+f".repeat(16), "0".repeat(31), "g".repeat(32)] {
+            assert_eq!(ContentHash::from_hex(&text), None, "{text}");
+        }
+    }
+
+    /// A change time past what a clock can hold has not settled.
+    #[test]
+    fn a_change_time_out_of_range_never_settles() {
+        let stamp = |changed| FileStamp {
+            size: 0,
+            modified: SystemTime::UNIX_EPOCH,
+            device: 0,
+            inode: 0,
+            changed,
+        };
+        let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
+        assert!(stamp((8, 0)).settled_before(now));
+        assert!(!stamp((9, 0)).settled_before(now));
+        assert!(!stamp((-1, 0)).settled_before(now));
+        assert!(!stamp((i64::MAX, 0)).settled_before(now));
     }
 
     #[test]

@@ -170,7 +170,7 @@ mod tests {
             let calls = alloc_stats::allocations();
             let bytes = alloc_stats::allocated_bytes();
             let failed =
-                alloc_stats::measure_allocs(Phase::TypeKindRead, || allocator.alloc(impossible));
+                alloc_stats::measure_allocs(Phase::TypeIntern, || allocator.alloc(impossible));
             let after = alloc_stats::live_bytes();
             assert_eq!(alloc_stats::allocations(), calls + 1);
             assert_eq!(
@@ -188,7 +188,7 @@ mod tests {
             let before = alloc_stats::live_bytes();
             let calls = alloc_stats::allocations();
             let bytes = alloc_stats::allocated_bytes();
-            let resized = alloc_stats::measure_allocs(Phase::TypeKindRead, || {
+            let resized = alloc_stats::measure_allocs(Phase::TypeIntern, || {
                 allocator.realloc(ptr, small, impossible.size())
             });
             let after = alloc_stats::live_bytes();
@@ -206,7 +206,7 @@ mod tests {
             assert_eq!(after, before);
             let (_, span) = alloc_stats::spans()
                 .into_iter()
-                .find(|(name, _)| *name == "TypeKindRead")
+                .find(|(name, _)| *name == "TypeIntern")
                 .unwrap();
             assert_eq!(span.entries, 2);
             assert_eq!(span.allocations, 0);

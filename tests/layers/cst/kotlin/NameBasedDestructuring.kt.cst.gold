@@ -14,12 +14,12 @@ fun softKeywordBracketLambda(block: (Pair<Int, Int>) -> Int) {
 }
 
 fun annotatedFullForm(source: Source) {
-    (@Ann val a, @Ann var b: String = second) = source
+    @Ann (val a = first, var b: String = second) = source
 }
 
 fun bracketedFullForm(source: Source) {
     [val a, var b: String] = source
-    [@Ann val c, var d] = source
+    @Ann [val c, var d] = source
 }
 
 fun multiLineFullForm(source: Source) {
@@ -275,31 +275,31 @@ KT_SOURCE_FILE
       WHITESPACE " "
       L_BRACE "{"
       KT_PROPERTY_DECL
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Ann"
         KT_DESTRUCTURING_DECL
-          NEWLINE "\n"
-          WHITESPACE "    "
+          WHITESPACE " "
           L_PAREN "("
           KT_DESTRUCTURING_COMPONENT
             KT_MODIFIER_LIST
-              KT_ANNOTATION
-                AT "@"
-                KT_ANNOTATION_ENTRY
-                  KT_NAME_REF
-                    IDENT "Ann"
-              WHITESPACE " "
               KT_VAL_KW "val"
             KT_NAME
               WHITESPACE " "
               IDENT "a"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "first"
           COMMA ","
           KT_DESTRUCTURING_COMPONENT
             KT_MODIFIER_LIST
-              KT_ANNOTATION
-                WHITESPACE " "
-                AT "@"
-                KT_ANNOTATION_ENTRY
-                  KT_NAME_REF
-                    IDENT "Ann"
               WHITESPACE " "
               KT_VAR_KW "var"
             KT_NAME
@@ -377,18 +377,19 @@ KT_SOURCE_FILE
             WHITESPACE " "
             IDENT "source"
       KT_PROPERTY_DECL
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Ann"
         KT_DESTRUCTURING_DECL
-          NEWLINE "\n"
-          WHITESPACE "    "
+          WHITESPACE " "
           L_BRACKET "["
           KT_DESTRUCTURING_COMPONENT
             KT_MODIFIER_LIST
-              KT_ANNOTATION
-                AT "@"
-                KT_ANNOTATION_ENTRY
-                  KT_NAME_REF
-                    IDENT "Ann"
-              WHITESPACE " "
               KT_VAL_KW "val"
             KT_NAME
               WHITESPACE " "

@@ -155,7 +155,13 @@ use crate::jdk_modules::ModuleDescriptor;
 // 90: explicit unknown Java nullability retains its qualifier provenance.
 // 91: verify JImage index and resource bytes against their opened identity.
 // 92: verified ZIP directories, checked class data and Kotlin metadata.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 92;
+// 93: `PossiblyNull` of FindBugs and the annotations of RxJava 2, the Android
+//     tools and Vert.x state a nullability.
+// 94: a stub keeps every annotation that states a nullability or mutability,
+//     not the prevailing one alone, and every default annotation of a class.
+//     A parameter whose annotations state nothing takes the class's default,
+//     and an annotation of an array's element isn't one of the array.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 94;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -462,6 +468,8 @@ mod tests {
         write_class_stubs_to_cache(&[(jar_hash, fqn, stub)], cache_dir)
     }
 
+    /// REQ-3526: a layout change to either value requires a new shared
+    /// cache format and a matching fingerprint.
     #[test]
     fn wire_snapshot() {
         use crate::class_stub::{KotlinClassInfo, MemberKind, MemberStub, TypeRef};
@@ -495,7 +503,34 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (92, 59, 11_222_008_568_943_231_057)
+            (94, 59, 7_160_608_510_108_094_130)
+        );
+    }
+
+    #[test]
+    fn an_archive_index_locates_the_complete_annotated_stub() {
+        let bytes = include_bytes!("../tests/fixtures/nullability/Contested.class");
+        let stub = crate::parse_class_from_bytes(bytes).unwrap();
+        let hash = *vlie_common::ContentHash::of_bytes(bytes).as_bytes();
+        let dir = default_cache_dir(None);
+        let path = "Contested.class";
+        let mut index = JarClassIndex::default();
+        index.insert(stub.fqn.to_string(), path.into());
+        let lease = open_library_store(&dir).unwrap();
+        let entry = ArchiveIndexEntry {
+            location: None,
+            hash,
+            release: Some(17),
+            index: &index,
+        };
+        write_archive_indexes_with_leases(&[entry], vec![lease.publisher().unwrap()]).unwrap();
+        write_class_stub_to_cache(hash, path, &stub, &dir).unwrap();
+
+        let stored = read_archive_index(&hash, Some(17)).unwrap();
+        let entry = stored.class_path_for("Contested").unwrap();
+        assert_eq!(
+            read_class_stub_from_cache(hash, entry, &dir).unwrap(),
+            Some(stub)
         );
     }
 

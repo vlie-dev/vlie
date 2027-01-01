@@ -7,6 +7,7 @@
 
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
+use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::{ClassViewKey, Visibility};

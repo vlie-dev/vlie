@@ -94,7 +94,7 @@ fn jar_scope_defaults_update_incrementally_when_package_or_outer_changes() {
         let info = decl
             .java_member_nullability_info(db, get_idx)
             .expect("nullability info");
-        (ret_nullability, info.class_default_fqn)
+        (ret_nullability, info.scopes.annotations)
     };
 
     // 1. Unmarked package + unmarked outer -> Unknown nullability.
@@ -110,7 +110,7 @@ fn jar_scope_defaults_update_incrementally_when_package_or_outer_changes() {
     set_jar(&mut fixture, jar1);
     assert_eq!(
         read_inner_nullability(fixture.db()),
-        (Nullability::Unknown, None)
+        (Nullability::Unknown, Vec::new())
     );
 
     // 2. Modify ONLY `package-info.class` to `@NullMarked`; `Outer$Inner.class` is unchanged.
@@ -128,7 +128,9 @@ fn jar_scope_defaults_update_incrementally_when_package_or_outer_changes() {
         read_inner_nullability(fixture.db()),
         (
             Nullability::NotNull,
-            Some(SmolStr::new_static("org.jspecify.annotations.NullMarked")),
+            vec![vec![SmolStr::new_static(
+                "org.jspecify.annotations.NullMarked"
+            )]],
         )
     );
 
@@ -145,7 +147,13 @@ fn jar_scope_defaults_update_incrementally_when_package_or_outer_changes() {
     set_jar(&mut fixture, jar3);
     assert_eq!(
         read_inner_nullability(fixture.db()),
-        (Nullability::Unknown, None)
+        (
+            Nullability::Unknown,
+            vec![
+                vec![SmolStr::new_static("org.jspecify.annotations.NullMarked")],
+                vec![SmolStr::new_static("org.jspecify.annotations.NullUnmarked")],
+            ],
+        )
     );
 }
 

@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 do-while-condition-after-jump
 // A `do`-`while` condition after a body that jumps is dead, and starts from
 // the state the jump leaves, as does the code after the loop.

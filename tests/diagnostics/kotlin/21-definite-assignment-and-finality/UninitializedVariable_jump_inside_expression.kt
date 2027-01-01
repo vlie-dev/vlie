@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 jump-inside-expression
 // The rest of an expression that can complete without its jump is live, so
 // the jump's state doesn't reach the dead code after the whole statement,

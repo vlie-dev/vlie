@@ -8,7 +8,7 @@ use vlie_common::SyntaxKind;
 use vlie_hir::{DefKind, ExprId, FunctionLoc};
 use vlie_parser::ast::java::CallExpr;
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
-use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
 
 use super::declarations::{body_class_member_declared_here, header_parameter_declared_here};
 use super::qualified::in_header;
@@ -20,7 +20,11 @@ use super::{
 /// The symbol the name at `offset` declares or names, or the function the
 /// Kotlin operator there calls: the first of [`symbols_at`], for a feature
 /// that shows one.
-pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>> {
+pub fn symbol_at<'db>(
+    db: &'db VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<DefKind<'db>> {
     symbols_at(db, file, offset).into_iter().next()
 }
 
@@ -30,7 +34,11 @@ pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Op
 /// one symbol, except the target of a Kotlin `++`, `--` or compound
 /// assignment to the property of a Java getter, which names the getter and
 /// then the setter (REQ-9971).
-pub fn symbols_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>> {
+pub fn symbols_at<'db>(
+    db: &'db VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+) -> Vec<DefKind<'db>> {
     lookup_symbols(db, file, offset, false)
 }
 
@@ -38,35 +46,39 @@ pub fn symbols_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> V
 /// lists them, whatever operator touches the name: what an editor renames
 /// there.
 pub fn named_symbols_at<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     offset: TextSize,
 ) -> Vec<DefKind<'db>> {
-    symbols_with(db, file, false, |root| identifier_at(root, offset))
+    symbols_with(db, db.availability(), file, false, |root| {
+        identifier_at(root, offset)
+    })
 }
 
 /// The constructor that a `this(...)` or `super(...)` delegation keyword at
 /// `offset` resolves to, if unambiguous.
 pub fn delegation_symbol_at<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     offset: TextSize,
 ) -> Option<DefKind<'db>> {
-    symbols_with(db, file, false, |root| delegation_at(root, offset))
-        .into_iter()
-        .next()
+    symbols_with(db, db.availability(), file, false, |root| {
+        delegation_at(root, offset)
+    })
+    .into_iter()
+    .next()
 }
 
 /// [`symbols_at`], or with `overloads` what go to definition leads to: a call
 /// that selects no overload names every candidate, and the `this` or `super`
 /// of a constructor delegation names its constructor.
 pub fn lookup_symbols<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     offset: TextSize,
     overloads: bool,
 ) -> Vec<DefKind<'db>> {
-    symbols_with(db, file, overloads, |root| {
+    symbols_with(db, db.availability(), file, overloads, |root| {
         use_at(root, offset).or_else(|| {
             if overloads {
                 delegation_at(root, offset)
@@ -77,14 +89,29 @@ pub fn lookup_symbols<'db>(
     })
 }
 
-/// The symbols of the token that `find` selects in the tree of `file`.
+/// [`symbol_at`] with what `level` allows, for a caller inside a tracked
+/// query, which can't read the level of the database.
+pub fn symbol_at_level<'db>(
+    db: &'db dyn Db,
+    level: AvailabilityLevel,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<DefKind<'db>> {
+    symbols_with(db, level, file, false, |root| use_at(root, offset))
+        .into_iter()
+        .next()
+}
+
+/// The symbols of the token that `find` selects in the tree of `file`, with
+/// what `level` allows: declarations and headers from `FullyParsed`, and
+/// names in bodies at `FullSemantic`.
 fn symbols_with<'db>(
     db: &'db dyn Db,
+    level: AvailabilityLevel,
     file: SourceFile,
     overloads: bool,
     find: impl FnOnce(&SyntaxNode) -> Option<SyntaxToken>,
 ) -> Vec<DefKind<'db>> {
-    let level = db.availability();
     if level < AvailabilityLevel::FullyParsed {
         return Vec::new();
     }

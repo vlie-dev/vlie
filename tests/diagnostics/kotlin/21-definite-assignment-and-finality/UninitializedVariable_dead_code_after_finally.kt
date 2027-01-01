@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 dead-code-after-finally
 // When control enters a `try` and no path completes into its `finally`, kotlinc
 // checks the code after it from no facts. Any other `finally` passes on the

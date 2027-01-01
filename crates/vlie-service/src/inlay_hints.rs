@@ -24,7 +24,7 @@ use vlie_hir::{
     Stmt, UnaryOp,
 };
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_types::{Type, TypeArg, TypeKind};
 
 use crate::symbol::SymbolId;
@@ -149,7 +149,7 @@ pub fn resolve_hint(db: &dyn Db, parts: &[Option<SymbolId>], language: Language)
 
 /// The hints of `file` whose offset lies in `range`, in offset order.
 pub fn inlay_hints(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     range: TextRange,
     kinds: HintKinds,
@@ -585,8 +585,7 @@ fn shown(db: &dyn Db, ty: Type<'_>) -> bool {
         | TypeKind::Unit
         | TypeKind::Primitive(_)
         | TypeKind::IntegerLiteral(_)
-        | TypeKind::TypeParam { .. }
-        | TypeKind::Alias { .. } => true,
+        | TypeKind::TypeParam { .. } => true,
         TypeKind::Applied { args, outer, .. } => {
             args.iter().all(arg) && outer.is_none_or(|outer| shown(db, outer))
         }

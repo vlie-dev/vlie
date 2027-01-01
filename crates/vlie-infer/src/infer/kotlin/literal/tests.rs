@@ -263,7 +263,7 @@ fn integer_literal_type_approximates_inside_solver_through_policy_approximate() 
 /// `reduce_integer_literal` handles both `kotlin.Comparable` and
 /// `java.lang.Comparable` (including contravariant `Comparable<? super T>`,
 /// ground fitting vs non-fitting checks, and `*` / `Nothing`), decomposes
-/// RHS intersections, aliases, flexible types, and captures, and rejects
+/// RHS intersections, flexible types, and captures, and rejects
 /// non-supertype non-ground compound targets (`Box<α>`, `Array<α>`,
 /// `(α) -> Unit`, rigid `TypeParam`, reverse subtyping, and equality).
 #[test]
@@ -465,22 +465,7 @@ fn integer_literal_reduction_covers_java_comparable_decompositions_and_rejection
     );
     assert!(!check_open(db, &sess, one_u, num_and_comp, Rel::Subtype).0);
 
-    // Alias, Flexible, and Captured decompositions.
-    let alias_comp = Type::new(
-        db,
-        TypeKind::Alias {
-            alias_id: box_id,
-            expansion: comp_a,
-        },
-        Nullability::NotNull,
-    );
-    let (ok, bounds) = check_open(db, &sess, one, alias_comp, Rel::Subtype);
-    assert!(ok);
-    assert_eq!(
-        bounds,
-        vec![(a, Bound::lower(one, BoundSource::Argument(0)))]
-    );
-
+    // Flexible and Captured decompositions.
     let flex_comp = Type::new(
         db,
         TypeKind::Flexible {

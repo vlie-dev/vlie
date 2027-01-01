@@ -8,15 +8,14 @@ use rustc_hash::FxHashMap;
 use vlie_salsa::Db;
 use vlie_types::{CaptureSite, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
-/// One part of a printed type: its text, and the class or alias the text
-/// names, so an editor can link `Helper` in `Map<String, Helper>` to its
-/// declaration.
+/// One part of a printed type: its text, and the class the text names, so an
+/// editor can link `Helper` in `Map<String, Helper>` to its declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypePart<'db> {
     /// The text.
     pub text: String,
-    /// The class or alias it names, or `None` for punctuation, keywords,
-    /// primitives and type parameters.
+    /// The class it names, or `None` for punctuation, keywords, primitives
+    /// and type parameters.
     pub names: Option<vlie_salsa::TypeId<'db>>,
 }
 
@@ -141,8 +140,8 @@ impl<'db> TypePrinter<'db> {
             .collect()
     }
 
-    /// Render a type as its parts, each naming the class or alias it shows,
-    /// which together read as [`Self::display_type`] does.
+    /// Render a type as its parts, each naming the class it shows, which
+    /// together read as [`Self::display_type`] does.
     pub fn display_parts(&self, ty: Type<'db>) -> Vec<TypePart<'db>> {
         let mut out = Parts::default();
         self.write_type(&mut out, ty, 0);
@@ -284,10 +283,6 @@ impl<'db> TypePrinter<'db> {
                     self.write_kind(out, *lower, lower.kind(self.db), depth + 1);
                 }
             }
-            TypeKind::Alias {
-                alias_id,
-                expansion: _,
-            } => out.named(self.display_type_id(*alias_id), *alias_id),
             TypeKind::InferVar { .. } => out.text("<postponed>"),
             TypeKind::Captured {
                 owner,

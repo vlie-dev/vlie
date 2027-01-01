@@ -208,15 +208,20 @@ pub fn unary_result(op: UnaryOperator, operand: Operand) -> OperatorResult {
     result.map_or(OperatorResult::NotApplicable, OperatorResult::Primitive)
 }
 
+mod float_text;
+mod text;
 mod unsigned;
 
+use float_text::java_float_text;
+pub use text::{ConstantString, MAX_KEPT_UNITS};
 pub use unsigned::{UnsignedConstant, UnsignedType};
 
 /// The typed value of a Java or Kotlin constant expression.
 ///
-/// Equality and hashing compare floating-point values by their bits, so a
-/// value is equal to itself, `NaN` included, and `0.0` differs from `-0.0`;
-/// Java's numeric `==` is [`fold_binary`]'s business, not this one's.
+/// Equality and hashing compare floating-point values as `Double.equals`
+/// does, which is how kotlinc folds `==` too: every `NaN` is one value,
+/// whatever bits the processor that computed it gave it, and `0.0` differs
+/// from `-0.0`. Java's numeric `==` is [`fold_binary`]'s.
 #[derive(Clone, Debug)]
 pub enum Constant {
     Boolean(bool),
@@ -228,7 +233,17 @@ pub enum Constant {
     Unsigned(UnsignedConstant),
     Float(f32),
     Double(f64),
-    String(JvmString),
+    String(ConstantString),
+}
+
+/// The bits of `value` as `Float.floatToIntBits` gives them: one `NaN`.
+fn float_bits(value: f32) -> u32 {
+    if value.is_nan() { f32::NAN } else { value }.to_bits()
+}
+
+/// The bits of `value` as `Double.doubleToLongBits` gives them: one `NaN`.
+fn double_bits(value: f64) -> u64 {
+    if value.is_nan() { f64::NAN } else { value }.to_bits()
 }
 
 impl PartialEq for Constant {
@@ -242,8 +257,8 @@ impl PartialEq for Constant {
             (C::Int(a), C::Int(b)) => a == b,
             (C::Long(a), C::Long(b)) => a == b,
             (C::Unsigned(a), C::Unsigned(b)) => a == b,
-            (C::Float(a), C::Float(b)) => a.to_bits() == b.to_bits(),
-            (C::Double(a), C::Double(b)) => a.to_bits() == b.to_bits(),
+            (C::Float(a), C::Float(b)) => float_bits(*a) == float_bits(*b),
+            (C::Double(a), C::Double(b)) => double_bits(*a) == double_bits(*b),
             (C::String(a), C::String(b)) => a == b,
             _ => false,
         }
@@ -263,8 +278,8 @@ impl std::hash::Hash for Constant {
             Constant::Int(v) => v.hash(state),
             Constant::Long(v) => v.hash(state),
             Constant::Unsigned(v) => v.hash(state),
-            Constant::Float(v) => v.to_bits().hash(state),
-            Constant::Double(v) => v.to_bits().hash(state),
+            Constant::Float(v) => float_bits(*v).hash(state),
+            Constant::Double(v) => double_bits(*v).hash(state),
             Constant::String(v) => v.hash(state),
         }
     }
@@ -384,10 +399,10 @@ impl Constant {
 
     /// The string that string conversion gives the value (JLS 5.1.11), as
     /// `String.valueOf` writes it.
-    pub fn java_string(&self) -> JvmString {
+    pub fn java_string(&self) -> ConstantString {
         match self {
             Constant::Boolean(b) => if *b { "true" } else { "false" }.into(),
-            Constant::Char(c) => JvmString::from_units(&[*c]),
+            Constant::Char(c) => JvmString::from_units(&[*c]).into(),
             Constant::Float(f) => java_float_text(f64::from(*f), true).into(),
             Constant::Double(d) => java_float_text(*d, false).into(),
             Constant::String(s) => s.clone(),
@@ -395,66 +410,6 @@ impl Constant {
             other => other.as_i64().unwrap_or(0).to_string().into(),
         }
     }
-}
-
-/// `Double.toString` or `Float.toString`: the shortest decimal that reads
-/// back as the value, never fewer than two significant digits before
-/// trailing zeros are dropped, written plainly for a magnitude from 10^-3
-/// up to 10^7 and as `d.dddEn` otherwise.
-fn java_float_text(value: f64, is_float: bool) -> String {
-    if value.is_nan() {
-        return "NaN".to_string();
-    }
-    if value.is_infinite() {
-        return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0"
-        } else {
-            "0.0"
-        }
-        .to_string();
-    }
-    let sign = if value < 0.0 { "-" } else { "" };
-    let magnitude = value.abs();
-    let scientific = |two_digits: bool| match (is_float, two_digits) {
-        (true, false) => format!("{:e}", magnitude as f32),
-        (true, true) => format!("{:.1e}", magnitude as f32),
-        (false, false) => format!("{magnitude:e}"),
-        (false, true) => format!("{magnitude:.1e}"),
-    };
-    let split = |text: &str| {
-        let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
-        let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-        (digits, exponent.parse::<i32>().unwrap_or(0))
-    };
-    let (mut digits, mut exponent) = split(&scientific(false));
-    if digits.len() == 1 {
-        (digits, exponent) = split(&scientific(true));
-    }
-    let digits = {
-        let trimmed = digits.trim_end_matches('0');
-        if trimmed.is_empty() { "0" } else { trimmed }.to_string()
-    };
-    let body = if (-3..7).contains(&exponent) {
-        if exponent >= 0 {
-            let int_len = exponent as usize + 1;
-            let (int_part, frac) = if digits.len() > int_len {
-                (digits[..int_len].to_string(), digits[int_len..].to_string())
-            } else {
-                (format!("{digits:0<int_len$}"), "0".to_string())
-            };
-            format!("{int_part}.{frac}")
-        } else {
-            let zeros = "0".repeat((-exponent - 1) as usize);
-            format!("0.{zeros}{digits}")
-        }
-    } else {
-        let rest = if digits.len() > 1 { &digits[1..] } else { "0" };
-        format!("{}.{rest}E{exponent}", &digits[..1])
-    };
-    format!("{sign}{body}")
 }
 
 /// The constant a unary operator gives a constant operand, or `None` where
@@ -480,7 +435,9 @@ pub fn fold_unary(op: UnaryOperator, c: &Constant) -> Option<Constant> {
 /// The constant a binary operator gives two constant operands, or `None`
 /// where the operator doesn't apply or the result isn't a constant: an
 /// integer division or remainder by zero throws, so javac folds it to
-/// nothing (`ConstFold`), and `==` between strings compares references.
+/// nothing (`ConstFold`).
+/// `==` between two strings compares their contents, because equal constant
+/// strings are one object (JLS 3.10.5, 15.29).
 pub fn fold_binary(op: BinaryOperator, l: &Constant, r: &Constant) -> Option<Constant> {
     use BinaryOperator as B;
     if matches!(l, Constant::Unsigned(_)) || matches!(r, Constant::Unsigned(_)) {
@@ -490,10 +447,12 @@ pub fn fold_binary(op: BinaryOperator, l: &Constant, r: &Constant) -> Option<Con
         OperatorResult::String => {
             return Some(Constant::String(l.java_string().concat(&r.java_string())));
         }
+        // The two strings are the only constants of a reference type.
+        OperatorResult::ReferenceComparison => {
+            return Some(Constant::Boolean((l == r) == (op == B::Eq)));
+        }
         OperatorResult::Primitive(_) => {}
-        OperatorResult::ReferenceComparison
-        | OperatorResult::Incomparable
-        | OperatorResult::NotApplicable => return None,
+        OperatorResult::Incomparable | OperatorResult::NotApplicable => return None,
     }
     if let (Constant::Boolean(a), Constant::Boolean(b)) = (l, r) {
         let (a, b) = (*a, *b);
@@ -591,62 +550,6 @@ mod tests {
     use super::*;
 
     use PrimitiveType as P;
-
-    /// The texts are what `String.valueOf` printed on Java 25.0.5.
-    #[test]
-    fn string_conversion_writes_floating_values_as_java_does() {
-        let d = |v: f64| {
-            Constant::Double(v)
-                .java_string()
-                .to_string_lossy()
-                .into_owned()
-        };
-        let f = |v: f32| {
-            Constant::Float(v)
-                .java_string()
-                .to_string_lossy()
-                .into_owned()
-        };
-        for (value, text) in [
-            (1.0, "1.0"),
-            (0.1, "0.1"),
-            (100.0, "100.0"),
-            (1e7, "1.0E7"),
-            (9_999_999.0, "9999999.0"),
-            (1e-3, "0.001"),
-            (1e-4, "1.0E-4"),
-            (123_456.789, "123456.789"),
-            (1e21, "1.0E21"),
-            (2e23, "2.0E23"),
-            (-0.0, "-0.0"),
-            (0.0, "0.0"),
-            (1.0 / 3.0, "0.3333333333333333"),
-            (f64::MAX, "1.7976931348623157E308"),
-            (f64::from_bits(1), "4.9E-324"),
-            (12_345_678.9, "1.23456789E7"),
-            (0.001_234, "0.001234"),
-            (4.35, "4.35"),
-            (1e100, "1.0E100"),
-            (f64::INFINITY, "Infinity"),
-            (f64::NAN, "NaN"),
-        ] {
-            assert_eq!(d(value), text, "{value:e}");
-        }
-        for (value, text) in [
-            (1.0f32, "1.0"),
-            (0.1, "0.1"),
-            (1e7, "1.0E7"),
-            (9_999_999.0, "9999999.0"),
-            (1e-3, "0.001"),
-            (f32::MAX, "3.4028235E38"),
-            (f32::from_bits(1), "1.4E-45"),
-            (1.0 / 3.0, "0.33333334"),
-            (16_777_216.0, "1.6777216E7"),
-            (0.3, "0.3"),
-        ] {
-            assert_eq!(f(value), text, "{value:e}");
-        }
-    }
 
     /// Integer arithmetic wraps, a shift masks its distance, and a cast keeps
     /// low bits or saturates, as Java 25.0.5 computed them.
@@ -782,5 +685,71 @@ mod tests {
         assert_eq!(eq(int, boxed_boolean), R::Incomparable);
         assert_eq!(eq(boolean, boxed_int), R::Incomparable);
         assert_eq!(eq(boolean, int), R::Incomparable);
+    }
+
+    /// javac 27 folds `==` and `!=` of two constant strings by their
+    /// contents, as the interned strings of JLS 15.29 compare at run time.
+    #[test]
+    fn constant_strings_compare_by_their_contents() {
+        let text = |s: &str| Constant::String(s.into());
+        use BinaryOperator as B;
+        for (op, right, equal) in [
+            (B::Eq, "a", true),
+            (B::Eq, "b", false),
+            (B::Ne, "a", false),
+            (B::Ne, "b", true),
+        ] {
+            assert_eq!(
+                fold_binary(op, &text("a"), &text(right)),
+                Some(Constant::Boolean(equal)),
+                "a {op:?} {right}"
+            );
+        }
+        assert_eq!(fold_binary(B::Lt, &text("a"), &text("b")), None);
+        assert_eq!(fold_binary(B::Eq, &text("1"), &Constant::Int(1)), None);
+    }
+
+    /// The JVM has one `NaN` for a program to see: kotlinc 2.5.0 folds
+    /// `-(0.0 / 0.0) == 0.0 / 0.0` to `true`. The bits of a computed `NaN`
+    /// differ between processors.
+    #[test]
+    fn every_nan_is_one_constant() {
+        use std::hash::BuildHasher as _;
+        let hasher = rustc_hash::FxBuildHasher;
+        for nan in [Constant::Double(f64::NAN), Constant::Float(f32::NAN)] {
+            let negated = fold_unary(UnaryOperator::Neg, &nan);
+            assert_eq!(negated.as_ref(), Some(&nan));
+            assert_eq!(hasher.hash_one(negated), hasher.hash_one(Some(nan)));
+        }
+        assert_ne!(Constant::Double(0.0), Constant::Double(-0.0));
+        assert_ne!(Constant::Float(0.0), Constant::Float(-0.0));
+    }
+
+    /// javac folds strings of any length: one too long to keep is still a
+    /// constant, and `==` still compares the contents.
+    #[test]
+    fn a_string_far_beyond_what_a_class_file_holds_is_still_a_constant() {
+        use BinaryOperator as B;
+        let text = |s: &str| Constant::String(s.into());
+        let long = |s: &str| (0..30).try_fold(text(s), |text, _| fold_binary(B::Add, &text, &text));
+        let (a, b) = (long("a").expect("a string"), long("b").expect("a string"));
+        for (op, right, equal) in [
+            (B::Eq, long("a").as_ref(), true),
+            (B::Eq, Some(&b), false),
+            (B::Ne, Some(&b), true),
+            (B::Eq, Some(&text("a")), false),
+        ] {
+            assert_eq!(
+                right.and_then(|right| fold_binary(op, &a, right)),
+                Some(Constant::Boolean(equal))
+            );
+        }
+        assert_eq!(
+            fold_binary(B::Add, &Constant::Int(1), &a).and_then(|c| match c {
+                Constant::String(text) => Some(text.utf16_len()),
+                _ => None,
+            }),
+            Some((1 << 30) + 1)
+        );
     }
 }

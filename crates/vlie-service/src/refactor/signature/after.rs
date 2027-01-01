@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::Database as _;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::FileId;
 use vlie_hir::{DefKind, ExprId, FunctionLoc, InferenceResult};
 use vlie_infer::{BodyWithChanges, ChangedCall, ChangedMethod, ChangedSignatures, NewOverload};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_types::{Nullability, Type, TypeKind};
 
 use super::clash::{ParamSource, ResolvedReturn, ResolvedSignature};
@@ -57,7 +58,7 @@ pub(super) fn inside<'db>(db: &'db dyn Db, element: Type<'db>, vararg: bool) -> 
 impl<'db> After<'db> {
     /// The code that `sig` leaves of the methods of `family`.
     pub(super) fn of(
-        db: &'db dyn Db,
+        db: &'db VlieDatabase,
         family: &[FamilyMember<'db>],
         sig: &ResolvedSignature<'db>,
     ) -> Self {
@@ -333,7 +334,7 @@ fn files_of_calls<'db>(
 /// The bodies that read a type which `changes` gives, and those of the classes
 /// that they declare.
 fn reached_bodies<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     family: &[FamilyMember<'db>],
     changes: &ChangedSignatures<'db>,
 ) -> Vec<(SourceFile, FunctionLoc<'db>)> {

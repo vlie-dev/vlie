@@ -6,7 +6,7 @@
 
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
-use vlie_parser::ast::kotlin::{HasParam, KtDestructuringDecl, KtForStmt};
+use vlie_parser::ast::kotlin::{KtDestructuringDecl, KtForStmt};
 use vlie_parser::{AstNode, SyntaxNode};
 
 use super::{

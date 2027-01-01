@@ -84,14 +84,6 @@ pub(super) fn reduce_integer_literal<'db>(
                 };
                 policy.reduce(db, sess, Constraint { rhs, ..c }, out)
             }),
-            TypeKind::Alias { expansion, .. } => {
-                let rhs = if c.rhs.nullability(db) == Nullability::Nullable {
-                    expansion.or_null(db)
-                } else {
-                    *expansion
-                };
-                policy.reduce(db, sess, Constraint { rhs, ..c }, out)
-            }
             TypeKind::Flexible { upper, .. } => {
                 policy.reduce(db, sess, Constraint { rhs: *upper, ..c }, out)
             }
@@ -114,14 +106,6 @@ pub(super) fn reduce_integer_literal<'db>(
                 };
                 policy.reduce(db, sess, Constraint { lhs, ..c }, out)
             }
-            TypeKind::Alias { expansion, .. } => {
-                let lhs = if c.lhs.nullability(db) == Nullability::Nullable {
-                    expansion.or_null(db)
-                } else {
-                    *expansion
-                };
-                policy.reduce(db, sess, Constraint { lhs, ..c }, out)
-            }
             TypeKind::Flexible { lower, .. } => {
                 policy.reduce(db, sess, Constraint { lhs: *lower, ..c }, out)
             }
@@ -135,19 +119,6 @@ pub(super) fn reduce_integer_literal<'db>(
     if c.rel == Rel::Equal {
         let other = if lhs_ilt.is_some() { c.rhs } else { c.lhs };
         return Some(match other.kind(db) {
-            TypeKind::Alias { expansion, .. } => {
-                let expanded = if other.nullability(db) == Nullability::Nullable {
-                    expansion.or_null(db)
-                } else {
-                    *expansion
-                };
-                let next = if lhs_ilt.is_some() {
-                    Constraint { rhs: expanded, ..c }
-                } else {
-                    Constraint { lhs: expanded, ..c }
-                };
-                policy.reduce(db, sess, next, out)
-            }
             TypeKind::Applied { .. }
             | TypeKind::Array(_)
             | TypeKind::Function { .. }
@@ -285,9 +256,6 @@ fn approximate_nested_literals<'db>(
                                 stack.push(Step::Visit(*lower));
                                 stack.push(Step::Visit(*upper));
                             }
-                            TypeKind::Alias { expansion, .. } => {
-                                stack.push(Step::Visit(*expansion));
-                            }
                             captured @ TypeKind::Captured { .. } => {
                                 stack.extend(captured.capture_bounds().map(Step::Visit));
                             }
@@ -352,13 +320,6 @@ fn approximate_nested_literals<'db>(
                     TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
                         lower: map_child(*lower),
                         upper: map_child(*upper),
-                    },
-                    TypeKind::Alias {
-                        alias_id,
-                        expansion,
-                    } => TypeKind::Alias {
-                        alias_id: *alias_id,
-                        expansion: map_child(*expansion),
                     },
                     captured @ TypeKind::Captured { .. } => {
                         captured.map_capture_bounds(&mut map_child)

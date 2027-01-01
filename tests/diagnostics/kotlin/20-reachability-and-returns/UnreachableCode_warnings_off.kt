@@ -1,4 +1,4 @@
-//! options: -nowarn
+//! options: -Wextra -nowarn
 //! tests: K20003 warnings-off
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team

@@ -109,18 +109,6 @@ impl KotlinPolicy {
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
     ) -> bool {
-        let c = if matches!(c.lhs.kind(db), TypeKind::Alias { .. })
-            || matches!(c.rhs.kind(db), TypeKind::Alias { .. })
-        {
-            Constraint {
-                lhs: unwrap_top_alias(db, c.lhs),
-                rhs: unwrap_top_alias(db, c.rhs),
-                ..c
-            }
-        } else {
-            c
-        };
-
         // `Error` carries no information; constraining on it would let a
         // missing fact masquerade as a bound.
         if matches!(c.lhs.kind(db), TypeKind::Error) || matches!(c.rhs.kind(db), TypeKind::Error) {
@@ -263,7 +251,7 @@ impl KotlinPolicy {
             if glb::is_definitely_non_null(db, c.lhs)
                 && let [inner, _] = &**parts
             {
-                let rhs = crate::context::nullable_type(db, c.rhs);
+                let rhs = c.rhs.or_null(db);
                 return self.reduce(
                     db,
                     sess,
@@ -371,7 +359,7 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         // nullable, and the variable of another `U & Any` is that type's.
         if let Some(lhs) = non_null_variable(db, c.lhs) {
             let rhs = non_null_variable(db, c.rhs).unwrap_or(c.rhs);
-            let rhs = crate::context::nullable_type(db, rhs);
+            let rhs = rhs.or_null(db);
             return self.reduce(db, sess, Constraint { lhs, rhs, ..c }, out);
         }
         self.reduce_core(db, sess, c, out)
@@ -662,7 +650,7 @@ fn recursive_declared_capture<'db>(
         }
         let placeholder = Type::capture_self_placeholder(db, *base, index);
         let upper = sess.replace_var(db, upper, var.id, placeholder);
-        let capture = Type::capture_group_with_nullability(
+        let capture = Type::capture_group(
             db,
             *base,
             CaptureSite::Resolution(var.id),
@@ -939,25 +927,6 @@ fn non_null_variable<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<Type<'db>> {
     }
 }
 
-/// Unwrap top-level `TypeKind::Alias` iteratively with a cycle guard,
-/// preserving outer `Nullability::Nullable` (and `Unknown` on `NotNull`).
-fn unwrap_top_alias<'db>(db: &'db dyn Db, mut ty: Type<'db>) -> Type<'db> {
-    let mut seen = rustc_hash::FxHashSet::default();
-    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-        if !seen.insert(ty) {
-            break;
-        }
-        ty = match ty.nullability(db) {
-            Nullability::Nullable => expansion.or_null(db),
-            Nullability::Unknown if expansion.nullability(db) == Nullability::NotNull => {
-                expansion.with_top_nullability(db, Nullability::Unknown)
-            }
-            _ => *expansion,
-        };
-    }
-    ty
-}
-
 /// Reduce a constraint with Kotlin's `α?` on one side, or answer `None` for
 /// any other. `S <: α?` holds for `null` whatever `α` is, so it bounds `α` by
 /// the non-null part of `S`; `α? <: T` needs a `T` that takes `null` and
@@ -1013,7 +982,6 @@ fn reduce_nullable_variable<'db>(
                 } else {
                     *lower
                 };
-                rhs = unwrap_top_alias(db, rhs);
             }
             if let Some(b) = sess.nullable_var_of(db, rhs) {
                 let b = sess.var_type(db, b);
@@ -1254,7 +1222,6 @@ fn reduce_ground_kotlin<'db>(
                     | TypeKind::TypeParam { .. }
                     | TypeKind::Captured { .. }
                     | TypeKind::Intersection(_)
-                    | TypeKind::Alias { .. }
                     | TypeKind::InferVar { .. }
             )
         {

@@ -22,6 +22,7 @@
 //! the much smaller native budget through [`enter_native`].
 
 use std::cell::Cell;
+use std::ffi::OsStr;
 
 /// The deepest parser nesting a thread may reach.
 ///
@@ -118,7 +119,9 @@ struct StackConfig {
     warning: Option<String>,
 }
 
-fn parse_stack_config(value: Option<&str>) -> StackConfig {
+fn parse_stack_config(value: Option<&OsStr>) -> StackConfig {
+    let value = value.map(OsStr::to_string_lossy);
+    let value = value.as_deref();
     match stack_mib(value) {
         Some(mib) => StackConfig {
             bytes: mib * 1024 * 1024,
@@ -139,10 +142,7 @@ fn parse_stack_config(value: Option<&str>) -> StackConfig {
 
 fn stack_config() -> &'static StackConfig {
     static CONFIG: std::sync::OnceLock<StackConfig> = std::sync::OnceLock::new();
-    CONFIG.get_or_init(|| {
-        let value = std::env::var("VLIE_STACK_SIZE").ok();
-        parse_stack_config(value.as_deref())
-    })
+    CONFIG.get_or_init(|| parse_stack_config(std::env::var_os("VLIE_STACK_SIZE").as_deref()))
 }
 
 /// The stack, in bytes, of every thread that runs analysis: the command
@@ -202,11 +202,11 @@ mod tests {
 
     #[test]
     fn invalid_stack_size_records_warning_and_uses_default() {
-        let valid = parse_stack_config(Some("128"));
+        let valid = parse_stack_config(Some(OsStr::new("128")));
         assert_eq!(valid.bytes, 128 * 1024 * 1024);
         assert_eq!(valid.warning, None);
 
-        let invalid = parse_stack_config(Some("8"));
+        let invalid = parse_stack_config(Some(OsStr::new("8")));
         assert_eq!(invalid.bytes, DEFAULT_STACK_MIB * 1024 * 1024);
         let warning = invalid.warning.expect("out-of-range value must warn");
         assert!(warning.contains("VLIE_STACK_SIZE=8"), "{warning}");
@@ -264,5 +264,30 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(current(), before);
+    }
+
+    /// A value that isn't UTF-8 is as wrong as any other word, so it warns
+    /// too. The variable is read once, so another process sets it.
+    #[cfg(unix)]
+    #[test]
+    fn a_stack_size_that_is_not_unicode_warns() {
+        use std::os::unix::ffi::OsStrExt;
+        const CHILD: &str = "VLIE_TEST_STACK_NOT_UNICODE";
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(stack_size(), DEFAULT_STACK_MIB * 1024 * 1024);
+            let warning = stack_size_warning().expect("a malformed value must warn");
+            assert!(warning.contains("VLIE_STACK_SIZE=12"), "{warning}");
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "depth::tests::a_stack_size_that_is_not_unicode_warns",
+            ])
+            .env(CHILD, "1")
+            .env("VLIE_STACK_SIZE", std::ffi::OsStr::from_bytes(b"12\xff"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
     }
 }

@@ -27,7 +27,7 @@ use crate::table::InferenceTable;
 use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 
 /// Replace every `TypeKind::TypeParam { owner, index }` placeholder in `ty`
-/// with `solved[index]`, recursing through each type-carrying kind.
+/// with `solved[index]`, visiting each distinct part on an explicit stack.
 ///
 /// `on_missing` decides what an index with no entry in `solved` becomes:
 /// `Some(t)` substitutes `t`; `None` leaves the placeholder untouched, which
@@ -53,7 +53,7 @@ pub(crate) fn substitute_owner_type_params<'db>(
         .copied()
         .or(on_missing)
     {
-        Some(t) if param.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+        Some(t) if param.nullability(db) == Nullability::Nullable => t.or_null(db),
         Some(t)
             if param.nullability(db) == Nullability::Unknown
                 && (t.nullability(db) != Nullability::Nullable
@@ -100,119 +100,17 @@ pub(crate) fn rename_owner_type_params<'db>(
     })
 }
 
-/// Maximum nesting depth traversed while substituting or alpha-renaming an
-/// owner's type parameters in [`map_owner_type_params`].
-const MAX_TYPE_PARAM_MAP_DEPTH: usize = 64;
-
+/// `ty` with `replace(occurrence, index)` for each occurrence of a type
+/// parameter of `owner`. A capture's placeholder isn't one.
 fn map_owner_type_params<'db>(
     db: &'db dyn Db,
     owner: vlie_salsa::TypeId<'db>,
     ty: Type<'db>,
     replace: &impl Fn(Type<'db>, u16) -> Type<'db>,
 ) -> Type<'db> {
-    map_owner_type_params_bounded(db, owner, ty, replace, 0)
-}
-
-fn map_owner_type_params_bounded<'db>(
-    db: &'db dyn Db,
-    owner: vlie_salsa::TypeId<'db>,
-    ty: Type<'db>,
-    replace: &impl Fn(Type<'db>, u16) -> Type<'db>,
-    depth: usize,
-) -> Type<'db> {
-    if !ty.has_type_param(db) {
-        return ty;
-    }
-    if depth >= MAX_TYPE_PARAM_MAP_DEPTH {
-        return Type::new_error(db);
-    }
-    let next_depth = depth + 1;
-    let recur = |t: Type<'db>| map_owner_type_params_bounded(db, owner, t, replace, next_depth);
-    let warning = ty
-        .warning_enhancement(db)
-        .map(|ew| vlie_types::WarningEnhancement {
-            ty: recur(ew.ty),
-            origin: ew.origin,
-        });
-    let kind = match ty.kind(db) {
-        TypeKind::TypeParam { owner: o, index }
-            if *o == owner && !ty.is_capture_placeholder_of(db, owner) =>
-        {
-            let substituted = replace(ty, *index);
-            return match warning {
-                Some(ew) => substituted.with_warning_enhancement(db, ew.ty, ew.origin),
-                None => substituted,
-            };
-        }
-        TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-            base: *base,
-            args: args
-                .iter()
-                .map(|a| match a {
-                    TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
-                    TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
-                    TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
-                    TypeArg::Star => TypeArg::Star,
-                })
-                .collect(),
-            outer: outer.map(recur),
-        },
-        TypeKind::Array(elem) => TypeKind::Array(recur(*elem)),
-        TypeKind::Function {
-            receiver,
-            params,
-            ret,
-            suspend,
-        } => TypeKind::Function {
-            receiver: receiver.map(recur),
-            params: params.iter().map(|p| recur(*p)).collect(),
-            ret: recur(*ret),
-            suspend: *suspend,
-        },
-        TypeKind::Intersection(parts) => {
-            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
-        }
-        captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
-        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-            lower: recur(*lower),
-            upper: recur(*upper),
-        },
-        TypeKind::Alias {
-            alias_id,
-            expansion,
-        } => TypeKind::Alias {
-            alias_id: *alias_id,
-            expansion: recur(*expansion),
-        },
-        TypeKind::Error
-        | TypeKind::Never
-        | TypeKind::Unit
-        | TypeKind::Primitive(_)
-        | TypeKind::IntegerLiteral(_)
-        | TypeKind::TypeParam { .. }
-        | TypeKind::InferVar { .. } => {
-            return match warning {
-                Some(ew) => ty.with_warning_enhancement(db, ew.ty, ew.origin),
-                None => ty,
-            };
-        }
-    };
-    Type::new_with_warning(db, kind, ty.nullability(db), warning)
-}
-
-/// Kotlin's `T?` for the type `T`, as a safe call, a safe cast and a type
-/// argument for a nullable type parameter give it. A type with one canonical
-/// nullability, such as an error type, a primitive or `void`, has no nullable
-/// form. Making a definitely-non-null intersection `T & Any` nullable yields
-/// `T?`.
-pub(crate) fn nullable_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
-    if let TypeKind::Intersection(parts) = ty.kind(db)
-        && let [inner, any] = &**parts
-        && any.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
-    {
-        return inner.or_null(db);
-    }
-    ty.or_null(db)
+    ty.replace_type_params(db, |param, of, index| {
+        (of == owner && !param.is_capture_placeholder_of(db, owner)).then(|| replace(param, index))
+    })
 }
 
 /// The declaration of each owner a resolution names, read once per
@@ -5307,7 +5205,7 @@ mod tests {
     use vlie_salsa::{
         ClasspathInput, Compilation, CompilationId, FileCompilations, Language, TestDb,
     };
-    use vlie_types::{Nullability, Type, TypeKind};
+    use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
     use super::{
         enclosing_class_type_param, rename_owner_type_params, substitute_owner_type_params,
@@ -5367,6 +5265,42 @@ mod tests {
             ),
             param(to, Nullability::Unknown)
         );
+    }
+
+    /// Sixty-four pairs, each of the one before it twice, hold a variable at
+    /// 2^64 paths. A walk visits each distinct part once.
+    #[test]
+    fn a_type_of_shared_parts_is_substituted_once_per_part() {
+        let db = TestDb::new();
+        let db = db.db();
+        let id = |name| {
+            vlie_salsa::TypeId::new(
+                db,
+                vlie_salsa::DeclOrigin::Source(vlie_common::FileId::new(1)),
+                vlie_salsa::FqName::from_segments("test", &[name]),
+            )
+        };
+        let (from, to, pair) = (id("From"), id("To"), id("Pair"));
+        let pairs = |owner| {
+            let variable = Type::new(
+                db,
+                TypeKind::TypeParam { owner, index: 0 },
+                Nullability::NotNull,
+            );
+            (0..64).fold(variable, |part, _| {
+                Type::new(
+                    db,
+                    TypeKind::Applied {
+                        base: pair,
+                        args: Box::new([TypeArg::Invariant(part), TypeArg::Covariant(part)]),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                )
+            })
+        };
+        let renamed = rename_owner_type_params(db, from, to, 1, pairs(from), None);
+        assert!(renamed == pairs(to));
     }
 
     fn utf8_cp(s: &str) -> Vec<u8> {
@@ -5652,19 +5586,19 @@ mod tests {
         assert!(matches!(substituted.kind(db), TypeKind::Array(_)));
         assert!(
             !substituted.has_type_param(db),
-            "deep substitution past depth cap must not leak foreign TypeParam"
+            "deep substitution must not leak a foreign type parameter"
         );
-        assert!(matches!(
-            innermost(db, substituted).kind(db),
-            TypeKind::Error
-        ));
+        assert_eq!(innermost(db, substituted), int_ty);
 
         let renamed = rename_owner_type_params(db, from, to, 1, deep, None);
         assert!(matches!(renamed.kind(db), TypeKind::Array(_)));
         assert!(
-            !renamed.has_type_param(db),
-            "deep renaming past depth cap must not leak foreign TypeParam"
+            !renamed.mentions_type_param_of(db, from),
+            "deep renaming must not leak a foreign type parameter"
         );
-        assert!(matches!(innermost(db, renamed).kind(db), TypeKind::Error));
+        assert!(matches!(
+            innermost(db, renamed).kind(db),
+            TypeKind::TypeParam { owner, index: 0 } if *owner == to
+        ));
     }
 }

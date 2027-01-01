@@ -4,8 +4,7 @@
 //! Salsa tracked queries for bytecode stubs.
 //!
 //! Provides [`lookup_class_stub`], [`jar_class_index`], [`classpath_jar_indexes`]
-//! and [`classpath_class_index`] queries, plus the [`StubDb`] trait for
-//! ergonomic access.
+//! and [`classpath_class_index`] queries.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -1773,38 +1772,6 @@ pub enum ReadError {
     Jdk(crate::jdk::JdkError),
 }
 
-/// Ergonomic trait extending [`Db`] with stub query access.
-pub trait StubDb: Db {
-    fn lookup_class_stub<'db>(
-        &'db self,
-        jar: JarId<'db>,
-        class_path: InternedPath<'db>,
-    ) -> Option<Arc<ClassStub>>;
-    fn jar_class_index<'db>(&'db self, jar: JarId<'db>) -> Arc<JarClassIndex>;
-    fn classpath_jar_indexes(&self, classpath: ClasspathInput) -> Arc<[Arc<JarClassIndex>]>;
-}
-
-impl<T> StubDb for T
-where
-    T: Db,
-{
-    fn lookup_class_stub<'db>(
-        &'db self,
-        jar: JarId<'db>,
-        class_path: InternedPath<'db>,
-    ) -> Option<Arc<ClassStub>> {
-        lookup_class_stub(self, jar, class_path)
-    }
-
-    fn jar_class_index<'db>(&'db self, jar: JarId<'db>) -> Arc<JarClassIndex> {
-        jar_class_index(self, jar)
-    }
-
-    fn classpath_jar_indexes(&self, classpath: ClasspathInput) -> Arc<[Arc<JarClassIndex>]> {
-        classpath_jar_indexes(self, classpath)
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -3238,6 +3205,27 @@ mod class_directory {
             ContentHash::of_classpath_entry_cached(root).unwrap(),
             "a changed class file must change the directory's fingerprint"
         );
+    }
+
+    /// REQ-3108: a class directory that has no hash is read again by the next
+    /// database, because its own times don't move when a class deeper in it
+    /// comes or goes.
+    #[test]
+    fn a_class_directory_without_a_hash_is_not_remembered() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join("a/b")).unwrap();
+        let classes = || {
+            let db = vlie_salsa::VlieDatabase::new();
+            let entry = vlie_salsa::JarEntry::new(tmp.path().to_path_buf(), [0; 16]);
+            let classpath = ClasspathInput::new(&db, Arc::from([entry]));
+            classpath_class_index(&db, classpath).len()
+        };
+        for (count, class) in ["C", "D"].into_iter().enumerate() {
+            assert_eq!(classes(), count);
+            let file = tmp.path().join(format!("a/b/{class}.class"));
+            std::fs::write(file, b"\xca\xfe\xba\xbe").unwrap();
+        }
+        assert_eq!(classes(), 2);
     }
 
     /// The fingerprint reports a path's kind from the metadata it reads, so a

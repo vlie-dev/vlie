@@ -17,7 +17,7 @@ use smol_str::SmolStr;
 use vlie_common::Language;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_token_before;
-use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
 use vlie_types::Type;
 
 use crate::access::Access;
@@ -192,7 +192,7 @@ pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
 ///
 /// A panic while gathering candidates is logged and answers an empty
 /// incomplete list; a Salsa cancellation still unwinds to the request.
-pub fn completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
+pub fn completion(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions {
     guarded(db, offset, || gather(db, file, offset))
 }
 
@@ -230,7 +230,7 @@ fn nothing(offset: TextSize, incomplete: bool) -> Completions {
     }
 }
 
-fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
+fn gather(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions {
     #[cfg(test)]
     tests::inject_panic();
     let level = db.availability();

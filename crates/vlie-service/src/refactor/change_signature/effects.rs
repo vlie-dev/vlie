@@ -14,7 +14,7 @@ use vlie_common::SyntaxKind::{self, *};
 use vlie_def::{Item, MemberItem, Modifiers};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::{SyntaxNode, SyntaxToken, positioning::significant_range};
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 use vlie_types::{Type, TypeKind};
 
 use crate::refactor::selection::primitive;
@@ -80,7 +80,7 @@ impl std::ops::BitOrAssign for Effects {
 
 /// Reads the effects of the expressions of one file.
 pub(in crate::refactor) struct Evaluation<'a> {
-    pub(in crate::refactor) db: &'a dyn Db,
+    pub(in crate::refactor) db: &'a VlieDatabase,
     pub(in crate::refactor) file: SourceFile,
     pub(in crate::refactor) root: &'a SyntaxNode,
 }
@@ -632,7 +632,7 @@ impl Evaluation<'_> {
 /// The class of the value or the class before the dot of a call, where
 /// `callee`, in the file that `evaluation` reads, writes one.
 pub(in crate::refactor) fn receiver_class<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     evaluation: &Evaluation<'_>,
     callee: &SyntaxNode,
 ) -> Option<TypeId<'db>> {

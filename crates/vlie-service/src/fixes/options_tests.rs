@@ -7,7 +7,7 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::Language;
-use vlie_salsa::{Db, SourceFile, TestDb};
+use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
 use super::options::checked;
 use super::*;
@@ -34,7 +34,7 @@ impl FixProvider for Header {
 
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         _range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -53,7 +53,7 @@ impl FixProvider for Header {
         )]
     }
 
-    fn options(&self, _: &dyn Db, _: SourceFile, _: &FixData) -> Vec<RefactoringOption> {
+    fn options(&self, _: &VlieDatabase, _: SourceFile, _: &FixData) -> Vec<RefactoringOption> {
         vec![
             RefactoringOption {
                 key: "name".into(),
@@ -73,7 +73,7 @@ impl FixProvider for Header {
     fn compute(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         _: &FormatOptions,

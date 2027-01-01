@@ -127,7 +127,7 @@ impl KtDriver<'_, '_> {
             SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET
                 if statements::is_full_form_destructuring_start(self.p) =>
             {
-                self.push_decl(KtDeclTask::FullFormDestructuringProperty);
+                self.push_decl(KtDeclTask::Declaration);
             }
             SyntaxKind::AT => {
                 if statements::annotations_followed_by_unnamed_object(self.p) {

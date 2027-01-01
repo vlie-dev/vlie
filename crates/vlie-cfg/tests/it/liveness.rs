@@ -418,22 +418,21 @@ fn codes_and_levels(found: Vec<Finding>) -> Vec<(&'static str, Option<Severity>)
 }
 
 #[test]
-fn liveness_warnings_are_off_until_configured() {
+fn liveness_and_unreachable_code_warnings_are_off_until_configured() {
     assert_eq!(
         codes_and_levels(flow(
             UNUSED_AND_UNREACHABLE,
             Language::Kotlin,
             &Config::default()
         )),
-        [("K20003", Some(Severity::Warning))]
+        []
     );
 }
 
 #[test]
 fn configuration_overrides_and_disables_each_code() {
-    // Turning K29001 on at error level and K20003 off.
+    // Turning K29001 on at error level leaves K20003 off.
     let config = Config {
-        off: &["K20003"],
         levels: &[("K29001", Severity::Error)],
         ..Config::default()
     };
@@ -482,7 +481,7 @@ fn a_category_relevels_or_disables_a_theme_but_turns_no_code_on() {
     };
     assert_eq!(
         codes_and_levels(flow(UNUSED_AND_UNREACHABLE, Language::Kotlin, &config)),
-        [("K20003", Some(Severity::Warning))]
+        []
     );
     // A code turned on takes its own level over its theme's.
     let config = Config {
@@ -492,10 +491,7 @@ fn a_category_relevels_or_disables_a_theme_but_turns_no_code_on() {
     };
     assert_eq!(
         codes_and_levels(flow(UNUSED_AND_UNREACHABLE, Language::Kotlin, &config)),
-        [
-            ("K20003", Some(Severity::Warning)),
-            ("K29001", Some(Severity::Warning))
-        ]
+        [("K29001", Some(Severity::Warning))]
     );
     // A code turned on outranks its disabled theme.
     let config = Config {
@@ -505,10 +501,7 @@ fn a_category_relevels_or_disables_a_theme_but_turns_no_code_on() {
     };
     assert_eq!(
         codes_and_levels(flow(UNUSED_AND_UNREACHABLE, Language::Kotlin, &config)),
-        [
-            ("K20003", Some(Severity::Warning)),
-            ("K29001", Some(Severity::Warning))
-        ]
+        [("K29001", Some(Severity::Warning))]
     );
     // Disabling the theme turns off its codes that no rule gives a level.
     let config = Config {
@@ -517,6 +510,6 @@ fn a_category_relevels_or_disables_a_theme_but_turns_no_code_on() {
     };
     assert_eq!(
         codes_and_levels(flow(UNUSED_AND_UNREACHABLE, Language::Kotlin, &config)),
-        [("K20003", Some(Severity::Warning))]
+        []
     );
 }

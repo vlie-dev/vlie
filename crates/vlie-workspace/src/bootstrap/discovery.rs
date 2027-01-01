@@ -154,8 +154,8 @@ pub(crate) fn discover_workspace_with_ref_overlay(
 
 /// Bootstrap `workspace_root` with no source file of its own, for text that is
 /// checked outside any workspace. Classpath installation is separate.
-pub fn bootstrap_without_sources<D: Db>(
-    db: &mut D,
+pub fn bootstrap_without_sources(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     workspace_root: &Path,
 ) -> BootstrapReport {

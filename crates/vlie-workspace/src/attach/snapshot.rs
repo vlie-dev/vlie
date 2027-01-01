@@ -15,7 +15,7 @@ use vlie_common::{
     ContentHash, FileId, SnapshotIdentityError, SnapshotIdentityNamespace, TargetVersions,
     Undecodable,
 };
-use vlie_salsa::Db;
+use vlie_salsa::VlieDatabase;
 use vlie_vfs::{DiskRead, DiskReader, FileLanguage, SourceEncoding, Vfs};
 
 use super::{FileSeed, SiblingBase};
@@ -363,8 +363,8 @@ pub struct RefreshSiblingBaseArgs<'a> {
 /// created file is interned and editor overlays never leak into [`SiblingBase`].
 /// Returns `None` for the snapshot if the workspace cannot be represented
 /// within [`SnapshotIdentityNamespace`].
-pub fn refresh_sibling_base<D: Db>(
-    db: &mut D,
+pub fn refresh_sibling_base(
+    db: &mut VlieDatabase,
     vfs: &Vfs,
     args: RefreshSiblingBaseArgs<'_>,
 ) -> (Option<Arc<SiblingBase>>, SessionRetention) {

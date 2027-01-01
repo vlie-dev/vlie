@@ -41,7 +41,7 @@ impl<'db> MutualCaptures<'db> {
             lower: None,
         };
         let group = [bound(0, class("Shape")), bound(1, class("Para"))];
-        let captures = Type::capture_group(db, show, site, &group);
+        let captures = Type::capture_group(db, show, site, &group, Nullability::Unknown);
         Self {
             db,
             view: ClassViewKey::of_file(db, file.file_id(db)),

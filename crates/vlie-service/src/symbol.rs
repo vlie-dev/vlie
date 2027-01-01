@@ -418,6 +418,33 @@ mod tests {
         assert!(restored.resolve(db) == Some(symbol));
     }
 
+    /// An alias's identity names a declaration, which no availability level
+    /// changes. A tracked query resolves identities too, so an answer that
+    /// followed the untracked level would be memoized for a later one.
+    #[test]
+    fn a_type_alias_symbol_id_resolves_the_same_at_every_level() {
+        use vlie_salsa::AvailabilityLevel::*;
+
+        let text = "package q\ntypealias Side = Int\n";
+        let build = |level| {
+            let mut fixture = TestDb::at_availability(level);
+            let (file, _) = fixture.add_kotlin(text);
+            fixture.seal_workspace();
+            (fixture, file)
+        };
+        let offset = TextSize::from(text.find("Side").unwrap() as u32);
+        let (indexed, file) = build(FullSemantic);
+        let symbol = crate::symbol_at(indexed.db(), file, offset).unwrap();
+        let identity = SymbolId::of(indexed.db(), &symbol).unwrap();
+        for level in [Lexical, OpenFilesParsed, FullyParsed, FullSemantic] {
+            let (fixture, _) = build(level);
+            assert!(
+                matches!(identity.resolve(fixture.db()), Some(DefKind::TypeAlias(_))),
+                "level: {level:?}"
+            );
+        }
+    }
+
     /// A Kotlin built-in that maps to a nested JDK class, such as
     /// `kotlin.collections.Map.Entry` to `java.util.Map$Entry`, gets the
     /// nested class's id, found by its binary name in the classpath index.

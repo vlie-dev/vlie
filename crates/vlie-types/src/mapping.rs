@@ -1,21 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Cross-language type mapping rules (Java → Vlie `Type`).
-//!
-//! See the Cross-Language Type Mapping table in the type representation
-//! specification (`project/specs/SPC-0500-type-representation.md`).
-//!
-//! Rules that only need a [`PrimitiveType`]/[`Nullability`]/annotation FQN
-//! are implemented here as plain functions. Rules that build a full `Type`
-//! for a nominal class (`int[]` → `Applied(IntArray, [])`, raw `List` →
-//! `Applied(List, [Star])`) need a resolved `TypeId`, which requires the
-//! `DeclProvider`/name-resolution layer above this crate — those rules stay
-//! documented in that specification and are implemented where that resolution
-//! happens, not here.
+//! The nullability annotations Java declarations are written with, and what
+//! each asserts. Rules that build a type for a class need name resolution, so
+//! they live in the crates above this one (see "Cross-language mapping" in
+//! `project/specs/SPC-0500-type-representation.md`).
 
 use crate::nullability::Nullability;
-use crate::primitive::PrimitiveType;
 
 /// A family of third-party nullability annotations recognized at the
 /// declaration boundary. Each family contributes a `NonNull`/`Nullable` (or,
@@ -182,23 +173,6 @@ pub fn nullability_annotation_family(fqn: &str) -> Option<NullabilityAnnotationF
         .map(|rule| rule.family)
 }
 
-/// Maps a Java primitive type keyword (`"int"`, `"boolean"`, …) to a
-/// [`PrimitiveType`]. Returns `None` for `"void"`, which maps to
-/// `TypeKind::Unit` rather than a primitive — see [`crate::TypeKind`].
-pub fn java_primitive_keyword(keyword: &str) -> Option<PrimitiveType> {
-    Some(match keyword {
-        "boolean" => PrimitiveType::Boolean,
-        "byte" => PrimitiveType::Byte,
-        "short" => PrimitiveType::Short,
-        "int" => PrimitiveType::Int,
-        "long" => PrimitiveType::Long,
-        "float" => PrimitiveType::Float,
-        "double" => PrimitiveType::Double,
-        "char" => PrimitiveType::Char,
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,19 +209,5 @@ mod tests {
     fn unrecognized_annotation_returns_none() {
         assert_eq!(classify_nullability_annotation("com.example.Custom"), None);
         assert_eq!(nullability_annotation_family("com.example.Custom"), None);
-    }
-
-    #[test]
-    fn java_primitive_keyword_recognizes_all_eight() {
-        for kw in [
-            "boolean", "byte", "short", "int", "long", "float", "double", "char",
-        ] {
-            assert!(java_primitive_keyword(kw).is_some(), "{kw} should map");
-        }
-    }
-
-    #[test]
-    fn void_is_not_a_primitive_keyword() {
-        assert_eq!(java_primitive_keyword("void"), None);
     }
 }

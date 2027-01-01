@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21002 dead-code-after-jump
 //! tests: K21001 read-in-dead-code
 fun afterReturn(): Int {
@@ -15,6 +16,6 @@ fun afterReturn(): Int {
 
 ## Diagnostics
   (count: 3)
-K21002    KValReassignment                     'y' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  9:5..9:10     "y = 2"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  9:5..9:10     "y = 2"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  11:12..11:13  "x"
+K21002    KValReassignment                     'y' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  10:5..10:10   "y = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:5..10:10   "y = 2"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  12:12..12:13  "x"

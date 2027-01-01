@@ -11,8 +11,8 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
 use vlie_parser::ast::java::{
-    AnnotationDecl, ClassDecl, ConstructorDecl, EnumConstant, EnumDecl, HasClassBody, HasType,
-    HasTypeParamList, InterfaceDecl, MethodDecl, RecordDecl,
+    AnnotationDecl, ClassDecl, ConstructorDecl, EnumConstant, EnumDecl, HasBody, HasClassBody,
+    HasType, HasTypeParamList, InterfaceDecl, MethodDecl, RecordDecl,
 };
 
 use super::attr::{java_annotations, java_modifiers};

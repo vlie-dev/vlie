@@ -688,8 +688,6 @@ mod tests {
         assert_eq!(files[0].language, Language::Kotlin);
     }
 
-    /// A fixture compiles one build module at a time only when every file
-    /// names its module and its dependencies and an order exists.
     #[test]
     fn a_comment_declares_no_module() {
         let files = split_multi_file_fixture(
@@ -702,6 +700,8 @@ mod tests {
         assert_eq!(declared_module(&files, ":test"), None);
     }
 
+    /// A fixture compiles one build module at a time only when every file
+    /// names its module and its dependencies and an order exists.
     #[test]
     fn build_modules_come_in_dependency_order_or_not_at_all() {
         let order = |source: &str| {

@@ -101,7 +101,6 @@ impl<'db> Writer<'_, 'db> {
                 let name = self.names.type_parameter(*owner, *index)?;
                 Ok(KtType::KtUserType(make::simple_type(&identifier(&name)?)))
             }
-            TypeKind::Alias { expansion, .. } => self.node(*expansion),
             TypeKind::Intersection(parts) => match &**parts {
                 &[variable, any]
                     if matches!(variable.kind(db), TypeKind::TypeParam { .. })

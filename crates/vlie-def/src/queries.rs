@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use vlie_parser::queries::expanded_cst;
+use vlie_parser::queries::diet_cst;
 use vlie_salsa::{Db, SharedArtifacts, SourceFile};
 
 use crate::{FileHeader, ImportSpan, ItemTree, compact_unit, extract_import_spans};
@@ -209,8 +209,8 @@ pub(crate) fn shared_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<Item
 /// persistent store holds stays unparsed (REQ-9895).
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn import_spans(db: &dyn Db, file: SourceFile) -> Arc<[ImportSpan]> {
-    let expanded = expanded_cst(db, file);
-    Arc::from(extract_import_spans(&expanded.cst(), file.language(db)))
+    let parse = diet_cst(db, file);
+    Arc::from(extract_import_spans(&parse.cst(), file.language(db)))
 }
 
 /// Size this crate's memo capacities for `budget`.

@@ -49,7 +49,7 @@ and `SPC-0262`.
 `crates/vlie-service/src/inlay_hints.rs` provides the protocol-agnostic
 API:
 
-- `inlay_hints(db: &dyn Db, file: SourceFile, range: TextRange, kinds: HintKinds) -> Vec<InlayHint>`
+- `inlay_hints(db: &VlieDatabase, file: SourceFile, range: TextRange, kinds: HintKinds) -> Vec<InlayHint>`
 - `resolve_hint(db: &dyn Db, parts: &[Option<SymbolId>], language: Language) -> ResolvedHint`
 - Data types: `InlayHint { offset, kind, parts }`, `HintKind` (`Type`,
   `Parameter`, `Receiver`, `Return`),

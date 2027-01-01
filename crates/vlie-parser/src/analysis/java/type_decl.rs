@@ -13,7 +13,7 @@
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct};
-use crate::ast::java::MethodDecl;
+use crate::ast::java::{HasBody, MethodDecl};
 use crate::parser::{AstNode, SyntaxNode};
 use crate::positioning::{clause_keyword, clause_range};
 

@@ -926,7 +926,6 @@ pub(crate) fn is_coercion_error<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
                 stack.extend(params.iter().copied());
                 stack.push(*ret);
             }
-            TypeKind::Alias { expansion, .. } => stack.push(*expansion),
             captured @ TypeKind::Captured { .. } => {
                 stack.extend(captured.capture_bounds());
             }

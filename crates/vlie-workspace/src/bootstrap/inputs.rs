@@ -9,8 +9,8 @@ use super::*;
 /// what earlier roots put there (ADR-0592). An entry whose file the
 /// workspace doesn't hold, or whose hash doesn't read, is dropped: the
 /// capture is the build's output, checked again where it enters.
-fn apply_captured<D: Db>(
-    db: &mut D,
+fn apply_captured(
+    db: &mut VlieDatabase,
     vfs: &Vfs,
     captured: vlie_project::sync::capture::CapturedModel,
     remap: &FxHashMap<smol_str::SmolStr, smol_str::SmolStr>,
@@ -119,7 +119,11 @@ pub(crate) struct WorkspaceInputs<'a> {
     pub(crate) captured: Option<vlie_project::sync::capture::CapturedModel>,
 }
 
-pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: WorkspaceInputs<'_>) {
+pub(crate) fn install_workspace_inputs(
+    db: &mut VlieDatabase,
+    vfs: &Vfs,
+    inputs: WorkspaceInputs<'_>,
+) {
     let WorkspaceInputs {
         workspace_root,
         workspace_descriptor,

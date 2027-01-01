@@ -175,10 +175,10 @@ fn source_records_and_extension_properties_have_distinct_targets() {
     ));
 }
 
-fn assert_source_declarations_round_trip(db: &dyn Db) {
+fn assert_source_declarations_round_trip(db: &VlieDatabase) {
     for file in files(db) {
         for symbol in crate::file_symbols(db, file).iter() {
-            let decl = symbol_at(db, file, symbol.selection_range.start()).unwrap();
+            let decl = crate::symbol_at(db, file, symbol.selection_range.start()).unwrap();
             let target = canonical_target(db, decl).unwrap();
             assert!(resolve_target(db, &target).unwrap() == decl, "{target}");
             if let DefKind::Type(owner) = decl {
@@ -197,7 +197,7 @@ fn assert_source_declarations_round_trip(db: &dyn Db) {
     }
 }
 
-fn assert_ambiguous_round_trip(db: &dyn Db, query: &str, count: usize) {
+fn assert_ambiguous_round_trip(db: &VlieDatabase, query: &str, count: usize) {
     let Err(TargetError::Ambiguous(candidates)) = resolve_target(db, query) else {
         panic!("expected ambiguity for {query}");
     };

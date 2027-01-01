@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::kotlin::statements::{EntryKeyword, parse_destructuring_decl};
 
 // === Helpers ===
 
@@ -247,7 +248,8 @@ fn parse_lambda_param(p: &mut Parser) {
         crate::parser::kotlin::declarations::parse_modifiers_while(p, |_| false);
     }
     if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
-        crate::parser::kotlin::statements::parse_destructuring_decl(p);
+        let keyword = EntryKeyword::in_header(p);
+        parse_destructuring_decl(p, keyword);
     } else if p.at(SyntaxKind::IDENT) || p.current_pos() != before {
         crate::parser::kotlin::declarations::kt_parse_name(p);
     }

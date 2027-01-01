@@ -48,8 +48,6 @@ pub enum InferTy<'db> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::primitive::PrimitiveType;
-    use vlie_salsa::TestDb;
 
     #[test]
     fn inference_var_id_round_trips_index() {
@@ -73,13 +71,6 @@ mod tests {
     fn int_and_float_literal_are_distinct() {
         let int_literal: InferTy<'static> = InferTy::IntLiteral;
         assert_ne!(int_literal, InferTy::FloatLiteral);
-    }
-
-    #[test]
-    fn type_into_infer_ty_wraps_as_resolved() {
-        let db = TestDb::default();
-        let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
-        assert_eq!(ty.into_infer_ty(), InferTy::Resolved(ty));
     }
 
     #[test]

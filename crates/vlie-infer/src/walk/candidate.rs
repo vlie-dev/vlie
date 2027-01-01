@@ -612,7 +612,7 @@ impl<'db> Candidate<'db> {
                 && crate::infer::kotlin::recursive_receiver_capture(ctx.db, captured)
             {
                 if bound.nullability(ctx.db) == Nullability::Nullable {
-                    return crate::context::nullable_type(ctx.db, captured);
+                    return captured.or_null(ctx.db);
                 }
                 return captured;
             }

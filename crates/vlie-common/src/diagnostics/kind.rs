@@ -29,13 +29,13 @@
 //!   the configuration turns it on (the default is on);
 //! - `, doclint = "syntax"`, `"missing"` or `"reference"`, the doclint group of a
 //!   diagnostic javac reports only under `-Xdoclint` (the default is none);
-//! - `, stage = Lexer`, `, stage = Parser`, `, stage = Syntax`,
+//! - `, stage = Options`, `, stage = Lexer`, `, stage = Parser`, `, stage = Syntax`,
 //!   `, stage = Attribution`, `, stage = Flow` or `, stage = Modules`, the
 //!   javac stage that reports a code of the Java syntax stage, where it differs
 //!   from the stage the emitting query implies (the default is none);
 //! - `, suppress = [Tool: "name", ...]`, declared Vlie and foreign-tool
 //!   suppression names accepted by `@SuppressWarnings`, `@Suppress`,
-//!   `@SuppressLint`, and `// noinspection` (the default is none).
+//!   `@SuppressLint`, and `// noinspection` (the default is none);
 //! - `, params = ["name": Type, ...]`, the per-rule parameter schema accepted
 //!   in `[lint.rules."<code>"]`, where each `Type` is `Bool`, `Int`, `String`,
 //!   or `List` (the default is empty).
@@ -102,9 +102,8 @@ macro_rules! diagnostics {
          $(, params = [ $( $param_name:literal : $param_type:ident ),* $(,)? ] )? ; )* ) => {
         /// A flat enum of every diagnostic kind across all pipeline stages.
         ///
-        /// All variants are [`Copy`]. The only variant that requires extra context
-        /// is [`DiagnosticKind::JDuplicateLabel`], whose label name is stored in
-        /// [`crate::Diagnostic::args`].
+        /// A kind holds no value of its own: what fills the placeholders of its
+        /// message is in [`crate::Diagnostic::args`].
         #[derive(Copy, Clone, Debug, PartialEq, Eq)]
         pub enum DiagnosticKind {
             $( $(#[$attr])* $variant, )*
@@ -191,9 +190,10 @@ macro_rules! diagnostics {
             /// Returns whether javac reports this warning as a mandatory one,
             /// which `-nowarn` leaves in place (`Log.DefaultDiagnosticHandler`):
             /// a warning of the `deprecation`, `removal`, `unchecked` and
-            /// `preview` categories, which javac's `MandatoryWarningHandler`
+            /// `preview` categories that javac's `MandatoryWarningHandler`
             /// reports, and `sun.proprietary`, which `Check.checkSunAPI` logs as
-            /// mandatory.
+            /// mandatory. `Check.checkDeprecatedAnnotation` logs its
+            /// `deprecation` warning as an ordinary one.
             pub fn mandatory_javac_warning(self) -> bool {
                 match self {
                     $( DiagnosticKind::$variant =>
@@ -217,9 +217,10 @@ macro_rules! diagnostics {
                 match self { $( DiagnosticKind::$variant => diagnostics!(@tag $($tag)?), )* }
             }
 
-            /// Returns the javac lint category that switches this Java
-            /// warning, such as `"unchecked"`, which `@SuppressWarnings` also
-            /// accepts (REQ-3426).
+            /// Returns the lint category that switches this Java warning in
+            /// the newest javac Vlie supports, such as `"unchecked"`, which
+            /// `@SuppressWarnings` also accepts (REQ-3426). What depends on
+            /// one compilation asks [`DiagnosticKind::javac_lint_at`].
             pub fn javac_lint(self) -> Option<&'static str> {
                 match self { $( DiagnosticKind::$variant => diagnostics!(@lint $($lint)?), )* }
             }
@@ -242,16 +243,6 @@ macro_rules! diagnostics {
                     $( DiagnosticKind::$variant =>
                         diagnostics!(@suppress $($($sup_tool : $sup_name),+)?), )*
                 }
-            }
-
-            /// Returns the preferred Vlie suppression name (the first
-            /// `SuppressionTool::Vlie` entry), if the descriptor declares one
-            /// (`SPC-0250`).
-            pub fn vlie_suppression_name(self) -> Option<&'static str> {
-                self.suppression_names()
-                    .iter()
-                    .find(|entry| entry.tool == $crate::diagnostics::SuppressionTool::Vlie)
-                    .map(|entry| entry.name)
             }
 
             /// Returns the per-rule parameter schema accepted by this diagnostic
@@ -1021,7 +1012,7 @@ diagnostics! {
     /// `import module` below Java 25 (JEP 511).
     JModuleImportsBelowMinVersion = "J27009" => javac["feature.not.supported.in.source.plural"], "module imports require Java 25 or newer", stage = Parser;
     /// A compact source file below Java 25 (JEP 512).
-    JCompactSourceFileBelowMinVersion = "J27010" => javac["feature.not.supported.in.source.plural", "class.expected"], "compact source files require Java 25 or newer", stage = Parser;
+    JCompactSourceFileBelowMinVersion = "J27010" => javac["feature.not.supported.in.source.plural"], "compact source files require Java 25 or newer", stage = Parser;
     /// A feature that is only a preview in the release, with preview off.
     PreviewApiDisabled = "J27019" => javac["is.preview"], "'{0}' is a preview API, which preview features must be enabled to use. Enable preview, or avoid the API.";
     /// A use of a reflective preview API, which javac warns of in its
@@ -1260,9 +1251,9 @@ diagnostics! {
     /// — a literal, a call result, or another non-lvalue expression.
     KVariableExpected = "K21003" => kotlinc["VARIABLE_EXPECTED"], "The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.";
     /// Kotlin code that control flow can never reach (after `return`/`throw`/
-    /// `break`/`continue`). A warning.
+    /// `break`/`continue`), which kotlinc reports only under `-Wextra`.
     KUnreachableCode = "K20003" => kotlinc["UNREACHABLE_CODE"], "This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.",
-        level = Warning, tag = Unnecessary;
+        level = Warning, tag = Unnecessary, default = off;
     /// A Kotlin local variable that is never read nor assigned after its
     /// declaration, which kotlinc reports under `-Wextra` (SPC-1929).
     KUnusedVariable = "K29001" => kotlinc["UNUSED_VARIABLE"], "Variable '{0}' is never used. Remove it.", level = Warning, tag = Unnecessary, default = off, suppress = [Detekt: "detekt:style:UnusedVariable", Detekt: "detekt:style:unused"];
@@ -1405,9 +1396,6 @@ diagnostics! {
     /// record pattern, where JLS 6.3.1 or 6.3.3 would put both in scope
     /// together.
     DuplicatePatternVariable = "J05011" => javac["match.binding.exists"], "A pattern variable named '{0}' is already declared by this condition or case. Rename one of them.";
-    /// Two methods or constructors of a class whose signatures differ only
-    /// in that one takes an array where the other takes varargs, which
-    /// JLS 8.4.2 makes the same signature.
     /// Two types of one file whose binary names are one, `Foo$Bar` beside
     /// a member `Bar` of `Foo` (JLS 13.1).
     SameBinaryName = "J05013" => javac["same.binary.name"], "Type '{1}' has the binary name '{0}', which another type of this file already has. Rename one of them.";
@@ -1419,6 +1407,9 @@ diagnostics! {
     SyntheticNameConflict = "J05016" => javac["cannot.generate.class"], "This inner class keeps its enclosing instance in a field named '{0}', and '{1}', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.";
     /// A second `package-info.java` of one package in one compilation.
     DuplicatePackageInfo = "J05015" => javac["pkg-info.already.seen"], "Package '{0}' already has a 'package-info.java' in this compilation, so this one is ignored. Keep one of them.", level = Warning, lint = "always";
+    /// Two methods or constructors of a class whose signatures differ only
+    /// in that one takes an array where the other takes varargs, which
+    /// JLS 8.4.2 makes the same signature.
     ArrayAndVarargs = "J05012" => javac["array.and.varargs"], "'{0}' is declared both with an array parameter and with a varargs parameter of the same type, which is one signature. Remove one, or change its parameters.";
 
     // ════════════════════════════════════════════════════════════
@@ -2059,7 +2050,7 @@ diagnostics! {
     UncheckedAssignToField = "J09021" => javac["unchecked.assign.to.var"], "This assigns field '{0}' of raw '{1}', whose type names its class's type variable, so the value isn't checked. Give the receiver its type arguments.", level = Warning, lint = "unchecked" mandatory, default = off;
     TrailingWhitespaceInTextBlock = "J00031" => javac["trailing.white.space.will.be.removed"], "This text block has whitespace at the end of a line, which is removed. Remove it, or escape it with '\\s'.", level = Warning, lint = "text-blocks", default = off, stage = Parser;
     InconsistentTextBlockIndentation = "J00032" => javac["inconsistent.white.space.indentation"], "This text block's lines indent with different whitespace characters. Indent every line with the same mix.", level = Warning, lint = "text-blocks", default = off, stage = Parser;
-    IneffectiveDeprecatedAnnotation = "J15017" => javac["deprecated.annotation.has.no.effect"], "'@Deprecated' has no effect on a {0}. Remove it.", level = Warning, tag = Unnecessary, lint = "deprecation" mandatory, default = off;
+    IneffectiveDeprecatedAnnotation = "J15017" => javac["deprecated.annotation.has.no.effect"], "'@Deprecated' has no effect on a {0}. Remove it.", level = Warning, tag = Unnecessary, lint = "deprecation", default = off;
     RedundantSafeVarargs = "J15018" => javac["varargs.redundant.trustme.anno"], "'@SafeVarargs' is redundant here: the varargs element type is reifiable. Remove it.", level = Warning, tag = Unnecessary, lint = "varargs", default = off;
     RawTypeUse = "J09010" => javac["raw.class.use"], "Generic type '{0}' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do.", level = Warning, lint = "rawtypes", default = off;
     MissingExplicitConstructor = "J24010" => javac["missing-explicit-ctor"], "Class '{0}' in exported package '{1}' declares no constructor, so its default constructor is API of module '{2}'. Declare the constructor explicitly.", level = Warning, lint = "missing-explicit-ctor", default = off;
@@ -2562,8 +2553,8 @@ diagnostics! {
     /// A `-target` below the release the source level requires.
     /// An element of a path option that doesn't exist, under `-Xlint:path`.
     PathElementNotFound = "J33055" => javac["path.element.not.found"], "The path element '{0}' doesn't exist, so javac skips it. Correct the path, or drop it from the option.", level = Warning, lint = "path", default = off;
-    UnknownEnumConstantReason = "J33056" => javac["unknown.enum.constant.reason"], "An annotation in the class file '{0}' names the enum constant '{1}.{2}', and the class path holds no class file for '{1}', so the value is dropped. Add the library that declares '{1}' to the class path.", level = Warning, lint = "always";
-    UnknownEnumConstant = "J33057" => javac["unknown.enum.constant"], "An annotation in the class file '{0}' names the enum constant '{1}.{2}', which the class path doesn't declare, so the value is dropped. Add the library that declares '{1}', or the version of it that has '{2}', to the class path.", level = Warning, lint = "always";
+    UnknownEnumConstantReason = "J33056" => javac["unknown.enum.constant.reason"], "An annotation in the class file '{0}' names the enum constant '{1}.{2}', and the class path holds no class file for '{1}', so the value is dropped. Add the library that declares '{1}' to the class path.", level = Warning, lint = "classfile", default = off;
+    UnknownEnumConstant = "J33057" => javac["unknown.enum.constant"], "An annotation in the class file '{0}' names the enum constant '{1}.{2}', which the class path doesn't declare, so the value is dropped. Add the library that declares '{1}', or the version of it that has '{2}', to the class path.", level = Warning, lint = "classfile", default = off;
     SourceTargetConflict = "J33054" => javac["source.target.conflict"], "Target release {1} is too old for source level {0}, so javac compiles nothing. Compile for release {0} or newer, or use '--release {1}' to compile code that runs on Java {1}.", stage = Options;
     /// A bundled processor plugin failed on a class, by a Starlark error, a
     /// passed budget or an invalid member, so the class has none of its

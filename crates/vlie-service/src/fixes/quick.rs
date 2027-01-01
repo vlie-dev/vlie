@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, FileId};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::import::{ImportCandidate, import_candidates};
 use super::qualify::NameUse;
@@ -162,7 +162,7 @@ pub struct ResolvedFix<T> {
 /// rendered result for each validated fix. Identical fixes render once. The caller
 /// can return `None` if it cannot represent a transaction in its output.
 pub fn resolve_quick_fixes<'a, T: Clone>(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     diagnostics: impl ExactSizeIterator<Item = &'a Diagnostic>,
     options: &FormatOptions,

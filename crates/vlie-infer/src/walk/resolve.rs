@@ -3263,17 +3263,6 @@ impl<'db> WildcardProjector<'_, 'db> {
                 },
                 ty.nullability(db),
             ),
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => Type::new(
-                db,
-                TypeKind::Alias {
-                    alias_id: *alias_id,
-                    expansion: self.project_type(*expansion, depth + 1),
-                },
-                ty.nullability(db),
-            ),
             _ => ty,
         };
         self.project_memo.insert(ty, result);
@@ -3425,7 +3414,6 @@ fn push_type_children<'db>(
             stack.push((*lower, false));
             stack.push((*upper, false));
         }
-        TypeKind::Alias { expansion, .. } => stack.push((*expansion, false)),
         captured @ TypeKind::Captured { .. } if include_capture_bounds => {
             for bound in captured.capture_bounds() {
                 stack.push((bound, false));
@@ -3455,7 +3443,6 @@ fn any_type_child<'db>(
             ..
         } => receiver.is_some_and(&mut pred) || params.iter().copied().any(&mut pred) || pred(*ret),
         TypeKind::Flexible { lower, upper } => pred(*lower) || pred(*upper),
-        TypeKind::Alias { expansion, .. } => pred(*expansion),
         captured @ TypeKind::Captured { .. } if include_capture_bounds => {
             captured.capture_bounds().any(pred)
         }
@@ -6977,7 +6964,6 @@ fn context_classifier<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Op
             {
                 return Some(*base);
             }
-            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
             TypeKind::Flexible { lower, .. } => pending.push(*lower),
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::TypeParam { owner, index } => pending.extend(
@@ -8096,7 +8082,7 @@ fn capture_type<'db>(
         CaptureMode::Java => Nullability::Unknown,
         CaptureMode::Kotlin => Nullability::NotNull,
     };
-    let captures = Type::capture_group_with_nullability(ctx.db, *base, site, &bounds, capture_null);
+    let captures = Type::capture_group(ctx.db, *base, site, &bounds, capture_null);
     for (b, capture) in bounds.iter().zip(captures) {
         let is_exact = b.lower == Some(b.upper);
         captured[usize::from(b.index)] =
@@ -8164,8 +8150,7 @@ fn meet_wildcard_bounds<'db>(
         CaptureMode::Java => Nullability::Unknown,
         CaptureMode::Kotlin => Nullability::NotNull,
     };
-    let captures: Vec<Type<'db>> =
-        Type::capture_group_with_nullability(ctx.db, owner, site, &unmet, capture_null);
+    let captures: Vec<Type<'db>> = Type::capture_group(ctx.db, owner, site, &unmet, capture_null);
     declared
         .iter()
         .map(|b| {
@@ -8433,22 +8418,6 @@ impl<'db, F: Fn(CaptureSite) -> bool> CaptureProjector<'_, 'db, F> {
                 TypeKind::Flexible {
                     lower: self.project_captures_inner(*lower, within, depth + 1, project_memo),
                     upper: self.project_captures_inner(*upper, within, depth + 1, project_memo),
-                },
-                ty.nullability(db),
-            ),
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => Type::new(
-                db,
-                TypeKind::Alias {
-                    alias_id: *alias_id,
-                    expansion: self.project_captures_inner(
-                        *expansion,
-                        within,
-                        depth + 1,
-                        project_memo,
-                    ),
                 },
                 ty.nullability(db),
             ),
@@ -8842,17 +8811,6 @@ fn substitute_capture_args_depth<'db>(
             TypeKind::Flexible {
                 lower: substitute_capture_args_depth(ctx, *lower, owner, args, depth + 1),
                 upper: substitute_capture_args_depth(ctx, *upper, owner, args, depth + 1),
-            },
-            ty.nullability(db),
-        ),
-        TypeKind::Alias {
-            alias_id,
-            expansion,
-        } => Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: substitute_capture_args_depth(ctx, *expansion, owner, args, depth + 1),
             },
             ty.nullability(db),
         ),

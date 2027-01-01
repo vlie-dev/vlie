@@ -1,6 +1,7 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=f2e3b8eff1d0d008 UNRESOLVED_REFERENCE@6:10 UNRESOLVED_REFERENCE@7:15 CANNOT_INFER_PARAMETER_TYPE@7:20 CANNOT_INFER_PARAMETER_TYPE@7:20 UNRESOLVED_REFERENCE@12:13 CANNOT_INFER_PARAMETER_TYPE@12:20 UNRESOLVED_REFERENCE@16:10 CANNOT_INFER_PARAMETER_TYPE@17:13 UNRESOLVED_REFERENCE@17:29
-//! at: K06001@6:10 K06004@12:13 K06001@16:10
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 reject h=f2e3b8eff1d0d008 UNRESOLVED_REFERENCE@7:10 UNRESOLVED_REFERENCE@8:15 CANNOT_INFER_PARAMETER_TYPE@8:20 CANNOT_INFER_PARAMETER_TYPE@8:20 UNRESOLVED_REFERENCE@13:13 CANNOT_INFER_PARAMETER_TYPE@13:20 UNRESOLVED_REFERENCE@17:10 CANNOT_INFER_PARAMETER_TYPE@18:13 UNRESOLVED_REFERENCE@18:29
+//! at: K06001@7:10 K06004@13:13 K06001@17:10
 //! tests: K20003 unresolved-receiver
 fun use(value: Any?) {}
 
@@ -21,6 +22,6 @@ fun c(t: Gone) {
 
 ## Diagnostics
   (count: 3)
-K06001    KUnresolvedTypeRef                   Unresolved reference 'Gone' in type position. Import the type, add the dependency, or correct the name.  6:10..6:14    "Gone"
-K06004    KUnresolvedReference                 Unresolved reference 'gone'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:13..12:19  "gone()"
-K06001    KUnresolvedTypeRef                   Unresolved reference 'Gone' in type position. Import the type, add the dependency, or correct the name.  16:10..16:14  "Gone"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Gone' in type position. Import the type, add the dependency, or correct the name.  7:10..7:14    "Gone"
+K06004    KUnresolvedReference                 Unresolved reference 'gone'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  13:13..13:19  "gone()"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Gone' in type position. Import the type, add the dependency, or correct the name.  17:10..17:14  "Gone"

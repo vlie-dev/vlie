@@ -171,10 +171,7 @@ pub fn value_based_where_identity_expected<'db>(
                     work.push((*outer, depth + 1));
                 }
             }
-            TypeKind::Array(element)
-            | TypeKind::Alias {
-                expansion: element, ..
-            } => {
+            TypeKind::Array(element) => {
                 work.push((*element, depth + 1));
             }
             TypeKind::TypeParam { owner, index } => {
@@ -204,17 +201,12 @@ pub fn value_based_where_identity_expected<'db>(
 pub fn is_value_based_class<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    mut ty: Type<'db>,
+    ty: Type<'db>,
 ) -> bool {
-    const MAX_ALIAS_DEPTH: usize = 32;
-    for _ in 0..MAX_ALIAS_DEPTH {
-        match ty.kind(db) {
-            TypeKind::Applied { base, .. } => return is_value_based(db, view, *base),
-            TypeKind::Alias { expansion, .. } => ty = *expansion,
-            _ => return false,
-        }
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => is_value_based(db, view, *base),
+        _ => false,
     }
-    false
 }
 
 fn origin_file(mut origin: &DeclOrigin) -> Option<vlie_salsa::FileId> {

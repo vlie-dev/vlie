@@ -1340,41 +1340,16 @@ mod regression_tests {
         db.seal_workspace();
         let db = db.db();
 
-        let alias_id = vlie_salsa::TypeId::new(
+        let imports = vlie_resolve::import_map::file_import_map(db, file);
+        let alias_nullable_nothing = crate::context::resolve_type_ref_impl(
             db,
-            DeclOrigin::Source(file.file_id(db)),
-            FqName::from_segments("", &["N"]),
-        );
-        let alias_nullable_nothing = Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id,
-                expansion: Type::null_type(db),
-            },
-            Nullability::NotNull,
+            &imports,
+            &vlie_def::TypeRef::named([], vlie_def::Name::new("N")),
         );
         assert!(is_null_only_type(db, alias_nullable_nothing));
-
-        let non_null_nothing = Type::new(db, TypeKind::Never, Nullability::NotNull);
-        let nullable_alias_of_nothing = Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id,
-                expansion: non_null_nothing,
-            },
-            Nullability::Nullable,
-        );
-        assert!(is_null_only_type(db, nullable_alias_of_nothing));
-
-        let non_null_alias_of_nothing = Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id,
-                expansion: non_null_nothing,
-            },
-            Nullability::NotNull,
-        );
-        assert!(!is_null_only_type(db, non_null_alias_of_nothing));
+        let nothing = Type::new(db, TypeKind::Never, Nullability::NotNull);
+        assert!(is_null_only_type(db, nothing.or_null(db)));
+        assert!(!is_null_only_type(db, nothing));
 
         let func = vlie_hir::FunctionLoc::of_member(
             db,
@@ -1383,7 +1358,6 @@ mod regression_tests {
             0,
         );
         let hir = vlie_hir::function_body(db, func);
-        let imports = vlie_resolve::import_map::file_import_map(db, file);
         let mut ctx = InferenceContext::new(db, func, hir, imports);
         let body_expr = ctx.bwsm.body.body_expr.expect("body expr");
         let vlie_hir::Expr::BinaryOp { rhs, .. } = ctx.bwsm.body.exprs[body_expr] else {

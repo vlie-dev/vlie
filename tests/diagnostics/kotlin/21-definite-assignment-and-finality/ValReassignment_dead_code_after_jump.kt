@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21002 dead-code-after-jump
 //! tests: K21001 read-in-dead-code
 fun afterReturn(): Int {

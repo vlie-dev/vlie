@@ -4,10 +4,11 @@
 //! Whether every Java file takes the method's name where the change writes it.
 
 use rowan::{TextRange, TextSize};
+use salsa::Database as _;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::Language;
 use vlie_parser::ast::java::make::NameContext;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::clash::ResolvedSignature;
 use super::family::FamilyMember;
@@ -30,7 +31,7 @@ pub(super) fn place(db: &dyn Db, file: SourceFile, at: TextSize) -> SmolStr {
 /// Returns [`Refusal::InvalidOption`] naming the first place that can't have
 /// the name.
 pub(super) fn check_written_names<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     family: &[FamilyMember<'db>],
     sig: &ResolvedSignature<'db>,
 ) -> Result<(), Refusal> {

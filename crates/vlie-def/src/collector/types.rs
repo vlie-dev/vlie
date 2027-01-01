@@ -773,7 +773,7 @@ pub fn kotlin_merge_where_constraints(
     mut params: Vec<super::TypeParam>,
     constraint_list: &SyntaxNode,
 ) -> Vec<super::TypeParam> {
-    use vlie_parser::ast::kotlin::{HasType, KtTypeConstraintList};
+    use vlie_parser::ast::kotlin::{HasNameRef, HasType, KtTypeConstraintList};
     let Some(list) = KtTypeConstraintList::cast(constraint_list.clone()) else {
         return params;
     };
@@ -785,15 +785,7 @@ pub fn kotlin_merge_where_constraints(
     }
     let mut added = vec![Vec::new(); params.len()];
     for c in list.type_constraints() {
-        // The constrained name is parsed as a `KT_NAME_REF` (it references a
-        // type parameter declared earlier), so read it from that child rather
-        // than via `HasName`.
-        let Some(name) = c
-            .syntax()
-            .children()
-            .find(|n| n.kind() == SyntaxKind::KT_NAME_REF)
-            .and_then(|n| ident_text(&n))
-        else {
+        let Some(name) = c.name_ref().and_then(|name| ident_text(name.syntax())) else {
             continue;
         };
         let Some(&index) = by_name.get(name.as_str()) else {

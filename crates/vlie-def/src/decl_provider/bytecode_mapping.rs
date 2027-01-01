@@ -64,13 +64,13 @@ pub(super) fn map_stub_visibility(v: vlie_stubs::Visibility) -> Visibility {
 /// or `None` when it states none and the class default applies.
 pub(super) fn stated_nullability(
     n: vlie_stubs::MemberNullability,
-    annotation: Option<&vlie_stubs::JavaNullabilityAnnotation>,
+    annotations: &[vlie_stubs::JavaTypeAnnotation],
 ) -> Option<Nullability> {
     match n {
         vlie_stubs::MemberNullability::NonNull => Some(Nullability::NotNull),
         vlie_stubs::MemberNullability::Nullable => Some(Nullability::Nullable),
         vlie_stubs::MemberNullability::Unknown
-            if annotation.is_some_and(|a| a.explicitly_unspecified()) =>
+            if vlie_stubs::is_explicitly_unspecified(annotations) =>
         {
             Some(Nullability::Unknown)
         }

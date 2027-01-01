@@ -693,6 +693,7 @@ fn a_change_to_generated_code_checks_it() {
         // One that no target names yet.
         "crates/vlie-parser/src/grammar/groovy.ungram",
         "crates/vlie-parser/src/ast/kotlin/generated.rs",
+        "crates/vlie-parser/tests/it/ast_accessors/java.rs",
         "crates/vlie-common/src/syntax_kind/mod.rs",
         "crates/vlie-xtask/src/codegen/emit.rs",
     ] {

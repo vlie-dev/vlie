@@ -1,3 +1,4 @@
+//! enable: K20003
 fun f() {
     while (true) {
         break

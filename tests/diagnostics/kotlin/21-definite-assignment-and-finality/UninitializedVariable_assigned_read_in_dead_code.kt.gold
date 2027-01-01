@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21001 assigned-read-in-dead-code
 // Near miss: `before` is assigned before the `return`, so reading it in the
 // dead code after the `return` is no uninitialized read.
@@ -14,4 +15,4 @@ fun readAssignedInDeadCode(): Int {
 
 ## Diagnostics
   (count: 1)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:5..10:16   "use(before)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  11:5..11:16   "use(before)"

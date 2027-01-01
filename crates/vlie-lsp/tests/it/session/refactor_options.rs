@@ -8,7 +8,7 @@ use rowan::TextRange;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 use vlie_common::Language;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::fixes::{
     ActionKind, Answers, FixData, FixProvider, FixRegistry, OptionKind, RefactoringOption,
     check_identifier,
@@ -47,7 +47,12 @@ impl FixProvider for Header {
         }
     }
 
-    fn offer_range(&self, db: &dyn Db, file: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
+    fn offer_range(
+        &self,
+        db: &VlieDatabase,
+        file: SourceFile,
+        _: TextRange,
+    ) -> Vec<(String, FixData)> {
         let Some(start) = file.content(db).find("class Old") else {
             return Vec::new();
         };
@@ -65,7 +70,7 @@ impl FixProvider for Header {
         ]
     }
 
-    fn options(&self, _: &dyn Db, _: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
+    fn options(&self, _: &VlieDatabase, _: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
         let FixData::Refactoring { action, .. } = data else {
             return Vec::new();
         };
@@ -97,7 +102,7 @@ impl FixProvider for Header {
     fn compute(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         _: &FormatOptions,

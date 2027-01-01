@@ -8,11 +8,12 @@ use std::borrow::Cow;
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_common::{FileId, Language};
 use vlie_hir::DefKind;
 use vlie_resolve::word_filter::{filter_word, words};
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 use crate::formatting::{ImportLayout, line_ending};
 use crate::imports::{ImportBlock, ImportGroup};
@@ -42,7 +43,7 @@ pub(super) struct Moved<'db> {
 /// Build the physical package and import edits and the rewritten import
 /// ranges that cover any semantic rename edits.
 pub(super) fn package_edits(
-    db: &dyn Db,
+    db: &VlieDatabase,
     moves: &[FileMove],
     layout_of: &dyn Fn(FileId) -> ImportLayout,
 ) -> Result<(PhysicalEdits, RewrittenImports), RenameError> {
@@ -127,7 +128,7 @@ pub(super) type Added = FxHashMap<FileId, Vec<SmolStr>>;
 /// package has, unless its class leaves for one of the `destinations`, or that another moved file
 /// brings there, in the file's compilation view.
 fn moved_names<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     each: &FileMove,
     old_package: &SmolStr,
     package: &PackageName,
@@ -213,7 +214,7 @@ thread_local! {
 
 /// A move of files between packages.
 pub(super) struct Plan<'a, 'db> {
-    pub(super) db: &'db dyn Db,
+    pub(super) db: &'db VlieDatabase,
     moved_ids: FxHashSet<FileId>,
     /// Every file of the workspace.
     pub(super) files: Vec<FileId>,

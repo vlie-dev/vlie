@@ -1,0 +1,38 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"0bd412348a7bc62b",
+"files":["DestructuringOutsideBody.kt"],
+"records":[
+["8:5-9","d","Two!"],
+["8:12-21","e","Two!"],
+["8:12-21","s","f(;kotlin.Int!,kotlin.Int!;Two!)"],
+["8:16-17","e","kotlin.Int!"],
+["8:16-17","x","kotlin.Int!"],
+["8:19-20","e","kotlin.Int!"],
+["8:19-20","x","kotlin.Int!"],
+["10:23-27","e","Two!"],
+["10:23-27","x",":error"],
+["12:27-31","e","Two!"],
+["12:27-31","x",":error"],
+["15:35-39","e","Two!"],
+["15:35-39","x",":error"],
+["16:31-35","e","Two!"],
+["16:31-35","x",":error"],
+["19:20-24","e","Two!"],
+["19:20-30","e","kotlin.Int!"],
+["19:20-30","x","kotlin.Int!"]
+],
+"known_differences":[
+["10:23-27","x",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["12:27-31","x",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["15:35-39","x",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["16:31-35","x",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["10:5-20","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["10:23-27","e",["Two!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["12:1-24","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["12:27-31","e",["Two!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["15:35-39","e",["Two!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["16:31-35","e",["Two!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

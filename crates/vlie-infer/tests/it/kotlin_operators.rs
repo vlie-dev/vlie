@@ -58,7 +58,7 @@ fn operator(source: &str, text: &str) -> (Option<String>, Option<String>) {
 
 /// The source of the declaration `ast_id` of `file`.
 fn declaration(db: &dyn Db, file: SourceFile, ast_id: u32) -> String {
-    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let parse = vlie_parser::queries::diet_cst(db, file);
     let root = vlie_parser::SyntaxNode::new_root(parse.green().clone());
     let nodes = vlie_def::declaration_nodes(&root, vlie_common::Language::Kotlin);
     nodes[ast_id as usize].to_string().trim().to_string()

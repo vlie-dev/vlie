@@ -135,6 +135,46 @@ fn jar_entry_new() {
     assert_eq!(entry.hash, hash);
 }
 
+/// javac 27 reports a missing enum constant of a class file only under
+/// `-Xlint:classfile`, and every javac before it with no option.
+#[test]
+fn a_configured_state_follows_the_lint_category_of_its_javac() {
+    use vlie_common::{DecidingTier, DiagnosticKind, JavaVersion};
+    let db = crate::VlieDatabase::new();
+    let config = DiagnosticsConfig::builder(
+        BTreeSet::new(),
+        BTreeSet::new(),
+        BTreeMap::new(),
+        BTreeMap::new(),
+        true,
+        None,
+        None,
+    )
+    .new(&db);
+    for kind in [
+        DiagnosticKind::UnknownEnumConstantReason,
+        DiagnosticKind::UnknownEnumConstant,
+    ] {
+        for (java_compiler, level) in [
+            (JavaVersion::V25, Some(Severity::Warning)),
+            (JavaVersion::V27, None),
+        ] {
+            let versions = vlie_common::TargetVersions {
+                java_compiler,
+                ..Default::default()
+            };
+            assert_eq!(
+                crate::configured_state(&db, config, kind, &versions),
+                vlie_common::SeverityDecision {
+                    level,
+                    tier: DecidingTier::Default,
+                },
+                "{kind:?} at {java_compiler:?}"
+            );
+        }
+    }
+}
+
 /// REQ-6227: a code whose level a Kotlin feature turns into an error is
 /// fixed there, whatever the configuration says.
 #[test]
