@@ -651,11 +651,11 @@ fn a_file_two_compilations_share_is_edited_once() {
     let at = TextRange::empty((lib.find("a: ").unwrap() as u32).into());
     let (_, data) = &RemoveParameter.offer_range(db.db(), lib_file, at)[0];
     let edit =
-        crate::fixes::compute_fix(db.db(), lib_file, data, &FormatOptions::default()).unwrap();
+        compute_fix(db.db(), lib_file, data, &FormatOptions::default()).unwrap();
     let edited: Vec<_> = edit.file_edits.iter().map(|edits| edits.file).collect();
     assert_eq!(edited, [lib_id, main]);
     assert_eq!(
-        crate::transaction::apply(user, &edit.file_edits[1].edits),
+        vlie_ide_edit::transaction::apply(user, &edit.file_edits[1].edits),
         user.replace("(1, 2)", "(2)")
     );
 }

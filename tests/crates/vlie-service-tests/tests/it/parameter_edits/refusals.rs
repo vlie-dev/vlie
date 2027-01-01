@@ -624,7 +624,7 @@ fn a_changed_declaration_makes_the_action_stale() {
     offered.extend(MoveParameter.offer_range(db.db(), file, at));
     assert_eq!(offered.len(), 2);
     let compute = |db: &vlie_salsa::TestDb, data| {
-        crate::fixes::compute_fix(db.db(), file, data, &FormatOptions::default()).map(|_| ())
+        compute_fix(db.db(), file, data, &FormatOptions::default()).map(|_| ())
     };
     for (_, data) in &offered {
         assert_eq!(compute(&db, data), Ok(()));

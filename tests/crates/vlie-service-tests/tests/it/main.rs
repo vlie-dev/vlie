@@ -50,3 +50,5 @@ mod completion_public;
 mod completion_top_level;
 mod completion_types;
 mod completion_unclosed;
+mod parameter_docs;
+mod parameter_edits;

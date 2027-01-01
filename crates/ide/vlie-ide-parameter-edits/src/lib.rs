@@ -15,25 +15,9 @@ use vlie_ide_core::{
 };
 use vlie_ide_edit::{formatting, transaction};
 
-/// Internal fixes bridge exposing `fix_api` plus a test-only `compute_fix`
-/// over this crate's own parameter-change providers.
+/// Internal fixes bridge for the parameter-change providers.
 pub(crate) mod fixes {
     pub use vlie_ide_edit::fix_api::*;
-
-    #[cfg(test)]
-    pub(crate) fn compute_fix(
-        db: &vlie_salsa::VlieDatabase,
-        file: vlie_salsa::SourceFile,
-        data: &FixData,
-        options: &crate::formatting::FormatOptions,
-    ) -> Result<crate::transaction::RefactoringTransaction, crate::transaction::TransactionError>
-    {
-        let providers: &[&dyn FixProvider] = &[
-            &crate::change_signature::RemoveParameter,
-            &crate::change_signature::MoveParameter,
-        ];
-        compute_refactoring_with_options(providers, db, file, data, options, &[])
-    }
 }
 use vlie_ide_rename::rename;
 use vlie_ide_view::signature;
