@@ -9,10 +9,8 @@
 //! [`TokenCache::edit`] leaves the cache holding tokens, offsets, and lexer
 //! diagnostics identical to a fresh lex of the new source.
 
-mod edit;
+pub mod edit;
 mod splice;
-#[cfg(test)]
-mod tests;
 
 pub use splice::{rebase_diagnostic, shift_size};
 
@@ -45,13 +43,13 @@ const CHECKPOINT_TAG_KOTLIN: u8 = 1;
 
 /// Complete language-specific lexer restart state captured at a token boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum LexerState {
+pub enum LexerState {
     Java(JavaLexerState),
     Kotlin(KotlinLexerState),
 }
 
 impl LexerState {
-    pub(super) fn is_restartable(&self) -> bool {
+    pub fn is_restartable(&self) -> bool {
         match self {
             Self::Java(state) => state.is_restartable(),
             Self::Kotlin(_) => true,
@@ -61,10 +59,13 @@ impl LexerState {
 
 /// Stateful checkpoint at a token boundary in a [`TokenSnapshot`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Checkpoint {
-    pub(super) token_index: usize,
-    pub(super) byte_offset: u32,
-    pub(super) state: LexerState,
+pub struct Checkpoint {
+    /// Token index at the restart boundary.
+    pub token_index: usize,
+    /// Byte offset of the restart boundary.
+    pub byte_offset: u32,
+    /// Language-specific restart state at the boundary.
+    pub state: LexerState,
 }
 
 /// The deepest stack of open Kotlin templates a checkpoint keeps.
@@ -403,7 +404,7 @@ impl TokenSnapshot {
         }))
     }
 
-    pub(super) fn checkpoints(&self) -> &[Checkpoint] {
+    pub fn checkpoints(&self) -> &[Checkpoint] {
         &self.checkpoints
     }
 

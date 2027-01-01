@@ -20,7 +20,7 @@ const EXPANDED_INSTANCES: usize = 128;
 const EXPANDED_BYTES: usize = 8 * SOURCE_BYTES;
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum AdmissionError {
+pub enum AdmissionError {
     #[error("invalid WebAssembly binary: {0}")]
     Binary(#[from] wasmparser::BinaryReaderError),
     #[error("expected a WebAssembly component, not a core module")]
@@ -107,7 +107,7 @@ fn is_expandable(kind: ComponentExternalKind) -> bool {
 
 /// Count containers, expression nesting and expanded instance declarations
 /// before the JIT sees the binary. Wasmtime subsequently validates its types.
-pub(super) fn check(bytes: &[u8]) -> Result<(), AdmissionError> {
+pub fn check(bytes: &[u8]) -> Result<(), AdmissionError> {
     let bodies = read_bodies(bytes)?;
     count_expansion(&bodies)
 }

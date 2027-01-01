@@ -11,12 +11,9 @@
 //! parse of the file: the declarations it documents come from the tree, and
 //! the references inside a comment are read by the Java grammar of types.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod items;
-mod markdown;
-mod reference;
+pub mod markdown;
+pub mod reference;
 mod scan;
 mod scan_html;
 mod scan_tags;

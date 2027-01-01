@@ -61,24 +61,6 @@ impl Parser<'_> {
         }
     }
 
-    /// Run `declaration` and keep what it parsed, or roll back when it finds
-    /// none, as the drivers do.
-    #[cfg(test)]
-    fn try_declaration(
-        &mut self,
-        declaration: impl FnOnce(&mut Self) -> bool,
-        run: impl FnOnce(&Self) -> usize,
-    ) -> bool {
-        let Some((at, checkpoint)) = self.begin_try_declaration() else {
-            return false;
-        };
-        if declaration(self) {
-            return true;
-        }
-        self.fail_try_declaration(at, checkpoint, run);
-        false
-    }
-
     /// Begin a trivia-separated type annotation's speculative argument list.
     pub fn begin_type_annotation_arguments(&mut self) -> Option<(At, super::Checkpoint, u32)> {
         let at = self.here();
@@ -176,62 +158,3 @@ impl Parser<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::super::super::ParseMode;
-    use super::super::super::event::Event;
-    use super::super::super::token_source::TokenSource;
-    use super::*;
-    use vlie_diagnostics::DiagnosticKind;
-    use vlie_lexing::lexer;
-
-    /// A lookahead that finds nothing once the recursion budget is used up.
-    fn within_budget(p: &mut Parser) -> bool {
-        let Some(_depth) = vlie_runtime::depth::enter() else {
-            p.depth_exceeded(DiagnosticKind::JInternalLimit);
-            return false;
-        };
-        true
-    }
-
-    #[test]
-    fn an_answer_found_past_the_budget_is_not_given_within_it() {
-        let source = "a b c";
-        let lex = lexer::java::token_stream(source);
-        let mut p = Parser::new(TokenSource::new(&lex.tokens, source), ParseMode::Full);
-
-        let held: Vec<_> = std::iter::from_fn(vlie_runtime::depth::enter).collect();
-        assert!(!p.try_declaration(within_budget, |_| 1));
-        drop(held);
-
-        assert!(p.try_declaration(within_budget, |_| 1));
-        assert_eq!(p.current_text(), "a");
-        let errors = p.finish().into_iter();
-        assert_eq!(
-            errors.filter(|e| matches!(e, Event::Error { .. })).count(),
-            0
-        );
-    }
-
-    #[test]
-    fn a_run_without_a_declaration_is_read_once() {
-        let source = "a b c d";
-        let lex = lexer::java::token_stream(source);
-        let mut p = Parser::new(TokenSource::new(&lex.tokens, source), ParseMode::Full);
-
-        let mut reads = 0;
-        for _ in 0..4 {
-            let found = p.try_declaration(
-                |_| {
-                    reads += 1;
-                    false
-                },
-                |_| 3,
-            );
-            assert!(!found);
-            p.bump();
-        }
-
-        assert_eq!(reads, 2, "once for the run and once for the token after it");
-    }
-}

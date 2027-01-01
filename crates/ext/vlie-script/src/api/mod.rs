@@ -9,7 +9,7 @@
 //! made from those declarations, and the host reads a call's stability from
 //! them (REQ-0795).
 
-mod describe;
+pub mod describe;
 mod hint;
 mod receiver;
 mod reference;
@@ -19,8 +19,8 @@ use vlie_extension_starlark::Stability;
 
 pub(crate) use hint::hint;
 pub(crate) use receiver::Me;
-pub use reference::{reference, resource_text};
-pub(crate) use value::globals;
+pub use reference::{reference, resource_text, wrap};
+pub use value::globals;
 
 /// The `mode`s of `vlie_eval` that allow a call. Staging calls allow only
 /// `dry_run` and `commit`.
@@ -31,32 +31,32 @@ const ALIASES: &[(&str, &str)] = &[("ws", "workspace"), ("ctx", "workspace")];
 
 /// One value of the script API, or one area of calls.
 #[derive(Debug)]
-pub(crate) struct Type {
+pub struct Type {
     /// The name `api` accepts and other declarations write.
-    pub(crate) name: &'static str,
+    pub name: &'static str,
     /// One line.
-    pub(crate) doc: &'static str,
+    pub doc: &'static str,
     /// An expression that gives a value of the type, empty for an area of
     /// calls that is no value.
-    pub(crate) example: &'static str,
+    pub example: &'static str,
     /// The type whose fields and methods this one has too.
-    pub(crate) base: Option<&'static Type>,
-    pub(crate) fields: &'static [Field],
-    pub(crate) methods: &'static [Method],
+    pub base: Option<&'static Type>,
+    pub fields: &'static [Field],
+    pub methods: &'static [Method],
 }
 
 /// One attribute of a value.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Field {
-    pub(crate) name: &'static str,
+pub struct Field {
+    pub name: &'static str,
     /// A type expression, such as `list[TypeRef]` or `Location | None`.
-    pub(crate) ty: &'static str,
-    pub(crate) doc: &'static str,
+    pub ty: &'static str,
+    pub doc: &'static str,
     /// Whether a value of the type may lack the attribute.
-    pub(crate) optional: bool,
+    pub optional: bool,
     /// An expression that gives a value of the attribute, empty when reading
     /// it from the type's example does.
-    pub(crate) example: &'static str,
+    pub example: &'static str,
 }
 
 impl Field {
@@ -69,23 +69,23 @@ impl Field {
 
 /// One call.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Method {
-    pub(crate) name: &'static str,
-    pub(crate) params: &'static [Param],
+pub struct Method {
+    pub name: &'static str,
+    pub params: &'static [Param],
     /// A type expression.
-    pub(crate) returns: &'static str,
-    pub(crate) doc: &'static str,
+    pub returns: &'static str,
+    pub doc: &'static str,
     /// What makes the call fail.
-    pub(crate) errors: &'static [&'static str],
+    pub errors: &'static [&'static str],
     /// What bounds its answer.
-    pub(crate) limits: &'static str,
-    pub(crate) stability: Stability,
-    pub(crate) example: &'static str,
+    pub limits: &'static str,
+    pub stability: Stability,
+    pub example: &'static str,
 }
 
 /// How a script may give a parameter.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Pass {
+pub enum Pass {
     /// By its place alone.
     Positional,
     /// By its place or its name.
@@ -96,14 +96,14 @@ pub(crate) enum Pass {
 
 /// One parameter of a call.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Param {
-    pub(crate) name: &'static str,
+pub struct Param {
+    pub name: &'static str,
     /// A type expression.
-    pub(crate) ty: &'static str,
+    pub ty: &'static str,
     /// The default as a script writes it, `None` for a required parameter.
-    pub(crate) default: Option<&'static str>,
-    pub(crate) passed: Pass,
-    pub(crate) doc: &'static str,
+    pub default: Option<&'static str>,
+    pub passed: Pass,
+    pub doc: &'static str,
 }
 
 /// An attribute every value of its type has.
@@ -162,7 +162,7 @@ pub(crate) const PAGED: &str = "At most `limit` items, with `total` and `truncat
 pub(crate) const PLAIN: &str = "100 ticks, and one per item returned.";
 
 /// Every declared type, in the order `api()` lists them.
-pub(crate) const TYPES: &[&Type] = &[
+pub const TYPES: &[&Type] = &[
     &crate::workspace::WORKSPACE,
     &crate::edits::EDITS,
     &crate::edits::tx::TX,
@@ -261,141 +261,5 @@ pub(crate) fn stability(name: &str) -> Option<Stability> {
 }
 
 /// The area of the calls that have no object.
-pub(crate) const GLOBAL_AREA: &str = "global";
+pub const GLOBAL_AREA: &str = "global";
 
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use starlark::docs::{DocItem, DocMember, DocParam};
-    use starlark::environment::{GlobalsBuilder, Methods, MethodsStatic};
-    use starlark::typing::Ty;
-
-    use super::{Method, Pass, TYPES, Type};
-
-    /// Name, type where the binding has one, default and how it is given.
-    type Signature = Vec<(String, Option<String>, Option<String>, Pass)>;
-
-    fn declared(method: &Method) -> (String, Signature) {
-        let params = method.params.iter().map(|p| {
-            // The host unpacks these itself, so the binding has no type for
-            // them; `a_parameter_takes_its_declared_type` calls each.
-            let checked = match p.ty {
-                "any" | "Location | tuple" | "Diagnostic" => None,
-                "list[str]" => Some("list[str] | tuple[str, ...]"),
-                "list[dict]" => Some("list | tuple"),
-                "Declaration" => Some("declaration"),
-                other => Some(other),
-            };
-            let default = p.default.map(str::to_owned);
-            (
-                p.name.to_owned(),
-                checked.map(str::to_owned),
-                default,
-                p.passed,
-            )
-        });
-        (method.name.to_owned(), params.collect())
-    }
-
-    fn bound(name: &str, member: &DocMember) -> Option<(String, Signature)> {
-        let DocMember::Function(function) = member else {
-            return None;
-        };
-        let params = &function.params;
-        let param = |p: &DocParam, passed| {
-            let ty = p.typ.to_string();
-            let checked = (ty != "typing.Any").then_some(ty);
-            (p.name.clone(), checked, p.default_value.clone(), passed)
-        };
-        let found = params
-            .pos_only
-            .iter()
-            .map(|p| param(p, Pass::Positional))
-            .chain(params.pos_or_named.iter().map(|p| param(p, Pass::Either)))
-            .chain(params.named_only.iter().map(|p| param(p, Pass::Named)));
-        Some((name.to_owned(), found.collect()))
-    }
-
-    fn check(ty: &Type, members: impl IntoIterator<Item = (String, DocMember)>) {
-        let found: BTreeSet<(String, Signature)> = members
-            .into_iter()
-            .filter_map(|(name, member)| bound(&name, &member))
-            .collect();
-        let listed: BTreeSet<(String, Signature)> = ty.methods.iter().map(declared).collect();
-        assert_eq!(found, listed, "{}", ty.name);
-    }
-
-    fn methods(methods: &'static Methods) -> Vec<(String, DocMember)> {
-        methods
-            .documentation(Ty::any())
-            .members
-            .into_iter()
-            .collect()
-    }
-
-    fn globals(builder: GlobalsBuilder) -> Vec<(String, DocMember)> {
-        let module = builder.build().documentation();
-        let members = module.members.into_iter();
-        members
-            .filter_map(|(name, item)| match item {
-                DocItem::Member(member) => Some((name, member)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// A binding with no declaration, or one that says another signature,
-    /// has no description, types or example a script could read.
-    #[test]
-    fn every_binding_is_declared_with_its_signature() {
-        static WORKSPACE: MethodsStatic =
-            MethodsStatic::new("workspace", crate::workspace::workspace_methods);
-        static FILE: MethodsStatic = MethodsStatic::new("file", crate::file::file_methods);
-        static DECLARATION: MethodsStatic = MethodsStatic::new(
-            "declaration",
-            crate::declaration::methods::declaration_methods,
-        );
-        check(&crate::workspace::WORKSPACE, methods(WORKSPACE.methods()));
-        check(&crate::file::FILE, methods(FILE.methods()));
-        static EDITS: MethodsStatic = MethodsStatic::new("edits", crate::edits::edit_methods);
-        check(&crate::edits::EDITS, methods(EDITS.methods()));
-        static TX: MethodsStatic = MethodsStatic::new("tx", crate::edits::tx::tx_methods);
-        check(&crate::edits::tx::TX, methods(TX.methods()));
-        check(
-            &crate::declaration::schema::DECLARATION,
-            methods(DECLARATION.methods()),
-        );
-        let global = GlobalsBuilder::new()
-            .with(crate::workspace::globals)
-            .with(super::globals);
-        check(&crate::workspace::GLOBAL, globals(global));
-        let arg = GlobalsBuilder::new().with(crate::arguments::arg_types);
-        check(&crate::arguments::ARG, globals(arg));
-    }
-
-    /// Each declaration says all a level of `api` shows of it.
-    #[test]
-    fn every_declaration_is_complete() {
-        for ty in TYPES {
-            assert!(!ty.doc.is_empty(), "{}", ty.name);
-            let is_area = ty.name == super::GLOBAL_AREA || ty.name == "arg";
-            assert!(is_area || !ty.example.is_empty(), "{}", ty.name);
-            for field in ty.fields {
-                assert!(!field.doc.is_empty(), "{}.{}", ty.name, field.name);
-                assert!(!field.ty.is_empty(), "{}.{}", ty.name, field.name);
-            }
-            for method in ty.methods {
-                let at = format!("{}.{}", ty.name, method.name);
-                assert!(!method.doc.is_empty(), "{at}");
-                assert!(!method.returns.is_empty(), "{at}");
-                assert!(!method.limits.is_empty(), "{at}");
-                assert!(!method.example.is_empty(), "{at}");
-                for param in method.params {
-                    assert!(!param.doc.is_empty(), "{at}({})", param.name);
-                    assert!(!param.ty.is_empty(), "{at}({})", param.name);
-                }
-            }
-        }
-    }
-}

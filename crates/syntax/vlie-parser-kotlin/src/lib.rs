@@ -3,15 +3,12 @@
 
 //! Salsa-free lossless recursive-descent Kotlin CST parser.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod declarations;
 mod diet;
 pub(crate) mod driver;
 pub mod expressions;
 mod lists;
-pub(crate) mod newlines;
+pub mod newlines;
 pub(crate) mod statements;
 pub(crate) mod stubs;
 pub(crate) mod types;

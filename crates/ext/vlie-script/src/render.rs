@@ -40,7 +40,6 @@ struct Output<'a, 'v> {
     text: String,
     chars: usize,
     values: u64,
-    #[cfg(test)]
     string_scans: usize,
     /// `(rendered_chars, max_subtree_height)` for completed compound values
     /// and expensive shared scalars (strings > 32 bytes, big integers).
@@ -64,10 +63,7 @@ impl<'v> Output<'_, 'v> {
     }
 
     fn string(&mut self, text: &str) -> Result<usize, ScriptError> {
-        #[cfg(test)]
-        {
-            self.string_scans += 1;
-        }
+        self.string_scans += 1;
         // Each UTF-8 char is at most 4 bytes, so `text.len() / 4 + 2` is a
         // sound lower bound on the quoted JSON character count.
         if self.chars > MAX_RESULT_CHARS
@@ -276,9 +272,9 @@ fn unrenderable(error: impl std::fmt::Display) -> ScriptError {
 
 /// A result as text, and the diagnostics in it.
 #[derive(Debug)]
-pub(crate) struct Rendered {
-    pub(crate) text: String,
-    pub(crate) diagnostics: Vec<(Arc<serde_json::Value>, bool)>,
+pub struct Rendered {
+    pub text: String,
+    pub diagnostics: Vec<(Arc<serde_json::Value>, bool)>,
 }
 
 /// `value` as compact JSON, its fields in the order the script gave them.
@@ -287,92 +283,47 @@ pub(crate) struct Rendered {
 ///
 /// Returns [`ScriptError::ResultSize`] for a result over the bound and
 /// [`ScriptError::Unrenderable`] for a value JSON has no form for.
-pub(crate) fn render<'v>(
+pub fn render<'v>(
     run: &Run,
     heap: Heap<'v>,
     value: Value<'v>,
 ) -> Result<Rendered, ScriptError> {
+    render_measured(run, heap, value).0
+}
+
+/// The renderer's actual character count and count of scanned strings.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct RenderMetrics {
+    /// Total rendered characters, saturated at the address space limit.
+    pub chars: usize,
+    /// String values scanned while computing the JSON output.
+    pub string_scans: usize,
+}
+
+/// Render a result and report the work performed, including results refused
+/// for exceeding the size bound.
+pub fn render_measured<'v>(
+    run: &Run,
+    heap: Heap<'v>,
+    value: Value<'v>,
+) -> (Result<Rendered, ScriptError>, RenderMetrics) {
     let mut out = Output {
         run,
         heap,
         text: String::new(),
         chars: 0,
         values: 0,
-        #[cfg(test)]
         string_scans: 0,
         sizes: FxHashMap::default(),
         diagnostics: Vec::new(),
     };
-    out.value(value, 0)?;
-    if out.chars > MAX_RESULT_CHARS {
-        return Err(ScriptError::ResultSize {
-            chars: out.chars,
-            bound: MAX_RESULT_CHARS,
-        });
-    }
-    Ok(Rendered {
-        text: out.text,
-        diagnostics: out.diagnostics,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use starlark::environment::Module;
-    use starlark::values::list::AllocList;
-    use vlie_core::FileId;
-    use vlie_salsa::VlieDatabase;
-
-    use super::*;
-    use crate::limits::Limits;
-    use crate::snapshot::{Analysis, CodeActionMode, Snapshot};
-
-    struct Noop;
-    impl Analysis for Noop {
-        fn diagnostics(
-            &self,
-            _: &VlieDatabase,
-            _: &[FileId],
-            _: CodeActionMode,
-        ) -> Option<Vec<serde_json::Value>> {
-            Some(Vec::new())
+    let traversal = out.value(value, 0);
+    let metrics = RenderMetrics { chars: out.chars, string_scans: out.string_scans };
+    let result = traversal.and_then(|_| {
+        if out.chars > MAX_RESULT_CHARS {
+            return Err(ScriptError::ResultSize { chars: out.chars, bound: MAX_RESULT_CHARS });
         }
-    }
-
-    #[test]
-    fn shared_string_payload_is_scanned_once_with_exact_size() {
-        let run = Run::new(
-            Snapshot {
-                db: VlieDatabase::default(),
-                root: "/w".into(),
-                analysis: Arc::new(Noop),
-                scripts: crate::packaged_scripts(Vec::new),
-            },
-            vlie_extension_starlark::Stability::Experimental,
-            Limits::default(),
-            false,
-            None,
-            None,
-        );
-        Module::with_temp_heap(|module| {
-            let heap = module.heap();
-            let big = heap.alloc("x".repeat(1_000_000));
-            let list = heap.alloc(AllocList(vec![big; 1_000_000]));
-            let mut out = Output {
-                run: &run,
-                heap,
-                text: String::new(),
-                chars: 0,
-                values: 0,
-                string_scans: 0,
-                sizes: FxHashMap::default(),
-                diagnostics: Vec::new(),
-            };
-            out.value(list, 0).unwrap();
-            assert_eq!(out.chars, 1_000_003_000_001);
-            assert_eq!(out.string_scans, 1);
-        });
-    }
+        Ok(Rendered { text: out.text, diagnostics: out.diagnostics })
+    });
+    (result, metrics)
 }

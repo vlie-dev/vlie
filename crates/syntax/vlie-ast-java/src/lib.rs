@@ -3,9 +3,6 @@
 
 //! Salsa-free generated typed Java AST wrappers and builders.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod annotations;
 pub mod generated;
 pub mod make;

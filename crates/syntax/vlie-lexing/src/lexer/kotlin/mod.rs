@@ -22,7 +22,7 @@ use super::{LexOutput, Token, read_u32};
 
 /// Lexer mode: tracks whether we're in normal code or inside a string template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub enum Mode {
     Normal,
     SingleLineString { dollar_count: usize },
     MultiLineString { dollar_count: usize },
@@ -95,7 +95,7 @@ const CODES: &[DiagnosticKind] = &[
 
 /// Complete Kotlin lexer restart state at a token boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct KotlinLexerState {
+pub struct KotlinLexerState {
     mode: Mode,
     brace_depth: u32,
     stack: Box<[(Mode, u32)]>,
@@ -105,7 +105,7 @@ pub(crate) struct KotlinLexerState {
 
 impl KotlinLexerState {
     /// Initial state at byte offset 0 of a Kotlin source file.
-    pub(crate) fn initial() -> Self {
+    pub fn initial() -> Self {
         Self {
             mode: Mode::Normal,
             brace_depth: 0,
@@ -428,7 +428,8 @@ impl<'a> KotlinIncrementalLexer<'a> {
     }
 }
 
-struct LexerState {
+/// Active Kotlin lexical dispatch state.
+pub struct LexerState {
     mode: Mode,
     brace_depth: u32,
     stack: Vec<(Mode, u32)>,
@@ -439,7 +440,12 @@ struct LexerState {
 }
 
 impl LexerState {
-    fn next_token(&mut self, cursor: &mut Cursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+    /// Whether dispatch is reading code or a string template.
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub fn next_token(&mut self, cursor: &mut Cursor) -> (SyntaxKind, Option<DiagnosticKind>) {
         let offset = cursor.pos_within_token();
         self.next_token_at(cursor, offset)
     }
@@ -639,7 +645,8 @@ fn lex(input: &str) -> LexOutput {
     lex_with(input, LexerState::next_token, cfg!(debug_assertions))
 }
 
-fn lex_with(
+/// Run the Kotlin lexer with a supplied stateful token dispatch.
+pub fn lex_with(
     input: &str,
     mut dispatch: impl FnMut(&mut LexerState, &mut Cursor) -> (SyntaxKind, Option<DiagnosticKind>),
     assert_advance: bool,
@@ -668,95 +675,3 @@ pub(crate) fn is_horizontal_whitespace(c: char) -> bool {
 mod number;
 mod string;
 
-#[cfg(test)]
-mod tests {
-    use rowan::TextRange;
-    use vlie_diagnostics::DiagnosticKind;
-    use vlie_syntax_kind::SyntaxKind;
-
-    use super::{Mode, Token, lex_with};
-
-    #[test]
-    fn stalled_string_opener_keeps_its_diagnostic_and_clears_the_prefix() {
-        let mut stalled = false;
-        let output = lex_with(
-            "$$\"\"$x\"",
-            |state, cursor| {
-                if cursor.pos_within_token() == 2 {
-                    assert!(!stalled, "stalled at the same opening quote twice");
-                    stalled = true;
-                    (
-                        SyntaxKind::STRING_TEMPLATE_START,
-                        Some(DiagnosticKind::KUnterminatedString),
-                    )
-                } else {
-                    state.next_token(cursor)
-                }
-            },
-            false,
-        );
-        assert_eq!(
-            output.tokens,
-            [
-                Token::new(SyntaxKind::INTERPOLATION_PREFIX, 2),
-                Token::new(SyntaxKind::ERROR, 1),
-                Token::new(SyntaxKind::STRING_TEMPLATE_START, 1),
-                Token::new(SyntaxKind::STRING_REF, 2),
-                Token::new(SyntaxKind::STRING_TEMPLATE_END, 1),
-            ]
-        );
-        assert_eq!(output.diagnostics.len(), 1);
-        assert_eq!(
-            output.diagnostics[0].kind,
-            DiagnosticKind::KUnterminatedString
-        );
-        assert_eq!(
-            output.diagnostics[0].range,
-            TextRange::new(2u32.into(), 3u32.into())
-        );
-    }
-
-    #[test]
-    fn stalled_dispatch_recovers_in_code_and_string_templates() {
-        let input = "a\"🦀$x\"";
-        let mut previous = None;
-        let output = lex_with(
-            input,
-            |state, cursor| {
-                let offset = cursor.pos_within_token();
-                assert_ne!(previous, Some(offset), "stalled at byte {offset}");
-                previous = Some(offset);
-                match (state.mode, cursor.first()) {
-                    (Mode::Normal, 'a') | (Mode::SingleLineString { .. }, '🦀') => {
-                        (SyntaxKind::IDENT, None)
-                    }
-                    _ => state.next_token(cursor),
-                }
-            },
-            false,
-        );
-        assert_eq!(
-            output.tokens,
-            [
-                Token::new(SyntaxKind::ERROR, 1),
-                Token::new(SyntaxKind::STRING_TEMPLATE_START, 1),
-                Token::new(SyntaxKind::ERROR, 4),
-                Token::new(SyntaxKind::STRING_REF, 2),
-                Token::new(SyntaxKind::STRING_TEMPLATE_END, 1),
-            ]
-        );
-        assert_eq!(
-            output.tokens.iter().map(|t| t.len).sum::<u32>(),
-            input.len() as u32
-        );
-        assert_eq!(output.diagnostics.len(), 2);
-        for (diag, range) in output.diagnostics.iter().zip([0u32..1, 2..6]) {
-            assert_eq!(diag.kind, DiagnosticKind::KUnexpectedChar);
-            assert_eq!(diag.kind.code(), "K00001");
-            assert_eq!(
-                diag.range,
-                TextRange::new(range.start.into(), range.end.into())
-            );
-        }
-    }
-}

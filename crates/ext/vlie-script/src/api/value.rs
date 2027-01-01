@@ -154,7 +154,7 @@ fn plain_type_of(value: Value<'_>) -> starlark::Result<String> {
 
 /// The global function `api`.
 #[starlark_module]
-pub(crate) fn globals(builder: &mut GlobalsBuilder) {
+pub fn globals(builder: &mut GlobalsBuilder) {
     /// Lists, reads or searches the embedded Agent Skills. Search in English.
     fn skills<'v>(
         #[starlark(require = pos)] name: Option<&str>,

@@ -56,8 +56,3 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-extension-starlark = { path = "../vlie-extension-starlark" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-expect-test = "1"

@@ -282,7 +282,8 @@ fn lex(input: &str) -> LexOutput {
     lex_with(input, lex_java_token, cfg!(debug_assertions))
 }
 
-fn lex_with(
+/// Run the Java lexer with a supplied token dispatch.
+pub fn lex_with(
     input: &str,
     mut dispatch: impl FnMut(&mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>),
     assert_advance: bool,
@@ -303,7 +304,8 @@ fn lex_with(
 }
 
 /// Lex a single Java token. Returns (kind, optional diagnostic).
-fn lex_java_token(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
+/// Read one Java token from the decoded character cursor.
+pub fn lex_java_token(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
     let first = cursor.first();
 
     // BOM
@@ -460,51 +462,3 @@ fn lex_block_comment(cursor: &mut JavaCursor<'_>) -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use rowan::TextRange;
-    use vlie_diagnostics::DiagnosticKind;
-    use vlie_syntax_kind::SyntaxKind;
-
-    use super::{Token, lex_java_token, lex_with};
-
-    #[test]
-    fn stalled_dispatch_consumes_one_decoded_character_in_original_bytes() {
-        let input = r"a🦀\u0062;";
-        let mut expected = ['a', '🦀', 'b', ';'].into_iter();
-        let output = lex_with(
-            input,
-            |cursor| {
-                assert_eq!(Some(cursor.first()), expected.next());
-                if cursor.first() == ';' {
-                    lex_java_token(cursor)
-                } else {
-                    (SyntaxKind::IDENT, None)
-                }
-            },
-            false,
-        );
-        assert_eq!(
-            output.tokens,
-            [
-                Token::new(SyntaxKind::ERROR, 1),
-                Token::new(SyntaxKind::ERROR, 4),
-                Token::new(SyntaxKind::ERROR, 6),
-                Token::new(SyntaxKind::SEMICOLON, 1),
-            ]
-        );
-        assert_eq!(
-            output.tokens.iter().map(|t| t.len).sum::<u32>(),
-            input.len() as u32
-        );
-        assert_eq!(output.diagnostics.len(), 3);
-        for (diag, range) in output.diagnostics.iter().zip([0u32..1, 1..5, 5..11]) {
-            assert_eq!(diag.kind, DiagnosticKind::JUnexpectedChar);
-            assert_eq!(diag.kind.code(), "J00001");
-            assert_eq!(
-                diag.range,
-                TextRange::new(range.start.into(), range.end.into())
-            );
-        }
-    }
-}

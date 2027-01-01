@@ -288,15 +288,15 @@ struct Document {
 }
 
 /// One indexed entry. Context can be shared across sections of a skill.
-pub(crate) struct Entry<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) context: &'a str,
-    pub(crate) title: &'a str,
-    pub(crate) body: &'a str,
+pub struct Entry<'a> {
+    pub name: &'a str,
+    pub context: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
 }
 
 /// A BM25 index with weighted, independently normalized term frequencies.
-pub(crate) struct Index {
+pub struct Index {
     documents: Vec<Document>,
     frequency: FxHashMap<String, usize>,
     average: f64,
@@ -304,7 +304,7 @@ pub(crate) struct Index {
 
 impl Index {
     /// Builds an index from names, weighted titles and bodies.
-    pub(crate) fn new<'a>(entries: impl IntoIterator<Item = Entry<'a>>) -> Self {
+    pub fn new<'a>(entries: impl IntoIterator<Item = Entry<'a>>) -> Self {
         let mut frequency = FxHashMap::default();
         let mut documents = Vec::new();
         for Entry {
@@ -345,7 +345,7 @@ impl Index {
 
     /// Positive matches, ordered by score then name. Scores are rounded to
     /// six decimal places to remove platform-level floating point noise.
-    pub(crate) fn search(&self, query: &str) -> Vec<(usize, f64)> {
+    pub fn search(&self, query: &str) -> Vec<(usize, f64)> {
         let mut query: Vec<_> = terms(query)
             .into_iter()
             .collect::<FxHashSet<_>>()
@@ -387,51 +387,3 @@ impl Index {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn splits_identifiers_discards_stop_words_and_breaks_ties_by_name() {
-        let index = Index::new([
-            Entry {
-                name: "z",
-                context: "",
-                title: "renameSymbol vlie_eval",
-                body: "",
-            },
-            Entry {
-                name: "a",
-                context: "",
-                title: "renameSymbol vlie_eval",
-                body: "",
-            },
-            Entry {
-                name: "b",
-                context: "",
-                title: "other",
-                body: "rename symbol vlie eval",
-            },
-        ]);
-        assert_eq!(index.search("the and of"), vec![]);
-        assert!(
-            index
-                .search(concat!(
-                    "if there is no not have where why who we about any all ",
-                    "but will was has up so then"
-                ))
-                .is_empty()
-        );
-        assert_eq!(
-            index.search("renameSymbol vlie_eval"),
-            index.search("rename symbol vlie eval")
-        );
-        let hits = index.search("rename symbol");
-        assert_eq!(
-            hits.iter().map(|(index, _)| *index).collect::<Vec<_>>(),
-            [1, 0, 2]
-        );
-        assert_eq!(hits[0].1, hits[1].1);
-        assert!(hits[1].1 > hits[2].1);
-    }
-}

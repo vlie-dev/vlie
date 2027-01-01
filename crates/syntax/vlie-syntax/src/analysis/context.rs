@@ -110,28 +110,32 @@ struct KotlinDeclFrame {
 }
 
 /// A traversal stack whose root exists independently of nested frames.
-struct FrameStack<T> {
+pub struct FrameStack<T> {
     root: T,
     nested: Vec<T>,
 }
 
 impl<T> FrameStack<T> {
-    fn new(root: T) -> Self {
+    /// Create a stack with a permanent root frame.
+    pub fn new(root: T) -> Self {
         Self {
             root,
             nested: Vec::new(),
         }
     }
 
-    fn push(&mut self, frame: T) {
+    /// Push a nested frame.
+    pub fn push(&mut self, frame: T) {
         self.nested.push(frame);
     }
 
-    fn pop(&mut self) {
+    /// Pop a nested frame, retaining the root.
+    pub fn pop(&mut self) {
         self.nested.pop();
     }
 
-    fn current(&self) -> &T {
+    /// The innermost active frame.
+    pub fn current(&self) -> &T {
         if let Some(frame) = self.nested.last() {
             frame
         } else {
@@ -139,7 +143,8 @@ impl<T> FrameStack<T> {
         }
     }
 
-    fn current_mut(&mut self) -> &mut T {
+    /// The innermost active frame, mutably.
+    pub fn current_mut(&mut self) -> &mut T {
         if let Some(frame) = self.nested.last_mut() {
             frame
         } else {
@@ -147,7 +152,8 @@ impl<T> FrameStack<T> {
         }
     }
 
-    fn innermost_first(&self) -> impl Iterator<Item = &T> {
+    /// Active frames ordered from innermost to root.
+    pub fn innermost_first(&self) -> impl Iterator<Item = &T> {
         self.nested.iter().rev().chain(std::iter::once(&self.root))
     }
 }
@@ -505,24 +511,3 @@ fn kotlin_has_modifier(node: &SyntaxNode, keyword: &str) -> bool {
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::FrameStack;
-
-    #[test]
-    fn syntax_validator_frame_stack_preserves_root() {
-        let mut stack = FrameStack::new(1);
-        *stack.current_mut() = 2;
-        stack.push(3);
-        stack.push(4);
-        assert_eq!(
-            stack.innermost_first().copied().collect::<Vec<_>>(),
-            [4, 3, 2]
-        );
-        stack.pop();
-        assert_eq!(*stack.current(), 3);
-        stack.pop();
-        stack.pop();
-        assert_eq!(*stack.current(), 2);
-    }
-}

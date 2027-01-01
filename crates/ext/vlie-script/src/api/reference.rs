@@ -35,7 +35,7 @@ const WIDTH: usize = 72;
 
 /// `text` as lines of at most [`WIDTH`] columns, the first after `marker` and
 /// the rest indented below it. A code span stays on one line.
-fn wrap(out: &mut String, marker: &str, text: &str) {
+pub fn wrap(out: &mut String, marker: &str, text: &str) {
     let indent = marker.chars().count();
     let mut code = false;
     let words = text.split(|c: char| {
@@ -126,19 +126,3 @@ fn section(out: &mut String, ty: &Type) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::wrap;
-
-    #[test]
-    fn a_wrapped_line_keeps_each_code_span_whole() {
-        let mut out = String::new();
-        let span = "`workspace.files(glob: str = \"**\", limit: int = 1000)`";
-        let text = format!("The call {span} lists files, in path order, {span} too.");
-        wrap(&mut out, "- ", &text);
-        assert_eq!(
-            out,
-            format!("- The call {span} lists\n  files, in path order,\n  {span} too.\n")
-        );
-    }
-}

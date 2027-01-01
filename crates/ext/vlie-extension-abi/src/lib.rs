@@ -37,9 +37,6 @@
 //! | `NoExtensions` checks cancellation before reporting an unloaded extension. | concurrency or cancellation | — | `tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs::no_extensions_checks_cancellation_before_not_loaded` |
 //! | `qualified_name_candidates` extracts sorted, deduplicated dotted tokens from extension sources. | a pure data structure or algorithm | — | `tests/crates/vlie-extension-abi-tests/tests/it/host_contracts.rs::qualified_name_candidates_extracts_dotted_tokens` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod bridge;
 mod host;
 mod version;

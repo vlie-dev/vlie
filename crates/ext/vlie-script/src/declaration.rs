@@ -4,8 +4,8 @@
 //! A declaration as a script reads it: the extension data model's fields and
 //! the service's answers about it.
 
-pub(crate) mod methods;
-pub(crate) mod schema;
+pub mod methods;
+pub mod schema;
 
 use std::sync::{Arc, OnceLock};
 
@@ -775,7 +775,7 @@ impl<'v> StarlarkValue<'v> for DeclarationValue {
 
 impl DeclarationValue {
     /// The declared type of the value, by what the data model says of it.
-    pub(crate) fn schema(&self) -> starlark::Result<&'static Type> {
+    pub fn schema(&self) -> starlark::Result<&'static Type> {
         Ok(match &self.described()?.model {
             None => &schema::LOCAL,
             Some(Model::Declaration(declaration)) => match declaration {

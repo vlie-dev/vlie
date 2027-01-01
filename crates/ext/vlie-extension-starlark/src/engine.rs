@@ -317,25 +317,23 @@ pub(crate) fn globals() -> &'static Globals {
 
 /// One symbol plugin code can name: a host global or a public symbol of the
 /// prelude.
-#[cfg(test)]
 #[derive(Debug)]
-pub(crate) struct ExposedSymbol {
+pub struct ExposedSymbol {
     /// The name plugin code calls it by.
-    pub(crate) name: String,
+    pub name: String,
     /// The names of the parameters it takes, when it is a function or a type
     /// with a constructor.
-    pub(crate) parameters: Vec<String>,
+    pub parameters: Vec<String>,
     /// The names of the members reached through it, when it is a namespace
     /// or a type.
-    pub(crate) members: Vec<String>,
+    pub members: Vec<String>,
 }
 
 /// Every symbol the host exposes to plugin code, by name: the host globals
 /// and the prelude's public symbols, each with the parameters and members
 /// its own documentation states. The prelude is loaded as a plugin's load
 /// does, and a prelude that doesn't load is an error, never a shorter list.
-#[cfg(test)]
-pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
+pub fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
     let prelude = prelude()?;
     Ok(symbols_of(globals(), Some(prelude)))
 }
@@ -343,12 +341,10 @@ pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
 /// Every symbol the host exposes to repository rule files: the sandboxed host
 /// globals without the plugin prelude, extracted with the same walk as
 /// [`exposed_symbols`] so both sandbox checks cannot drift.
-#[cfg(test)]
-pub(crate) fn exposed_rule_symbols() -> Vec<ExposedSymbol> {
+pub fn exposed_rule_symbols() -> Vec<ExposedSymbol> {
     symbols_of(globals(), None)
 }
 
-#[cfg(test)]
 fn symbols_of(globals: &Globals, prelude: Option<&FrozenModule>) -> Vec<ExposedSymbol> {
     use starlark::docs::{DocFunction, DocItem, DocMember};
 
@@ -644,16 +640,6 @@ impl Extension {
     /// the plugin's annotations, or a configuration file applies to it.
     pub fn applies_to(&self, class: &ClassDecl) -> bool {
         class.mentions_any(&self.annotations) || !class.config.is_empty()
-    }
-
-    /// What the plugin gives `class`, under the default budget.
-    #[cfg(test)]
-    pub(crate) fn members(&self, class: &ClassDecl) -> Result<PluginOutput, PluginFailure> {
-        match self.members_within(class, Budget::default(), || false) {
-            Ok(output) => Ok(output),
-            Err(CallError::Failed(failure)) => Err(failure),
-            Err(CallError::Cancelled) => panic!("nothing cancels this call"),
-        }
     }
 
     /// What the plugin gives `class`, stopping it at `budget`, or when

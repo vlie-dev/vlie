@@ -217,7 +217,7 @@ impl TransactionValue {
 }
 
 #[starlark_module]
-pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
+pub fn tx_methods(builder: &mut MethodsBuilder) {
     /// Replace a half-open byte range.
     fn replace<'v>(
         this: Me<'v, TransactionValue>,
@@ -532,7 +532,7 @@ const UPDATE: Param = Param {
     doc: "Update references to the renamed file.",
 };
 
-pub(crate) const TX: Type = Type {
+pub const TX: Type = Type {
     name: "tx",
     doc: "Transaction staging.",
     example: "tx",

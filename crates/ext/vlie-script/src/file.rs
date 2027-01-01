@@ -252,7 +252,7 @@ impl<'v> StarlarkValue<'v> for FileValue {
 }
 
 #[starlark_module]
-pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
+pub fn file_methods(builder: &mut MethodsBuilder) {
     /// Every declaration of the file, in source order.
     fn declarations<'v>(
         this: Me<'v, FileValue>,
@@ -422,7 +422,7 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
 }
 
 /// The declaration of `file`.
-pub(crate) const FILE: Type = Type {
+pub const FILE: Type = Type {
     name: "file",
     doc: "A source file and what is in it.",
     example: "workspace.file(\"src/p/Shape.java\")",

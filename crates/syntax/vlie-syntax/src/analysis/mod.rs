@@ -18,7 +18,7 @@ use vlie_syntax_kind::SyntaxKind;
 use crate::parser::{SyntaxNode, SyntaxToken};
 
 use context::TraversalFrame;
-pub use context::{JumpTarget, SyntaxContext, java_label_name};
+pub use context::{FrameStack, JumpTarget, SyntaxContext, java_label_name};
 
 /// The first token after `last` that isn't trivia.
 pub fn token_after(last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>) -> Option<SyntaxToken> {

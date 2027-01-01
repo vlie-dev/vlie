@@ -19,7 +19,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Every binding is declared with its signature, and each declaration is complete. | a pure data structure or algorithm | REQ-0795 | `src/api/mod.rs::every_binding_is_declared_with_its_signature` |
+//! | Every binding is declared with its signature, and each declaration is complete. | a pure data structure or algorithm | REQ-0795 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/api_bindings.rs::every_binding_is_declared_with_its_signature` |
 //! | `api` reaches every declaration, within its size bounds. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::api_reaches_every_binding_and_type_within_its_bounds` |
 //! | Every example runs and gives its declared type. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::every_example_runs_and_gives_its_declared_type` |
 //! | A target one run gives selects the same declaration in the next. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_target_from_one_run_selects_the_same_declaration_in_the_next` |
@@ -62,7 +62,7 @@
 //! | Repeated staging and reading charges each re-snapshot to the tick budget and stops cleanly. | an error path that no source file can reach | REQ-0784 | `tests/it/limits.rs::staging_and_reading_in_a_loop_stops_at_the_tick_budget` |
 //! | A runaway loop in a script declaring `ARGS` reports the configured tick limit. | an error path that no source file can reach | REQ-0784 | `tests/it/limits.rs::runaway_loop_with_inline_args_reports_configured_tick_limit` |
 //! | Shared DAG values and large lists report their exact rendered character size without exponential expansion. | an error path that no source file can reach | REQ-0785 | `tests/it/limits.rs::dag_rendering_is_capped_before_exponential_expansion` |
-//! | Shared large scalar strings are scanned once while reporting their exact rendered size. | an error path that no source file can reach | REQ-0785 | `render::tests::shared_string_payload_is_scanned_once_with_exact_size` |
+//! | Shared large scalar strings are scanned once while reporting their exact rendered size. | an error path that no source file can reach | REQ-0785 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/render_measure.rs::shared_string_payload_is_scanned_once_with_exact_size` |
 //! | Multi-view rename previews group and deduplicate edits per physical file. | a pure data structure or algorithm | REQ-0782 | `tests/it/edits.rs::multi_view_rename_preview_deduplicates_edits_per_physical_file` |
 //! | Cancellation during staged snapshot construction returns `ScriptError::Cancelled` cleanly. | concurrency or cancellation | REQ-0788 | `tests/it/limits.rs::cancellation_during_staged_snapshot_returns_clean_error` |
 //! | The semantic gate delta counts fixed errors and renders introduced errors without mutating the workspace. | incremental recomputation | REQ-6221 | `tests/it/semantic.rs::semantic_gate_delta_counts_fixed_and_renders_introduced` |
@@ -71,31 +71,28 @@
 //! | `api` handles nested unions, case-insensitive aliases, plain structs, and whole-word offline detection. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::api_handles_nested_unions_case_insensitive_aliases_and_whole_word_offline_check` |
 //! | Top-level `main` follows source order and UTF-16 or character positions refuse past-EOL and non-string paths. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::top_level_main_respects_source_order_and_positions_reject_past_eol` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod api;
-mod arguments;
-mod declaration;
+pub mod api;
+pub mod arguments;
+pub mod declaration;
 mod diagnostic;
-mod edits;
+pub mod edits;
 mod error;
-mod file;
+pub mod file;
 mod json;
 mod key;
 mod limits;
 mod paged;
 mod place;
-mod rank;
-mod render;
-mod run;
+pub mod rank;
+pub mod render;
+pub mod run;
 mod script;
-mod skills;
+pub mod skills;
 mod snapshot;
 mod syntax;
 mod top_level;
 mod watch;
-mod workspace;
+pub mod workspace;
 
 pub use api::{reference, resource_text};
 pub use arguments::Arguments;

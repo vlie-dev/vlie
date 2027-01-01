@@ -121,7 +121,8 @@ fn parse_lexed(
 
 /// Sorts `diagnostics` by position, then code, and keeps every one of them
 /// (REQ-1273).
-fn sorted(mut diagnostics: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
+/// Sort diagnostics deterministically by range then diagnostic code.
+pub fn sorted(mut diagnostics: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
     diagnostics.sort_by_key(|d| (d.range.start(), d.code()));
     Arc::from(diagnostics)
 }
@@ -608,27 +609,3 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) {
     syntax_diagnostics::set_lru_capacity(db, others);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sorted_orders_by_range_then_code() {
-        use vlie_diagnostics::DiagnosticKind;
-
-        let diagnostics = vec![
-            Diagnostic::new(
-                DiagnosticKind::JUnexpectedChar,
-                rowan::TextRange::new(5.into(), 6.into()),
-            ),
-            Diagnostic::new(
-                DiagnosticKind::JPrematureEOF,
-                rowan::TextRange::new(0.into(), 1.into()),
-            ),
-        ];
-
-        let result = sorted(diagnostics);
-        assert_eq!(result[0].range.start(), 0.into());
-        assert_eq!(result[1].range.start(), 5.into());
-    }
-}

@@ -190,7 +190,7 @@ pub trait Analysis: Send + Sync {
         Ok(())
     }
 
-    /// Resolve a stable quickfix code action identifier to its unique current edit.
+    /// Resolve a stable `quickfix` code action identifier to its unique current edit.
     ///
     /// # Errors
     /// Returns an error if the fix is missing, ambiguous or cannot be resolved.

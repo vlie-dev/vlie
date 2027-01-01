@@ -4,9 +4,6 @@
 //! Java and Kotlin lexers, incremental token snapshots, lexer faults,
 //! and source-text edits.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod counters;
 pub mod lexer;
 mod text_edit;

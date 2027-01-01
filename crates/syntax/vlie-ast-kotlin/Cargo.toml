@@ -18,6 +18,3 @@ smol_str = { workspace = true }
 vlie-parser-kotlin = { path = "../vlie-parser-kotlin" }
 vlie-syntax = { path = "../vlie-syntax" }
 vlie-syntax-kind = { path = "../vlie-syntax-kind" }
-
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

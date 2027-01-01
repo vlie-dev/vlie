@@ -3,8 +3,8 @@
 
 use smol_str::SmolStr;
 
-use crate::api::*;
-use crate::{Extension, LoadError};
+use vlie_extension_abi::*;
+use vlie_extension_starlark::{Extension, LoadError};
 
 const MANIFEST: &str = r#"
 [extension]
@@ -60,7 +60,7 @@ fn class(name: &str, annotations: Vec<AnnotationDecl>, mut fields: Vec<FieldDecl
         f.slot = slot as u32;
     }
     ClassDecl {
-        modality: crate::api::Modality::Open,
+        modality: vlie_extension_abi::Modality::Open,
         properties: Vec::new(),
         name: name.into(),
         kind: ClassKind::Class,
@@ -92,7 +92,7 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
     };
 
     // The symbols plugin code can name, with their parameters and members.
-    let exposed = crate::engine::exposed_symbols().expect("the prelude loads");
+    let exposed = vlie_extension_starlark::engine::exposed_symbols().expect("the prelude loads");
     let named = |name: &str| exposed.iter().find(|symbol| symbol.name == name);
     // The list is the real one: it holds the prelude's entry point with the
     // parameters plugins pass it, and the host's own globals.
@@ -139,7 +139,7 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
         text: "a = b".into(),
         imports: Vec::new(),
     });
-    let out = walk.members(&cls).unwrap();
+    let out = walk.members_within(&cls, vlie_extension_starlark::Budget::default(), || false).unwrap();
     let [Fact::Report { message, .. }] = &out.facts[..] else {
         panic!("the walk reports the members it saw: {:?}", out.facts);
     };
@@ -260,7 +260,7 @@ const REVIEWED_SYMBOLS: &[&str] = &[
 /// each is documented, so a new host global fails here until it is reviewed.
 #[test]
 fn the_exposed_symbols_are_a_reviewed_documented_list() {
-    let exposed = crate::engine::exposed_symbols().expect("the prelude loads");
+    let exposed = vlie_extension_starlark::engine::exposed_symbols().expect("the prelude loads");
     let reviewed: std::collections::BTreeSet<&str> = REVIEWED_SYMBOLS.iter().copied().collect();
     let names: std::collections::BTreeSet<&str> = exposed.iter().map(|s| s.name.as_str()).collect();
     let unreviewed: Vec<_> = names.difference(&reviewed).collect();

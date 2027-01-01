@@ -64,11 +64,8 @@
 //! | Whole-file whitespace options preserve literal, comment and recovery spans. | a pure data structure or algorithm | REQ-8208, REQ-1422 | `tests/it/formatting.rs::whitespace_options_preserve_literal_comment_and_recovery_spans` |
 //! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/it/formatting.rs::other_languages_are_an_error` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod comments;
-mod cst;
+pub mod cst;
 pub mod imports;
 pub mod ir;
 mod java;
@@ -495,7 +492,7 @@ pub fn format_source(
 /// # Errors
 ///
 /// As [`format_source`].
-pub(crate) fn parse_cst(path: &str, source: &str, language: Language) -> SyntaxNode {
+pub fn parse_cst(path: &str, source: &str, language: Language) -> SyntaxNode {
     match language {
         Language::Java => vlie_parser_java::parse_java_at_raw(path, source, ParseMode::Full).cst(),
         Language::Kotlin => vlie_parser_kotlin::parse_kotlin_raw(source, ParseMode::Full).cst(),

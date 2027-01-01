@@ -18,17 +18,17 @@ mod bindings {
     });
 }
 
-use bindings::vlie::ext::{semantic, types};
+pub use bindings::vlie::ext::{semantic, types};
 
 // Wasmtime requires a static store type. A synchronous invocation borrows
 // the Salsa cancellation probe on its own thread for precisely the call.
 scoped_tls_hkt::scoped_thread_local!(static CANCELLATION: for<'a> &'a (dyn Fn() -> bool + 'a));
 
-pub(super) fn with_cancellation<T>(probe: &dyn Fn() -> bool, run: impl FnOnce() -> T) -> T {
+pub fn with_cancellation<T>(probe: &dyn Fn() -> bool, run: impl FnOnce() -> T) -> T {
     CANCELLATION.set(probe, run)
 }
 
-pub(super) struct CallState {
+pub struct CallState {
     pub(super) limits: Limits,
     pub(super) cancelled: bool,
     pub(super) panic: Option<Box<dyn Any + Send>>,
@@ -47,6 +47,11 @@ impl Default for CallState {
 }
 
 impl CallState {
+    /// Whether a semantic host call observed cancellation.
+    pub fn was_cancelled(&self) -> bool {
+        self.cancelled
+    }
+
     fn unavailable<T>(&mut self, input_bytes: usize) -> wasmtime::Result<Option<T>> {
         // A probe can call Salsa. After an unwind, only its payload is read;
         // Wasmtime exits the call and the runtime discards the entire store.
@@ -130,69 +135,3 @@ pub(super) fn linker(engine: &Engine) -> wasmtime::Result<Linker<CallState>> {
     Ok(linker)
 }
 
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::*;
-    use semantic::Host;
-
-    #[test]
-    fn every_semantic_import_polls_cancellation_and_returns_none() {
-        type Import = fn(&mut CallState) -> wasmtime::Result<bool>;
-        let calls: [(&str, Import); 6] = [
-            ("resolve", |state| {
-                state.resolve(0).map(|answer| answer.is_none())
-            }),
-            ("resolve-path", |state| {
-                state
-                    .resolve_path("p.C".into())
-                    .map(|answer| answer.is_none())
-            }),
-            ("type-of", |state| {
-                state.type_of(0).map(|answer| answer.is_none())
-            }),
-            ("annotations", |state| {
-                state.annotations(0).map(|answer| answer.is_none())
-            }),
-            ("supertypes", |state| {
-                state
-                    .supertypes(
-                        types::Arena {
-                            types: Vec::new(),
-                            values: Vec::new(),
-                            members: Vec::new(),
-                        },
-                        0,
-                    )
-                    .map(|answer| answer.is_none())
-            }),
-            ("dependencies", |state| {
-                state.dependencies().map(|answer| answer.is_none())
-            }),
-        ];
-        for (name, call) in calls {
-            let probes = Cell::new(0);
-            let mut state = CallState::default();
-            let probe = || {
-                probes.set(probes.get() + 1);
-                false
-            };
-            assert!(
-                with_cancellation(&probe, || call(&mut state)).unwrap(),
-                "{name}"
-            );
-            assert_eq!(probes.get(), 1, "{name}");
-            let cancelled = || {
-                probes.set(probes.get() + 1);
-                true
-            };
-            assert!(
-                with_cancellation(&cancelled, || call(&mut state)).is_err(),
-                "{name}"
-            );
-            assert!(state.cancelled, "{name}");
-            assert_eq!(probes.get(), 2, "{name}");
-        }
-    }
-}

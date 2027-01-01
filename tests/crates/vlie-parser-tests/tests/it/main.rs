@@ -40,3 +40,4 @@ mod documentation_comments;
 mod documentation_deprecation;
 mod kotlin_stub_expansion;
 mod structural_validation;
+mod syntax_contracts;

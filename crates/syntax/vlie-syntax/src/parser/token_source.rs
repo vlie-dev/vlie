@@ -11,11 +11,27 @@ use vlie_syntax_kind::SyntaxKind;
 
 use vlie_lexing::lexer::{Lexed, Token, token_offsets};
 
-#[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    /// How many token kinds the parsers of this thread have read, the measure
-    /// of their work.
-    pub static KIND_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static KIND_READS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Count actual token-kind reads performed by parsing on this thread while
+/// `parse` runs. Nested measurements contribute to the enclosing one.
+pub fn measure_kind_reads<T>(parse: impl FnOnce() -> T) -> (T, usize) {
+    struct Measurement(Option<usize>);
+    impl Drop for Measurement {
+        fn drop(&mut self) {
+            KIND_READS.with(|reads| {
+                let inner = reads.get().unwrap_or_default();
+                reads.set(self.0.map(|outer| outer.saturating_add(inner)));
+            });
+        }
+    }
+    let measurement = Measurement(KIND_READS.replace(Some(0)));
+    let result = parse();
+    let reads = KIND_READS.get().unwrap_or_default();
+    drop(measurement);
+    (result, reads)
 }
 
 /// The position of the closing bracket of each opening one, by its position.
@@ -124,8 +140,11 @@ impl<'t> TokenSource<'t> {
     /// Kind of the meaningful token at `pos`. Returns EOF if past end.
     #[inline]
     pub fn kind_at(&self, pos: usize) -> SyntaxKind {
-        #[cfg(any(test, feature = "test-support"))]
-        KIND_READS.set(KIND_READS.get() + 1);
+        KIND_READS.with(|reads| {
+            if let Some(count) = reads.get() {
+                reads.set(Some(count.saturating_add(1)));
+            }
+        });
         if pos >= self.end {
             return SyntaxKind::EOF;
         }

@@ -23,8 +23,3 @@ vlie-parser-java = { path = "../vlie-parser-java" }
 vlie-parser-kotlin = { path = "../vlie-parser-kotlin" }
 vlie-syntax = { path = "../vlie-syntax" }
 vlie-syntax-kind = { path = "../vlie-syntax-kind" }
-
-[dev-dependencies]
-proptest = "1"
-vlie-runtime = { path = "../../base/vlie-runtime" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

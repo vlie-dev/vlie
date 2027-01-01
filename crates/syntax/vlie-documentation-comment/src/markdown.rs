@@ -51,7 +51,7 @@ pub(super) struct Blocks {
 
 /// What a line is, read from its start (`DocCommentParser.LineKind`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum LineKind {
+pub enum LineKind {
     Blank,
     AtxHeader,
     SetextUnderline,
@@ -65,7 +65,7 @@ pub(super) enum LineKind {
 
 /// What `line` is, tried in javac's order of the kinds, the first that
 /// matches the whole line winning.
-pub(super) fn line_kind(line: &[char]) -> LineKind {
+pub fn line_kind(line: &[char]) -> LineKind {
     if line.iter().all(|c| c.is_whitespace()) {
         return LineKind::Blank;
     }
@@ -414,27 +414,3 @@ impl super::scan::Scanner<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn kind(line: &str) -> LineKind {
-        line_kind(&line.chars().collect::<Vec<_>>())
-    }
-
-    #[test]
-    fn a_line_is_classified_by_its_start() {
-        assert_eq!(kind("   "), LineKind::Blank);
-        assert_eq!(kind("## Title"), LineKind::AtxHeader);
-        assert_eq!(kind("#######"), LineKind::Other);
-        assert_eq!(kind("---"), LineKind::SetextUnderline);
-        assert_eq!(kind("* * *"), LineKind::ThematicBreak);
-        assert_eq!(kind("```java"), LineKind::CodeFence);
-        assert_eq!(kind("```a`b"), LineKind::Other);
-        assert_eq!(kind("~~~ x"), LineKind::CodeFence);
-        assert_eq!(kind("- item"), LineKind::BulletedListItem);
-        assert_eq!(kind("12. item"), LineKind::OrderedListItem);
-        assert_eq!(kind("> quote"), LineKind::BlockQuote);
-        assert_eq!(kind("text"), LineKind::Other);
-    }
-}

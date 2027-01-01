@@ -22,12 +22,9 @@
 //! directory and are compiled in; [`bundled`] loads each one once per
 //! process.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod args;
 mod convert;
-mod engine;
+pub mod engine;
 mod host;
 pub mod manifest;
 pub mod rules;
@@ -105,5 +102,3 @@ pub fn bundled_named(name: &str) -> Option<&'static Extension> {
     bundled().iter().find(|e| e.name() == name)
 }
 
-#[cfg(test)]
-mod tests;

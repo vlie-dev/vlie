@@ -13,7 +13,8 @@ use vlie_syntax::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use vlie_syntax::parser::SyntaxNode;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum KtModifier {
+/// Kotlin modifier keywords accepted by modifier validation.
+pub enum KtModifier {
     Abstract,
     Final,
     Open,
@@ -91,7 +92,7 @@ impl KtModifier {
 ///
 /// The pairs `kotlinc` only warns about are compatible here.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Compatibility {
+pub enum Compatibility {
     Compatible,
     Repeated,
     Incompatible,
@@ -101,7 +102,7 @@ enum Compatibility {
 
 /// `inline_value_conflict` says whether the compiler takes `inline value` for an
 /// error, which depends on its version.
-fn compatibility(
+pub fn compatibility(
     first: KtModifier,
     second: KtModifier,
     inline_value_conflict: bool,
@@ -316,18 +317,3 @@ impl SyntaxCheck for ModifierListCheck {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn inline_value_conflicts_where_the_compiler_says_so() {
-        for conflict in [true, false] {
-            assert_eq!(
-                compatibility(KtModifier::Inline, KtModifier::Value, conflict)
-                    == Compatibility::Incompatible,
-                conflict
-            );
-        }
-    }
-}

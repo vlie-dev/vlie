@@ -65,7 +65,7 @@ enum CommentPosition {
 
 /// One comment extracted from a CST with its source span and newline counts.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct SourceComment {
+pub struct SourceComment {
     /// Exact text of the comment token (normalized to `\n` line endings).
     text: SmolStr,
     /// Byte range of the comment token in the original source.
@@ -107,7 +107,34 @@ struct RawComment {
     same_line_as_prev: bool,
 }
 
+impl SourceComment {
+    /// The original comment text, normalized to LF line endings.
+    pub fn text(&self) -> &str {
+        self.text.as_str()
+    }
+}
+
 impl Comments {
+    /// Every attached comment in source order.
+    pub fn all_comments(&self) -> impl Iterator<Item = &SourceComment> {
+        self.all.iter()
+    }
+
+    /// Comments placed before this node.
+    pub fn leading_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
+        self.leading_node.get(node).into_iter().flatten().map(|&id| &self.all[id])
+    }
+
+    /// Comments placed after this node.
+    pub fn trailing_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
+        self.trailing_node.get(node).into_iter().flatten().map(|&id| &self.all[id])
+    }
+
+    /// Comments placed inside an otherwise empty node.
+    pub fn dangling_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
+        self.dangling_node.get(node).into_iter().flatten().map(|&id| &self.all[id])
+    }
+
     /// Scans `root` once and attaches every comment outside verbatim subtrees.
     pub fn from_root(root: &SyntaxNode) -> Self {
         let (tokens, verbatim) = scan(root);
@@ -384,7 +411,7 @@ impl Comments {
     }
 
     /// Whether `token` has any trailing comments attached directly to it.
-    pub(crate) fn has_token_trailing(&self, token: &SyntaxToken) -> bool {
+    pub fn has_token_trailing(&self, token: &SyntaxToken) -> bool {
         self.trailing_token
             .get(token)
             .is_some_and(|ids| !ids.is_empty())
@@ -809,113 +836,3 @@ pub(crate) fn newlines_between(
     lines
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_core::Language;
-
-    fn parse(source: &str) -> SyntaxNode {
-        crate::parse_cst("A.java", source, Language::Java)
-    }
-
-    fn first(root: &SyntaxNode, kind: SyntaxKind) -> SyntaxNode {
-        root.descendants()
-            .find(|node| node.kind() == kind)
-            .expect("the source holds the node")
-    }
-
-    /// The texts of the comments that `owners` attaches to `node`.
-    fn texts<'a>(
-        comments: &'a Comments,
-        owners: &FxHashMap<SyntaxNode, Vec<usize>>,
-        node: &SyntaxNode,
-    ) -> Vec<&'a str> {
-        let ids = owners.get(node).into_iter().flatten();
-        ids.map(|&id| comments.all[id].text.as_str()).collect()
-    }
-
-    fn all(comments: &Comments) -> Vec<&str> {
-        comments.all.iter().map(|c| c.text.as_str()).collect()
-    }
-
-    /// REQ-1421, REQ-8203: a comment attaches to the declaration below it, the
-    /// statement before it on its line, or the empty body around it.
-    #[test]
-    fn comments_attach_to_what_they_describe() {
-        let root = parse(concat!(
-            "// header\n/* block */\nclass A { void f() {\n// empty\n}\n",
-            "void g() { int x = 1; // on x\n} }\n",
-        ));
-        let comments = Comments::from_root(&root);
-        let class = first(&root, SyntaxKind::CLASS_DECL);
-        assert_eq!(
-            texts(&comments, &comments.leading_node, &class),
-            ["// header", "/* block */"]
-        );
-        let local = first(&root, SyntaxKind::LOCAL_VAR_DECL);
-        assert_eq!(
-            texts(&comments, &comments.trailing_node, &local),
-            ["// on x"]
-        );
-        let empty = first(&root, SyntaxKind::BLOCK);
-        assert_eq!(
-            texts(&comments, &comments.dangling_node, &empty),
-            ["// empty"]
-        );
-        assert_eq!(
-            all(&comments),
-            ["// header", "/* block */", "// empty", "// on x"]
-        );
-    }
-
-    /// REQ-8203: an inline comment before closing punctuation belongs to what
-    /// the punctuation closes, and any other one to what follows it.
-    #[test]
-    fn inline_comments_attach_inside_their_punctuation() {
-        let root = parse("class A { void f() { g(/* name */ x); break /* why */; } }");
-        let comments = Comments::from_root(&root);
-        let argument = first(&root, SyntaxKind::NAME_EXPR);
-        let argument = argument
-            .parent()
-            .and_then(|call| {
-                call.descendants()
-                    .find(|node| node.kind() == SyntaxKind::ARG_LIST)
-            })
-            .and_then(|list| list.first_child())
-            .expect("the call has an argument");
-        assert_eq!(
-            texts(&comments, &comments.leading_node, &argument),
-            ["/* name */"]
-        );
-        let word = first(&root, SyntaxKind::BREAK_STMT)
-            .first_token()
-            .and_then(|token| {
-                std::iter::successors(Some(token), next_token_of).find(is_significant_token)
-            })
-            .expect("the statement has a keyword");
-        assert!(comments.has_token_trailing(&word));
-    }
-
-    /// REQ-1422: a comment inside a region that prints as the source has it
-    /// belongs to the region and is never attached.
-    #[test]
-    fn comments_inside_verbatim_regions_stay_unattached() {
-        let root = parse("class A { void f() { g(a, /* inside */ b\n; } } // after\n");
-        let comments = Comments::from_root(&root);
-        assert_eq!(all(&comments), ["// after"]);
-    }
-
-    /// A node's trimmed range leaves out the trivia the parser puts in front of
-    /// its first token, and a node without a token has none.
-    #[test]
-    fn trimmed_ranges_hold_no_trivia() {
-        let source = "class A { /* c */  int  x ; }";
-        let root = parse(source);
-        let comments = Comments::from_root(&root);
-        let field = first(&root, SyntaxKind::FIELD_DECL);
-        let range = comments.trimmed_range(&field).expect("the field has text");
-        assert_eq!(&source[std::ops::Range::<usize>::from(range)], "int  x ;");
-        let modifiers = first(&root, SyntaxKind::MODIFIER_LIST);
-        assert_eq!(comments.trimmed_range(&modifiers), None);
-    }
-}

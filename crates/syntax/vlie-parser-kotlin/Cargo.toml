@@ -17,7 +17,3 @@ vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax = { path = "../vlie-syntax" }
 vlie-syntax-kind = { path = "../vlie-syntax-kind" }
-
-[dev-dependencies]
-rowan = "0.17"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

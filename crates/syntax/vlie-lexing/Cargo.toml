@@ -18,7 +18,3 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../vlie-syntax-kind" }
-
-[dev-dependencies]
-proptest = "1"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

@@ -25,6 +25,7 @@ rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
 serde_json = { workspace = true }
+semver = "1"
 smol_str = { workspace = true }
 starlark = { workspace = true }
 thiserror = "2"

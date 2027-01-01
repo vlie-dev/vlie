@@ -9,9 +9,6 @@
 //! (events, markers, tree sink, AST node traits, and incremental body reparse),
 //! and the single-pass syntax-check framework.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod analysis;
 pub mod counters;
 pub mod line_index;

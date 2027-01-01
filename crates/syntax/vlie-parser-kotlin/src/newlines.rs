@@ -19,7 +19,7 @@ use vlie_syntax::parser::core::Parser;
 /// `==`, `<`, `*` and `..` don't, so a line that starts with one is a syntax
 /// error, and `+`, `-`, `in`, `is`, `::` and the brackets don't because each
 /// starts an expression or a `when` condition of its own.
-pub(crate) fn is_continuation_op(kind: SyntaxKind) -> bool {
+pub fn is_continuation_op(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::DOT
@@ -39,15 +39,3 @@ pub(crate) fn interrupted_with_newline(p: &Parser<'_>) -> bool {
     p.at_newline_boundary() && !is_continuation_op(p.current())
 }
 
-#[cfg(test)]
-mod tests {
-    use vlie_syntax_kind::SyntaxKind;
-
-    use super::is_continuation_op;
-
-    #[test]
-    fn a_colon_continues_and_the_end_of_the_file_does_not() {
-        assert!(is_continuation_op(SyntaxKind::COLON));
-        assert!(!is_continuation_op(SyntaxKind::EOF));
-    }
-}

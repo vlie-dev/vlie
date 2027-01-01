@@ -84,7 +84,7 @@ fn text_blocks(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + '_ {
 /// Whether a line keeps text past the stripped indentation that ends with
 /// whitespace. javac compares the indentation with the line's length in
 /// UTF-16 units; the indentation is whitespace, one unit a character.
-fn has_trailing_whitespace(content: &str) -> bool {
+pub fn has_trailing_whitespace(content: &str) -> bool {
     let lines = split_lines(content);
     let outdent = outdent(content, &lines);
     lines.iter().any(|line| {
@@ -94,7 +94,7 @@ fn has_trailing_whitespace(content: &str) -> bool {
 
 /// Whether a non-blank line doesn't start with the last line's first
 /// `outdent` characters.
-fn has_inconsistent_indentation(content: &str) -> bool {
+pub fn has_inconsistent_indentation(content: &str) -> bool {
     let lines = split_lines(content);
     let outdent = outdent(content, &lines);
     let start: String = lines
@@ -161,33 +161,3 @@ text_block_check!(
     has_inconsistent_indentation
 );
 
-#[cfg(test)]
-mod tests {
-    use super::{has_inconsistent_indentation, has_trailing_whitespace};
-
-    #[test]
-    fn stripped_closing_line_and_content_trailers_count() {
-        assert!(!has_trailing_whitespace("        x\n        y\n        "));
-        assert!(has_trailing_whitespace("        x  \n        "));
-        // A closing delimiter indented deeper than the content.
-        assert!(has_trailing_whitespace("    x\n        "));
-        // Whitespace before a closing delimiter on the content's line.
-        assert!(has_trailing_whitespace("        x    "));
-        // A blank line longer than the indentation.
-        assert!(has_trailing_whitespace("    x\n      \n    x\n    "));
-        assert!(!has_trailing_whitespace("    x\n    \n    x\n    "));
-        // With the closing delimiter at the line start nothing is stripped,
-        // so a blank line of any length trails.
-        assert!(has_trailing_whitespace("    \n"));
-        assert!(!has_trailing_whitespace("x\n\n"));
-        // A form feed or a vertical tab splits a line, as `\R` does.
-        assert!(has_trailing_whitespace("      \u{000C}sss\n      "));
-        assert!(!has_trailing_whitespace("      \u{000B}\n      "));
-        // An escape sequence isn't whitespace before stripping.
-        assert!(!has_trailing_whitespace("    x\\t\n    "));
-        assert!(!has_inconsistent_indentation(
-            "        x\n          y\n        "
-        ));
-        assert!(has_inconsistent_indentation("        x\n\t\ty\n        "));
-    }
-}

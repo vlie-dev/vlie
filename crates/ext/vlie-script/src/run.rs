@@ -42,7 +42,7 @@ pub(crate) const READ_ONLY_REFUSAL: &str = "transaction calls are forbidden in r
 
 /// Why a run must end before its script does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Stop {
+pub enum Stop {
     /// The caller cancelled it.
     Cancelled,
     /// A write waits for its snapshot to go.
@@ -74,7 +74,7 @@ struct CachedStaged {
 }
 
 /// One run's shared state.
-pub(crate) struct Run {
+pub struct Run {
     db: Mutex<Option<VlieDatabase>>,
     /// Per-call staged overlay snapshot built on demand after any `tx` edit.
     /// Dropped with [`Run`]; never published or cached as workspace state.
@@ -149,7 +149,7 @@ pub(crate) fn refuse(message: impl Into<String>) -> starlark::Error {
 }
 
 impl Run {
-    pub(crate) fn new(
+    pub fn new(
         snapshot: Snapshot,
         stability: Stability,
         limits: Limits,
@@ -212,7 +212,7 @@ impl Run {
         self.stop(Stop::Deadline { single_call });
     }
 
-    pub(crate) fn stop_reason(&self) -> Option<Stop> {
+    pub fn stop_reason(&self) -> Option<Stop> {
         self.stop.lock().clone()
     }
 
@@ -421,7 +421,7 @@ impl Run {
     }
 
     /// Ends the run for a staged snapshot or turn that gave no state to read.
-    fn refuse_overlay(&self, error: OverlayError) -> starlark::Error {
+    pub fn refuse_overlay(&self, error: OverlayError) -> starlark::Error {
         match error {
             OverlayError::Changed => self.stop(Stop::Changed),
             OverlayError::Cancelled => {
@@ -805,7 +805,7 @@ impl Run {
     }
 
     /// `path` as the workspace shows it, relative to its root.
-    pub(crate) fn shown_path<'a>(&self, path: &'a str) -> &'a str {
+    pub fn shown_path<'a>(&self, path: &'a str) -> &'a str {
         if self.root.is_empty() {
             return path;
         }
@@ -835,67 +835,3 @@ impl Run {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use vlie_core::FileId;
-    use vlie_salsa::{CallCancellation, VlieDatabase};
-
-    use super::*;
-    use crate::limits::Limits;
-    use crate::snapshot::{Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot};
-
-    struct TurnCancelledAnalysis;
-    impl Analysis for TurnCancelledAnalysis {
-        fn diagnostics(
-            &self,
-            _: &VlieDatabase,
-            _: &[FileId],
-            _: CodeActionMode,
-        ) -> Option<Vec<serde_json::Value>> {
-            Some(Vec::new())
-        }
-        fn staged_turns(&self) -> Option<&dyn StagedTurns> {
-            Some(self)
-        }
-    }
-    impl StagedTurns for TurnCancelledAnalysis {
-        fn read(
-            &self,
-            base: VlieDatabase,
-            _: &[StagedChange],
-            _: Arc<CallCancellation>,
-            _: &mut dyn FnMut(&StagedSnapshot),
-        ) -> Result<VlieDatabase, OverlayError> {
-            Ok(base)
-        }
-        fn cancelled_by_turn(&self) -> bool {
-            true
-        }
-    }
-
-    #[test]
-    fn shown_path_strips_root_slash_and_turn_cancellation_marks_changed() {
-        let run = Run::new(
-            Snapshot {
-                db: VlieDatabase::default(),
-                root: "/".into(),
-                analysis: Arc::new(TurnCancelledAnalysis),
-                scripts: crate::packaged_scripts(Vec::new),
-            },
-            vlie_extension_starlark::Stability::Experimental,
-            Limits::default(),
-            false,
-            None,
-            None,
-        );
-        assert_eq!(run.shown_path("/src/A.java"), "src/A.java");
-        assert_eq!(run.shown_path("relative.java"), "relative.java");
-        // When `StagedTurns::cancelled_by_turn()` is true, `refuse_overlay`
-        // and `catch_interruption` classify the interruption as `Stop::Changed`
-        // rather than `Stop::Cancelled`.
-        let _ = run.refuse_overlay(OverlayError::Cancelled);
-        assert!(matches!(run.stop_reason(), Some(Stop::Changed)));
-    }
-}

@@ -5,9 +5,6 @@
 //!
 //! Diagnostic codes are defined in [`vlie_diagnostics::DiagnosticKind`].
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod annotation_syntax;
 mod control_flow;
 mod dangling;
@@ -18,14 +15,14 @@ mod lambda;
 mod lint;
 mod literals;
 mod method;
-mod modifier;
+pub mod modifier;
 mod params;
 mod poly_context;
 mod restricted;
 mod statement;
 mod structure;
 mod switch;
-mod text_block;
+pub mod text_block;
 mod try_catch;
 mod type_decl;
 mod var;

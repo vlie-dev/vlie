@@ -35,7 +35,7 @@ fn reference_kind(kind: ReferenceKind) -> &'static str {
 }
 
 #[starlark_module]
-pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
+pub fn declaration_methods(builder: &mut MethodsBuilder) {
     /// Its references, without the declaration itself.
     fn refs<'v>(
         this: Me<'v, DeclarationValue>,

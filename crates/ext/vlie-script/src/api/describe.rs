@@ -12,7 +12,7 @@ use crate::snapshot::{PackagedScriptInfo, PackagedScripts};
 
 /// The most characters the members of an area, a script or a search render
 /// to, less room for the entry's other keys.
-const LIST_CHARS: usize = 5_400;
+pub const LIST_CHARS: usize = 5_400;
 
 /// The same for the values of one argument, whose entry is held to 3,000.
 const VALUES_CHARS: usize = 2_000;
@@ -26,7 +26,7 @@ const SCRIPTS: &str = "scripts";
 
 /// A value `api` answers with. A dictionary keeps the order it was built in.
 #[derive(Clone, Debug)]
-pub(crate) enum Doc {
+pub enum Doc {
     None,
     Bool(bool),
     Float(f64),
@@ -50,7 +50,7 @@ impl Doc {
     }
 
     /// The value as the compact JSON a result writes.
-    pub(crate) fn json(&self) -> String {
+    pub fn json(&self) -> String {
         match self {
             Doc::None => "null".to_owned(),
             Doc::Bool(flag) => flag.to_string(),
@@ -101,7 +101,7 @@ pub(crate) fn overview() -> Doc {
 
 /// What `name` names, or why it names nothing. A name may end in `:N`, which
 /// starts a long list at its `N`th item.
-pub(crate) fn named(name: &str, scripts: &PackagedScripts) -> Result<Doc, String> {
+pub fn named(name: &str, scripts: &PackagedScripts) -> Result<Doc, String> {
     let name = name.trim();
     let (name, from) = name
         .rsplit_once(':')
@@ -467,7 +467,7 @@ fn script_line(script: &PackagedScriptInfo) -> (String, Doc) {
     )
 }
 
-fn script_list(scripts: &[PackagedScriptInfo], from: usize) -> Doc {
+pub fn script_list(scripts: &[PackagedScriptInfo], from: usize) -> Doc {
     let (members, omitted) = bounded(scripts.iter().skip(from).map(script_line).collect());
     let kept = scripts.len().saturating_sub(from).saturating_sub(omitted);
     let mut entry = vec![
@@ -635,47 +635,3 @@ fn unknown<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_extension_starlark::args::ArgSchema;
-
-    fn script_info(name: &str, description: &str) -> PackagedScriptInfo {
-        PackagedScriptInfo {
-            name: name.into(),
-            description: description.to_owned(),
-            args: ArgSchema::default(),
-        }
-    }
-
-    #[test]
-    fn script_list_paging_handles_past_end_and_oversized_single_entry() {
-        let scripts = vec![script_info("a", "First."), script_info("b", "Second.")];
-        let past_end = script_list(&scripts, 5).json();
-        let past_end: serde_json::Value = serde_json::from_str(&past_end).unwrap();
-        assert_eq!(past_end["members"], serde_json::json!({}));
-        assert!(past_end.get("next").is_none());
-
-        // An entry whose name alone exceeds `LIST_CHARS` yields 0 kept items
-        // and must NOT emit a self-referencing `next: "scripts:0"`.
-        let huge_name = "x".repeat(LIST_CHARS + 10);
-        let huge = vec![script_info(&huge_name, "Huge.")];
-        let page = script_list(&huge, 0).json();
-        let page: serde_json::Value = serde_json::from_str(&page).unwrap();
-        assert_eq!(page["members"], serde_json::json!({}));
-        assert!(
-            page.get("next").is_none(),
-            "must not emit stalled next: {page}"
-        );
-
-        // `named` accepts `:N` pagination on `scripts` and rejects it on unrelated names.
-        let packaged = crate::packaged_scripts(move || scripts);
-        let second = named("scripts:1", &packaged).unwrap().json();
-        let second: serde_json::Value = serde_json::from_str(&second).unwrap();
-        assert_eq!(
-            second["members"],
-            serde_json::json!({ "scripts.b": "Second." })
-        );
-        assert!(named("workspace:1", &packaged).is_err());
-    }
-}

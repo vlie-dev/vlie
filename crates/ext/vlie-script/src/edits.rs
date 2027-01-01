@@ -27,16 +27,18 @@ use crate::file::FileValue;
 use crate::place::LocationValue;
 use crate::run::{Run, refuse};
 
-mod merge;
-mod semantic;
-pub(crate) mod tx;
+pub mod merge;
+pub mod semantic;
+pub mod tx;
 pub use semantic::SemanticGate;
 
 /// One primitive's complete answer and the name used in overlap errors.
 #[derive(Clone, Debug)]
-struct Primitive {
-    name: String,
-    transaction: RefactoringTransaction,
+pub struct Primitive {
+    /// Primitive name used in overlap errors.
+    pub name: String,
+    /// Transaction produced by this primitive.
+    pub transaction: RefactoringTransaction,
 }
 
 /// Staged operations belong to the run, including through repeated reads of
@@ -301,7 +303,7 @@ fn indent(source: &str, offset: TextSize, inserted: &str) -> String {
 }
 
 #[starlark_module]
-pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
+pub fn edit_methods(builder: &mut MethodsBuilder) {
     /// Rename a resolved declaration and all of its uses.
     fn rename<'v>(
         this: Me<'v, EditsValue>,
@@ -570,7 +572,7 @@ const fn method(
 }
 
 /// The transform edit API, discovered through `api("edits")`.
-pub(crate) const EDITS: Type = Type {
+pub const EDITS: Type = Type {
     name: "edits",
     doc: "Staged transform edits.",
     example: "ctx.edits",

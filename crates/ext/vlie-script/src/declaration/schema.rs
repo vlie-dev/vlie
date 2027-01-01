@@ -8,7 +8,7 @@ use vlie_extension_starlark::Stability;
 use crate::api::{LIMIT, Method, PAGED, PLAIN, Type, field, record, sometimes};
 
 /// The declaration of `Declaration`.
-pub(crate) const DECLARATION: Type = Type {
+pub const DECLARATION: Type = Type {
     name: "Declaration",
     doc: "Any declaration; see its `kinds`.",
     example: "workspace.find(\"p.Shape\").items[0]",

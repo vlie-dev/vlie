@@ -4,9 +4,6 @@
 //! Salsa-free SyntaxKind taxonomy and token classification for Java and
 //! Kotlin.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod syntax_kind;
 mod token;
 

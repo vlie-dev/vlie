@@ -3,13 +3,10 @@
 
 //! Salsa-free lossless recursive-descent Java CST parser.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub(crate) mod declarations;
 pub(crate) mod driver;
 pub mod expressions;
-pub(crate) mod lookahead;
+pub mod lookahead;
 pub(crate) mod module_info;
 pub(crate) mod recovery;
 pub(crate) mod statements;

@@ -25,7 +25,7 @@ pub(super) enum Mode {
 
 /// A problem in a reference, at a character index relative to the
 /// reference's start, which javac can put one before it.
-pub(super) type Problem = (DiagnosticKind, isize);
+pub type Problem = (DiagnosticKind, isize);
 
 /// One parsed parameter in a reference's parameter list, with character
 /// indices relative to the reference's start.
@@ -159,7 +159,8 @@ pub(super) fn parse_reference(sig: &[char], mode: Mode) -> Result<ParsedReferenc
 
 /// The significant tokens of `text`, each with the character index it
 /// starts at.
-fn tokens(text: &str) -> Vec<(SyntaxKind, usize)> {
+/// Lex a documentation reference, retaining Unicode character offsets.
+pub fn tokens(text: &str) -> Vec<(SyntaxKind, usize)> {
     let mut byte_offset = 0usize;
     let mut char_offset = 0usize;
     let mut out = Vec::new();
@@ -179,7 +180,8 @@ fn text(sig: &[char], start: usize, end: usize) -> String {
 }
 
 /// A qualified module name.
-fn check_module(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
+/// Validate the module-name slice of a documentation reference.
+pub fn check_module(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
     let tokens = tokens(&text(sig, start, end));
     let mut i = 0;
     loop {
@@ -400,18 +402,3 @@ fn parse_params(sig: &[char], start: usize, end: usize) -> Result<Vec<ParsedPara
     Ok(out)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tokens_in_long_unicode_reference_keep_character_offsets() {
-        let written = "é.".repeat(4096) + "名";
-        let tokens = tokens(&written);
-        assert_eq!(tokens.len(), 8193);
-        for (index, (_, at)) in tokens.iter().enumerate() {
-            assert_eq!(*at, index);
-        }
-        assert!(check_module(&written.chars().collect::<Vec<_>>(), 0, 8193).is_ok());
-    }
-}

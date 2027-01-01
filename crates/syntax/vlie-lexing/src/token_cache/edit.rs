@@ -15,12 +15,17 @@ use super::{Checkpoint, Edit, EditResult, TokenSnapshot, lex_slice_in_range};
 
 /// Validated edit span normalized into original and post-edit coordinates.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) struct NormalizedEdit {
-    pub(super) old_start: u32,
-    pub(super) old_end: u32,
-    pub(super) new_start: u32,
-    pub(super) new_end: u32,
-    pub(super) delta: i64,
+pub struct NormalizedEdit {
+    /// Start offset in the original source.
+    pub old_start: u32,
+    /// End offset in the original source.
+    pub old_end: u32,
+    /// Start offset in the edited source.
+    pub new_start: u32,
+    /// End offset in the edited source.
+    pub new_end: u32,
+    /// Difference of the edit span lengths, in bytes.
+    pub delta: i64,
 }
 
 /// Apply `edits` to `snapshot`, returning `(optional_new_snapshot, EditResult)`.
@@ -94,7 +99,7 @@ fn is_supported_language(language: Language) -> bool {
 /// Normalize a non-empty edit batch in original coordinates, validating
 /// ordering, non-overlap, cumulative deltas, UTF-8 boundaries, and byte
 /// agreement across the prefix, every inter-edit gap, and the suffix.
-pub(super) fn normalize_edits(
+pub fn normalize_edits(
     old_source: &str,
     new_source: &str,
     edits: &[Edit],

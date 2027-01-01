@@ -82,7 +82,7 @@ pub(crate) fn globs<'a>(patterns: impl IntoIterator<Item = &'a str>) -> starlark
 }
 
 /// Preconditions compiled once per run, before selecting source files.
-pub(crate) struct Selection {
+pub struct Selection {
     names: Vec<SmolStr>,
     paths: GlobSet,
 }
@@ -197,7 +197,7 @@ fn unpack_overlays(items: &[Value<'_>]) -> Result<Vec<(PathBuf, Arc<str>)>, Stri
 }
 
 #[starlark_module]
-pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
+pub fn workspace_methods(builder: &mut MethodsBuilder) {
     /// The source files whose workspace path matches a glob, in path order.
     fn files<'v>(
         this: Me<'v, WorkspaceValue>,
@@ -368,7 +368,7 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
 
 /// The global functions of the script API.
 #[starlark_module]
-pub(crate) fn globals(builder: &mut GlobalsBuilder) {
+pub fn globals(builder: &mut GlobalsBuilder) {
     /// The edits and file moves a rename would make. It applies none. `limit`
     /// bounds each list, and `truncated` says that some are left out, so a
     /// cut preview never reads as the whole rename.
@@ -424,7 +424,7 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
     }
 }
 
-fn collect_preview_moves(
+pub fn collect_preview_moves(
     run: &Run,
     db: &VlieDatabase,
     moves: &[(vlie_core::FileId, String)],
@@ -439,7 +439,7 @@ fn collect_preview_moves(
 }
 
 /// The declaration of `workspace`.
-pub(crate) const WORKSPACE: Type = Type {
+pub const WORKSPACE: Type = Type {
     name: "workspace",
     doc: "The workspace: files, declarations, diagnostics; `ws` too.",
     example: "workspace",
@@ -557,7 +557,7 @@ pub(crate) const WORKSPACE: Type = Type {
 };
 
 /// The declaration of `global`.
-pub(crate) const GLOBAL: Type = Type {
+pub const GLOBAL: Type = Type {
     name: "global",
     doc: "The global functions: `api`, `skills` and `rename_preview`.",
     example: "",
@@ -692,48 +692,3 @@ pub(crate) const FILE_MOVE: Type = record(
     ],
 );
 
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use vlie_core::FileId;
-    use vlie_salsa::VlieDatabase;
-
-    use super::collect_preview_moves;
-    use crate::limits::Limits;
-    use crate::run::Run;
-    use crate::snapshot::{Analysis, CodeActionMode, Snapshot};
-
-    struct EmptyAnalysis;
-    impl Analysis for EmptyAnalysis {
-        fn diagnostics(
-            &self,
-            _: &VlieDatabase,
-            _: &[FileId],
-            _: CodeActionMode,
-        ) -> Option<Vec<serde_json::Value>> {
-            Some(Vec::new())
-        }
-    }
-
-    #[test]
-    fn collect_preview_moves_errors_on_missing_file() {
-        let db = VlieDatabase::default();
-        let run = Run::new(
-            Snapshot {
-                db: db.clone(),
-                root: "/w".into(),
-                analysis: Arc::new(EmptyAnalysis),
-                scripts: crate::packaged_scripts(Vec::new),
-            },
-            vlie_extension_starlark::Stability::Experimental,
-            Limits::default(),
-            false,
-            None,
-            None,
-        );
-        let err = collect_preview_moves(&run, &db, &[(FileId::new(99), "New.java".to_owned())])
-            .unwrap_err();
-        assert_eq!(err, "the file is gone");
-    }
-}

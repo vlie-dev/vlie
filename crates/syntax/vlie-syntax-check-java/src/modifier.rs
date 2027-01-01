@@ -460,7 +460,7 @@ fn conflict_kind(
 /// Where a declaration sits, which with its kind decides the modifiers JLS 8
 /// and 9 allow on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DeclContext {
+pub enum DeclContext {
     TopLevel,
     ClassMember,
     EnumMember,
@@ -498,7 +498,7 @@ fn declaration_context(decl: &SyntaxNode) -> DeclContext {
 /// one row per declaration kind and context. A kind the table doesn't list,
 /// such as a local variable, whose own check reports it, allows every
 /// modifier here.
-fn allowed_modifiers(kind: SyntaxKind, context: DeclContext) -> Option<&'static [SyntaxKind]> {
+pub fn allowed_modifiers(kind: SyntaxKind, context: DeclContext) -> Option<&'static [SyntaxKind]> {
     use DeclContext::*;
     use SyntaxKind::*;
     const MEMBER_ACCESS: [SyntaxKind; 3] = [PUBLIC_KW, PROTECTED_KW, PRIVATE_KW];
@@ -761,50 +761,3 @@ impl SyntaxCheck for CatchParameterWithIllegalModifier {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// ADR-0391 outcome 1: every declaration kind that carries modifiers has
-    /// a row in every context it can appear in.
-    #[test]
-    fn modifier_table_has_a_row_for_every_declaration_kind() {
-        use DeclContext::*;
-        let contexts = [
-            TopLevel,
-            ClassMember,
-            EnumMember,
-            InterfaceMember,
-            AnnotationMember,
-            Local,
-        ];
-        for kind in [
-            SyntaxKind::CLASS_DECL,
-            SyntaxKind::INTERFACE_DECL,
-            SyntaxKind::ENUM_DECL,
-            SyntaxKind::RECORD_DECL,
-            SyntaxKind::ANNOTATION_DECL,
-            SyntaxKind::PARAM,
-            SyntaxKind::RECORD_COMPONENT,
-        ] {
-            for context in contexts {
-                assert!(
-                    allowed_modifiers(kind, context).is_some(),
-                    "{kind:?} in {context:?}"
-                );
-            }
-        }
-        for kind in [
-            SyntaxKind::METHOD_DECL,
-            SyntaxKind::CONSTRUCTOR_DECL,
-            SyntaxKind::FIELD_DECL,
-        ] {
-            for context in [ClassMember, EnumMember, InterfaceMember, AnnotationMember] {
-                assert!(
-                    allowed_modifiers(kind, context).is_some(),
-                    "{kind:?} in {context:?}"
-                );
-            }
-        }
-    }
-}

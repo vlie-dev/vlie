@@ -6,11 +6,11 @@ use std::sync::Arc;
 use proptest::prelude::*;
 use vlie_core::Language;
 
-use crate::lexer::java_cursor::JavaLexerState;
-use crate::lexer::kotlin::KotlinLexerState;
+use vlie_lexing::lexer::java_cursor::JavaLexerState;
+use vlie_lexing::lexer::kotlin::KotlinLexerState;
 
-use super::edit::{NormalizedEdit, normalize_edits};
-use super::{
+use vlie_lexing::token_cache::edit::{NormalizedEdit, normalize_edits};
+use vlie_lexing::token_cache::{
     CHECKPOINT_INTERVAL, Edit, EditResult, LexerState, TokenCache, TokenSnapshot,
     token_stream_in_range,
 };

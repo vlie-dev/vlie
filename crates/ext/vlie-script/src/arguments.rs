@@ -134,7 +134,7 @@ fn spec(
 
 /// The `arg` namespace.
 #[starlark_module]
-pub(crate) fn arg_types(builder: &mut GlobalsBuilder) {
+pub fn arg_types(builder: &mut GlobalsBuilder) {
     fn string<'v>(
         #[starlark(require = named)] doc: &str,
         #[starlark(require = named)] default: Option<Value<'v>>,
@@ -280,7 +280,7 @@ fn select(run: &Arc<Run>, name: &str, target: &str) -> Result<DeclarationValue, 
     }
 }
 
-fn ambiguous_target_message(target: &str, count: usize, targets: &[String]) -> String {
+pub fn ambiguous_target_message(target: &str, count: usize, targets: &[String]) -> String {
     if targets.is_empty() {
         format!("`{target}` selects {count} declarations")
     } else {
@@ -292,7 +292,7 @@ fn ambiguous_target_message(target: &str, count: usize, targets: &[String]) -> S
 }
 
 /// The declaration of `arg`.
-pub(crate) const ARG: Type = Type {
+pub const ARG: Type = Type {
     name: "arg",
     doc: "The argument types a script declares in `ARGS`.",
     example: "",
@@ -501,19 +501,3 @@ pub(crate) const ARG_SPEC: Type = record(
     &[],
 );
 
-#[cfg(test)]
-mod tests {
-    use super::ambiguous_target_message;
-
-    #[test]
-    fn ambiguous_target_message_omits_examples_when_targets_empty() {
-        assert_eq!(
-            ambiguous_target_message("A", 2, &[]),
-            "`A` selects 2 declarations"
-        );
-        assert_eq!(
-            ambiguous_target_message("A", 2, &["`p.A`".to_owned(), "`q.A`".to_owned()]),
-            "`A` selects 2 declarations, such as `p.A`, `q.A`"
-        );
-    }
-}
