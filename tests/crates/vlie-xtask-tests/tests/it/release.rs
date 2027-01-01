@@ -3,9 +3,11 @@
 
 //! Release command integration tests using temporary Git repositories.
 
+mod bundle_public;
 mod public_call;
 mod sbom_public;
 mod tools_public;
+mod vsix_public;
 
 use super::xtask;
 use self::public_call::{PublicOutput, public_call, public_child};

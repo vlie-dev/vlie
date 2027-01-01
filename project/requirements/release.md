@@ -46,7 +46,7 @@ authentic, officially released server binary.
 - verification: static
 - tests: [editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/release-workflow.test.ts,
-  crates/tools/vlie-xtask-release/src/release/vsix.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release/vsix_public.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_archives.rs]
 
 The `vlie` binary in each platform package for macOS and Linux MUST
