@@ -467,7 +467,7 @@ fn a_java_acronym_getter_renames_its_kotlin_property_reads() {
 /// element value uses it, so `@A(x = C.class)` names the new class.
 #[test]
 fn a_rename_edits_names_in_element_values() {
-    let text = vlie_ide_symbol_queries::navigation::tests::ELEMENT_VALUES;
+    let text = vlie_ide_tests::test_fixtures::ELEMENT_VALUES;
     let mut db = TestDb::new();
     let (file, id) = db.add_file_at("src/q/U.java", text, Language::Java);
     db.seal_workspace();
@@ -1717,7 +1717,7 @@ fn a_kotlin_function_takes_the_name_equals_for_other_parameters() {
     db.seal_workspace();
     let stdlib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
-    vlie_ide_symbol_queries::callables::tests::use_archives(&mut db, [stdlib]);
+    vlie_ide_tests::test_fixtures::use_archives(&mut db, [stdlib]);
     let renamed = |old| rename(db.db(), file, at(text, old, 0), "equals");
     assert!(matches!(renamed("one"), Err(RenameError::Conflict { .. })));
     assert!(renamed("two").is_ok());

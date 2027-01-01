@@ -34,7 +34,6 @@ salsa = "0.28"
 smol_str = { workspace = true }
 
 [dev-dependencies]
-vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries", features = ["test-utils"] }
 zip = { workspace = true }
 vlie-ide-edit = { path = "../vlie-ide-edit", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

@@ -403,7 +403,7 @@ fn early_hover_shows_each_declarator_its_own_dimensions() {
 /// hover of its declaration.
 #[test]
 fn names_in_element_values_have_a_hover() {
-    let text = vlie_ide_symbol_queries::navigation::tests::ELEMENT_VALUES;
+    let text = vlie_ide_tests::test_fixtures::ELEMENT_VALUES;
     let mut db = TestDb::new();
     let file = db
         .add_file_at("q/U.java", text, vlie_salsa::Language::Java)

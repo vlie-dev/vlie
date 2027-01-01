@@ -16,7 +16,7 @@ use vlie_salsa::{FileId, SourceFile};
 use vlie_type_model::Type;
 
 use vlie_ide_symbol_queries::callables::{CallableLookup, CallableTarget, kotlin_callables};
-use vlie_ide_symbol_queries::test_fixtures::{use_archives, use_fixture_archives};
+use vlie_ide_tests::test_fixtures::{use_archives, use_fixture_archives};
 
 fn fixture(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

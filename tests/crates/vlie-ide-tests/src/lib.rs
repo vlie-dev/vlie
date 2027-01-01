@@ -11,3 +11,5 @@ use vlie_test_support as _;
 pub mod library_jar;
 /// Synthetic libraries for parameter names and visibility checks.
 pub mod test_jar;
+/// Shared fixture archives and source snippets.
+pub mod test_fixtures;

@@ -512,7 +512,7 @@ fn a_kotlin_import_goes_to_its_top_level_declaration() {
     let util_id = db.add_kotlin(util).1;
     let user_file = db.add_kotlin(user).0;
     db.seal_workspace();
-    vlie_ide_symbol_queries::callables::tests::use_fixture_archives(&mut db);
+    vlie_ide_tests::test_fixtures::use_fixture_archives(&mut db);
     for (import, declaration) in [
         ("import p.pad", "fun pad"),
         ("import p.dotted", "val String.dotted"),
@@ -571,7 +571,7 @@ fn imported(declaring: &[(&str, Language)], import: &str, language: Language) ->
         "kotlin-callables.jar",
         "kotlin-renamed-facade.jar",
     ];
-    vlie_ide_symbol_queries::callables::tests::use_archives(
+    vlie_ide_tests::test_fixtures::use_archives(
         &mut db,
         archives.map(|jar| std::path::Path::new(fixtures).join(jar)),
     );

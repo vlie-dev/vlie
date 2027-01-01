@@ -54,7 +54,7 @@ pub mod tests {
     /// constants in annotation element values are references.
     #[test]
     fn names_in_element_values_are_references() {
-        let text = vlie_ide_symbol_queries::navigation::tests::ELEMENT_VALUES;
+        let text = vlie_ide_tests::test_fixtures::ELEMENT_VALUES;
         let mut db = TestDb::new();
         let file = db
             .add_file_at("q/U.java", text, vlie_salsa::Language::Java)

@@ -14,9 +14,6 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[features]
-test-utils = ["vlie-salsa/test-utils"]
-
 [dependencies]
 rkyv = { workspace = true }
 rowan = "0.17"
@@ -40,7 +37,6 @@ vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
 vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
-vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-source-index = { path = "../../frontend/vlie-source-index" }
 vlie-store = { path = "../../base/vlie-store" }

@@ -64,7 +64,7 @@ fn kotlin_labels(files: &[&str], needle: &str) -> Vec<String> {
         "kotlin-callables.jar",
         "kotlin-renamed-facade.jar",
     ];
-    vlie_ide_symbol_queries::callables::tests::use_archives(
+    vlie_ide_tests::test_fixtures::use_archives(
         &mut db,
         archives.map(|jar| std::path::Path::new(fixtures).join(jar)),
     );

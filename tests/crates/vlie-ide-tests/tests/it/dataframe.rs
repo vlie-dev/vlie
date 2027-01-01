@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
-use vlie_ide_symbol_queries::test_fixtures::use_fixture_archives;
+use vlie_ide_tests::test_fixtures::use_fixture_archives;
 use vlie_salsa::TestDb;
 use vlie_ide_completion::completion::{CompletionItem, CompletionKind, Completions, completion};
 

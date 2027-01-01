@@ -16,7 +16,7 @@ fn complete(files: &[&str], site: &str) -> Completions {
         .map(|text| db.add_file_lang(text, Language::Kotlin).0)
         .collect();
     db.seal_workspace();
-    vlie_ide_symbol_queries::callables::tests::use_fixture_archives(&mut db);
+    vlie_ide_tests::test_fixtures::use_fixture_archives(&mut db);
     let (Some(&file), Some(text)) = (added.last(), files.last()) else {
         panic!("a file to complete in");
     };

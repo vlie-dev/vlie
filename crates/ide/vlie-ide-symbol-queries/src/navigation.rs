@@ -132,8 +132,3 @@ pub fn declared_names<'db>(
     out
 }
 
-#[cfg(any(test, feature = "test-utils"))]
-/// Test-fixture snippets shared across IDE crate tests.
-pub mod tests {
-    pub use crate::test_fixtures::ELEMENT_VALUES;
-}

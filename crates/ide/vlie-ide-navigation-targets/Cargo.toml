@@ -40,6 +40,5 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 
 [dev-dependencies]
-vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

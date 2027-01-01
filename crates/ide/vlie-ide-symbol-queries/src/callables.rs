@@ -22,8 +22,3 @@ pub fn call_member<'db>(
     }
 }
 
-#[cfg(any(test, feature = "test-utils"))]
-/// Test-fixture archive helpers re-exported for downstream `vlie-ide-*` tests.
-pub mod tests {
-    pub use crate::test_fixtures::{use_archives, use_fixture_archives};
-}

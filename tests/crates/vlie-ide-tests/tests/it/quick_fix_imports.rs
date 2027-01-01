@@ -109,7 +109,7 @@ fun main() {
     let mut db = TestDb::new();
     let (file, _) = db.add_kotlin(text);
     db.seal_workspace();
-    vlie_ide_symbol_queries::callables::tests::use_archives(
+    vlie_ide_tests::test_fixtures::use_archives(
         &mut db,
         [
             "stdlib-slice.jar",
@@ -170,7 +170,7 @@ interface List<out T> : Iterable<T>
     let (ok_file, _) = db.add_kotlin(text);
     let (bad_file, _) = db.add_kotlin(mismatch);
     db.seal_workspace();
-    vlie_ide_symbol_queries::callables::tests::use_archives(&mut db, [fixture_archive("kotlin-import-fixes.jar")]);
+    vlie_ide_tests::test_fixtures::use_archives(&mut db, [fixture_archive("kotlin-import-fixes.jar")]);
 
     let ok_diags = error_diagnostics(&db, ok_file);
     let d = find_diagnostic(
@@ -260,7 +260,7 @@ fn archive_extensions_and_properties_filter_by_receiver_and_use_shape() {
         let mut db = TestDb::new();
         let (file, _) = db.add_kotlin(&text);
         db.seal_workspace();
-        vlie_ide_symbol_queries::callables::tests::use_archives(
+        vlie_ide_tests::test_fixtures::use_archives(
             &mut db,
             [
                 "stdlib-slice.jar",
@@ -321,7 +321,7 @@ fn archive_extensions_and_properties_filter_by_receiver_and_use_shape() {
         let mut db = TestDb::new();
         let (file, _) = db.add_kotlin(&text);
         db.seal_workspace();
-        vlie_ide_symbol_queries::callables::tests::use_archives(
+        vlie_ide_tests::test_fixtures::use_archives(
             &mut db,
             [
                 "stdlib-slice.jar",
@@ -522,7 +522,7 @@ fun f(names: Names): Int = names.size
     let (good_file, _) = db.add_kotlin(good_text);
     let (lib_alias_file, _) = db.add_kotlin(lib_alias_text);
     db.seal_workspace();
-    vlie_ide_symbol_queries::callables::tests::use_archives(
+    vlie_ide_tests::test_fixtures::use_archives(
         &mut db,
         [
             "stdlib-slice.jar",

@@ -567,7 +567,7 @@ fn a_facade_declaration_goes_to_its_attached_source() {
         let mut db = vlie_salsa::TestDb::new();
         let file = db.add_kotlin(user).0;
         db.seal_workspace();
-        vlie_ide_symbol_queries::test_fixtures::use_archives(&mut db, [fixtures.join("stdlib-slice.jar"), jar]);
+        vlie_ide_tests::test_fixtures::use_archives(&mut db, [fixtures.join("stdlib-slice.jar"), jar]);
         for (import, declaration) in [
             (
                 "lib.calls.shout",
@@ -767,7 +767,7 @@ fn a_nested_library_type_alias_has_a_location_and_target() {
     let mut fixture = vlie_salsa::TestDb::new();
     fixture.add_kotlin("package p\nval n = 1\n");
     fixture.seal_workspace();
-    vlie_ide_symbol_queries::test_fixtures::use_archives(&mut fixture, [fixtures.join("kotlin-nested-alias.jar")]);
+    vlie_ide_tests::test_fixtures::use_archives(&mut fixture, [fixtures.join("kotlin-nested-alias.jar")]);
     let db = fixture.db();
     let alias = vlie_ide_navigation_targets::target::resolve_target(db, "lib.aliases.Owner.Text").unwrap();
     let DefKind::TypeAlias(loc) = alias else {

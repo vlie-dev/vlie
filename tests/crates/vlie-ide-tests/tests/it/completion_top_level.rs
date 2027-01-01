@@ -8,7 +8,7 @@ use vlie_salsa::{SourceFile, TestDb};
 
 use super::completion_public::{end_of, labels};
 use vlie_ide_completion::completion::*;
-use vlie_ide_symbol_queries::callables::tests::use_fixture_archives;
+use vlie_ide_tests::test_fixtures::use_fixture_archives;
 
 /// The completions of the last of `files`, compiled with the fixture
 /// archives, after `needle`.
@@ -336,7 +336,7 @@ fn a_typealias_survives_an_inaccessible_dependency_class_of_its_name() {
     db.add_kotlin("package q\ntypealias HiddenHandler = Int");
     let file = db.add_kotlin(text).0;
     db.seal_workspace();
-    vlie_ide_symbol_queries::callables::tests::use_archives(&mut db, [jar]);
+    vlie_ide_tests::test_fixtures::use_archives(&mut db, [jar]);
     let found = completion(db.db(), file, end_of(text, "    Hidd"));
     let alias = item(&found, "HiddenHandler");
     assert_eq!(alias.kind, CompletionKind::TypeAlias);

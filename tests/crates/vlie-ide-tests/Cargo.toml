@@ -30,7 +30,7 @@ vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-
 vlie-ide-invalidation = { path = "../../../crates/ide/vlie-ide-invalidation" }
 vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-targets" }
 vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
-vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries", features = ["test-utils"] }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
 vlie-ide-symbol-search = { path = "../../../crates/ide/vlie-ide-symbol-search" }
 vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
 vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }

@@ -34,7 +34,7 @@ fn database() -> TestDb {
 fn compiled(jar: &str, (package, class): (&str, &str), name: &str) -> Vec<String> {
     let mut db = database();
     db.seal_workspace();
-    vlie_ide_symbol_queries::test_fixtures::use_archives(
+    vlie_ide_tests::test_fixtures::use_archives(
         &mut db,
         ["stdlib-slice.jar", jar].map(|jar| Path::new(FIXTURES).join(jar)),
     );
@@ -57,7 +57,7 @@ fn declared(path: &str, text: &str, name: &str) -> Vec<String> {
     let mut db = database();
     let file = db.add_file_at(path, text, Language::Kotlin).0;
     db.seal_workspace();
-    vlie_ide_symbol_queries::test_fixtures::use_archives(&mut db, [Path::new(FIXTURES).join("stdlib-slice.jar")]);
+    vlie_ide_tests::test_fixtures::use_archives(&mut db, [Path::new(FIXTURES).join("stdlib-slice.jar")]);
     let name = format!("{name}(");
     let mut found: Vec<_> = text
         .match_indices(&name)
