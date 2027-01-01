@@ -21,6 +21,7 @@ smallvec = "1"
 smol_str = { workspace = true }
 text-size = { workspace = true }
 vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }

@@ -8,11 +8,11 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_runtime::depth;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::lower::LoweringCtx;
-use crate::lower::test_support::{
+use vlie_hir_model::lower::LoweringCtx;
+use vlie_hir_model::lower::test_support::{
     left_chain, outer_binary_with_operator_less_lhs, right_chain, with_ctx,
 };
-use crate::{BinaryOp, Expr, ExprId, Literal, LiteralKind};
+use vlie_hir_queries::{BinaryOp, Expr, ExprId, Literal, LiteralKind};
 
 type Lower = for<'a> fn(&mut LoweringCtx<'a>, &SyntaxNode) -> ExprId<'a>;
 
@@ -24,7 +24,7 @@ const OPERANDS: [usize; 3] = [2_000, 2_001, 5_000];
 fn long_java_left_associative_chain_lowers_in_full() {
     for operands in OPERANDS {
         let node = left_chain(SyntaxKind::BINARY_EXPR, SyntaxKind::LITERAL_EXPR, operands);
-        check_chain(&node, operands, crate::lower::lower_java::expr::lower_expr);
+        check_chain(&node, operands, vlie_hir_lower_java::lower_java::expr::lower_expr);
     }
 }
 
@@ -39,7 +39,7 @@ fn long_kotlin_left_associative_chain_lowers_in_full() {
         check_chain(
             &node,
             operands,
-            crate::lower::lower_kotlin::expr::lower_expr,
+            vlie_hir_lower_kotlin::lower_kotlin::expr::lower_expr,
         );
     }
 }
@@ -53,12 +53,12 @@ fn long_right_nested_chain_lowers_in_full_on_default_stack() {
         (
             SyntaxKind::BINARY_EXPR,
             SyntaxKind::LITERAL_EXPR,
-            crate::lower::lower_java::expr::lower_expr,
+            vlie_hir_lower_java::lower_java::expr::lower_expr,
         ),
         (
             SyntaxKind::KT_BINARY_EXPR,
             SyntaxKind::KT_LITERAL_EXPR,
-            crate::lower::lower_kotlin::expr::lower_expr,
+            vlie_hir_lower_kotlin::lower_kotlin::expr::lower_expr,
         ),
     ];
     let limit = depth::MAX_DEPTH as usize;
@@ -150,12 +150,12 @@ fn interior_operator_less_spine_node_lowers_to_missing_operand() {
         (
             SyntaxKind::BINARY_EXPR,
             SyntaxKind::LITERAL_EXPR,
-            crate::lower::lower_java::expr::lower_expr,
+            vlie_hir_lower_java::lower_java::expr::lower_expr,
         ),
         (
             SyntaxKind::KT_BINARY_EXPR,
             SyntaxKind::KT_LITERAL_EXPR,
-            crate::lower::lower_kotlin::expr::lower_expr,
+            vlie_hir_lower_kotlin::lower_kotlin::expr::lower_expr,
         ),
     ];
     for (binary, literal, lower) in cases {
@@ -444,12 +444,12 @@ fn synthetic_kotlin_nested_annotation_blocks(depth: usize) -> SyntaxNode {
 /// Lower the synthetic block through the Java driver's production entry and
 /// return its sole statement's expression for the shape assertions below.
 fn lower_java_single_statement<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    let block = crate::lower::lower_java::driver::run_block_inserting(ctx, node, None);
+    let block = vlie_hir_lower_java::lower_java::driver::run_block_inserting(ctx, node, None);
     let Expr::Block { stmts, .. } = &ctx.exprs[block] else {
         panic!("expected a lowered Java block");
     };
     assert_eq!(stmts.len(), 1);
-    let crate::Stmt::Expr(expr) = ctx.stmts[stmts[0]] else {
+    let vlie_hir_queries::Stmt::Expr(expr) = ctx.stmts[stmts[0]] else {
         panic!("expected a lowered Java statement expression");
     };
     expr
@@ -484,7 +484,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
                     cur = tail
                         .or_else(|| {
                             stmts.iter().rev().find_map(|&s| match ctx.stmts[s] {
-                                crate::Stmt::Expr(e) => Some(e),
+                                vlie_hir_queries::Stmt::Expr(e) => Some(e),
                                 _ => None,
                             })
                         })
@@ -500,7 +500,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 2. Kotlin nested statements past MAX_DEPTH.
             let kt_while = synthetic_kotlin_nested_while(deep);
             with_ctx(|ctx| {
-                let root = crate::lower::lower_kotlin::driver::run_stmt_or_expr(ctx, &kt_while);
+                let root = vlie_hir_lower_kotlin::lower_kotlin::driver::run_stmt_or_expr(ctx, &kt_while);
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
                 let mut count = 0usize;
@@ -516,7 +516,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
                     cur = tail
                         .or_else(|| {
                             stmts.iter().rev().find_map(|&s| match ctx.stmts[s] {
-                                crate::Stmt::Expr(e) => Some(e),
+                                vlie_hir_queries::Stmt::Expr(e) => Some(e),
                                 _ => None,
                             })
                         })
@@ -553,16 +553,16 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
                     panic!("expected Expr::TypeCheck with pattern");
                 };
                 let mut pat_depth = 0usize;
-                while let crate::Pat::Destructure { ref fields, .. } = ctx.pats[pat] {
+                while let vlie_hir_queries::Pat::Destructure { ref fields, .. } = ctx.pats[pat] {
                     pat_depth += 1;
                     pat = fields[0];
                 }
                 assert_eq!(pat_depth, deep);
                 let leaf_binding = match ctx.pats[pat] {
-                    crate::Pat::TypeTest {
+                    vlie_hir_queries::Pat::TypeTest {
                         binding: Some(b), ..
                     }
-                    | crate::Pat::Bind { binding: b, .. } => b,
+                    | vlie_hir_queries::Pat::Bind { binding: b, .. } => b,
                     ref other => panic!("expected leaf pattern binding, got {other:?}"),
                 };
                 assert_eq!(ctx.bindings[leaf_binding].name, "leaf");
@@ -595,7 +595,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 5. Java nested annotations on local var past MAX_DEPTH.
             let java_ann = synthetic_java_nested_annotation_local(deep);
             with_ctx(|ctx| {
-                let _ = crate::lower::lower_java::driver::run_block_inserting(ctx, &java_ann, None);
+                let _ = vlie_hir_lower_java::lower_java::driver::run_block_inserting(ctx, &java_ann, None);
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert_eq!(ctx.annotation_values.len(), 1);
                 assert!(matches!(
@@ -609,7 +609,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 6. Kotlin nested annotation-block reentry (3,500 CST nodes deep).
             let kt_ann = synthetic_kotlin_nested_annotation_blocks(kt_ann_depth);
             with_ctx(|ctx| {
-                let _ = crate::lower::lower_kotlin::driver::run_block(ctx, &kt_ann);
+                let _ = vlie_hir_lower_kotlin::lower_kotlin::driver::run_block(ctx, &kt_ann);
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
                 assert_eq!(ctx.annotation_values.len(), kt_ann_depth);

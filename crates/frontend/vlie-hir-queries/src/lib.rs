@@ -178,6 +178,3 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_core::MemoBud
     decl_name_ranges::set_lru_capacity(db, cap);
     bodies::set_memo_capacity(db, cap);
 }
-
-#[cfg(test)]
-mod tests;

@@ -4,7 +4,7 @@
 use la_arena::Arena;
 use smol_str::SmolStr;
 
-use super::*;
+use vlie_hir_queries::*;
 
 fn new_db() -> vlie_salsa::VlieDatabase {
     vlie_salsa::VlieDatabase::new()
@@ -476,8 +476,8 @@ fn java_field_body_is_its_own_declarators_initializer() {
     };
     assert!(matches!(
         body(0),
-        Some(Expr::Literal(crate::Literal {
-            kind: crate::LiteralKind::Int(1),
+        Some(Expr::Literal(vlie_hir_queries::Literal {
+            kind: vlie_hir_queries::LiteralKind::Int(1),
             ..
         }))
     ));
@@ -1778,12 +1778,12 @@ fn kotlin_sites_of_an_expression_body_ignore_text_before_the_body() {
 fn with_match_flow_clears_existing_tables_when_empty() {
     let expr: ExprId<'static> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0));
     let populated = InferenceResult::empty().with_match_flow(
-        vec![(expr, crate::flow::WhenCoverage::Exhaustive)],
+        vec![(expr, vlie_hir_queries::flow::WhenCoverage::Exhaustive)],
         vec![expr],
     );
     assert_eq!(
         populated.when_coverage(),
-        &[(expr, crate::flow::WhenCoverage::Exhaustive)]
+        &[(expr, vlie_hir_queries::flow::WhenCoverage::Exhaustive)]
     );
     assert_eq!(populated.java_exhaustive_switches(), &[expr]);
 

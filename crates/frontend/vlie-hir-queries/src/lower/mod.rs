@@ -11,8 +11,6 @@ mod inner;
 pub(crate) use vlie_hir_model::lower::ctx;
 #[cfg(test)]
 pub(crate) use vlie_hir_model::lower::test_support;
-#[cfg(test)]
-mod util_tests;
 pub(crate) use vlie_hir_model::lower::{LoweringCtx, node_ident_text};
 pub use vlie_hir_lower_java::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, lower_detached_java_expression, lower_java,

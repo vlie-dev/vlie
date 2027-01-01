@@ -13,3 +13,4 @@ mod deep_nesting_default_stack;
 mod lower_java_misc_tests;
 mod lower_kotlin_tests;
 mod lower_misc_tests;
+mod query_api;
