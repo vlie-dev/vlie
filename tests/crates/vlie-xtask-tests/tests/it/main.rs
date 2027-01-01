@@ -27,6 +27,7 @@ mod stub_checks;
 mod support;
 mod test_jobs_workflow;
 mod workflow_rules;
+mod verification_scope;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner
 /// names it at run time, where the compile-time path doesn't exist.

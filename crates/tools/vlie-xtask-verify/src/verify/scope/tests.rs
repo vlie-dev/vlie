@@ -138,26 +138,6 @@ fn maps_core_edit_to_diagnostics_layers_meta_and_dependents() {
 }
 
 #[test]
-fn maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents() {
-    let graph = sample_graph();
-    let scope = ChangeScope::classify(
-        &graph,
-        vec!["crates/base/vlie-core/src/java_ident.rs".to_owned()],
-        true,
-    );
-    assert_eq!(
-        scope.changed_crates,
-        BTreeSet::from(["vlie-core".to_owned()])
-    );
-    assert!(scope.affected_crates.contains("vlie-diagnostics"));
-    assert!(scope.affected_crates.contains("vlie-extension-abi"));
-    assert!(scope.affected_crates.contains("vlie-extension-wasm"));
-    assert!(scope.run_all_diagnostics);
-    assert!(scope.run_meta_testsuite);
-    assert!(scope.run_layers);
-}
-
-#[test]
 fn maps_grouped_requirements_edit_to_meta_testsuite() {
     let graph = sample_graph();
     let scope = ChangeScope::classify(
@@ -213,96 +193,6 @@ fn classify(paths: &[&str]) -> ChangeScope {
     ChangeScope::classify(&sample_graph(), files, true)
 }
 
-fn editors(path: &str) -> Vec<&'static str> {
-    let scope = classify(&[path]);
-    scope.editors.iter().map(|editor| editor.name()).collect()
-}
-
-#[test]
-fn an_editor_is_checked_for_its_own_files_alone() {
-    for editor in Editor::ALL {
-        let name = editor.name();
-        assert_eq!(editors(&format!("editors/{name}/file")), [name]);
-        assert_eq!(
-            editors(&format!(".github/workflows/editor-{name}.yml")),
-            [name]
-        );
-    }
-    assert_eq!(
-        editors("project/specs/SPC-0886-vim-integration.md"),
-        ["vim"]
-    );
-    assert_eq!(editors("project/specs/SPC-0888-zed-extension.md"), ["zed"]);
-    assert_eq!(
-        editors("crates/tools/vlie-xtask-verify/src/check_zed.rs"),
-        ["zed"]
-    );
-}
-
-#[test]
-fn what_every_client_shares_checks_every_client() {
-    for path in [
-        "crates/app/vlie-lsp/src/server.rs",
-        "crates/tools/vlie-xtask-editor-checks/src/editor_test/mod.rs",
-        "editors/testing/project.json",
-        "project/specs/SPC-0880-editor-integrations.md",
-        ".github/workflows/editors.yml",
-        ".github/workflows/binaries.yml",
-        ".github/actions/setup-editor/action.yml",
-        "mise.toml",
-    ] {
-        assert_eq!(editors(path).len(), Editor::ALL.len(), "{path}");
-    }
-    assert!(editors("crates/syntax/vlie-parse-queries/src/lib.rs").is_empty());
-}
-
-#[test]
-fn a_grammar_is_checked_with_the_clients_that_use_it() {
-    let highlighted = ["vscode", "neovim", "emacs", "helix", "sublime"];
-    assert_eq!(editors("grammars/java.tmLanguage.json"), highlighted);
-    assert_eq!(editors("grammars/tree-sitter/pins.toml").len(), 6);
-    assert!(classify(&["grammars/java.tmLanguage.json"]).run_grammars);
-    assert!(!classify(&["editors/vscode/package.json"]).run_grammars);
-}
-
-#[test]
-fn a_release_workflow_checks_the_packages_it_publishes() {
-    for name in ["release", "release-prepare", "release-package"] {
-        assert_eq!(
-            editors(&format!(".github/workflows/{name}.yml")),
-            ["vscode", "vim", "zed"]
-        );
-    }
-}
-
-/// The Marketplace shows the extension's README and its changelog.
-#[test]
-fn only_the_extension_ships_its_markdown() {
-    assert_eq!(editors("editors/vscode/CHANGELOG.md"), ["vscode"]);
-    assert_eq!(editors("editors/vscode/README.md"), ["vscode"]);
-    assert!(editors("editors/neovim/README.md").is_empty());
-    assert!(classify(&["editors/neovim/README.md"]).run_guide);
-}
-
-#[test]
-fn maps_dependency_edits_to_the_dependency_policy() {
-    for path in [
-        "Cargo.toml",
-        "Cargo.lock",
-        "deny.toml",
-        "about.toml",
-        "crates/syntax/vlie-parse-queries/Cargo.toml",
-        "editors/zed/Cargo.lock",
-        "fuzz/Cargo.lock",
-        "grammars/package-lock.json",
-        "tools/server-notices.hbs",
-        "grammars/third-party/x/LICENSE",
-    ] {
-        assert!(classify(&[path]).run_deny, "{path}");
-    }
-    assert!(!classify(&["crates/syntax/vlie-parse-queries/src/lib.rs"]).run_deny);
-}
-
 #[test]
 fn a_tool_or_a_workflow_runs_the_xtask_tests() {
     for path in [
@@ -328,48 +218,6 @@ fn a_tool_or_a_workflow_runs_the_xtask_tests() {
     for path in ["guide/src/index.md", "crates/app/vlie-lsp/src/server.rs"] {
         assert!(!classify(&[path]).run_tooling, "{path}");
     }
-}
-
-#[test]
-fn only_the_workspace_and_its_workflows_run_the_rust_checks() {
-    for path in [
-        "crates/syntax/vlie-parse-queries/src/lib.rs",
-        "project/requirements/core.md",
-        "tests/diagnostics/java/01-syntax/A.java",
-        "Cargo.lock",
-        ".github/workflows/ci.yml",
-        ".github/workflows/nightly.yml",
-        ".github/actions/setup-mise/action.yml",
-    ] {
-        assert!(classify(&[path]).run_rust, "{path}");
-    }
-    for path in [
-        "README.md",
-        "WORKFLOW.md",
-        "tools/install-bolt.sh",
-        "guide/src/SUMMARY.md",
-        "editors/zed/src/lib.rs",
-        "grammars/java.tmLanguage.json",
-        ".github/workflows/release.yml",
-        ".github/ISSUE_TEMPLATE/bug.yml",
-    ] {
-        assert!(!classify(&[path]).run_rust, "{path}");
-    }
-    assert!(classify(&["README.md", "src/main.rs"]).run_rust);
-    assert!(!classify(&[]).run_rust);
-}
-
-#[test]
-fn maps_guide_inputs() {
-    for path in [
-        "guide/book.toml",
-        "SECURITY.md",
-        "editors/vim/README.md",
-        "tests/toolchains/sync/mise.toml",
-    ] {
-        assert!(classify(&[path]).run_guide, "{path}");
-    }
-    assert!(!classify(&["README.md"]).run_guide);
 }
 
 #[test]
