@@ -126,7 +126,7 @@ pub(super) fn widen(
         let probes = delta.probes();
         for &(_, file) in workspace {
             db.unwind_if_revision_cancelled();
-            if !crate::may_spell(db, file, &probes) {
+            if !vlie_source_index::word_filter::may_spell(db, file, &probes) {
                 continue;
             }
             let tree = vlie_item_tree::queries::item_tree(db, file);

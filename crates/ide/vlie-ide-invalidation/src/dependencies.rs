@@ -33,7 +33,7 @@ use xxhash_rust::xxh3::Xxh3;
 
 use self::graph::{Condensation, Unordered};
 use crate::declarations::{environment_fingerprint, hash_compiled_declarations};
-use vlie_analysis_symbols::references::file_references;
+use vlie_analysis_references::references::file_references;
 use vlie_source_index::subtype_edges::{
     DeclarationLinks, NameKey, Subtype, file_links, file_type_edges, spelled_names,
 };

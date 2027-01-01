@@ -21,6 +21,7 @@ rustc-hash = { workspace = true }
 salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }
+vlie-analysis-references = { path = "../../analysis/vlie-analysis-references" }
 vlie-analysis-symbols = { path = "../../analysis/vlie-analysis-symbols" }
 vlie-class-file = { path = "../../frontend/vlie-class-file" }
 vlie-core = { path = "../../base/vlie-core" }

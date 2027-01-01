@@ -135,7 +135,7 @@ pub fn dependent_files(db: &dyn Db, changes: &[ChangedFile]) -> Dependents {
             db.unwind_if_revision_cancelled();
             !changed_paths.contains(file.path(db).as_str())
                 && (subtype_files.contains(id)
-                    || (!names.is_empty() && crate::may_spell(db, *file, &names)))
+                    || (!names.is_empty() && vlie_source_index::word_filter::may_spell(db, *file, &names)))
         })
         .map(|(id, _)| id)
         .collect();
