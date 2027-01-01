@@ -4,10 +4,10 @@
 use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
 use vlie_type_model::{InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
-use crate::KotlinPolicy;
 use vlie_inference_constraints::BoundKind::{Equal, Lower, Upper};
 use vlie_inference_constraints::constraints::*;
 use vlie_inference_constraints_java::JavaPolicy;
+use vlie_inference_constraints_kotlin::KotlinPolicy;
 use vlie_inference_constraints::{
     BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession, Rel,
 };

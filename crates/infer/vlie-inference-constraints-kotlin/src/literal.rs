@@ -341,6 +341,3 @@ fn approximate_nested_literals<'db>(
 
     memo.get(&root).copied().unwrap_or(root)
 }
-
-#[cfg(test)]
-mod tests;

@@ -67,3 +67,4 @@ vlie-type-nullability-java = { path = "../../../crates/infer/vlie-type-nullabili
 vlie-inference-dataframe-kotlin = { path = "../../../crates/infer/vlie-inference-dataframe-kotlin" }
 vlie-inference-refinements = { path = "../../../crates/infer/vlie-inference-refinements" }
 vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
+vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }

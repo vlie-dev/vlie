@@ -1273,9 +1273,3 @@ fn kotlin_nullable<'db>(
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod glb_tests;
-
-#[cfg(test)]
-mod constraints_tests;
