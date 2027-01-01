@@ -96,6 +96,35 @@ fn definitions() -> Result<Vec<Definition>> {
         .collect()
 }
 
+/// A composite action receives configuration through inputs from its caller.
+/// GitHub rejects the action before any of its steps run if it uses an
+/// unavailable context, even when the caller uses continue-on-error.
+#[test]
+fn composite_actions_use_only_available_contexts() -> Result<()> {
+    let expression = Regex::new(r"\$\{\{([^}]*)\}\}")?;
+    let unavailable = Regex::new(r"(?i)(?:^|[^.\w])(?:vars|secrets)\b")?;
+    let mut problems = Vec::new();
+    for definition in definitions()? {
+        if definition.value["runs"]["using"] != "composite" {
+            continue;
+        }
+        let text = definition.value.to_string();
+        for captures in expression.captures_iter(&text) {
+            if unavailable.is_match(&captures[1]) {
+                problems.push(format!("{}: {}", definition.path, &captures[0]));
+            }
+        }
+        for step in definition.steps() {
+            let condition = step.text("if");
+            if !condition.contains("${{") && unavailable.is_match(condition) {
+                problems.push(format!("{}: {condition}", step.place));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    Ok(())
+}
+
 /// The commands of a script, with continued lines joined and comments left out.
 fn commands(script: &str) -> Vec<String> {
     script
@@ -549,7 +578,7 @@ fn a_workflow_is_named_after_its_group() -> Result<()> {
 #[test]
 fn a_job_has_a_name_that_reads_well_behind_its_caller() -> Result<()> {
     let definitions = definitions()?;
-    let mut pipelines: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut pipelines: BTreeMap<(&str, &str), &str> = BTreeMap::new();
     for definition in &definitions {
         let mut names = BTreeSet::new();
         for (id, job) in definition.jobs() {
@@ -574,12 +603,13 @@ fn a_job_has_a_name_that_reads_well_behind_its_caller() -> Result<()> {
                     callee.path
                 );
             }
-            // The same part has the same name in CI and at night.
+            // The same logical part has the same name in CI and at night.
+            // One reusable workflow may serve several distinct parts.
             let pipeline = ["ci.yml", "nightly.yml"]
                 .iter()
                 .any(|file| definition.path.ends_with(&format!("/{file}")));
             if pipeline {
-                let known = *pipelines.entry(called).or_insert(name);
+                let known = *pipelines.entry((called, id)).or_insert(name);
                 assert_eq!(known, name, "{place}");
             }
         }

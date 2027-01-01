@@ -75,7 +75,7 @@ fn only_an_input_adds_the_nightly_neovim() -> Result<()> {
         "${{ inputs.neovim-nightly }}"
     );
     let gate = load("ci")?;
-    let asked = &gate["jobs"]["editors"]["with"]["neovim-nightly"];
+    let asked = &gate["jobs"]["server-editors"]["with"]["neovim-nightly"];
     assert!(
         asked.is_null() || *asked == false,
         "ci.yml asks for {asked}"

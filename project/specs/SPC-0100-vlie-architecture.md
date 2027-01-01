@@ -1035,11 +1035,16 @@ content-addressed keys and publishes only the new objects in a short-
 lived artifact. No job waits for another subject to compile its tests.
 The jobs log the cache hits, misses, and retained and newly compiled
 bytes. Cache unavailability never changes the verdict.
+Instrumented tests wait for selection and the test environment. The
+normal debug build is selected only for parallel determinism or the
+editor integrations that start the server. Other checks have their own
+dependencies, including the independent nightly release builds.
 
-On a push to `main`, the existing cache retirement job consolidates
-objects from builds of that push and from a merge group of this
-repository whose head is exactly the checked-out commit. It never
-imports from a pull request or compiles solely to populate a cache. The
+After CI completes for a push to `main`, `compiler-cache.yml` consolidates
+objects from builds of that run and from a merge group of this repository
+whose head is exactly the checked-out commit. Its concurrency group can
+replace obsolete pending maintenance without changing the CI result.
+It never imports from a pull request or compiles solely to populate a cache. The
 adopter counts distinct object sizes before retention, keeps each family
 within the available repository and runner disk capacity, and saves a
 new immutable snapshot only when needed. The local ceiling is 20 GiB or
@@ -1060,6 +1065,8 @@ together. `tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs`
 holds every workflow and action to the shared rules, such as a time
 limit for each job, a lock file for each Cargo command, a name that
 starts with the group of the workflow, and a checksum for each download.
+Composite actions receive repository variables and secrets through inputs
+from their calling workflows.
 
 The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
 in `tests/oracle/reference.toml` (27.0.1.1 by default, with

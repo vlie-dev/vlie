@@ -136,14 +136,18 @@ and you can start by hand:
 | `lsp-budgets.yml`    | Performance: Language server   | Language server correctness, counters, editing memory |
 | `memory.yml`         | Performance: Memory            | The memory budgets of the server and the batch check  |
 | `oracle.yml`         | Test: Compiler oracle          | Agreement with the compilers' own diagnostic tests    |
+| `parallel-determinism.yml` | Test: Parallel determinism | Equal results from one, two, and every worker      |
 | `platforms.yml`      | Test: Platforms                | Local IPC, the daemon, and end-to-end scenarios       |
 | `policies.yml`       | Check: Policies                | Contribution, static checks, and dependencies         |
 
-A job that runs `vlie`, a corpus, the oracle or a benchmark takes the
-program from `binaries.yml` instead of building it: the debug build in
-CI, and one release build for each system at night. The workflows that
-need it call `binaries.yml` themselves when started by hand
-(`standalone`).
+Parallel determinism and the server-backed editor checks take the debug
+programs from `binaries.yml`. CI selects this build only when one of
+those checks is selected. Instrumented tests start when their selection
+and test environment are ready. At night, the release builds run
+independently of the normal debug build. A corpus, the oracle and the
+release-profile checks take their programs from the release builds.
+Workflows that need shared binaries call `binaries.yml` themselves
+when started by hand (`standalone`).
 
 Release builds run in the nightly and release pipelines. Their automated
 checks measure memory and counted work and check answers. Timing
@@ -170,9 +174,11 @@ them and opens the editors against them.
 A push to `main` links to a successful merge group CI run for the exact
 commit when available. CI runs the full gate when the commit needs
 verification. Needed builds share compiler-cache entries as they finish.
-The existing cache retirement job on `main` adopts entries from its
-trusted merge group and its own builds, then retires old keys. It
-compiles nothing for the cache. Adoption and cache retirement are
+The cache maintenance workflow follows completion of CI for an exact
+push to `main`. It adopts entries from its trusted merge group and the
+completed CI run, then retires old keys. It compiles nothing for the
+compiler cache. Replacing pending maintenance leaves the completed CI
+result available for release checks. Adoption and cache retirement are
 outside the required CI verdict.
 
 ### Changing a workflow
@@ -205,8 +211,8 @@ workflow and local action to these rules:
   `Nightly` have no group, and the two steps of a release are
   `Release 1` and `Release 2`.
 - Each job has a name. GitHub shows a job of a called workflow behind
-  its caller, as in `Tests / Gold layers`, so it doesn't repeat the
-  caller's name. The required check is the job named `CI`.
+  its caller, as in `Tests / Instrumented / Gold layers / Java`, so it
+  doesn't repeat the caller's name. The required check is the job named `CI`.
 
 ## Commits and pull requests
 

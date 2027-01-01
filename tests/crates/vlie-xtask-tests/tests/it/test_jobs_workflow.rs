@@ -17,6 +17,8 @@ const TESTS: &str = ".github/workflows/build-and-test.yml";
 const COVERAGE: &str = ".github/workflows/coverage.yml";
 const ENVIRONMENT: &str = ".github/workflows/test-environment.yml";
 const BINARIES: &str = ".github/workflows/binaries.yml";
+const DETERMINISM: &str = ".github/workflows/parallel-determinism.yml";
+const CACHE: &str = ".github/workflows/compiler-cache.yml";
 
 fn read(path: &str) -> Result<String> {
     fs::read_to_string(repo_root()?.join(path)).with_context(|| path.to_owned())
@@ -144,9 +146,9 @@ fn a_job_restores_only_the_layers_its_tests_read() -> Result<()> {
             "gold": "${{ contains(matrix.tools, 'gold') }}",
         })
     );
-    let tests = jobs(TESTS)?;
+    let determinism = jobs(DETERMINISM)?;
     assert_eq!(
-        using(&tests["jobs-invariance"], SETUP)?["with"],
+        using(&determinism["check"], SETUP)?["with"],
         json!({"jdk": true})
     );
     assert!(running(measure, "ci:prepare-env").is_err());
@@ -166,8 +168,17 @@ fn every_layer_is_filled_before_a_job_restores_it() -> Result<()> {
         let workflow = jobs(&format!(".github/workflows/{pipeline}.yml"))?;
         assert_eq!(workflow["test-environment"]["uses"], FILL, "{pipeline}");
         assert!(needs(&workflow["build-and-test"], "test-environment"));
+        assert!(!needs(&workflow["build-and-test"], "binaries"));
+        assert!(!needs(&workflow["build-and-test"], "debug-binaries"));
+        assert!(needs(&workflow["determinism"], "test-environment"));
+        let debug_build = if pipeline == "ci" { "binaries" } else { "debug-binaries" };
+        assert!(needs(&workflow["determinism"], debug_build));
+        assert!(needs(&workflow["server-editors"], debug_build));
+        assert!(!needs(&workflow["editors"], debug_build));
         assert!(needs(&workflow["coverage"], "build-and-test"));
     }
+    let editors: Value = oneyaml::from_str(&read(".github/workflows/editors.yml")?)?;
+    assert!(text(&editors["concurrency"], "group").contains("github.run_id, inputs.editors"));
     for (path, before) in [(TESTS, "instrumented"), (COVERAGE, "measure")] {
         let workflow = jobs(path)?;
         assert_eq!(workflow["test-environment"]["uses"], FILL);
@@ -244,7 +255,7 @@ fn a_change_builds_its_tests_once_for_verdict_and_coverage() -> Result<()> {
     let ci = jobs(".github/workflows/ci.yml")?;
     assert_eq!(
         ci["binaries"]["with"]["tests"],
-        "${{ needs.changes.outputs.tests == 'true' }}"
+        "${{ needs.changes.outputs.determinism == 'true' }}"
     );
     let tests = jobs(TESTS)?;
     assert_eq!(
@@ -252,6 +263,12 @@ fn a_change_builds_its_tests_once_for_verdict_and_coverage() -> Result<()> {
         "./.github/workflows/coverage.yml"
     );
     assert_eq!(tests["instrumented"]["with"]["measure-only"], true);
+    assert_eq!(tests["binaries"]["if"], "inputs.standalone && inputs.full");
+    assert!(text(&tests["jobs-invariance"], "if").contains("inputs.standalone && inputs.full"));
+    for pipeline in ["ci", "nightly"] {
+        let jobs = jobs(&format!(".github/workflows/{pipeline}.yml"))?;
+        assert_eq!(jobs["determinism"]["uses"], "./.github/workflows/parallel-determinism.yml");
+    }
     let coverage = jobs(COVERAGE)?;
     assert!(
         text(running(&coverage["plan"], "ci:coverage plan")?, "if")
@@ -298,14 +315,14 @@ fn the_required_check_fails_with_any_selected_job() -> Result<()> {
             .env("NEEDS_JSON", Value::from(jobs).to_string())
             .env(
                 "EXPECTED",
-                "changes policies code-checks binaries build-and-test",
+                "changes policies code-checks binaries build-and-test determinism",
             )
             .output()?;
         Ok(output.status.success())
     };
     // GitHub calls a workflow whose unneeded jobs were skipped a success.
     assert!(passes(&[("grammars", "skipped"), ("editors", "skipped")])?);
-    for job in ["build-and-test", "binaries"] {
+    for job in ["build-and-test", "binaries", "determinism"] {
         for result in ["failure", "cancelled", "skipped"] {
             assert!(!passes(&[(job, result)])?, "{job} {result}");
         }
@@ -420,13 +437,24 @@ fn compiler_cache_is_shared_by_debug_builds_and_adopted_on_main() -> Result<()> 
 
     let ci = jobs(".github/workflows/ci.yml")?;
     assert!(ci["warm-compiler-cache"].is_null());
-    let retire = &ci["retire-caches"];
+    assert!(ci["retire-caches"].is_null());
+    let maintenance: Value = oneyaml::from_str(&read(CACHE)?)?;
+    assert_eq!(maintenance["on"]["workflow_run"], json!({
+        "workflows": ["CI"], "types": ["completed"], "branches": ["main"]
+    }));
+    let retire = &maintenance["jobs"]["retire-caches"];
     let adopt = using(retire, "./.github/actions/adopt-compiler-cache")?;
     assert_eq!(adopt["with"]["family"], "debug");
-    assert_eq!(
-        retire["if"],
-        "${{ !cancelled() && github.event_name == 'push' }}"
-    );
+    let condition = text(retire, "if");
+    for requirement in [
+        "github.event.workflow_run.event == 'push'",
+        "github.event.workflow_run.head_branch == 'main'",
+        "github.event.workflow_run.head_repository.id == github.repository_id",
+        "github.event.workflow_run.head_sha == github.sha",
+        "github.event.workflow_run.conclusion != 'cancelled'",
+    ] {
+        assert!(condition.contains(requirement), "{condition}");
+    }
     assert_eq!(retire["concurrency"]["group"], "ci-main-compiler-cache");
     assert_eq!(retire["concurrency"]["cancel-in-progress"], false);
     assert!(
@@ -459,8 +487,10 @@ fn saves_a_cache(name: &str) -> Result<bool> {
 #[test]
 fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
     let ci = jobs(".github/workflows/ci.yml")?;
-    let retire = &ci["retire-caches"];
-    let needs = retire["needs"].as_array().context("needs")?;
+    let maintenance: Value = oneyaml::from_str(&read(CACHE)?)?;
+    let retire = &maintenance["jobs"]["retire-caches"];
+    assert_eq!(maintenance["on"]["workflow_run"]["workflows"], json!(["CI"]));
+    assert_eq!(maintenance["on"]["workflow_run"]["types"], json!(["completed"]));
     let mut writers = Vec::new();
     for (name, job) in ci.as_object().context("the jobs")? {
         let called = text(job, "uses")
@@ -472,21 +502,18 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
             writers.push(name.as_str());
         }
     }
-    for writer in ["binaries", "build-and-test", "coverage"] {
+    for writer in ["binaries", "build-and-test", "coverage", "determinism"] {
         assert!(writers.contains(&writer), "{writers:?}");
     }
-    for writer in writers {
-        assert!(needs.contains(&Value::from(writer)), "{writer}");
-    }
+    // Completion of the whole CI run covers every writer, including those
+    // outside the required result. Pending maintenance can be replaced
+    // without changing the conclusion of any CI run.
+    assert!(ci["retire-caches"].is_null());
     let required = ci["ci"]["needs"].as_array().context("required jobs")?;
     assert!(!required.contains(&Value::from("retire-caches")));
-    assert_eq!(
-        retire["if"],
-        "${{ !cancelled() && github.event_name == 'push' }}"
-    );
     // Pushes that arrive while it waits don't change the commit it adopts.
     let checkout = using(retire, "actions/checkout@")?;
-    assert_eq!(checkout["with"]["ref"], "${{ github.sha }}");
+    assert_eq!(checkout["with"]["ref"], "${{ github.event.workflow_run.head_sha }}");
     let all = steps(retire)?;
     let run = running(retire, "ci:retire-caches")?;
     let position = |found: &Value| all.iter().position(|step| step == found);
@@ -497,6 +524,8 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
     {
         assert!(position(adopt) < position(run));
         assert_eq!(adopt["continue-on-error"], true);
+        assert_eq!(adopt["with"]["source-run"], "${{ github.event.workflow_run.id }}");
+        assert_eq!(adopt["with"]["source-commit"], "${{ github.event.workflow_run.head_sha }}");
         families.insert(text(&adopt["with"], "family"));
     }
     assert_eq!(families, BTreeSet::from(["debug", "coverage"]));

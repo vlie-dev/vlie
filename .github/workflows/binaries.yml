@@ -91,6 +91,7 @@ jobs:
         uses: ./.github/actions/setup-compiler-cache
         with:
           family: debug
+          local-bytes: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
       - name: Download the Rust packages
         if: steps.restored.outputs.hit != 'true'
         run: tools/attempt.sh "Rust packages" cargo fetch --locked

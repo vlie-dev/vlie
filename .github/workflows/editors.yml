@@ -62,7 +62,7 @@ permissions:
 # A run by hand replaces an older one of the same branch and inputs. A run that another
 # workflow calls has a group of its own.
 concurrency:
-  group: "editors-${{ github.workflow == 'Editor: All' && format('{0}-{1}-{2}', github.ref, inputs.editors, inputs.systems) || github.run_id }}"
+  group: "editors-${{ github.workflow == 'Editor: All' && format('{0}-{1}-{2}', github.ref, inputs.editors, inputs.systems) || format('{0}-{1}', github.run_id, inputs.editors) }}"
   cancel-in-progress: true
 
 jobs:

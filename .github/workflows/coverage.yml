@@ -301,6 +301,7 @@ jobs:
         continue-on-error: true
         with:
           family: coverage
+          local-bytes: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
       - name: Run the tests and collect coverage
         id: measure
         continue-on-error: true

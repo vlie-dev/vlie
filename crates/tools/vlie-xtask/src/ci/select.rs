@@ -105,9 +105,15 @@ impl Selection {
     /// Whether a job runs the built `vlie` without the tests: those of the editors
     /// that start a server.
     pub fn debug(&self) -> bool {
-        self.editors
-            .iter()
-            .any(|editor| matches!(editor, Editor::Vscode | Editor::Neovim | Editor::Vim))
+        self.editors.iter().copied().any(runs_server)
+    }
+
+    fn determinism(&self) -> bool {
+        self.tests && self.full
+    }
+
+    fn binaries(&self) -> bool {
+        self.determinism() || self.debug()
     }
 
     /// The jobs of `ci.yml` that must succeed, by id.
@@ -116,10 +122,15 @@ impl Selection {
             ("changes", true),
             ("policies", self.policies),
             ("code-checks", self.rust),
-            ("binaries", self.tests || self.debug()),
+            ("binaries", self.binaries()),
             ("build-and-test", self.tests),
+            ("determinism", self.determinism()),
             ("grammars", self.grammars),
-            ("editors", !self.editors.is_empty()),
+            (
+                "editors",
+                self.editors.iter().copied().any(|editor| !runs_server(editor)),
+            ),
+            ("server-editors", self.debug()),
             ("guide", self.guide),
         ]
         .into_iter()
@@ -129,7 +140,15 @@ impl Selection {
     }
 
     fn outputs(&self) -> Vec<(&'static str, String)> {
-        let editors: Vec<_> = self.editors.iter().map(|editor| editor.name()).collect();
+        let editors = |server| {
+            self.editors
+                .iter()
+                .copied()
+                .filter(|&editor| runs_server(editor) == server)
+                .map(Editor::name)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         vec![
             ("policies", self.policies.to_string()),
             ("rust", self.rust.to_string()),
@@ -138,12 +157,18 @@ impl Selection {
             ("deny", self.deny.to_string()),
             ("grammars", self.grammars.to_string()),
             ("guide", self.guide.to_string()),
-            ("editors", editors.join(" ")),
+            ("editors", editors(false)),
+            ("server-editors", editors(true)),
             ("debug", self.debug().to_string()),
-            ("binaries", (self.tests || self.debug()).to_string()),
+            ("binaries", self.binaries().to_string()),
+            ("determinism", self.determinism().to_string()),
             ("expected", self.expected()),
         ]
     }
+}
+
+fn runs_server(editor: Editor) -> bool {
+    matches!(editor, Editor::Vscode | Editor::Neovim | Editor::Vim)
 }
 
 pub(crate) fn run(args: &SelectArgs) -> Result<()> {

@@ -259,6 +259,7 @@ fn runs_rust_checks(path: &str) -> bool {
                     name,
                     "ci" | "binaries"
                         | "build-and-test"
+                        | "parallel-determinism"
                         | "code-checks"
                         | "coverage"
                         | "fuzz"

@@ -636,7 +636,7 @@ fn matching_groups(
 }
 
 fn is_main(github: &GitHub, args: &AdoptArgs, commit: &str) -> Result<bool> {
-    Ok(args.event == "push"
+    Ok(args.event == "workflow_run"
         && args.reference == MAIN
         && args.commit == commit
         && github.get("git/ref/heads/main")?["object"]["sha"] == commit)
@@ -773,6 +773,19 @@ fn adopt(args: &AdoptArgs) -> Result<()> {
     let github = GitHub::from_env()?;
     let (commit, tree) = checkout()?;
     if !is_main(&github, args, &commit)? {
+        return Ok(());
+    }
+    // The maintenance run has write access. Only the completed CI run of
+    // this repository's main push may supply its own compiler objects.
+    let source = github.get(&format!("actions/runs/{}", args.run))?;
+    if source["event"] != "push"
+        || source["head_branch"] != "main"
+        || source["head_repository"]["id"].as_u64() != Some(args.repository)
+        || source["head_sha"] != commit
+        || source["path"] != ".github/workflows/ci.yml"
+        || source["status"] != "completed"
+        || source["conclusion"] == "cancelled"
+    {
         return Ok(());
     }
     fs::create_dir_all(&args.cache)?;

@@ -13,7 +13,7 @@ on:
         required: true
         type: boolean
       standalone:
-        description: "Build the binaries and fill the test environment first"
+        description: "Fill the test environment and build debug binaries for full runs"
         type: boolean
         default: false
   workflow_dispatch:
@@ -23,7 +23,7 @@ on:
         type: boolean
         default: true
       standalone:
-        description: "Build the binaries and fill the test environment first"
+        description: "Fill the test environment and build debug binaries for full runs"
         type: boolean
         default: true
 
@@ -44,7 +44,7 @@ jobs:
   # run.
   binaries:
     name: Build
-    if: inputs.standalone
+    if: inputs.standalone && inputs.full
     uses: ./.github/workflows/binaries.yml
     with:
       tests: true
@@ -67,54 +67,9 @@ jobs:
       mode: ${{ inputs.full && 'full' || 'changed' }}
       measure-only: true
 
-  # REQ-7402: one real project, checked at one, two and every worker, must
-  # give identical output. A cache keeps the prepared `hikaricp` project.
+  # For a full run by hand, the same determinism check as CI.
   jobs-invariance:
     name: Parallel determinism
     needs: [binaries, test-environment]
-    if: ${{ !failure() && !cancelled() && inputs.full }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Download the debug binaries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: debug-binaries
-          path: ${{ runner.temp }}/debug-binaries
-      - uses: ./.github/actions/setup-mise
-      - uses: ./.github/actions/setup-xtask
-      - name: Set up the test environment
-        uses: ./.github/actions/setup-test-environment
-        with:
-          jdk: true
-      - run: chmod +x "$RUNNER_TEMP"/debug-binaries/{vlie,vlied,vlie-corpus}
-      - name: Restore the HikariCP project
-        id: hikaricp-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            tests/.cache/check-corpus/hikaricp
-            ~/.m2/repository
-          key: hikaricp-corpus-v1-${{ hashFiles('crates/tools/vlie-real-project-corpus/src/check_corpus/projects/java.rs', 'mise.lock') }}
-      - name: Install Maven
-        if: steps.hikaricp-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: maven
-      - name: Prepare the HikariCP project
-        run: mise run ci:prepare-hikaricp
-        env:
-          VLIE_CORPUS: ${{ runner.temp }}/debug-binaries/vlie-corpus
-      - name: Save the HikariCP project
-        if: github.ref == 'refs/heads/main' && steps.hikaricp-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            tests/.cache/check-corpus/hikaricp
-            ~/.m2/repository
-          key: ${{ steps.hikaricp-cache.outputs.cache-primary-key }}
-      - name: Check jobs invariance
-        run: '"$VLIE_XTASK" check-jobs --project hikaricp --binary "$RUNNER_TEMP/debug-binaries/vlie"'
+    if: ${{ !failure() && !cancelled() && inputs.standalone && inputs.full }}
+    uses: ./.github/workflows/parallel-determinism.yml

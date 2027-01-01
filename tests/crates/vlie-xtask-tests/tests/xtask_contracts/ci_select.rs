@@ -29,7 +29,7 @@ mod cases {
         assert!(!selection.full && !selection.guide);
         assert_eq!(
             selection.expected(),
-            "changes policies code-checks binaries build-and-test"
+            "changes policies code-checks build-and-test"
         );
     }
 
@@ -41,6 +41,10 @@ mod cases {
         );
         assert!(selection.full && !selection.guide);
         assert!(!selection.deny && !selection.grammars && selection.editors.is_empty());
+        assert_eq!(
+            selection.expected(),
+            "changes policies code-checks binaries build-and-test determinism"
+        );
     }
 
     #[test]
@@ -65,7 +69,7 @@ mod cases {
                 assert!(!selection.rust && !selection.full, "{path}");
                 assert_eq!(
                     selection.expected(),
-                    "changes policies binaries build-and-test"
+                    "changes policies build-and-test"
                 );
             }
             assert!(select(event, &[".github/workflows/build-and-test.yml"]).rust);
@@ -92,6 +96,12 @@ mod cases {
             ..Selection::default()
         };
         assert!(vim.debug());
+        assert_eq!(vim.expected(), "changes binaries server-editors");
+        let both = Selection {
+            editors: vec![Editor::Vim, Editor::Emacs],
+            ..Selection::default()
+        };
+        assert_eq!(both.expected(), "changes binaries editors server-editors");
     }
 
     #[test]

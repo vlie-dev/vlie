@@ -85,6 +85,9 @@ fn the_report_and_the_tracking_issue_cover_every_part() -> Result<()> {
         .copied()
         .filter(|name| !CHANNEL.contains(name) && !["report", "track"].contains(name))
         .collect();
+    for required in ["binaries", "debug-binaries", "determinism", "server-editors"] {
+        assert!(parts.contains(required), "{required}");
+    }
     assert_eq!(needs(jobs["report"]), parts);
     let mut decided = parts;
     decided.insert("report");
@@ -282,12 +285,12 @@ fn older_builds_are_deleted_whether_or_not_one_is_published() -> Result<()> {
     let prune = jobs["prune-nightly"];
     assert_eq!(
         needs(prune),
-        BTreeSet::from(["gate", "binaries", "publish-nightly"])
+        BTreeSet::from(["gate", "debug-binaries", "publish-nightly"])
     );
     assert_eq!(
         condition(prune),
         "${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' \
-         && needs.binaries.result == 'success' }}"
+         && needs.debug-binaries.result == 'success' }}"
     );
     let commands: Vec<_> = jobs
         .iter()

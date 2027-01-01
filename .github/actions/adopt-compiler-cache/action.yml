@@ -4,19 +4,35 @@ inputs:
   family:
     description: Compiler cache family (debug or coverage)
     required: true
+  source-run:
+    description: Completed CI run of the main commit
+    required: true
+  source-commit:
+    description: Exact main commit of that CI run
+    required: true
+  family-bytes:
+    description: Optional maximum retained cache size for this family in bytes
+    default: ''
+  local-bytes:
+    description: Maximum local compiler cache size in bytes
+    default: '21474836480'
+  budget-bytes:
+    description: Total repository cache budget in bytes
+    default: '45000000000'
 runs:
   using: composite
   steps:
     - name: Choose an adoption disk budget and key
       id: capacity
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main'
       continue-on-error: true
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
         TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
-        FAMILY_BYTES: ${{ vars.VLIE_COMPILER_CACHE_FAMILY_BYTES }}
-        LOCAL_BYTES: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
+        FAMILY_BYTES: ${{ inputs.family-bytes }}
+        LOCAL_BYTES: ${{ inputs.local-bytes }}
       run: |
         free=$(df -PB1 "$RUNNER_TEMP" | awk 'END { print $4 }')
         [[ "$LOCAL_BYTES" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]]
@@ -34,8 +50,8 @@ runs:
         echo "limit=$limit" >> "$GITHUB_OUTPUT"
         echo "delta-limit=$delta_limit" >> "$GITHUB_OUTPUT"
         case "$FAMILY" in
-          debug) echo "key=debug-sccache-v1-$TOOLCHAIN-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ;;
-          coverage) echo "key=coverage-sccache-v2-shared-$TOOLCHAIN-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ;;
+          debug) echo "key=debug-sccache-v1-$TOOLCHAIN-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ;;
+          coverage) echo "key=coverage-sccache-v2-shared-$TOOLCHAIN-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ;;
           *) exit 1 ;;
         esac >> "$GITHUB_OUTPUT"
     - name: Find a previous main cache that fits
@@ -69,15 +85,18 @@ runs:
         FAMILY: ${{ inputs.family }}
         LIMIT: ${{ steps.capacity.outputs.limit }}
         DELTA_LIMIT: ${{ steps.capacity.outputs.delta-limit }}
-        BUDGET: ${{ vars.VLIE_CACHE_BUDGET_BYTES || '45000000000' }}
+        BUDGET: ${{ inputs.budget-bytes }}
         RESTORED: ${{ steps.cache.outputs.cache-hit == 'true' && steps.lookup.outputs.key || '' }}
+        SOURCE_RUN: ${{ inputs.source-run }}
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
       run: |
         args=(--family "$FAMILY" --cache "$RUNNER_TEMP/sccache" \
+          --run "$SOURCE_RUN" --commit "$SOURCE_COMMIT" \
           --budget "$BUDGET" --family-limit "$LIMIT" --delta-limit "$DELTA_LIMIT")
         if [[ -n "$RESTORED" ]]; then args+=(--restored-key "$RESTORED"); fi
         "$VLIE_XTASK" ci compiler-cache adopt "${args[@]}"
     - name: Save the consolidated main cache
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.adopt.outputs.changed == 'true' && (steps.cache.outputs.cache-hit != 'true' || steps.lookup.outputs.key != steps.capacity.outputs.key)
+      if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && steps.adopt.outputs.changed == 'true' && (steps.cache.outputs.cache-hit != 'true' || steps.lookup.outputs.key != steps.capacity.outputs.key)
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

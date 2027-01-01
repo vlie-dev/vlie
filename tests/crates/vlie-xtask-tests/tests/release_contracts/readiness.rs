@@ -40,6 +40,7 @@ mod cases {
         let full = [
             job("Code checks / Clippy", "success"),
             job("Tests / vlie-hir-queries", "success"),
+            job("Parallel determinism / HikariCP", "success"),
             job("Grammars", "skipped"),
         ];
         assert!(ran_full_gate(&full));
@@ -51,9 +52,11 @@ mod cases {
         ];
         assert!(!ran_full_gate(&partial));
         assert!(!ran_full_gate(&full[..1]));
+        assert!(!ran_full_gate(&full[..2]));
         assert!(!ran_full_gate(&[
             job("Code checks and more", "success"),
             job("Tests / vlie-hir-queries", "success"),
+            job("Parallel determinism / HikariCP", "success"),
         ]));
     }
 

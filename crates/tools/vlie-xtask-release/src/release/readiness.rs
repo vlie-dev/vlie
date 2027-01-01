@@ -22,7 +22,7 @@ use vlie_xtask_core::workspace::workspace_root;
 /// The jobs of `ci.yml` that a run without the full gate skips. The queue
 /// skips them for a change that no Rust check reads, and a push skips them
 /// once the queue has passed its commit.
-pub const FULL_GATE: [&str; 2] = ["Code checks", "Tests"];
+pub const FULL_GATE: [&str; 3] = ["Code checks", "Tests", "Parallel determinism"];
 
 #[derive(Args)]
 pub(crate) struct CheckPrepareArgs {}

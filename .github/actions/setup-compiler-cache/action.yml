@@ -4,6 +4,9 @@ inputs:
   family:
     description: Compiler cache family (debug or coverage)
     required: true
+  local-bytes:
+    description: Maximum local compiler cache size in bytes
+    default: '21474836480'
 runs:
   using: composite
   steps:
@@ -19,7 +22,7 @@ runs:
       continue-on-error: true
       shell: bash
       env:
-        LOCAL_BYTES: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
+        LOCAL_BYTES: ${{ inputs.local-bytes }}
       run: |
         free=$(df -PB1 "$RUNNER_TEMP" | awk 'END { print $4 }')
         [[ "$LOCAL_BYTES" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]]
