@@ -10,11 +10,9 @@
 use rustc_hash::FxHashSet;
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_syntax_kind::SyntaxKind;
-
-use vlie_doc_comment;
 use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
 use vlie_syntax::parser::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 /// Every syntax problem of a documentation comment.
 pub(super) struct DocCommentSyntax;
