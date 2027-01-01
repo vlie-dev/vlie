@@ -40,8 +40,7 @@ changes. Link any deferral.
   `HOST_CALLS`.
 - Keep diagnostic codes, severity, and emitters consistent with the
   relevant language theme specification and the table in `vlie-common`.
-- Give each diagnostic and `quickfix` code action what "What a diagnostic and a quick
-  fix ship with" in TESTING_GUIDELINES.md lists, also when the issue
+- Give each diagnostic and `quickfix` code action what "What a diagnostic and a `quickfix` code action ship with" in TESTING_GUIDELINES.md lists, also when the issue
   doesn't repeat it.
 - Preserve recorded compiler verdicts and write a focused regression
   fixture. The corpus accepts zero known false positives.

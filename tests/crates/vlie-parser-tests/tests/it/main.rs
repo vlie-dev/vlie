@@ -38,3 +38,5 @@ mod kotlin_declaration_recovery;
 mod java_declaration_recovery;
 mod documentation_comments;
 mod documentation_deprecation;
+mod kotlin_stub_expansion;
+mod structural_validation;

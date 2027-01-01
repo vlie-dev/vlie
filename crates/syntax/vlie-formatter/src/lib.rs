@@ -58,8 +58,8 @@
 //! | A splice inside verbatim text has no edit. | a pure data structure or algorithm | REQ-1422, REQ-8359 | `tests/it/splice.rs::a_region_inside_verbatim_text_gives_no_edit` |
 //! | A blank line in a spliced region gets no indentation. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_blank_line_in_a_region_gets_no_indentation` |
 //! | A splice range that is no range of the text has no edit. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_region_that_is_no_range_of_the_text_gives_no_edit` |
-//! | Java static imports sort last, or first where the setting says so. | a pure data structure or algorithm | REQ-3313, REQ-9934 | `imports::tests::java_statics_can_sort_before_the_type_imports` |
-//! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `imports::tests::kotlin_aliases_can_sort_into_a_trailing_section` |
+//! | Java static imports sort last, or first where the setting says so. | a pure data structure or algorithm | REQ-3313, REQ-9934 | `tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs::java_statics_can_sort_before_the_type_imports` |
+//! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `tests/crates/vlie-formatter-tests/tests/it/import_layout_contract.rs::kotlin_aliases_can_sort_into_a_trailing_section` |
 //! | Whole-file whitespace options respect source line endings and preserve retained blank-line trivia. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::whole_document_whitespace_options_preserve_layout_trivia` |
 //! | Whole-file whitespace options preserve literal, comment and recovery spans. | a pure data structure or algorithm | REQ-8208, REQ-1422 | `tests/it/formatting.rs::whitespace_options_preserve_literal_comment_and_recovery_spans` |
 //! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/it/formatting.rs::other_languages_are_an_error` |

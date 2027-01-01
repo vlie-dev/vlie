@@ -671,8 +671,7 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   (module, compilation, language level), or else as the first source
   file of its language in the default build, and its errors count.
   Nothing about it is written to the workspace index.
-- **Report:** Every diagnostic, related location in the text, and quick
-  fix edit names the file `<stdin>` (`REQ-3225`). `--format`,
+- **Report:** Every diagnostic, related location in the text, and `quickfix` code action edit names the file `<stdin>` (`REQ-3225`). `--format`,
   `--min-severity`, `--fail-on`, and the exit codes are those of a file
   check (`REQ-3226`). Only the text's diagnostics are reported, with the
   compilation diagnostics of its module, those that name no module, and
@@ -1148,8 +1147,7 @@ would edit a generated, library or decompiled file is refused by
 printed.
 
 - **Targets**: `<path>:<line>:<column>` (1-indexed line and UTF-16
-  column, matching `vlie check` text output) selects a diagnostic quick
-  fix at that location (never a diagnostic-free range refactoring);
+  column, matching `vlie check` text output) selects a `quickfix` code action at that location (never a diagnostic-free range refactoring);
   `<path>` selects a file-level action (`organize-imports` or
   `fix-all`). All compilation views of the target file are analyzed; any
   partial or capped view rejects fixing with exit `2`, and divergent

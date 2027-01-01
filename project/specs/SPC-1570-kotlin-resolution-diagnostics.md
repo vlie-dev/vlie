@@ -61,8 +61,7 @@ states:
 - `vlie-analysis-hir-kotlin` (`hir/tested_types.rs`): `K06001`,
   `K06008`.
 - `vlie-name-resolution` (`import_map.rs`): `K06013`, `K06014`.
-- `vlie-ide-extract-local` (`fixes.rs`) attaches the `AddImport` quick
-  fix to `K06001` and `K06004` and emits no diagnostics.
+- `vlie-ide-extract-local` (`fixes.rs`) attaches the `AddImport` `quickfix` code action to `K06001` and `K06004` and emits no diagnostics.
 
 ## Scope
 
@@ -1552,8 +1551,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 ## Failure paths
 
 - `K06001`, `K06004`: the node types as `TypeKind::Error` (absorbing),
-  and `K06004` records considered candidates for a did-you-mean quick
-  fix.
+  and `K06004` records considered candidates for a did-you-mean `quickfix` code action.
 - `K06002`: the jump recovers as a plain `return`.
 - `K06003`: resolves to the enum type.
 - `K06009`: types the name as `TypeKind::Error` and keeps the type-name

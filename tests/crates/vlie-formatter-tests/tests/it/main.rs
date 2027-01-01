@@ -11,3 +11,4 @@ mod properties;
 mod range;
 mod splice;
 mod support;
+mod import_layout_contract;
