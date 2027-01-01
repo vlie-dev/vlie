@@ -29,6 +29,7 @@
 //! | Repeated staging and reading charges each re-snapshot to the tick budget and stops cleanly. | an error path that no source file can reach | REQ-0784 | `tests/crates/vlie-script-tests/tests/it/limits.rs::staging_and_reading_in_a_loop_stops_at_the_tick_budget` |
 //! | A runaway loop in a script declaring `ARGS` reports the configured tick limit. | an error path that no source file can reach | REQ-0784 | `tests/crates/vlie-script-tests/tests/it/limits.rs::runaway_loop_with_inline_args_reports_configured_tick_limit` |
 //! | A primitive absorbs only contained edits and unions compilation-view edits without duplicates. | a pure data structure or algorithm | REQ-0643 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/edit_merge.rs::one_primitive_absorbs_only_contained_overlaps` |
+//! | The draft gate leaves a live read handle valid after rejection or unwind. | concurrency or cancellation | REQ-0643 | `tests/crates/vlie-script-tests/tests/it/semantic.rs::semantic_gate_keeps_live_read_handles_through_failure_and_unwind` |
 //! | The semantic gate catches scoped cancellation. | concurrency or cancellation | REQ-0788 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/semantic_read.rs::semantic_gate_read_catches_checkpoint_cancellation` |
 //! | A run strips its workspace path prefix and recognizes cancellation by a staged turn. | concurrency or cancellation | REQ-0788 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/run.rs::shown_path_strips_root_slash_and_turn_cancellation_marks_changed` |
 

@@ -18,7 +18,7 @@ use vlie_ide_edit::transaction::{FileEdits, RefactoringTransaction, TextEdit, ap
 use vlie_ide_invalidation::{ChangedFile, dependent_files};
 use vlie_parse_queries::{LineIndex, SyntaxNode};
 use vlie_runtime::scheduler::{Lane, Scheduler};
-use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
+use vlie_salsa::{AnalysisDraft, CallCancellation, Db, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
 use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
@@ -26,8 +26,8 @@ use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
 use crate::watch::watched;
 use crate::{DiagnosticsDelta, ScriptError};
 
-/// The semantic gate of an exclusively owned workspace. The caller must drop
-/// every database snapshot before asking the gate to install a trial revision.
+/// Semantic validation in an independently owned analysis draft. The workspace
+/// keeps its original inputs and live read handles throughout the gate.
 pub struct SemanticGate<'a> {
     /// Workspace root used to resolve create targets.
     pub root: &'a Path,
@@ -35,8 +35,9 @@ pub struct SemanticGate<'a> {
     pub vfs: &'a Vfs,
     /// Source-root placement of newly created files.
     pub layout: &'a SourceLayout,
-    /// Diagnostic configuration of the workspace.
-    pub config: Option<DiagnosticsConfig>,
+    /// Use the installed primary configuration, resolving it inside the draft.
+    /// Otherwise use each file's effective configuration.
+    pub use_workspace_config: bool,
     /// The analysis worker budget.
     pub jobs: Jobs,
     /// The start and wall-clock limit of the script attempt, if bounded.
@@ -48,24 +49,24 @@ impl SemanticGate<'_> {
     /// the semantic gate. Callers must use this transaction for disk writes
     /// so multiple compilation views of a file become one edit. The gate runs
     /// until `cancelled`, which a watching thread asks repeatedly, says to
-    /// stop. The trial revision is removed before the gate returns, including
-    /// on cancellation or unwind.
+    /// stop. The owned draft is discarded before the gate returns, including on
+    /// cancellation or unwind.
     ///
     /// # Errors
     /// Refuses new error-level diagnostics in touched or dependent files, or
     /// a transaction or analysis that cannot be validated.
     ///
     /// # Panics
-    /// Propagates unexpected analysis panics after restoring the workspace.
+    /// Propagates unexpected analysis panics. The owned draft is dropped on unwind.
     pub fn validate_for_write(
         &self,
-        db: &mut VlieDatabase,
+        draft: AnalysisDraft,
         tx: &RefactoringTransaction,
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<RefactoringTransaction, ScriptError> {
         let Outcome {
             tx, mut displays, ..
-        } = self.run_gate(db, tx, cancelled, |_, _, _| Vec::new())?;
+        } = self.run_gate(draft, tx, cancelled, |_, _, _| Vec::new())?;
         displays.sort();
         // Compilation views may report the same error at the same place.
         displays.dedup();
@@ -82,7 +83,7 @@ impl SemanticGate<'_> {
     /// Computes the semantic diagnostic delta (`fixed` count and `introduced`
     /// error-level diagnostics rendered via `render`) in touched, created, and
     /// dependent files. The gate runs until `cancelled`, which a watching
-    /// thread asks repeatedly, says to stop. The trial revision is removed
+    /// thread asks repeatedly, says to stop. The owned draft is discarded
     /// before this returns, including on cancellation or unwind.
     ///
     /// # Errors
@@ -90,23 +91,23 @@ impl SemanticGate<'_> {
     /// validated, or when cancelled or past the attempt deadline.
     ///
     /// # Panics
-    /// Propagates unexpected analysis panics after restoring the workspace.
+    /// Propagates unexpected analysis panics. The owned draft is dropped on unwind.
     pub fn check_delta(
         &self,
-        db: &mut VlieDatabase,
+        draft: AnalysisDraft,
         tx: &RefactoringTransaction,
         cancelled: impl Fn() -> bool + Send + Sync,
         render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
     ) -> Result<DiagnosticsDelta, ScriptError> {
         let Outcome {
             fixed, introduced, ..
-        } = self.run_gate(db, tx, cancelled, render)?;
+        } = self.run_gate(draft, tx, cancelled, render)?;
         Ok(DiagnosticsDelta { fixed, introduced })
     }
 
     fn run_gate(
         &self,
-        db: &mut VlieDatabase,
+        mut draft: AnalysisDraft,
         tx: &RefactoringTransaction,
         cancelled: impl Fn() -> bool + Send + Sync,
         render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
@@ -145,7 +146,7 @@ impl SemanticGate<'_> {
                 }
             },
             || {
-                let answer = self.check(db, tx, &call, render);
+                let answer = self.check(&mut draft, tx, &call, render);
                 let interrupted = call.finish();
                 if let Some(error) = stop() {
                     Err(error)
@@ -160,12 +161,13 @@ impl SemanticGate<'_> {
 
     fn check(
         &self,
-        db: &mut VlieDatabase,
+        draft: &mut AnalysisDraft,
         tx: &RefactoringTransaction,
         call: &Arc<CallCancellation>,
         render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
     ) -> Result<Outcome, ScriptError> {
-        // The gate holds its workspace up, so it takes the batch workers that
+        let db = draft.database_mut();
+        // The gate completes a transaction check, so it takes the batch workers that
         // are free. It waits for none, because this thread analyzes as well.
         let _batch = Scheduler::current()
             .filter(|(_, lane)| *lane == Lane::Interactive)
@@ -450,8 +452,9 @@ impl SemanticGate<'_> {
                 )));
             }
             let file = report.unit;
+            let config = self.use_workspace_config.then(|| db.diagnostics_config()).flatten();
             let findings: Vec<_> =
-                vlie_ide_diagnostic_reports::report_view(db, &report, self.config)
+                vlie_ide_diagnostic_reports::report_view(db, &report, config)
                     .filter(|(_, severity)| *severity == Severity::Error)
                     .map(|(diagnostic, _)| diagnostic)
                     .collect();

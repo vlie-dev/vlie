@@ -9,7 +9,7 @@ use rowan::{TextRange, TextSize};
 use vlie_analysis::Jobs;
 use vlie_core::FileId;
 use vlie_ide_edit::transaction::RefactoringTransaction;
-use vlie_salsa::{Db, TestDb, VlieDatabase};
+use vlie_salsa::{AnalysisDraft, Db, TestDb, VlieDatabase};
 use vlie_script_execution::{ScriptError, semantic::SemanticGate};
 use vlie_vfs::{FileLanguage, Vfs};
 use vlie_workspace::SourceLayout;
@@ -37,11 +37,11 @@ fn validate(
         root: Path::new(ROOT),
         vfs,
         layout: &SourceLayout::default(),
-        config: None,
+        use_workspace_config: false,
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(db, tx, || false)
+    .validate_for_write(AnalysisDraft::from_workspace(db), tx, || false)
 }
 
 fn replace(tx: &mut RefactoringTransaction, db: &VlieDatabase, file: FileId, old: &str, new: &str) {
@@ -203,12 +203,14 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
     use std::sync::Arc;
     use vlie_workspace::{TemporarySource, with_temporary_sources};
 
-    let (mut db, vfs) = fixture(&[("C.java", "class C {}")]);
+    let (db, vfs) = fixture(&[("C.java", "class C {}")]);
     let file = FileId::new(0);
     let members = db.workspace().unwrap().files(&*db).clone();
+    let snapshot = db.db().clone();
+    let mut draft = AnalysisDraft::from_workspace(&db);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         with_temporary_sources(
-            &mut db,
+            draft.database_mut(),
             &vfs,
             &SourceLayout::default(),
             &[
@@ -229,6 +231,7 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
                     "class Changed {}"
                 );
                 assert_eq!(created.len(), 1);
+                assert_eq!(snapshot.lookup_file(file).unwrap().content(&snapshot).as_ref(), "class C {}");
                 assert!(db.lookup_file(created[0]).is_some());
                 panic!("interrupted trial");
             },
@@ -236,12 +239,55 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
         .unwrap();
     }));
     assert!(result.is_err());
+    assert_eq!(draft.lookup_file(file).unwrap().content(draft.database()).as_ref(), "class C {}");
+    assert!(draft.lookup_file(FileId::new(1)).is_none());
+    assert_eq!(draft.workspace().unwrap().files(draft.database()), &members);
     assert_eq!(
         db.lookup_file(file).unwrap().content(&*db).as_ref(),
         "class C {}"
     );
     assert_eq!(db.workspace().unwrap().files(&*db), &members);
     assert!(db.lookup_file(FileId::new(1)).is_none());
+}
+
+#[test]
+fn semantic_gate_keeps_live_read_handles_through_failure_and_unwind() {
+    use std::sync::Arc;
+    use vlie_salsa::CallCancellation;
+
+    let (db, vfs) = fixture(&[("C.java", "class C { int x = 1; }")]);
+    let file = FileId::new(0);
+    let mut live = db.db().clone();
+    let call = Arc::new(CallCancellation::default());
+    live.set_call(Some(call.clone()));
+    let source = live.lookup_file(file).unwrap();
+    let original = vlie_parse_queries::queries::full_cst(&live, source).green().clone();
+    let mut tx = RefactoringTransaction::new("introduce a type error");
+    replace(&mut tx, &db, file, "1", "true");
+    let gate = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        use_workspace_config: false,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    assert!(gate.validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false).is_err());
+    let mut rendered = false;
+    let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        gate.check_delta(AnalysisDraft::from_workspace(&db), &tx, || false, |trial, _, diagnostics| {
+            rendered = true;
+            assert!(!diagnostics.is_empty());
+            assert!(trial.lookup_file(file).unwrap().content(trial).contains("true"));
+            assert!(source.content(&live).contains("x = 1"));
+            panic!("interrupted diagnostic rendering");
+        })
+    }));
+    assert!(unwind.is_err());
+    assert!(rendered);
+    assert!(!call.is_cancelled());
+    assert_eq!(vlie_parse_queries::queries::full_cst(&live, source).green(), &original);
+    assert!(source.content(&live).contains("x = 1"));
 }
 
 #[test]
@@ -295,11 +341,11 @@ fn semantic_gate_honors_the_effective_diagnostic_severity() {
         root: Path::new(ROOT),
         vfs: &vfs,
         layout: &SourceLayout::default(),
-        config: Some(config),
+        use_workspace_config: true,
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(&mut db, &tx, || false)
+    .validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false)
     .unwrap_err()
     .to_string();
     assert!(error.contains(warning.code()), "{error}");
@@ -336,7 +382,7 @@ fn semantic_gate_ignores_retired_views_of_an_edited_file() {
 fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
     use std::time::{Duration, Instant};
 
-    let (mut db, vfs) = fixture(&[("C.java", "class C {}")]);
+    let (db, vfs) = fixture(&[("C.java", "class C {}")]);
     let mut tx = RefactoringTransaction::new("edit a source");
     tx.insert(&*db, FileId::new(0), 0.into(), "// comment\n")
         .unwrap();
@@ -344,12 +390,12 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         root: Path::new(ROOT),
         vfs: &vfs,
         layout: &SourceLayout::default(),
-        config: None,
+        use_workspace_config: false,
         jobs: Jobs::Serial,
         deadline: None,
     };
     assert_eq!(
-        gate.validate_for_write(&mut db, &tx, || true),
+        gate.validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || true),
         Err(ScriptError::Cancelled)
     );
     gate.deadline = Some((
@@ -357,7 +403,7 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         Duration::from_secs(1),
     ));
     assert!(matches!(
-        gate.validate_for_write(&mut db, &tx, || false),
+        gate.validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false),
         Err(ScriptError::Deadline { .. })
     ));
     assert_eq!(
@@ -387,7 +433,7 @@ fn semantic_gate_distinguishes_same_named_declarations_in_different_blocks() {
 
 #[test]
 fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
-    let (mut db, vfs) = fixture(&[
+    let (db, vfs) = fixture(&[
         (
             "Pair.java",
             "public class Pair { public int first = 1; public boolean second = true; }",
@@ -404,13 +450,13 @@ fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
         root: Path::new(ROOT),
         vfs: &vfs,
         layout: &SourceLayout::default(),
-        config: None,
+        use_workspace_config: false,
         jobs: Jobs::Serial,
         deadline: None,
     };
     let delta = gate
         .check_delta(
-            &mut db,
+            AnalysisDraft::from_workspace(&db),
             &swap,
             || false,
             |db, _, introduced| {
@@ -437,19 +483,19 @@ fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
     );
 
     // Fixing a baseline error reports fixed = 1 and introduced = [].
-    let (mut db, vfs) = fixture(&[("Broken.java", "class Broken { int x = true; }")]);
+    let (db, vfs) = fixture(&[("Broken.java", "class Broken { int x = true; }")]);
     let mut fix = RefactoringTransaction::new("fix type");
     replace(&mut fix, &db, FileId::new(0), "true", "1");
     let gate = SemanticGate {
         root: Path::new(ROOT),
         vfs: &vfs,
         layout: &SourceLayout::default(),
-        config: None,
+        use_workspace_config: false,
         jobs: Jobs::Serial,
         deadline: None,
     };
     let delta = gate
-        .check_delta(&mut db, &fix, || false, |_, _, _| Vec::new())
+        .check_delta(AnalysisDraft::from_workspace(&db), &fix, || false, |_, _, _| Vec::new())
         .unwrap();
     assert_eq!(delta.fixed, 1);
     assert!(delta.introduced.is_empty(), "{delta:?}");
@@ -500,12 +546,12 @@ fn semantic_gate_rejects_created_file_escaping_root_through_symlink() {
         root: &root,
         vfs: &vfs,
         layout: &SourceLayout::default(),
-        config: None,
+        use_workspace_config: false,
         jobs: Jobs::Serial,
         deadline: None,
     };
     let error = gate
-        .validate_for_write(&mut db, &tx, || false)
+        .validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false)
         .unwrap_err()
         .to_string();
     assert!(error.contains("outside the workspace"), "{error}");
