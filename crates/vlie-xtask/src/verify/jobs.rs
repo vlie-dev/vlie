@@ -280,17 +280,6 @@ impl Selected {
             layers: true,
         })
     }
-
-    /// Whether a job reads the JDKs of the javac releases: a fixture of either
-    /// gold tree can name one.
-    fn reads_gold_jdks(&self) -> bool {
-        !self.fixtures.is_empty()
-            || self.layers
-            || self
-                .crates
-                .iter()
-                .any(|krate| krate.tools.contains(&TestTool::Gold))
-    }
 }
 
 /// Prints the jobs as `name=value` lines for `GITHUB_OUTPUT`.
@@ -339,8 +328,7 @@ pub(crate) fn plan(args: &TestJobsArgs) -> Result<String> {
 
     let gold: Vec<_> = gold.iter().map(|(name, _)| name).collect();
     Ok(format!(
-        "gold-jdks={}\ngold={}\nlayers={}\nedits={}\ncrates={}\n",
-        selected.reads_gold_jdks(),
+        "gold={}\nlayers={}\nedits={}\ncrates={}\n",
         serde_json::to_string(&gold)?,
         selected.layers,
         edits.as_env(),
@@ -529,30 +517,6 @@ pub(super) mod tests {
                 "{krate}"
             );
         }
-    }
-
-    #[test]
-    fn the_jdks_of_the_javac_releases_are_prepared_for_whoever_reads_them() {
-        let (root, graph) = workspace();
-        let list = listing(&graph);
-        let reads = |file: &str| {
-            Selected::for_change(&root, &list, &graph, scope(&graph, &[file]), "")
-                .expect("tests")
-                .reads_gold_jdks()
-        };
-        assert!(reads("tests/layers/hir/java/A.java"));
-        assert!(reads("crates/vlie-gold/src/lib.rs"));
-        assert!(!reads("crates/vlie-config/src/lib.rs"));
-        let alone = Selected {
-            crates: tested_crates(
-                &list,
-                &graph,
-                Some(&BTreeSet::from(["vlie-gold".to_owned()])),
-            ),
-            fixtures: BTreeSet::new(),
-            layers: false,
-        };
-        assert!(alone.reads_gold_jdks());
     }
 
     #[test]

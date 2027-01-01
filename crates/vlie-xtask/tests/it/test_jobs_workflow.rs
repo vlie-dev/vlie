@@ -14,6 +14,8 @@ use crate::support::repo_root;
 use vlie_test_support::write_executable;
 
 const TESTS: &str = ".github/workflows/build-and-test.yml";
+const COVERAGE: &str = ".github/workflows/coverage.yml";
+const ENVIRONMENT: &str = ".github/workflows/test-environment.yml";
 const BINARIES: &str = ".github/workflows/binaries.yml";
 const UPLOAD: &str = ".github/actions/upload-files";
 
@@ -206,33 +208,51 @@ fn a_job_restores_only_the_layers_its_tests_read() -> Result<()> {
     Ok(())
 }
 
-/// No run may have saved a layer when the coverage jobs start, beside the job
-/// that saves it. Such a job fills what is missing, and activates what it has
-/// instead of restoring it once more.
+/// A layer that no run has saved is filled by one job, and whoever restores it
+/// needs that job, directly or through the workflow that calls its own.
 #[test]
-fn a_coverage_job_activates_the_layers_it_restored_or_filled() -> Result<()> {
-    let measure = &jobs(".github/workflows/coverage.yml")?["measure"];
-    let steps = steps(measure)?;
-    let uses_setup = |step: &Value| text(step, "uses").ends_with("/setup-test-environment");
-    assert!(!steps.iter().any(uses_setup));
-    let activate = steps
-        .iter()
-        .find(|step| text(step, "run").contains("ci:prepare-env --activate"))
-        .context("the step that activates")?;
-    let layers = text(&activate["env"], "LAYERS");
-    for layer in ["jdk", "gold"] {
-        let filled = format!("ci:prepare-env --layer {layer} ");
-        assert!(steps.iter().any(|step| text(step, "run").contains(&filled)));
-        assert!(layers.contains(&format!("--layer {layer}")), "{layers}");
+fn every_layer_is_filled_before_a_job_restores_it() -> Result<()> {
+    const FILL: &str = "./.github/workflows/test-environment.yml";
+    let needs = |job: &Value, name: &str| match &job["needs"] {
+        Value::Array(needed) => needed.iter().any(|needed| needed == name),
+        needed => needed == name,
+    };
+    // The callers of a run fill the layers once for all they call.
+    for pipeline in ["ci", "nightly"] {
+        let jobs = jobs(&format!(".github/workflows/{pipeline}.yml"))?;
+        assert_eq!(jobs["test-environment"]["uses"], FILL, "{pipeline}");
+        for name in ["build-and-test", "coverage"] {
+            assert!(needs(&jobs[name], "test-environment"), "{pipeline} {name}");
+            assert!(jobs[name]["with"]["standalone"].is_null(), "{name}");
+        }
     }
-    assert_eq!(
-        text(&activate["env"], "TEST_ENVIRONMENT"),
-        "${{ runner.temp }}/test-environment"
-    );
+    // A run of one of them alone fills them itself.
+    for (path, before) in [(TESTS, "prepare"), (COVERAGE, "measure")] {
+        let jobs = jobs(path)?;
+        let fill = &jobs["test-environment"];
+        assert_eq!(fill["uses"], FILL, "{path}");
+        let condition = text(fill, "if");
+        assert!(condition.starts_with("inputs.standalone"), "{condition}");
+        assert!(needs(&jobs[before], "test-environment"), "{path}");
+        // A skipped job would skip all that need it.
+        assert!(text(&jobs[before], "if").contains("!failure()"), "{path}");
+        for (name, job) in jobs.as_object().context("workflow jobs")? {
+            for step in job["steps"].as_array().into_iter().flatten() {
+                let fills = text(step, "run").contains("ci:prepare-env --layer");
+                assert!(!fills, "{path} {name}");
+            }
+        }
+    }
+    let prepare = jobs(".github/workflows/release-prepare.yml")?;
+    assert_eq!(prepare["coverage"]["with"]["standalone"], true);
+    let measure = &jobs(COVERAGE)?["measure"];
+    let layers = &using(measure, "./.github/actions/setup-test-environment")?["with"];
+    let gold = "${{ contains(matrix.tools, 'gold') }}";
+    assert_eq!(*layers, json!({"jdk": true, "gold": gold}));
     Ok(())
 }
 
-/// The action that restores a layer names the key that `prepare` saved it
+/// The action that restores a layer names the key that it was saved
 /// under, or no job would find it.
 #[test]
 fn a_layer_is_restored_under_the_key_it_was_saved_with() -> Result<()> {
@@ -250,7 +270,7 @@ fn a_layer_is_restored_under_the_key_it_was_saved_with() -> Result<()> {
     };
     let restored = keys(&action["runs"])?;
     assert_eq!(restored.len(), 3);
-    assert_eq!(restored, keys(&jobs(TESTS)?["prepare"])?);
+    assert_eq!(restored, keys(&jobs(ENVIRONMENT)?["fill"])?);
     for step in steps(&action["runs"])? {
         if text(step, "uses").starts_with("actions/cache/restore@") {
             assert_eq!(step["with"]["fail-on-cache-miss"], true);

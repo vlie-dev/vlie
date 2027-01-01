@@ -414,14 +414,23 @@ fn gold_report(plan: &Plan, all: &Files, parts: &[&Part]) -> Gold {
     }
 }
 
-/// Every `.json` file below `folder`, as a part.
-fn read_parts(folder: &Path, parts: &mut Vec<Part>) -> Result<()> {
+/// Every `.json` file below `folder`, as a part. No download creates the folder
+/// when no job uploaded a part, and `merge` then names what is missing.
+fn read_parts(folder: &Path) -> Result<Vec<Part>> {
+    let mut parts = Vec::new();
+    if folder.try_exists()? {
+        add_parts(folder, &mut parts)?;
+    }
+    Ok(parts)
+}
+
+fn add_parts(folder: &Path, parts: &mut Vec<Part>) -> Result<()> {
     let entries =
         std::fs::read_dir(folder).with_context(|| format!("listing {}", folder.display()))?;
     for entry in entries {
         let path = entry?.path();
         if path.is_dir() {
-            read_parts(&path, parts)?;
+            add_parts(&path, parts)?;
         } else if path
             .extension()
             .is_some_and(|extension| extension == "json")
@@ -453,11 +462,7 @@ pub(super) fn run(args: &CombineArgs) -> Result<()> {
     let root = workspace_root()?;
     let plan = read_plan(&args.plan)?;
     super::ensure_checked_out(&plan)?;
-    let mut parts = Vec::new();
-    // A run without a job to do has downloaded no part.
-    if !plan.jobs.is_empty() {
-        read_parts(&args.parts, &mut parts)?;
-    }
+    let parts = read_parts(&args.parts)?;
     let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
     let counted = Counted::read(&root, &dirs)?;
     let (report, merged) = merge(&plan, &parts, &counted)?;
@@ -556,6 +561,18 @@ mod tests {
             coverage.functions.add([line, 1], ran);
         }
         BTreeMap::from([(path.to_owned(), coverage)])
+    }
+
+    /// No download creates the folder when every job failed to upload.
+    #[test]
+    fn a_run_without_any_part_names_the_jobs_that_left_none() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let parts = read_parts(&folder.path().join("parts")).expect("no part");
+        let error = merge(&plan(), &parts, &Counted::default()).expect_err("no part");
+        assert_eq!(
+            error.to_string(),
+            "parts are missing: diagnostics-java, layers-kotlin, unit a, unit tools"
+        );
     }
 
     fn part(job: &str, measured: Measured, files: Files) -> Part {
@@ -786,6 +803,6 @@ mod tests {
     fn a_part_that_cannot_be_read_fails_the_merge() {
         let folder = tempfile::tempdir().expect("a folder");
         std::fs::write(folder.path().join("unit.json"), "{").expect("a file");
-        assert!(read_parts(folder.path(), &mut Vec::new()).is_err());
+        assert!(read_parts(folder.path()).is_err());
     }
 }

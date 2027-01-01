@@ -32,12 +32,20 @@ on:
         description: "A second artifact for the reports, which later runs compare with"
         type: string
         default: ""
+      standalone:
+        description: "Fill the test environment first, as no other workflow has"
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       mode:
         type: choice
         options: [full, changed]
         default: full
+      standalone:
+        description: "Fill the test environment first, as no other workflow has"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -126,10 +134,19 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # `ci.yml` and `nightly.yml` fill it for the tests and this workflow alike.
+  test-environment:
+    name: Test environment
+    needs: plan
+    if: inputs.standalone && needs.plan.outputs.hit != 'true'
+    uses: ./.github/workflows/test-environment.yml
+
   measure:
     name: ${{ matrix.name }}
-    needs: plan
-    if: needs.plan.outputs.hit != 'true' && needs.plan.outputs.jobs != '[]'
+    needs: [plan, test-environment]
+    if: >-
+      !failure() && !cancelled() && needs.plan.outputs.hit != 'true' &&
+      needs.plan.outputs.jobs != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -150,48 +167,12 @@ jobs:
             github:taiki-e/cargo-llvm-cov github:nextest-rs/nextest sccache
             ${{ matrix.mise }}
       - *xtask
-      # The layers of the test jobs. `main` may not have saved them yet.
-      - name: Restore the JDK and the Kotlin libraries
-        id: jdk
-        if: contains(matrix.tools, 'jdk')
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-environment/jdk
-          key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
-      - name: Install the JDK
-        if: contains(matrix.tools, 'jdk') && steps.jdk.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: java
-      - name: Prepare the JDK and the Kotlin libraries
-        if: contains(matrix.tools, 'jdk') && steps.jdk.outputs.cache-hit != 'true'
-        run: mise run ci:prepare-env --layer jdk --directory "$RUNNER_TEMP/test-environment"
-      - name: Restore the JDKs of the gold tests
-        id: gold
-        if: contains(matrix.tools, 'gold')
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/test-environment/gold
-          key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
-      - name: Install the JDKs of the gold tests
-        if: contains(matrix.tools, 'gold') && steps.gold.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: java
-          directory: tests/toolchains/gold
-      - name: Prepare the JDKs of the gold tests
-        if: contains(matrix.tools, 'gold') && steps.gold.outputs.cache-hit != 'true'
-        run: mise run ci:prepare-env --layer gold --directory "$RUNNER_TEMP/test-environment"
-      # Not `setup-test-environment`, which needs a saved layer: this job has
-      # each layer from the cache or has just filled it.
       - name: Set up the test environment
         if: contains(matrix.tools, 'jdk')
-        run: |
-          read -ra layers <<< "$LAYERS"
-          mise run ci:prepare-env --activate "${layers[@]}"
-        env:
-          TEST_ENVIRONMENT: ${{ runner.temp }}/test-environment
-          LAYERS: ${{ contains(matrix.tools, 'gold') && '--layer jdk --layer gold' || '--layer jdk' }}
+        uses: ./.github/actions/setup-test-environment
+        with:
+          jdk: true
+          gold: ${{ contains(matrix.tools, 'gold') }}
       - name: Install Rust and its LLVM tools
         run: |
           tools/attempt.sh "Rust toolchain" rustup toolchain install

@@ -1,0 +1,98 @@
+# Fills the layers of the test environment that no earlier run has saved: on
+# `main`, once for each change of a pin. A job that needs this one restores the
+# layers it reads with `setup-test-environment`.
+#
+# `ci.yml` and `nightly.yml` call it once for the tests and the coverage of a
+# run. `build-and-test.yml` and `coverage.yml` call it when they run on their
+# own. A layer is a cache of its own: the program that runs the archived tests,
+# the default JDK with the Kotlin libraries, and the JDKs of the gold tests.
+name: "Test: Environment"
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fill:
+    name: Fill the caches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      - name: Look for the test runner
+        id: runner
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-environment/runner
+          key: test-env-v1-runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+          lookup-only: true
+      - name: Install nextest
+        if: steps.runner.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: github:nextest-rs/nextest
+      - name: Prepare the test runner
+        if: steps.runner.outputs.cache-hit != 'true'
+        run: mise run ci:prepare-env --layer runner --directory "$RUNNER_TEMP/test-environment"
+      - name: Save the test runner
+        if: steps.runner.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-environment/runner
+          key: ${{ steps.runner.outputs.cache-primary-key }}
+      - name: Look for the JDK and the Kotlin libraries
+        id: jdk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-environment/jdk
+          key: test-env-v1-jdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+          lookup-only: true
+      - name: Install the JDK
+        if: steps.jdk.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: java
+      - name: Prepare the JDK and the Kotlin libraries
+        if: steps.jdk.outputs.cache-hit != 'true'
+        run: mise run ci:prepare-env --layer jdk --directory "$RUNNER_TEMP/test-environment"
+      - name: Save the JDK and the Kotlin libraries
+        if: steps.jdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-environment/jdk
+          key: ${{ steps.jdk.outputs.cache-primary-key }}
+      # The gold harness reads each explicit compiler release that
+      # reference.toml pins, so fixture classpaths and compiled archives match
+      # the javac that recorded their verdicts. The layer golds and the tests of
+      # the harness name such releases too.
+      - name: Look for the JDKs of the gold tests
+        id: gold
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-environment/gold
+          key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
+          lookup-only: true
+      - name: Install the JDKs of the gold tests
+        if: steps.gold.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: java
+          directory: tests/toolchains/gold
+      - name: Prepare the JDKs of the gold tests
+        if: steps.gold.outputs.cache-hit != 'true'
+        run: mise run ci:prepare-env --layer gold --directory "$RUNNER_TEMP/test-environment"
+      - name: Save the JDKs of the gold tests
+        if: steps.gold.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/test-environment/gold
+          key: ${{ steps.gold.outputs.cache-primary-key }}

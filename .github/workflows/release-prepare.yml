@@ -150,6 +150,7 @@ jobs:
     with:
       mode: full
       reuse: true
+      standalone: true
 
   # Source-only VS Code package, settings, and asset checks run once in
   # preparation rather than repeating in `release-package.yml`.

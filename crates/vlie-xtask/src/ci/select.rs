@@ -329,6 +329,11 @@ mod tests {
                 );
             }
             assert!(select(event, &[".github/workflows/build-and-test.yml"]).rust);
+            // Only a Rust change measures the coverage of a pull request.
+            for workflow in ["coverage", "test-environment"] {
+                let path = format!(".github/workflows/{workflow}.yml");
+                assert!(select(event, &[&path]).rust, "{path}");
+            }
         }
     }
 

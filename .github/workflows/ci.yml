@@ -153,9 +153,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # The layers that the tests and the coverage read, filled once for both.
+  test-environment:
+    name: Test environment
+    needs: changes
+    if: >-
+      needs.changes.outputs.tests == 'true' || github.event_name != 'pull_request' ||
+      needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/test-environment.yml
+
   build-and-test:
     name: Tests
-    needs: [changes, binaries]
+    needs: [changes, binaries, test-environment]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.tests == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
@@ -167,8 +176,10 @@ jobs:
   # when that has none.
   coverage:
     name: Coverage
-    needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true'
+    needs: [changes, test-environment]
+    if: >-
+      !failure() && !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true')
     uses: ./.github/workflows/coverage.yml
     with:
       mode: ${{ github.event_name == 'pull_request' && 'changed' || 'full' }}
@@ -254,6 +265,7 @@ jobs:
       - policies
       - code-checks
       - binaries
+      - test-environment
       - build-and-test
       - grammars
       - editors

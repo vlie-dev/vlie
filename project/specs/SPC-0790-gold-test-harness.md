@@ -365,12 +365,13 @@ crates or fixtures is kept by hand.
   `runner` holds `cargo-nextest`, `jdk` the default JDK and the Kotlin
   libraries, and `gold` the JDKs of the explicit releases that fixtures
   name. A key holds the lock files and `tests/oracle/reference.toml`, so
-  a cache lasts until a pin moves. The `prepare` job looks each of them
-  up, and fills the ones that are missing with
-  `cargo xtask ci prepare-env`. It leaves out `gold` when the run has no
-  gold fixture, no `layers` job and no crate that names `gold`.
-  `.github/actions/setup-test-environment` restores in a test job only
-  the layers its tests read, and sets the variables that name them.
+  a cache lasts until a pin moves. `test-environment.yml` looks each of
+  them up, and fills the ones that are missing with
+  `cargo xtask ci prepare-env`. A CI or nightly run calls it once, and
+  the tests and the coverage need it. A run of either workflow on its
+  own, and the release preparation, call it too.
+  `.github/actions/setup-test-environment` restores in a job only the
+  layers its tests read, and sets the variables that name them.
 - **Tools of a crate** — a crate names what else its tests start, as
   `test-tools` under `[package.metadata.vlie]` in its manifest, and only
   its job installs that. `jdk` and `gold` name the layers of the test
@@ -427,12 +428,13 @@ stable compiler can't measure them.
   line, region and function and which of them ran, and `combine` merges
   them as the union.
 - **Failures** — `combine` fails when the plan isn't of the checkout,
-  when a planned part is missing, there twice, of another commit or
-  unreadable, when a part lacks a kind of figure, ran code that it
-  doesn't list or has a file that isn't its own, when a full run plans
-  no unit or no gold job, and when a crate that has code has no figure.
-  The run report of CI, the nightly run and the release preparation
-  fails when the coverage jobs passed and left no report with figures.
+  when a planned part is missing, as it names, even when no part
+  arrived, there twice, of another commit or unreadable, when a part
+  lacks a kind of figure, ran code that it doesn't list or has a file
+  that isn't its own, when a full run plans no unit or no gold job, and
+  when a crate that has code has no figure. The run report of CI, the
+  nightly run and the release preparation fails when the coverage jobs
+  passed and left no report with figures.
 - **Comparison** — a pull request measures the unit tests of the crates
   it changes, and names the changed lines that no unit test reaches.
   Every figure of every crate, module, kind and language stands beside

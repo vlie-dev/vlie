@@ -229,7 +229,13 @@ fn runs_rust_checks(path: &str) -> bool {
             .is_some_and(|name| {
                 matches!(
                     name,
-                    "ci" | "binaries" | "build-and-test" | "code-checks" | "fuzz" | "nightly"
+                    "ci" | "binaries"
+                        | "build-and-test"
+                        | "code-checks"
+                        | "coverage"
+                        | "fuzz"
+                        | "nightly"
+                        | "test-environment"
                 )
             })
 }

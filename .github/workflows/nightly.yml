@@ -85,10 +85,17 @@ jobs:
       release: all
       tools: true
 
+  # The layers that the tests and the coverage read, filled once for both.
+  test-environment:
+    name: Test environment
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/test-environment.yml
+
   # A system whose build fails doesn't stop the parts that don't need it.
   build-and-test:
     name: Tests
-    needs: [gate, binaries]
+    needs: [gate, binaries, test-environment]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
@@ -107,8 +114,8 @@ jobs:
   # Everything is measured, and compared with the last night.
   coverage:
     name: Coverage
-    needs: [gate]
-    if: needs.gate.outputs.run == 'true'
+    needs: [gate, test-environment]
+    if: ${{ !failure() && !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/coverage.yml
     with:
       mode: full
@@ -182,6 +189,7 @@ jobs:
       - coverage
       - fuzz
       - binaries
+      - test-environment
       - build-and-test
       - editors
       - grammars
@@ -253,6 +261,7 @@ jobs:
       - coverage
       - fuzz
       - binaries
+      - test-environment
       - build-and-test
       - editors
       - grammars
@@ -409,6 +418,7 @@ jobs:
       - coverage
       - fuzz
       - binaries
+      - test-environment
       - build-and-test
       - editors
       - grammars

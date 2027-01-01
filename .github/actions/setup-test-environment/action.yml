@@ -1,7 +1,6 @@
-# Gives a test job the layers of the test environment that its tests read. The
-# job `prepare` of `build-and-test.yml` has filled the caches, so a layer that is
-# missing here is an error. The checkout, `setup-mise`, and `setup-xtask` come
-# first.
+# Gives a job the layers of the test environment that its tests read.
+# `test-environment.yml` has filled the caches, so a layer that is missing here is
+# an error. The checkout, `setup-mise`, and `setup-xtask` come first.
 name: Set up the test environment
 description: Restore the shared layers of the test jobs and point the tests at them
 
