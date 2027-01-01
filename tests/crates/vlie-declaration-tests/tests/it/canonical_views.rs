@@ -64,6 +64,3 @@ fn a_file_outside_every_compilation_sees_as_its_modules_main() {
         assert_eq!(vlie_declaration_index::compilation_sees(db, path, declaring), visible);
     }
 }
-
-/// A common compilation without `kotlin-stdlib` and a refining platform
-/// compilation with it resolve builtins to different origins;
