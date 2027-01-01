@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use super::{sync_gradle, sync_gradle_full};
 use vlie_sync_core::{ProjectConfig, SyncOptions};
 use vlie_test_support::lacks;
-use vlie_sync_core::config::ModuleConfig;
 
 /// REQ-9761: an archive another project builds for a compile classpath,
 /// as elasticsearch's shadow jar of the opensaml security API, is built
@@ -410,43 +409,6 @@ fn a_forked_compile_task_is_recorded_with_its_operands() {
     assert!(main.java_compiler_command_line);
     let args = main.java_compiler_args.as_deref().unwrap();
     assert_eq!(args.first().map(String::as_str), Some("p.A"), "{args:?}");
-}
-
-/// ADR-0606: a compile forked to an executable runs javac's command
-/// line, so the class name operands its arguments hold stay; one run
-/// through the compiler API loses them.
-#[test]
-fn a_command_line_compile_keeps_its_class_name_operands() {
-    let mut config: ProjectConfig = serde_json::from_str(
-        r#"{"version": 2, "modules": [
-          {"id": ":api", "source_roots": [],
-           "compiler": {"java_compiler_args": ["-proc:full", "p.A"]},
-           "compilations": [{"name": "main", "source_roots": [], "scopes": [],
-             "java_compiler_args": ["-proc:full", "p.A"]}]},
-          {"id": ":forked", "source_roots": [],
-           "compiler": {"java_compiler_args": ["-proc:full", "p.A"],
-             "java_compiler_command_line": true},
-           "compilations": [{"name": "main", "source_roots": [], "scopes": [],
-             "java_compiler_args": ["-proc:full", "p.A"],
-             "java_compiler_command_line": true}]}]}"#,
-    )
-    .unwrap();
-    drop_javac_operands(&mut config);
-    let args = |module: &ModuleConfig| {
-        (
-            module.compiler.as_ref().unwrap().java_compiler_args.clone(),
-            module.compilations[0].java_compiler_args.clone().unwrap(),
-        )
-    };
-    assert_eq!(
-        args(&config.modules[0]),
-        (
-            vec!["-proc:full".to_string()],
-            vec!["-proc:full".to_string()]
-        )
-    );
-    let kept = vec!["-proc:full".to_string(), "p.A".to_string()];
-    assert_eq!(args(&config.modules[1]), (kept.clone(), kept));
 }
 
 /// REQ-9985: on Gradle releases where `JavaCompile.javaCompiler` is empty

@@ -133,3 +133,41 @@ fn interrupted_sync_preserves_complete_and_unreadable_output() {
     ));
     assert!(path.is_file());
 }
+
+/// ADR-0606: a compile forked to an executable runs javac's command
+/// line, so the class name operands its arguments hold stay; one run
+/// through the compiler API loses them.
+#[test]
+fn a_command_line_compile_keeps_its_class_name_operands() {
+    let mut config: ProjectConfig = serde_json::from_str(
+        r#"{"version": 2, "modules": [
+          {"id": ":api", "source_roots": [],
+           "compiler": {"java_compiler_args": ["-proc:full", "p.A"]},
+           "compilations": [{"name": "main", "source_roots": [], "scopes": [],
+             "java_compiler_args": ["-proc:full", "p.A"]}]},
+          {"id": ":forked", "source_roots": [],
+           "compiler": {"java_compiler_args": ["-proc:full", "p.A"],
+             "java_compiler_command_line": true},
+           "compilations": [{"name": "main", "source_roots": [], "scopes": [],
+             "java_compiler_args": ["-proc:full", "p.A"],
+             "java_compiler_command_line": true}]}]}"#,
+    )
+    .unwrap();
+    drop_javac_operands(&mut config);
+    let args = |module: &vlie_sync_core::config::ModuleConfig| {
+        (
+            module.compiler.as_ref().unwrap().java_compiler_args.clone(),
+            module.compilations[0].java_compiler_args.clone().unwrap(),
+        )
+    };
+    assert_eq!(
+        args(&config.modules[0]),
+        (
+            vec!["-proc:full".to_string()],
+            vec!["-proc:full".to_string()]
+        )
+    );
+    let kept = vec!["-proc:full".to_string(), "p.A".to_string()];
+    assert_eq!(args(&config.modules[1]), (kept.clone(), kept));
+}
+
