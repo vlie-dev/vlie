@@ -584,6 +584,12 @@ fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
         measured.replace("${{ matrix.kind }}", "unit")
     );
     assert!(text(save, "if").contains("github.ref == 'refs/heads/main'"));
+    // The hits of a run are read from its log, and a failed count fails.
+    for job in [cache, measure] {
+        let statistics = running(job, "--show-stats")?;
+        assert_eq!(statistics["shell"], "bash");
+        assert!(text(statistics, "run").contains("| tee -a \"$GITHUB_STEP_SUMMARY\""));
+    }
 
     let ci = jobs(".github/workflows/ci.yml")?;
     assert_eq!(
