@@ -43,3 +43,5 @@ fn xtask() -> std::ffi::OsString {
 fn test_stub() -> std::ffi::OsString {
     vlie_test_support::workspace_bin("vlie-xtask", "xtask-test-stub").into_os_string()
 }
+
+mod verification_jobs;
