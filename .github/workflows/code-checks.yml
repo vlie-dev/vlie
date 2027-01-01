@@ -11,6 +11,10 @@ on:
         description: "Check the minimum Rust version too"
         required: true
         type: boolean
+      required-debug-build:
+        description: "CI requires the debug build of this exact checkout"
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       full:
@@ -67,11 +71,26 @@ jobs:
       - *checkout
       - *toolchain
       - *mise
-      - *cache
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: code-docs
+          save-if: false
       - run: mise run doc
-      # Nextest doesn't run doctests, so a doc example that stops compiling
-      # would otherwise go unnoticed. They run here, beside rustdoc's own
-      # build.
+
+  # Nextest does not run doctests. Their compiled dependencies share a cache
+  # with the API documentation job; both checks remain required.
+  doctests:
+    name: Doctests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *toolchain
+      - *mise
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: code-docs
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked --workspace --doc
         env:
           XDG_CONFIG_HOME: ${{ runner.temp }}/doctest-config
@@ -115,6 +134,8 @@ jobs:
       - *checkout
       - name: Install the declared rust-version
         id: msrv
+        env:
+          REQUIRED_DEBUG_BUILD: ${{ inputs.required-debug-build }}
         run: |
           msrv=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^rust-version = "\([^"]*\)"$/\1/p' Cargo.toml)
           if [ -z "$msrv" ]; then
@@ -122,13 +143,20 @@ jobs:
             exit 1
           fi
           tools/attempt.sh "Rust $msrv" rustup toolchain install "$msrv" --profile minimal
+          pinned=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
           echo "version=$msrv" >> "$GITHUB_OUTPUT"
           echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+          if [ "$msrv" = "$pinned" ] && [ "$REQUIRED_DEBUG_BUILD" = true ]; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+            echo "The required debug build uses the declared minimum Rust $msrv."
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.msrv.outputs.reuse != 'true'
         with:
           key: msrv-${{ steps.msrv.outputs.version }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build vlie and vlied with the declared rust-version
+        if: steps.msrv.outputs.reuse != 'true'
         run: |
           rustc --version
           cargo build --locked -p vlie -p vlied

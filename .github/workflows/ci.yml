@@ -108,6 +108,7 @@ jobs:
     uses: ./.github/workflows/code-checks.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
+      required-debug-build: ${{ needs.changes.outputs.binaries == 'true' && (needs.changes.outputs.debug == 'true' || needs.changes.outputs.tests == 'true') }}
 
   # Everything below that runs `vlie` runs the binaries built here.
   binaries:
@@ -306,6 +307,40 @@ jobs:
         with:
           name: coverage-report
           path: ${{ runner.temp }}/artifacts/coverage-report
+      - name: Summarize jobs longer than five minutes
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            > "$RUNNER_TEMP/job-times.json"
+          python3 - "$RUNNER_TEMP/job-times.json" <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
+          import datetime
+          import json
+          import sys
+
+          with open(sys.argv[1]) as source:
+              jobs = [job for page in json.load(source) for job in page["jobs"]]
+          completed = [j for j in jobs if j["conclusion"] != "skipped"
+                       and j["started_at"] and j["completed_at"]]
+
+          def seconds(job):
+              return (datetime.datetime.fromisoformat(job["completed_at"])
+                      - datetime.datetime.fromisoformat(job["started_at"])).total_seconds()
+
+          print("## Job durations")
+          print(f"Completed runner minutes: {sum(map(seconds, completed)) / 60:.1f}")
+          print("\n| Job | Minutes | Longest step |\n| --- | ---: | --- |")
+          for job in sorted(completed, key=seconds, reverse=True):
+              if seconds(job) <= 300:
+                  continue
+              steps = [s for s in job["steps"] if s["started_at"] and s["completed_at"]]
+              longest = max(steps, key=seconds, default=None)
+              detail = longest["name"] if longest else "—"
+              print(f'| {job["name"]} | {seconds(job) / 60:.1f} | {detail} |')
+          PYTHON
       - run: mkdir -p "$RUNNER_TEMP/artifacts"
       - run: mise run ci:report --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
         env:
