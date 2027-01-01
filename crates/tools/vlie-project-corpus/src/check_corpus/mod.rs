@@ -5,7 +5,7 @@
 //! subcommand against a small, fixed set of downloaded real-world Java/Kotlin
 //! projects and compares the result to a committed baseline.
 //!
-//! Unlike `crates/vlie-corpus/src/corpus/` (the lexer/parser conformance
+//! Unlike `crates/tools/vlie-corpus/src/corpus/` (the lexer/parser conformance
 //! corpus, which calls stage APIs in-process over individual files), this is
 //! a true end-to-end integration check: it builds the `vlie` binary and
 //! shells out to `vlie check --all --no-sync --format json --limit 0 --project <dir>`, as a user who
@@ -36,7 +36,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use serde::{Deserialize, Serialize};
-use vlie_corpus::projects;
+use crate::projects;
 
 pub use report::{ReportArgs, run as run_report};
 
@@ -337,6 +337,10 @@ fn progress_line(done: usize, total: usize, name: &str, in_flight: usize, elapse
     format!("  [{done}/{total}] {name} ({in_flight} in flight, {elapsed:.0}s elapsed)")
 }
 
+/// Run the selected project corpus command and return its CLI exit status.
+///
+/// # Errors
+/// Returns an error when the command cannot complete its preparation or reporting.
 pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     let selected = select(args.project.as_deref(), args.language);
     if selected.is_empty() {

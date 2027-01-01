@@ -13,9 +13,9 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use vlie_project_corpus::checkout::git;
 
 use super::check_common::collect_files;
 use super::{UpstreamSource, cache_dir, upstream_sources};
@@ -235,38 +235,10 @@ fn remove_dir(dir: &Path) -> Result<()> {
     }
 }
 
-/// Runs `git` with `args` on the repository in `dir`, failing with its error
-/// output.
-///
-/// The variables Git sets for a hook would point the command at the caller's
-/// repository, so they are cleared. A stalled transfer or a prompt for
-/// credentials is an error instead of a wait without end, and the caller's
-/// `core.autocrlf` doesn't rewrite the files.
-pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<()> {
-    let output = Command::new("git")
-        .args(["-c", "core.autocrlf=false"])
-        .args(["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=300"])
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .output()
-        .context("failed to run `git`; is it installed?")?;
-    if !output.status.success() {
-        bail!(
-            "git {} failed with {}: {}",
-            args.join(" "),
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
 
     /// A Git repository that stands for the upstream one.

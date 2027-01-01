@@ -7,22 +7,11 @@
 //! or `cargo xtask check-corpus`, which forward their arguments here
 //! (ADR-0408).
 
-#![expect(
-    clippy::print_stdout,
-    reason = "the vlie-corpus binary's commands write their reports to stdout"
-)]
-#![expect(
-    clippy::print_stderr,
-    reason = "the vlie-corpus binary's commands write progress and warnings to stderr"
-)]
-
 #[cfg(test)]
 use vlie_test_support as _;
 
-/// `vlie check` on real-world project snapshots, compared with their baselines.
-mod check_corpus;
-/// Downloading, dumping and checking the upstream source corpora.
-mod corpus;
+use vlie_corpus::corpus;
+use vlie_project_corpus::check_corpus;
 
 use std::process::ExitCode;
 

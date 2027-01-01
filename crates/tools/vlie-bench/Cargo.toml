@@ -27,7 +27,7 @@ vlied = { path = "../../app/vlied" }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-cfg-queries = { path = "../../analysis/vlie-cfg-queries" }
 vlie-core = { path = "../../base/vlie-core" }
-vlie-corpus = { path = "../vlie-corpus" }
+vlie-project-corpus = { path = "../vlie-project-corpus" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-fixtures = { path = "../vlie-fixtures" }

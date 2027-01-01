@@ -68,7 +68,7 @@ states:
 | Property             | Value                                                                                                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                                   |
-| Owning crate         | `vlie-corpus` (`crates/tools/vlie-corpus/src/check_corpus/*`, `crates/tools/vlie-corpus/src/corpus/toolchains.rs`, `crates/tools/vlie-corpus/src/rusage.rs`, `build.rs`) |
+| Owning crate         | `vlie-project-corpus` (`src/check_corpus/*`, `src/rusage.rs`, `src/checkout.rs`, `build.rs`), `vlie-corpus` (`src/main.rs`, `src/corpus/toolchains.rs`) |
 | CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                                              |
 
 ## Scope
@@ -156,12 +156,12 @@ flowchart LR
 ### Project catalog (`299` projects)
 
 Projects are declared in
-`crates/tools/vlie-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
+`crates/tools/vlie-project-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
 (`REQ-7078`), ordered smallest first by source bytes within each
 category (followed by compiler and platform trees) and validated by unit
 tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No
 upstream source file is committed to the repository (`REQ-3712`). The
-`vlie_corpus::projects` library module exposes the same catalog to the
+`vlie_project_corpus::projects` library module exposes the same catalog to the
 corpus commands and benchmarks; benchmark records use its language
 classification (SPC-0830).
 
@@ -453,7 +453,7 @@ they mutate shared Git, Maven, and Gradle caches:
   and bound the next run. It also keeps the counts by severity, and one
   without them isn't reused. A result that can't be stored is a warning.
   Any change to what a run measures requires bumping `SALT` in
-  `crates/tools/vlie-corpus/src/check_corpus/cache.rs`.
+  `crates/tools/vlie-project-corpus/src/check_corpus/cache.rs`.
 - **Baseline schema and comparison (`baseline.rs`, `REQ-0312`,
   `REQ-3753`–`3758`, `REQ-8870`, `REQ-9708`).** Each baseline lives at
   `tests/check-corpus/<name>/baseline.json` under the workspace root,
@@ -653,7 +653,7 @@ results in place.
   top 5 `top_files`, `parse_failure_files` (theme `01`), and
   `unresolved_per_kloc` (theme `06` per 1,000 analyzed lines).
   `ProjectArtifact.sync` (`SyncStatus::{Synced, Unsynced}` in
-  `crates/tools/vlie-corpus/src/check_corpus/artifact.rs`) is set from
+  `crates/tools/vlie-project-corpus/src/check_corpus/artifact.rs`) is set from
   `vlie_sync_dispatch::load_project_config(dir)`, a model that doesn't load
   counting as unsynced, and the console reports
   `"NOT SYNCED — no classpath"` for a missing or unreadable model,
@@ -742,7 +742,7 @@ same language and branch. Every artifact is kept for 14 days.
    diagnostic run artifact. The type array uses SPC-0790's source-range
    and semantic type representation.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`
-   (`crates/tools/vlie-corpus/src/check_corpus/report.rs`), merging all
+   (`crates/tools/vlie-project-corpus/src/check_corpus/report.rs`), merging all
    per-project run artifacts (skipping `latest.json`, files that are no
    run artifact, and determinism checks, which compare nothing with a
    baseline) into `report.json`, `report.md`, and `summary.md`

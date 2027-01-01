@@ -96,10 +96,10 @@ pub(super) fn run_vlie_check(
     workers: usize,
     type_output: Option<&Path>,
 ) -> Result<CheckRun> {
-    // Under a peak-RSS reporter when this machine has one — see [`vlie_corpus::rusage`]
+    // Under a peak-RSS reporter when this machine has one — see [`crate::rusage`]
     // for why `getrusage(RUSAGE_CHILDREN)` cannot serve here, and why the
     // reporter is optional.
-    let mut command = vlie_corpus::rusage::command_reporting_peak_rss(binary);
+    let mut command = crate::rusage::command_reporting_peak_rss(binary);
     command
         .args(check_arguments())
         // Only errors have a baseline. Everything else is counted, and `vlie`

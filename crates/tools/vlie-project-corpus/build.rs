@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 /// The files and directories whose code shapes the model `vlie_sync_dispatch::sync`
-/// writes, relative to the workspace root: the sync itself, the `vlie-common`
+/// writes, relative to the workspace root: the sync itself, the `core and project-model`
 /// code it calls to parse javac options, read versions, find JDKs, name
 /// Kotlin platforms, join paths and hash captured files, and the javac plugin
 /// source it embeds.
@@ -22,6 +22,8 @@ const SYNC_SOURCES: &[&str] = &[
     "crates/workspace/vlie-project-model/src",
     "crates/workspace/vlie-sync-core/Cargo.toml",
     "crates/workspace/vlie-sync-core/src",
+    "crates/workspace/vlie-sync-inputs/Cargo.toml",
+    "crates/workspace/vlie-sync-inputs/src",
     "crates/workspace/vlie-sync-maven/Cargo.toml",
     "crates/workspace/vlie-sync-maven/src",
     "crates/workspace/vlie-sync-gradle/Cargo.toml",
@@ -45,7 +47,7 @@ fn main() {
         .parent()
         .and_then(Path::parent)
         .and_then(Path::parent)
-        .expect("vlie-corpus lives at crates/tools/vlie-corpus");
+        .expect("vlie-project-corpus lives at crates/tools/vlie-project-corpus");
 
     let mut files = Vec::new();
     for source in SYNC_SOURCES {

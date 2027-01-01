@@ -277,7 +277,7 @@ fn missing_archives(config: &vlie_sync_dispatch::ProjectConfig, project: &Path) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::check_corpus::projects;
+    use crate::projects;
 
     /// REQ-8698: loading a model with a failed Maven module must not
     /// produce the same console summary as a fully resolved build.

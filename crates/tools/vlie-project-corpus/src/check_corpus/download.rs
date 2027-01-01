@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::projects::{Model, Project};
-use crate::corpus::download::git;
+use crate::checkout::git;
 
 /// Git sparse-checkout patterns (`--no-cone`) for `model`, or `None` when the
 /// whole repository is checked out. A Maven or Gradle project keeps everything

@@ -30,7 +30,7 @@ vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
-vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-project-corpus = { path = "../vlie-project-corpus" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
@@ -41,10 +41,6 @@ serde_json = { workspace = true }
 tracing-subscriber = { workspace = true }
 roxmltree = "0.21.1"
 walkdir = "2"
-xxhash-rust = { workspace = true }
-
-[build-dependencies]
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dev-dependencies]
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

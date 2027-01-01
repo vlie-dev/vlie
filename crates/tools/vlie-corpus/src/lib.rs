@@ -1,17 +1,19 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The corpus tools' reusable parts: the pinned project catalog and a
-//! peak-resident-set reporter shared by `check-corpus` and benchmarks.
-//! The commands live in the `vlie-corpus` binary, the one target that prints.
+//! Downloading and checking the upstream source corpora.
+
+#![expect(
+    clippy::print_stdout,
+    reason = "source-corpus commands write their reports to stdout"
+)]
+#![expect(
+    clippy::print_stderr,
+    reason = "source-corpus commands write progress and warnings to stderr"
+)]
 
 #[cfg(test)]
 use vlie_test_support as _;
 
-/// Running a child under a peak-resident-set reporter, shared with the
-/// benchmarks.
-pub mod rusage;
-
-/// Real-world corpus project metadata shared by checks and benchmarks.
-#[path = "check_corpus/projects/mod.rs"]
-pub mod projects;
+/// Downloading, dumping, and checking the upstream source corpora.
+pub mod corpus;
