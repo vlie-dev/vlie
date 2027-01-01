@@ -23,7 +23,7 @@ thread_local! {
     static BACKGROUND_POOL: RefCell<Option<ActiveBackground>> = const { RefCell::new(None) };
 }
 
-/// Restores [`BACKGROUND_POOL`] when leaving [`with_background_pool`], even
+/// Restores `BACKGROUND_POOL` when leaving `with_background_pool`, even
 /// if the inner service unwinds.
 pub struct BackgroundScope {
     previous: Option<ActiveBackground>,

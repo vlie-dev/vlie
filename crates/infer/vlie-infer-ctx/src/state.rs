@@ -477,7 +477,7 @@ pub struct ReferenceSite<'db> {
     pub self_ty: Type<'db>,
     /// The applied type or intersection searched for members.
     pub qualifier: Type<'db>,
-    /// The members the reference may denote, see [`method_ref_candidates`].
+    /// The members the reference may denote, see `method_ref_candidates`.
     pub candidates: Vec<vlie_resolve::ResolvedName<'db>>,
     /// What the arity rules read of each of `candidates` whose declaration
     /// can be read, in their order.
@@ -538,8 +538,8 @@ pub struct ReferencedMethod<'db> {
 }
 
 /// The mapped, arity-compatible candidates that a Kotlin call can invoke,
-/// shared between [`resolve_call_signature`] and
-/// [`positions_candidates_disagree_on`].
+/// shared between `resolve_call_signature` and
+/// `positions_candidates_disagree_on`.
 pub enum CallCandidates<'db> {
     /// A single-argument Kotlin SAM constructor (`Check { ... }`), which has
     /// one synthetic function target and no competing overloads.
@@ -562,7 +562,7 @@ pub enum CallCandidates<'db> {
 /// solving the nested call alone first.
 ///
 /// Every type keeps the callee's placeholders, owned by `owner`, as a
-/// [`Problem`]'s do.
+/// `Problem`'s do.
 #[derive(Clone, Debug)]
 pub struct NestedCall<'db> {
     /// The nested invocation or diamond creation.
@@ -1111,7 +1111,7 @@ impl<'db> BodyLoweringFacts<'db> {
 }
 
 /// Owned inputs transferred from `InferenceContext::fixup_with_lowering_facts`
-/// into [`extract_lowering_facts`].
+/// into `extract_lowering_facts`.
 pub struct LoweringFactsInput<'a, 'db> {
     pub db: &'db dyn Db,
     pub file: FileId,

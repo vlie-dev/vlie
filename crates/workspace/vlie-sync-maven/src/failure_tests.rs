@@ -238,7 +238,7 @@ fn a_maven_sync_keeps_the_working_set() {
 }
 
 /// REQ-8698: a Maven sync run on its own discards the earlier model under
-/// `--resync` as [`sync`](vlie_sync_core::sync) does, so one whose Maven
+/// `--resync` as `vlie_sync_core::sync_locked` does, so one whose Maven
 /// describes no reactor leaves none; a plain sync that fails the same way
 /// leaves the model it found.
 #[cfg(unix)]

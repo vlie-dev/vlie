@@ -341,7 +341,7 @@ pub(super) fn synthesize_record_members(
 /// are invisible to every consumer of `members` — call resolution,
 /// completion, hover, and so on alike — not just one of them.
 ///
-/// Mirrors [`synthesize_record_members`]: synthesized members reuse the
+/// Mirrors `synthesize_record_members`: synthesized members reuse the
 /// enum's own `ast_id` rather than allocating a fresh one, for the same
 /// `FileAstId`-desync reason documented there. Skips either method if the
 /// body already declares one of the same signature, which javac rejects as

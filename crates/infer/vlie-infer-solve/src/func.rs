@@ -264,8 +264,8 @@ pub fn literal_meets_function_type<'db>(
     Some(count == taken || implicit_param || (receiver && is_anonymous_fun && count == taken + 1))
 }
 
-/// [`member_signature`]'s single-owner search, with no supertype walk — see
-/// [`member_signature`] for the inherited-member fallback built on top of
+/// `member_signature`'s single-owner search, with no supertype walk — see
+/// `member_signature` for the inherited-member fallback built on top of
 /// this.
 pub fn member_signature_direct<'db>(
     ctx: &InferenceContext<'db>,

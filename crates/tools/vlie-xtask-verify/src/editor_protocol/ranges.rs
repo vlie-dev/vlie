@@ -114,18 +114,31 @@ pub(super) const RANGES: &[WireSource] = &[
     WireSource {
         path: "crates/app/vlie-lsp-proto/src/registration_features.rs",
         legacy: "crates/vlie-lsp/src/actions.rs",
-        ranges: &[moved(
-            "pub const EXPLAIN_KIND",
-            "pub struct Feature",
-            "pub const EXPLAIN_KIND",
-            "fn explanation",
-        )],
+        ranges: &[
+            moved(
+                "pub const EXPLAIN_KIND",
+                "pub fn actions_options",
+                "pub const EXPLAIN_KIND",
+                "fn explanation",
+            ),
+            moved(
+                "pub fn actions_options",
+                "pub struct Feature",
+                "pub fn options",
+                "fn wanted",
+            ),
+        ],
     },
     WireSource {
         path: "crates/app/vlie-lsp/src/actions.rs",
         legacy: "crates/vlie-lsp/src/actions.rs",
         ranges: &[
-            same("fn explanation", "fn wanted"),
+            moved(
+                "fn explanation",
+                "fn wanted",
+                "fn explanation",
+                "pub fn options",
+            ),
             same("pub const APPLY_ACTION", "struct ActionEdit"),
             same("Delivery::Command => {", "Delivery::Eager => {"),
         ],

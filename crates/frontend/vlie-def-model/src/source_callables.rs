@@ -4,9 +4,9 @@
 //! The workspace's top-level Kotlin declarations by package and name, by
 //! name across packages and by receiver (SPC-0270).
 //!
-//! Each module has two tables. [`unit_top_levels`] holds its functions,
+//! Each module has two tables. `unit_top_levels` holds its functions,
 //! properties and typealiases by name and reads what each file declares
-//! alone, so name resolution can use it. [`unit_extensions`] holds its
+//! alone, so name resolution can use it. `unit_extensions` holds its
 //! extensions by erased receiver class. Finding that class resolves a type
 //! reference, which can expand a typealias from the first table, so one
 //! query for both would depend on itself. An archive's declarations are in

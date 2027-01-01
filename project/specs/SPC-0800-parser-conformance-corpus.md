@@ -288,14 +288,14 @@ sequentially:
 
 1. **Project-level HIR lowering
    (`crates/tools/vlie-corpus/src/corpus/check/hir.rs`):** Builds one
-   `vlie_salsa::TestDb`, registers every Java and Kotlin unit in
-   document order, seals the workspace, and collects every method and
-   constructor of every class, nested classes included, and every
-   top-level Kotlin function via `vlie_def::queries::item_tree`
-   (per-unit item-tree collection and per-function
-   `vlie_hir::function_body` both run inside `catch_salsa_panic`, which
-   isolates panics while re-raising non-`PropagatedPanic` Salsa
-   cancellations):
+   production `vlie_salsa::VlieDatabase`, registers every Java and
+   Kotlin unit in document order, sets the workspace input and full
+   semantic availability, and collects every method and constructor of
+   every class, nested classes included, and every top-level Kotlin
+   function via `vlie_def::queries::item_tree` (per-unit item-tree
+   collection and per-function `vlie_hir::function_body` both run inside
+   `catch_salsa_panic`, which isolates panics while re-raising
+   non-`PropagatedPanic` Salsa cancellations):
 
    - Panics during item-tree collection or `function_body` lowering
      record a `FilePanic` in `hir_panics` and leave subsequent units

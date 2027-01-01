@@ -687,7 +687,7 @@ struct LocalDecl {
 /// J05005 over one method, constructor or initializer: every local
 /// variable, parameter, exception parameter and lambda parameter, each in its
 /// JLS 6.3 scope, and a second one of a name inside the first's scope.
-/// Pattern variables are left to [`pattern_variables`], because their scope
+/// Pattern variables are left to `pattern_variables`, because their scope
 /// follows JLS 6.3.1 and 6.3.2 rather than the syntax around them.
 fn local_variables(owner: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let mut decls: Vec<LocalDecl> = Vec::new();

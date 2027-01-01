@@ -11,7 +11,7 @@ use vlie_infer_resolve::delegate::OperatorLookup;
 
 /// The receiver type when at least one concrete class type bounds `ty` (after
 /// peeling type aliases, flexible types, captured types, intersections, and
-/// type parameter bounds via [`crate::receivers::member_classes`]).
+/// type parameter bounds via [`vlie_infer_resolve::receivers::member_classes`]).
 use vlie_infer_solve::convention::Steps;
 
 /// What a `for` loop finds for the functions it calls.

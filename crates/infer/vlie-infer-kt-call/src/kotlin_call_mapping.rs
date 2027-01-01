@@ -17,7 +17,7 @@ use vlie_infer_ctx::state::{Candidate, KotlinArgumentMapping, Receiver, Site};
 
 use vlie_infer_resolve::kotlin_call::classpath_parameters;
 
-/// How a call's arguments mapped onto a [`vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate`]'s
+/// How a call's arguments mapped onto a `vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate`'s
 /// parameters.
 #[derive(Clone, Debug)]
 pub enum CandidateMapping {
@@ -297,7 +297,7 @@ pub fn map_arguments<'db>(
 }
 
 /// Map a call's arguments onto `signature`'s parameters once during
-/// [`vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate`] construction, recording the exact
+/// `vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate` construction, recording the exact
 /// [`CandidateMapping`] outcome and effective call-site-ordered formal types.
 pub fn map_candidate_arguments<'db>(
     ctx: &InferenceContext<'db>,

@@ -362,7 +362,7 @@ fn join_path_for(base: &Path, sub: &Path, windows: bool) -> PathBuf {
 /// resolve successfully.
 ///
 /// This derives a name and authorizes nothing: whatever opens the result
-/// authorizes its own handle through [`crate::filesystem`].
+/// authorizes its own handle through `vlie_runtime::filesystem`.
 ///
 /// # Errors
 /// Returns the filesystem error or rejects a relative path or a path with

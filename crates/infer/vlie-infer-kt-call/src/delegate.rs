@@ -10,7 +10,7 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::{Candidate, CandidateResult};
 
 /// Outcome of resolving one delegate-operator convention by name over a
-/// receiver type. Also reused by [`super::convention`] for the `for`-loop
+/// receiver type. Also reused by the convention analysis for the `for`-loop
 /// (`iterator`/`hasNext`/`next`) and destructuring (`componentN`) conventions,
 /// which share the exact same receiver-scoped resolution shape.
 use vlie_infer_kt_lookup::delegate::receiver_constraint;

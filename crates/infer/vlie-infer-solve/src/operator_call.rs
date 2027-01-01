@@ -39,8 +39,8 @@ pub fn index_target<'db>(
 }
 
 /// Whether the call of `convention` on `receiver` with the arguments `args`
-/// is one the walk types itself ([`vlie_infer_java_func::flow::binary_op_combine`],
-/// [`built_in_sign`]):
+/// is one the walk types itself (`vlie_infer_java_func::flow::binary_op_combine`,
+/// [`built_in_sign`](vlie_infer_resolve::operator_call::built_in_sign)):
 /// a concatenation, arithmetic on two numbers of the same signedness, or on
 /// a `Char`, the sign and the increment of a number, the negation of a
 /// `Boolean`, and a comparison of two operands of one such kind. A member

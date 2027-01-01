@@ -19,9 +19,9 @@ use vlie_infer_ctx::state::Candidate;
 /// call's typing and its diagnosis both read it, so the selection runs once
 /// per call site: a bare call's and a constructor call's in place, and a
 /// Java call through a receiver's over the methods of the name its type has,
-/// a local or anonymous class's read from its body ([`ReceiverSelection`]).
+/// a local or anonymous class's read from its body (`ReceiverSelection`).
 /// A call no method applies to is typed through the candidate
-/// [`CallSelection::typed_candidate`] takes from the same selection. A
+/// `CallSelection::typed_candidate` takes from the same selection. A
 /// diamond creation's is made among its constructors read as generic
 /// methods ([`vlie_infer_ctx::state::DiamondSelection`]), which its inference and its
 /// diagnosis read.
@@ -230,8 +230,8 @@ pub fn no_applicable_overload<'db>(
 /// generic invocation whose inference stays open, or a conditional or
 /// `switch` expression with one of those among its results, gives the
 /// absorbing `Error` type here, because it has no type of its own before a
-/// method is chosen (JLS 15.12.2.2); [`potentially_applicable`] and
-/// [`is_applicable`] read its form instead.
+/// method is chosen (JLS 15.12.2.2); `potentially_applicable` and
+/// `is_applicable` read its form instead.
 pub fn pertinent_arg_types<'db>(
     ctx: &InferenceContext<'db>,
     arg_types: &[Type<'db>],

@@ -495,6 +495,7 @@ impl<'a> QuickFixContext<'a> {
 pub trait FixProvider: Sync {
     /// The implementing type, by which the harness matches a registered
     /// provider to its fixtures.
+    #[cfg(any(test, feature = "test-utils"))]
     fn type_name(&self) -> &'static str {
         std::any::type_name::<Self>()
     }

@@ -12,7 +12,7 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::ImplicitIt;
 
 /// Maximum recursion depth when unwrapping aliases, flexible types,
-/// intersections, and declared type-parameter bounds in [`is_no_target`].
+/// intersections, and declared type-parameter bounds in `is_no_target`.
 pub const MAX_NO_TARGET_DEPTH: usize = 16;
 
 /// The type the call `call`, `it(..)`, reads its callee at, narrowed by the

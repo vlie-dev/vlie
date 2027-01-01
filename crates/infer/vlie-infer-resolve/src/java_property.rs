@@ -18,7 +18,7 @@ pub enum Getters {
     Accessible,
 }
 
-/// Maximum structural recursion depth for [`same_type`].
+/// Maximum structural recursion depth for `same_type`.
 pub const MAX_TYPE_DEPTH: usize = 64;
 
 /// Whether `kotlin_type` declares a function named `name`, as Kotlin's

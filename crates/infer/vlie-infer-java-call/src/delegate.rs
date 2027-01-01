@@ -9,7 +9,7 @@ use vlie_types::{InferTy, Type};
 use vlie_infer_ctx::context::InferenceContext;
 
 /// Outcome of resolving one delegate-operator convention by name over a
-/// receiver type. Also reused by [`super::convention`] for the `for`-loop
+/// receiver type. Also reused by the convention analysis for the `for`-loop
 /// (`iterator`/`hasNext`/`next`) and destructuring (`componentN`) conventions,
 /// which share the exact same receiver-scoped resolution shape.
 use vlie_infer_resolve::delegate::shares_delegate_constraints;

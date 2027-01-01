@@ -1516,7 +1516,7 @@ pub fn select_diamond<'db>(
 }
 
 /// The selection of the Java call `expr_id` through the class type `site`
-/// among `candidates`, from [`receiver_call_candidates`].
+/// among `candidates`, from `receiver_call_candidates`.
 pub fn select_through_receiver<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,

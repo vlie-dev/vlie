@@ -4,7 +4,10 @@
 //! Exercises the guard against changes to the live surface.
 
 use super::ranges::{LEGACY_LSP, LEGACY_PROTOCOL, LSP, LSP_PROTO, LSP_RUNTIME, PROTOCOL, RANGES};
-use super::{Sources, VERSION, check, command_catalog, files_now, production, range, version};
+use super::{
+    Sources, Surface, VERSION, check, command_catalog, files_now, production, range, surface,
+    version,
+};
 use vlie_xtask_core::workspace::workspace_root;
 
 fn live() -> Sources {
@@ -226,49 +229,98 @@ fn version_cannot_decrease() {
 #[test]
 fn protocol_version_and_wire_ranges_survive_a_crate_move() {
     let protocol = "pub const EDITOR_PROTOCOL: u32 = 13;";
-    let before = format!("pub const CUSTOM_REQUESTS: [&str; 1] = [\"vlie/tree\"];\n{protocol}");
+    let before = format!(
+        "pub const CUSTOM_REQUESTS: [&str; 1] = [crate::request::TreeRequest::METHOD.as_str()];\n{protocol}"
+    );
     let after = format!(
         "pub const TREE: &str = \"vlie/tree\";\npub const CUSTOM_REQUESTS: [&str; 1] = [TREE];\npub const COMMAND_NAMES: [&str; 1] = [\"vlie.sync\"];\n{protocol}"
     );
     let registry = "static COMMANDS: &[Command] = &[\n    Command {\n        name: \"vlie.sync\",\n        run: sync,\n    },\n];";
-    let old = Sources::from([
+    let request = "impl Request for TreeRequest { const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom(\"vlie/tree\"); }";
+    let old_request = format!("{LEGACY_LSP}request.rs");
+    let new_request = format!("{LSP_RUNTIME}request.rs");
+    let mut old = Sources::from([
         (LEGACY_PROTOCOL.to_owned(), before),
         (format!("{LEGACY_LSP}commands.rs"), registry.to_owned()),
+        (old_request, request.to_owned()),
     ]);
     let mut current = Sources::from([
         (PROTOCOL.to_owned(), after),
         (format!("{LSP}commands.rs"), registry.to_owned()),
+        (new_request.clone(), request.to_owned()),
     ]);
     check(&old, &current).unwrap();
     let mismatched = replaced(&current, PROTOCOL, "vlie.sync", "vlie.other");
     assert!(rejection(&old, &mismatched).contains("advertised command names"));
-    let old_request = format!("{LEGACY_LSP}request.rs");
-    let new_request = format!("{LSP_RUNTIME}request.rs");
-    let request = "LspRequestMethod::Custom(\"vlie/tree\")";
-    let mut old = old;
-    old.insert(old_request, request.to_owned());
-    current.insert(new_request.clone(), request.to_owned());
-    check(&old, &current).unwrap();
-    let actions = "pub const EXPLAIN_KIND: &str = \"vlie.explain\";\npub fn options() { send(\"argument\"); }\n";
+    let explain = "pub const EXPLAIN_KIND: &str = \"vlie.explain\";\n";
+    let options = "pub fn options() { send(\"argument\"); }\n";
+    let explanation = "fn explanation() {}\n";
+    let actions_tail = "fn wanted() {}\npub const APPLY_ACTION: &str = \"vlie.apply\";\nstruct ActionEdit;\nDelivery::Command => {}\nDelivery::Eager => {}";
     old.insert(
         "crates/vlie-lsp/src/actions.rs".to_owned(),
-        actions.to_owned(),
+        format!("{explain}{explanation}{options}{actions_tail}"),
     );
     current.insert(
         "crates/app/vlie-lsp-proto/src/registration_features.rs".to_owned(),
-        actions.replace("fn options", "fn actions_options"),
+        format!(
+            "{explain}{}",
+            options.replace("fn options", "fn actions_options")
+        ),
     );
     // The remaining ranges of actions.rs still exist at their old owner.
-    let actions_body = "fn explanation() {}\nfn wanted() {}\npub const APPLY_ACTION: &str = \"vlie.apply\";\nstruct ActionEdit;\nDelivery::Command => {}\nDelivery::Eager => {}";
-    old.get_mut("crates/vlie-lsp/src/actions.rs")
-        .unwrap()
-        .push_str(actions_body);
-    current.insert(format!("{LSP}actions.rs"), actions_body.to_owned());
-    check(&old, &current).unwrap();
     current.insert(
-        new_request,
-        "LspRequestMethod::Custom(\"vlie/other\")".to_owned(),
+        format!("{LSP}actions.rs"),
+        format!("{explanation}{actions_tail}"),
     );
+    check(&old, &current).unwrap();
+    let changed = replaced(
+        &current,
+        "crates/app/vlie-lsp-proto/src/registration_features.rs",
+        "\"argument\"",
+        "\"other\"",
+    );
+    assert!(rejection(&old, &changed).contains("Raise EDITOR_PROTOCOL"));
+    let fix = "#[derive(serde::Serialize, serde::Deserialize)]\npub enum FixData { ExtractLocal { expression_hash: vlie_common::ContentHash } }\nimpl FixData {}\n\npub trait FixProvider: Sync {\n    #[cfg(test)]\n    fn type_name(&self) -> &'static str { \"name\" }\n    fn kind(&self) -> ActionKind { ActionKind::QuickFix }\n    fn codes(&self) {}\n}\n";
+    old.insert(
+        "crates/vlie-service/src/fixes.rs".to_owned(),
+        fix.to_owned(),
+    );
+    current.insert(
+        "crates/ide/vlie-ide-edit/src/fix_api.rs".to_owned(),
+        fix.replace("serde::", "")
+            .replace("vlie_common::", "vlie_core::")
+            .replace(
+                "#[cfg(test)]",
+                "#[cfg(any(test, feature = \"test-utils\"))]",
+            ),
+    );
+    // The registry has its own file after the split; the synthetic old
+    // source contains none of those ranges.
+    current.insert(
+        "crates/ide/vlie-ide-refactor/src/fixes.rs".to_owned(),
+        String::new(),
+    );
+    check(&old, &current).unwrap();
+    let changed = replaced(
+        &current,
+        "crates/ide/vlie-ide-edit/src/fix_api.rs",
+        "expression_hash: vlie_core::ContentHash",
+        "expression_hash: String",
+    );
+    assert!(rejection(&old, &changed).contains("Raise EDITOR_PROTOCOL"));
+    let refactor = "use crate::diagnostics::Shown;\nfn declared() { let shown = Shown::of(state, &uri); }\nimpl Request for Refactor { const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom(\"vlie/input\"); }\n";
+    old.insert(
+        format!("{LEGACY_LSP}refactor_options.rs"),
+        refactor.to_owned(),
+    );
+    current.insert(
+        format!("{LSP}refactor_options.rs"),
+        refactor
+            .replace("use crate::diagnostics::Shown;\n", "")
+            .replace("Shown::of(", "crate::server::shown_of("),
+    );
+    check(&old, &current).unwrap();
+    current.insert(new_request, request.replace("vlie/tree", "vlie/other"));
     // A changed wire contract still requires a bump when the owner moved.
     let failure = rejection(&old, &current);
     assert!(failure.contains("Raise EDITOR_PROTOCOL"), "{failure}");
@@ -339,6 +391,26 @@ fn listed_service_files_exist() {
     }
     assert!(base.keys().any(|path| path.starts_with("crates/ide/")));
     assert!(command_catalog(&base, false).is_some_and(|names| !names.is_empty()));
+    let surface = surface(&base, false);
+    assert!(!surface.contains_key("custom method file guard.rs"));
+    let Surface::Methods(methods) = &surface["custom method declarations"] else {
+        panic!("the guard must collect the actual custom methods");
+    };
+    let names: std::collections::BTreeSet<_> =
+        methods.iter().map(|(_, method)| method.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "\"vlie/inputRequest\"",
+            "\"vlie/itemTree\"",
+            "\"vlie/metrics\"",
+            "\"vlie/syncStatus\"",
+            "\"vlie/syntaxTree\"",
+            "\"vlie/textSearch\""
+        ]
+        .into_iter()
+        .collect()
+    );
 }
 
 #[test]
@@ -374,6 +446,23 @@ fn a_method_after_a_test_only_item_requires_a_bump() {
             .to_owned(),
     );
     check(&base, &tested).unwrap();
+    for attribute in [
+        "#[cfg(any(test, feature = \"test-utils\"))]",
+        "#[cfg(feature = \"test-utils\")]",
+    ] {
+        let path = format!("{LSP_RUNTIME}test_gate.rs");
+        let mut tested = base.clone();
+        let test_item = format!(
+            "{attribute}\n#[expect(clippy::unwrap_used)]\npub mod tests {{\n    LspRequestMethod::Custom(\"test/gate\");\n}}\n"
+        );
+        tested.insert(path.clone(), test_item.clone());
+        check(&base, &tested).unwrap();
+        tested.insert(
+            path,
+            format!("{test_item}fn live() {{ LspRequestMethod::Custom(\"vlie/live\"); }}\n"),
+        );
+        assert!(rejection(&base, &tested).contains("test_gate.rs"));
+    }
 }
 
 #[test]

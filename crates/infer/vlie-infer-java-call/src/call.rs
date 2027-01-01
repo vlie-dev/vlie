@@ -21,8 +21,8 @@ use vlie_infer_resolve::call::from_package;
 
 /// A call through a receiver whose class is `tid` with the arguments
 /// `receiver_args`, as each language's selection through a receiver reads
-/// it ([`vlie_infer_flow::java_call::type_receiver_selection`],
-/// [`vlie_infer_kt_conventions::kotlin_call::type_receiver_call`]).
+/// it (`vlie_infer_flow::java_call::type_receiver_selection`,
+/// `vlie_infer_kt_conventions::kotlin_call::type_receiver_call`).
 pub struct SelectionLookup<'a, 'db> {
     pub call: &'a ReceiverCall<'a, 'db>,
     pub tid: TypeId<'db>,
@@ -32,7 +32,7 @@ pub struct SelectionLookup<'a, 'db> {
     pub outer: Option<Type<'db>>,
     /// The class type the call selects through, which its diagnosis names.
     pub site: Type<'db>,
-    /// The receiver's type as written; see [`lookup_method_in_type`].
+    /// The receiver's type as written; see `lookup_method_in_type`.
     pub written: Option<Type<'db>>,
     /// The receiver's supertypes, the receiver captured first
     /// (`capture_receiver`) so a `?` argument carries the receiver's own
@@ -315,7 +315,8 @@ pub fn report_resource_not_auto_closeable<'db>(
 /// that isn't gives its own type. Diagnostics produced during re-typing are
 /// discarded; returns the re-typed result with captures intact for the rest of
 /// the invocation's checking, or `None` for a non-poly argument (see
-/// [`is_poly_argument`]) or one whose re-typing did not resolve.
+/// [`is_poly_argument`](vlie_infer_solve::call::is_poly_argument)) or one
+/// whose re-typing did not resolve.
 pub fn retype_and_record_poly_argument<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     arg_id: ExprId<'db>,

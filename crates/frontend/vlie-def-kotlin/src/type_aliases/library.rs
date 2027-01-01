@@ -378,7 +378,7 @@ fn resolve_class_segments<'db>(
 /// bytecode [`TypeId`] when the target archive is not on the current classpath.
 ///
 /// When `raw_class_id` is present and decodes via
-/// [`crate::decl_provider::decode_raw_class_id`], resolves directly from the
+/// [`vlie_def_model::decl_provider::decode_raw_class_id`], resolves directly from the
 /// exact package and nested segments without running the `$`-splitting
 /// heuristic, preserving literal `$` characters inside class identifiers.
 fn resolve_metadata_class_id<'db>(

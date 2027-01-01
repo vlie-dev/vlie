@@ -227,7 +227,7 @@ impl SyncError {
 }
 
 /// Facts about a build-tool sync that is about to start inside
-/// [`ensure_model_current`](super::ensure_model_current).
+/// [`crate::ensure_model_current_with`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct SyncStart {
     /// Display name of the build tool (`"Gradle"`, `"Maven"` or `"Bazel"`).
@@ -247,8 +247,8 @@ impl std::fmt::Debug for SyncProgress {
     }
 }
 
-/// Hook notified immediately before [`ensure_model_current`](super::ensure_model_current)
-/// launches a build tool.
+/// Hook notified immediately before `ensure_model_current_with` launches
+/// a build tool.
 #[derive(Clone)]
 struct SyncStartHook(Arc<dyn Fn(SyncStart) + Send + Sync>);
 
@@ -276,12 +276,10 @@ pub struct SyncOptions {
     /// or with no annotation processor (ADR-0760).
     pub build: bool,
     /// Rebuild the model from the build tool alone, reusing nothing an
-    /// earlier sync left: no earlier `.vlie/project.json`, which [`sync`]
-    /// removes before it detects the build and of which only the working
-    /// set carries over, no interrupted Gradle output, and no Maven skip of
-    /// a module built since it last changed (REQ-8698).
-    ///
-    /// [`sync`]: super::sync
+    /// earlier sync left: no earlier `.vlie/project.json`, which
+    /// [`crate::sync_locked`] removes before extraction and of which only
+    /// the working set carries over, no interrupted Gradle output, and no
+    /// Maven skip of a module built since it last changed (REQ-8698).
     pub resync: bool,
     /// How long one build-tool invocation may run before it is killed
     /// (REQ-1130).
@@ -507,7 +505,7 @@ impl SyncOptions {
         self
     }
 
-    /// Notify `hook` immediately before [`ensure_model_current`](super::ensure_model_current)
+    /// Notify `hook` immediately before [`crate::ensure_model_current_with`]
     /// launches a build tool. Not called when the model is current, skipped,
     /// untrusted, reused from a template, or answered from a cached failure.
     pub fn with_on_start(mut self, hook: impl Fn(SyncStart) + Send + Sync + 'static) -> Self {

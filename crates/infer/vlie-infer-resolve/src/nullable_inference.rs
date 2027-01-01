@@ -65,7 +65,7 @@ pub fn widen_to_type_variables<'db>(
 }
 
 /// Whether `part` is `ty` or appears inside it, or `None` when the traversal
-/// reaches [`MAX_TYPE_VISIT_NODES`] so callers can take the conservative path.
+/// reaches `MAX_TYPE_VISIT_NODES` so callers can take the conservative path.
 pub fn mentions<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, part: Type<'db>) -> Option<bool> {
     let mut work = vec![ty];
     let mut seen = FxHashSet::default();
@@ -116,7 +116,7 @@ pub fn mentions<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, part: Type<'db>
 }
 
 /// Whether `ty` has the type parameter `index` of `owner` in a position that
-/// can't widen it, or `None` when the traversal reaches [`MAX_TYPE_VISIT_NODES`]
+/// can't widen it, or `None` when the traversal reaches `MAX_TYPE_VISIT_NODES`
 /// so callers can take the conservative path.
 pub fn needs_exact<'db>(
     ctx: &InferenceContext<'db>,

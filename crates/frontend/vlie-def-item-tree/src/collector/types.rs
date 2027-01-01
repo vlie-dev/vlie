@@ -186,7 +186,7 @@ fn java_primitive(node: &SyntaxNode) -> TypeRef {
 }
 
 /// Map a JVM primitive type keyword (`boolean`, `int`, `void`, …) to its
-/// [`PrimitiveType`]. Shared by CST-based extraction ([`java_primitive`])
+/// [`PrimitiveType`]. Shared by CST-based extraction (`java_primitive`)
 /// and bytecode-stub type-ref conversion
 /// (`decl_provider::stub_type_ref_to_def_type_ref`), which both need the
 /// same JVM primitive-name mapping.

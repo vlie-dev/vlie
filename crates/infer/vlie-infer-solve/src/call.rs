@@ -324,7 +324,7 @@ pub fn is_lexical_function_value<'db>(
         && !is_local_function_declaration(ctx, name)
 }
 
-/// Whether an argument is one [`retype_and_record_poly_argument`] re-types
+/// Whether an argument is one `retype_and_record_poly_argument` re-types
 /// against a candidate's parameter: a method invocation, which may be generic,
 /// a diamond creation, which always is (JLS §15.9.3, §15.12), or a
 /// conditional one of whose arms is either.

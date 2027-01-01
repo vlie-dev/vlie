@@ -12,7 +12,7 @@
 //! and stops. javac's `initProcessorLoader` loads processors, and
 //! `BasicJavacTask.initPlugins` plugins, from the processor path when one is
 //! given and from the class path otherwise, through a class loader whose
-//! parent serves the platform's classes first; [`Loader`] reads the same
+//! parent serves the platform's classes first; `Loader` reads the same
 //! places. A processor module path loads through the module system, which
 //! these checks don't model, so they read nothing there.
 //!

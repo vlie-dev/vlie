@@ -290,7 +290,7 @@ pub fn paired_above<'db>(
 
 /// The type of the read of `property` at `expr`, which resolves to a call of
 /// the getter. A write to the same expression pairs the setter with it
-/// ([`vlie_infer_kt_dispatch::setter_access::check`]).
+/// (`vlie_infer_kt_dispatch::setter_access::check`).
 pub fn read<'db>(
     ctx: &mut InferenceContext<'db>,
     expr: ExprId<'db>,

@@ -11,6 +11,10 @@ description = "IDE text editing primitives — transactions, formatting, on-type
 [lints]
 workspace = true
 
+[features]
+## Expose provider identities to the quick-fix test harness.
+test-utils = []
+
 [dependencies]
 vlie-ide-core = { path = "../vlie-ide-core" }
 vlie-ide-view = { path = "../vlie-ide-view" }

@@ -66,7 +66,7 @@ fn discarded_function_tail<'db>(ctx: &InferenceContext<'db>, block: ExprId<'db>)
 /// Evaluate one expression node in the non-recursive walk. Leaves are typed and
 /// recorded directly; every other node schedules its children (with any
 /// per-child expected type) and pushes a [`PostStep`] naming its post-child
-/// logic, [`post_expr`], which reads the children's recorded types and records
+/// logic, [`super::post_expr`], which reads the children's recorded types and records
 /// this node's type. No arm recurses into a child — the driver
 /// ([`run_worklist`]) does the descent.
 pub fn eval_one<'db>(

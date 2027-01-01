@@ -125,7 +125,7 @@ pub enum SyncCheckMode {
     NoSync,
 }
 
-/// Outcome of `ensure_model_current` before a CLI or MCP call answers.
+/// Outcome of [`ensure_model_current_with`] before a CLI or MCP call answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelSyncOutcome {
     /// No sync ran because `--no-sync` was requested or no build tool is

@@ -379,7 +379,7 @@ pub fn qualified_constructed_class<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 }
 
 /// Record what the call `expr_id` of `candidate` says about the variables of
-/// the builder lambdas around it, for [`resolve_generic_method`]'s solve step
+/// the builder lambdas around it, for `resolve_generic_method`'s solve step
 /// to read back once the outer call finishes (body-driven PCLA). kotlinc
 /// completes the calls of such a lambda in one constraint system with the
 /// outer call, so each of them bounds a variable, generic or not: by an
@@ -626,7 +626,8 @@ pub fn record_kotlin_invocation_facts<'db>(
 /// design's Phase 2 shape (`<K2, V2> HashMap<K2, V2> map(BiFunction<? super
 /// K, ? super V, Tuple2<K2, V2>> mapper)`, `K2`/`V2` appearing only in
 /// `mapper`'s return type). Purely structural, mirroring
-/// [`builder_lambda_args_for`] exactly except for which position it checks
+/// [`vlie_infer_kt_call::call::builder_lambda_args_for`] exactly except
+/// for which position it checks
 /// — used by `resolve_generic_method` as a second, independent
 /// postponed-eligibility source beside the receiver shape.
 pub fn return_position_lambda_args_for<'db>(

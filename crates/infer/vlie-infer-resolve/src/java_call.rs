@@ -54,7 +54,7 @@ pub struct InvocationParts<'a, 'db> {
     pub pending: &'a mut Vec<(usize, ExprId<'db>)>,
 }
 
-/// The variables and formal of the invocation a [`Waiting`] argument
+/// The variables and formal of the invocation a `Waiting` argument
 /// belongs to; `call` is the nested invocation, `None` for the one checked.
 pub struct Owner<'db> {
     pub call: Option<ExprId<'db>>,

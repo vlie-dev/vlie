@@ -12,7 +12,7 @@
 //!
 //! In `warn` mode, inference continues to see the flexible Java type while
 //! [`Type::warning_enhancement`] carries the enhanced type checked by the
-//! mismatch and receiver helpers in [`checks`].
+//! mismatch and receiver helpers in the call checks.
 
 mod inherited;
 pub use inherited::Flexibility;

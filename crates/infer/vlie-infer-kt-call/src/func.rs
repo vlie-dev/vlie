@@ -44,8 +44,8 @@ use vlie_infer_solve::func::literal_meets_function_type;
 
 /// Bind a Kotlin lambda's implicit `it` parameter and implicit receiver once,
 /// in one place, before its body is walked. Both inline evaluation
-/// ([`schedule_lambda`]) and Phase 2 deferred evaluation
-/// ([`infer_lambda_deferred`]) enter through here so `Expr::This`,
+/// (`schedule_lambda`) and Phase 2 deferred evaluation
+/// (`infer_lambda_deferred`) enter through here so `Expr::This`,
 /// `this@label`, bare property paths (`infer_path`), bare calls and deferred
 /// lambdas read the same binding.
 pub fn bind_lambda_implicit_scope<'db>(

@@ -1045,7 +1045,7 @@ pub fn declared_erasure(cx: &SemanticContext<'_>, declaration: &SyntaxNode) -> O
 /// registry. For each file traversal it mints a fresh [`SemanticVisitor`] that
 /// carries whatever per-file state the rule needs (counters, seen-sets, …). This
 /// separation is what lets hundreds of rules share **one** pre-order walk: the
-/// driver ([`semantic_diagnostics`]) instantiates every applicable visitor once,
+/// driver ([`run_semantic_checks`]) instantiates every applicable visitor once,
 /// indexes them by the node kinds they care about, and dispatches each node to
 /// exactly the interested visitors.
 ///

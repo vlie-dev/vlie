@@ -86,7 +86,7 @@ pub fn lower_context_params<'db>(
 /// Each parameter's own declared type — `Some` for a KT_PARAM's explicit
 /// `: Type` (Kotlin requires this for a named function's parameters, unlike
 /// a lambda literal's implicit-typed `x -> ...` form), `None` if absent.
-/// One entry per parameter — see [`lower_kt_fun_decl_as_lambda`]'s doc
+/// One entry per parameter — see `lower_kt_fun_decl_as_lambda`'s doc
 /// comment for why this must line up with `params.len()`.
 pub(crate) fn lower_param_types(func_node: &SyntaxNode) -> Box<[Option<vlie_def::TypeRef>]> {
     let Some(param_list) =

@@ -112,8 +112,10 @@ fn package_archive(
         r#"#!/bin/sh
 case "$1" in
   about)
-    test "$3 $4 $5 $6" = "--locked --fail --target $EXPECTED_TARGET" &&
-      test "$7 $8 $9 ${10}" = "--config about.toml --manifest-path crates/vlied/Cargo.toml" &&
+    test "$#" -eq 11 &&
+      test "$2 $3 $4 $5 $6" = "generate --locked --fail --target $EXPECTED_TARGET" &&
+      test "$7 $8 $9 ${10}" = "--config about.toml --manifest-path crates/app/vlied/Cargo.toml" &&
+      test "${11}" = "tools/server-notices.hbs" &&
       test -n "$ABOUT_OUTPUT" && printf '%s\n' "$ABOUT_OUTPUT"
     ;;
   metadata)

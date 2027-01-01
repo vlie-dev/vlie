@@ -10,7 +10,7 @@ use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_def::FieldScope;
 
-/// Like [`member_property`], observing Kotlin API-version bounds for
+/// Like `member_property`, observing Kotlin API-version bounds for
 /// `use_site`.
 pub fn member_property_for_use<'db>(
     ctx: &InferenceContext<'db>,

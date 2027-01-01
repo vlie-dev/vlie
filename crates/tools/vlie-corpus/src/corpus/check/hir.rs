@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_core::Language;
+use vlie_core::{ContentHash, FileId, Language};
 use vlie_diagnostics::Diagnostic;
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase, Workspace};
 use vlie_syntax_kind::SyntaxKind;
 
 use super::report::{DiagnosticRecord, DiagnosticStage, FilePanic};
 use super::structural::panic_to_string;
-use crate::corpus::check_common::CorpusProject;
+use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
 /// A function to lower: its label, its item and its index among the members.
 type FunctionSpec = (String, vlie_hir::ItemLoc, u32);
@@ -25,25 +26,49 @@ pub(crate) struct HirCheckResult {
     pub(crate) hir_arena_violation_failures: Vec<(String, String)>,
 }
 
-/// Run HIR checks for all units in a corpus project using a single shared `TestDb`.
+/// Register the source units of a project in document order on an empty
+/// production database, with one synthetic source root and unique paths.
+fn project_database(units: &[SourceUnit]) -> (VlieDatabase, Vec<(&SourceUnit, SourceFile)>) {
+    let mut db = VlieDatabase::new();
+    let mut source_files = Vec::new();
+    for unit in units {
+        let ext = match unit.language {
+            Language::Kotlin => "kt",
+            Language::Java => "java",
+            _ => continue,
+        };
+        let index = source_files.len();
+        let file_id = FileId::new(index as u32);
+        let file = SourceFile::new(
+            &db,
+            file_id,
+            unit.source.as_str().into(),
+            ContentHash::of(&unit.source),
+            unit.language,
+            format!("src/File{index}.{ext}").into(),
+        );
+        db.insert_file(file_id, file);
+        source_files.push((unit, file));
+    }
+    let workspace = Workspace::new(
+        &db,
+        source_files
+            .iter()
+            .map(|(_, file)| file.file_id(&db))
+            .collect(),
+    );
+    db.set_workspace(workspace);
+    db.set_availability(AvailabilityLevel::FullSemantic);
+    (db, source_files)
+}
+
+/// Run HIR checks for all units in a corpus project using a shared database.
 ///
 /// Every Java and Kotlin unit is registered first, in document order.
 /// This allows cross-unit name resolution and type inference to work for
 /// multi-file bundles.
 pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
-    let mut db = vlie_salsa::TestDb::new();
-    let mut source_files: Vec<(String, vlie_salsa::SourceFile, vlie_core::FileId, Language)> =
-        Vec::new();
-
-    for unit in &project.units {
-        let (sf, file_id) = match unit.language {
-            Language::Kotlin => db.add_kotlin(&unit.source),
-            Language::Java => db.add_java(&unit.source),
-            _ => continue,
-        };
-        source_files.push((unit.name.clone(), sf, file_id, unit.language));
-    }
-    db.seal_workspace();
+    let (db, source_files) = project_database(&project.units);
 
     let mut all_diagnostics: Vec<(String, Vec<DiagnosticRecord>)> = Vec::new();
     let mut panics = Vec::new();
@@ -53,8 +78,10 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
     let mut hir_unexpected_missing_failures = Vec::new();
     let mut hir_arena_violation_failures = Vec::new();
 
-    for (unit_name, sf, file_id, language) in &source_files {
-        let specs = match catch_salsa_panic(|| collect_function_specs(&db, *sf, *language)) {
+    for (unit, sf) in source_files {
+        let unit_name = &unit.name;
+        let file_id = sf.file_id(&db);
+        let specs = match catch_salsa_panic(|| collect_function_specs(&db, sf, unit.language)) {
             Ok(specs) => specs,
             Err(reason) => {
                 panics.push(FilePanic {
@@ -71,12 +98,12 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
 
         for (label, item_loc, member_idx) in specs {
             match catch_salsa_panic(|| {
-                let func = vlie_hir::FunctionLoc::of_member(&*db, *file_id, item_loc, member_idx);
-                let result = vlie_hir::function_body(&*db, func);
+                let func = vlie_hir::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
+                let result = vlie_hir::function_body(&db, func);
                 let missing = count_unwrapped_hir_missing(&result.body, &result.source_map);
                 let diags: Vec<Diagnostic> = result
                     .source_map
-                    .diagnostics_at(vlie_hir::body_base_offset(&*db, func))
+                    .diagnostics_at(vlie_hir::body_base_offset(&db, func))
                     .collect();
                 let violations = vlie_hir::validate_body(&result.body);
                 (missing, diags, violations)
@@ -133,9 +160,9 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
 /// Runs a per-unit or per-function Salsa HIR step, isolating ordinary panics
 /// while re-raising real Salsa cancellations (`REQ-3700`, `SPC-0800`).
 ///
-/// The `TestDb` is owned exclusively by this project check and is read-only
-/// after `seal_workspace`, so `AssertUnwindSafe` observes no partially mutated
-/// shared state if a single unit unwinds.
+/// The database is owned exclusively by this project check and is read-only
+/// after creating the workspace, so `AssertUnwindSafe` observes no partially
+/// mutated shared state if a single unit unwinds.
 fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(value) => Ok(value),
@@ -152,13 +179,9 @@ fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 
 /// Every method and constructor of every class of the file, nested ones
 /// included, and every top-level Kotlin function, in document order.
-fn collect_function_specs(
-    db: &vlie_salsa::TestDb,
-    sf: vlie_salsa::SourceFile,
-    language: Language,
-) -> Vec<FunctionSpec> {
+fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Vec<FunctionSpec> {
     let mut specs = Vec::new();
-    for (index, item) in vlie_def::queries::item_tree(&**db, sf)
+    for (index, item) in vlie_def::queries::item_tree(db, sf)
         .items
         .iter()
         .enumerate()
@@ -220,9 +243,10 @@ pub(crate) fn is_unwrapped_missing(
 
 #[cfg(test)]
 mod tests {
-    use super::{catch_salsa_panic, check_hir, is_unwrapped_missing};
+    use super::{catch_salsa_panic, check_hir, is_unwrapped_missing, project_database};
     use crate::corpus::check_common::{CorpusProject, SourceUnit};
     use vlie_core::Language;
+    use vlie_salsa::Db as _;
     use vlie_syntax_kind::SyntaxKind;
 
     fn ptr(kind: SyntaxKind) -> vlie_hir::CstPtr {
@@ -284,14 +308,19 @@ mod tests {
 
     #[test]
     fn primitive_in_value_position_maps_missing_to_cst_error() {
-        let mut db = vlie_salsa::TestDb::new();
-        let (sf, file_id) = db.add_java("class C { void m() { Object c = int; } }");
-        db.seal_workspace();
+        let units = [SourceUnit {
+            name: "C.java".into(),
+            source: "class C { void m() { Object c = int; } }".into(),
+            language: Language::Java,
+        }];
+        let (db, files) = project_database(&units);
+        let sf = files[0].1;
+        let file_id = sf.file_id(&db);
         let specs = super::collect_function_specs(&db, sf, Language::Java);
         assert_eq!(specs.len(), 1);
         let (_, item_loc, member_idx) = specs[0].clone();
-        let func = vlie_hir::FunctionLoc::of_member(&*db, file_id, item_loc, member_idx);
-        let result = vlie_hir::function_body(&*db, func);
+        let func = vlie_hir::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
+        let result = vlie_hir::function_body(&db, func);
         let missing_ptrs: Vec<_> = result
             .body
             .exprs
@@ -329,6 +358,59 @@ mod tests {
             assert_eq!(result.function_count, 4, "{language:?}");
             assert!(result.panics.is_empty(), "{:?}", result.panics);
         }
+
+        let project = CorpusProject {
+            path: "kotlin/bundle.kt".into(),
+            language: Language::Kotlin,
+            units: vec![
+                SourceUnit {
+                    name: "A.java".into(),
+                    source: "class A { B b() { return new B(); } }".into(),
+                    language: Language::Java,
+                },
+                SourceUnit {
+                    name: "ignored.kts".into(),
+                    source: "fun skipped() {}".into(),
+                    language: Language::KotlinScript,
+                },
+                SourceUnit {
+                    name: "B.kt".into(),
+                    source: "class B { fun a() = A() }".into(),
+                    language: Language::Kotlin,
+                },
+            ],
+            skipped_reason: None,
+        };
+        let (db, files) = project_database(&project.units);
+        let members = db.workspace().unwrap().files(&db);
+        assert_eq!(
+            db.availability(),
+            vlie_salsa::AvailabilityLevel::FullSemantic
+        );
+        assert_eq!(
+            members.as_ref(),
+            [vlie_core::FileId::new(0), vlie_core::FileId::new(1)]
+        );
+        assert_eq!(files.len(), 2);
+        for ((unit, file), (index, path)) in files
+            .iter()
+            .zip([(0, "src/File0.java"), (2, "src/File1.kt")])
+        {
+            assert_eq!(unit.name, project.units[index].name);
+            assert_eq!(file.path(&db).as_str(), path);
+            assert_eq!(file.language(&db), unit.language);
+            assert_eq!(file.content(&db).as_ref(), unit.source);
+            assert_eq!(
+                file.content_hash(&db),
+                vlie_core::ContentHash::of(&unit.source)
+            );
+            assert!(db.lookup_file(file.file_id(&db)) == Some(*file));
+        }
+        let result = check_hir(&project);
+        assert_eq!(result.function_count, 2);
+        assert!(result.panics.is_empty(), "{:?}", result.panics);
+        assert_eq!(result.unexpected_missing, 0);
+        assert_eq!(result.arena_violations, 0);
     }
 
     #[test]

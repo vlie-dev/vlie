@@ -58,7 +58,8 @@ pub fn consumer_visible_type<'db>(
     ty
 }
 
-/// Like [`supertypes_fully_resolved`], but a **Kotlin builtin** ancestor (`Int`,
+/// Like [`vlie_infer_ctx::utils::supertypes_fully_resolved`], but a
+/// **Kotlin builtin** ancestor (`Int`,
 /// `String`, `Any`, …) counts as fully known rather than an opaque gap — its stub
 /// metadata is loaded from `.kotlin_builtins`, so its member table (and hence any
 /// `invoke` operator) is completely readable. Used by callability analysis, where

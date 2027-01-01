@@ -24,8 +24,9 @@ use vlie_infer_resolve::kotlin_call::MemberRoot;
 use vlie_infer_resolve::kotlin_call::ReceiverMember;
 use vlie_infer_resolve::kotlin_call::explicit_type_arg_count_fits;
 
-/// [`receiver_members`] of a receiver whose members come from several
-/// classes, a type parameter's bounds or an intersection's parts, with
+/// [`receiver_members`](vlie_infer_kt_call::kotlin_call::receiver_members)
+/// of a receiver whose members come from several classes, a type
+/// parameter's bounds or an intersection's parts, with
 /// inheritance applied across all of them: a method two of them inherit is
 /// met once, and one that a class of either overrides is no member. Each
 /// method comes with the class in `classes` that reaches it first.

@@ -945,7 +945,7 @@ pub fn kotlin_property_hidden_for_use<'db>(
 
 /// The type of the non-method member at `member_index` of `owner`, a local or
 /// anonymous class: a local class's field or property type. Method returns are
-/// handled by [`vlie_infer_kt_lookup::candidate::declared_method_return`].
+/// handled by `vlie_infer_kt_lookup::candidate::declared_method_return`.
 pub fn local_or_anon_member_type<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -1467,7 +1467,7 @@ pub fn record_context_name<'db>(
     ))
 }
 
-/// Resolve-then-flag bridge for [`infer_path`]'s bare-name fallback, for the
+/// Resolve-then-flag bridge for `infer_path`'s bare-name fallback, for the
 /// `Namespace::Value` case — a bare name resolving to a *type* is handled
 /// separately at the `resolve_name_as_type_id` call site above, since that
 /// path does not go through `resolve_name_in_body`/`Namespace::Value` at all.
@@ -1537,7 +1537,7 @@ pub fn report_bare_name_inaccessible<'db>(
 /// reaching a *member* through an inaccessible nested owner — this is the
 /// type itself, referenced directly, resolved but not accessible.
 ///
-/// Called from [`infer_path`]'s bare-name-as-type fallback (`resolve_name_as_type_id`):
+/// Called from `infer_path`'s bare-name-as-type fallback (`resolve_name_as_type_id`):
 /// that resolver goes through `resolve_type_ref_to_id`, which — unlike
 /// `resolve_name_in_body` — never filters by visibility (declaration positions
 /// need it unfiltered), so nothing upstream already knows whether `type_id` is

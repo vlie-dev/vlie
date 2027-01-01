@@ -829,7 +829,8 @@ pub fn post_binary_op<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx.in_progress.record_expr(expr_id, ty);
 }
 
-/// Stage (A) of [`schedule_if`]: the condition is typed.
+/// Stage (A) of [`schedule_if`](vlie_infer_resolve::flow::schedule_if):
+/// the condition is typed.
 pub fn post_if_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
@@ -870,7 +871,8 @@ pub fn post_if_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     sched_child(stack, then_branch);
 }
 
-/// Stage (C) of [`schedule_if`]: the else-branch is typed.
+/// Stage (C) of [`schedule_if`](vlie_infer_resolve::flow::schedule_if):
+/// the else-branch is typed.
 pub fn post_if_else<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -908,8 +910,9 @@ pub fn post_if_else<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     );
 }
 
-/// Stage (B) of [`schedule_if`]: the then-branch is typed. `neg_narrowings`
-/// are the ones the condition makes when it doesn't hold, read in stage (A).
+/// Stage (B) of [`schedule_if`](vlie_infer_resolve::flow::schedule_if):
+/// the then-branch is typed. `neg_narrowings` are the ones the condition
+/// makes when it doesn't hold, read in stage (A).
 pub fn post_if_then<'db>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,

@@ -22,9 +22,9 @@ use vlie_infer_ctx::state::{Candidate, Receiver, Site};
 /// call's typing and its diagnosis both read it, so the selection runs once
 /// per call site: a bare call's and a constructor call's in place, and a
 /// Java call through a receiver's over the methods of the name its type has,
-/// a local or anonymous class's read from its body ([`ReceiverSelection`]).
+/// a local or anonymous class's read from its body (`ReceiverSelection`).
 /// A call no method applies to is typed through the candidate
-/// [`CallSelection::typed_candidate`] takes from the same selection. A
+/// `CallSelection::typed_candidate` takes from the same selection. A
 /// diamond creation's is made among its constructors read as generic
 /// methods ([`vlie_infer_ctx::state::DiamondSelection`]), which its inference and its
 /// diagnosis read.
@@ -950,7 +950,7 @@ pub fn java_most_specific<'db>(
 /// a candidate whose declared SAM method returns `void` when the lambda is
 /// value-compatible only, or vice versa. Shared between
 /// [`select_best_candidate`]'s own phased resolution and
-/// [`diagnose_call_application`]'s independent ambiguity check, so a
+/// `diagnose_call_application`'s independent ambiguity check, so a
 /// SAM-shape-incompatible candidate is filtered out of both consistently.
 /// `args` is empty for a caller that doesn't have the raw argument
 /// expressions on hand — the returned `Vec` is then empty and every
@@ -1482,7 +1482,7 @@ pub fn search_is_ambiguous<'db>(
 /// phase has any: recovery is the caller's choice, since only the caller
 /// knows whether it is typing an expression (recover) or deciding a
 /// diagnostic (do not). `type_args` are the call's explicit type arguments,
-/// from [`explicit_type_arg_types`]; see
+/// from [`vlie_infer_java_call::overload::explicit_type_arg_types`]; see
 /// [`vlie_infer_java_func::java_call::with_explicit_type_args`].
 pub fn select_best_candidate<'db>(
     ctx: &InferenceContext<'db>,

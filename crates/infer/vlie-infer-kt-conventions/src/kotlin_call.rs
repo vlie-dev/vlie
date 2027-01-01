@@ -26,8 +26,8 @@ use vlie_infer_resolve::kotlin_call::is_super_call;
 
 /// The type of the Kotlin call `lookup` through its receiver, selected once
 /// among the members of the name the receiver's type has
-/// ([`receiver_members`]) and typed as a member of the supertype that
-/// declares it. A call no member applies to takes, when `fallback` allows
+/// ([`receiver_members`](vlie_infer_kt_call::kotlin_call::receiver_members))
+/// and typed as a member of the supertype that declares it. A call no member applies to takes, when `fallback` allows
 /// it, the member recovery takes among those of the call's arity, else the
 /// declared result of the first member of the name, a best-effort type for
 /// a call nothing fits; `None` when it refuses.
@@ -42,7 +42,8 @@ pub fn type_receiver_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 
 /// [`type_receiver_call`] through every class in `lookups`, one call's
 /// lookups through a type parameter's bounds or an intersection's parts:
-/// selected once among the members of all of them ([`members_of_classes`]).
+/// selected once among the members of all of them
+/// ([`vlie_infer_kt_dispatch::kotlin_call::members_of_classes`]).
 /// The result comes with the index of the lookup that reaches the selected
 /// member.
 pub fn type_receiver_call_among<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(

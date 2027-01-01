@@ -8,7 +8,7 @@
 //! file, enclosing classes innermost first, and lexical type parameters) is
 //! resolved in Kotlin's precedence order while keeping the declaration and
 //! resolution boundary acyclic: inherited hierarchy edges come through
-//! [`crate::DeclarationResolver`].
+//! [`vlie_def_model::DeclarationResolver`].
 
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;

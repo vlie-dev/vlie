@@ -29,7 +29,7 @@ use vlie_infer_solve::call::implicit_dispatch_receiver_for;
 use vlie_infer_solve::call::receiver_classes;
 use vlie_infer_solve::call::type_contains_postponed;
 
-/// A call through an explicit receiver, as [`finish_receiver_call`] reads it.
+/// A call through an explicit receiver, as `finish_receiver_call` reads it.
 pub struct ReceiverCall<'a, 'db> {
     pub expr_id: ExprId<'db>,
     pub method_name: &'a str,

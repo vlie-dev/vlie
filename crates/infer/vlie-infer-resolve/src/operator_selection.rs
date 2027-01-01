@@ -22,7 +22,7 @@ pub struct Callable<'db> {
     pub plain: Option<CallCandidates<'db>>,
 }
 
-/// Hashable key for caching [`Search::extension_candidate`] per [`Reached`].
+/// Hashable key for caching `Search::extension_candidate` per `Reached`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExtensionCacheKey<'db> {
     Local(vlie_hir::BindingId<'db>),

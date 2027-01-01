@@ -10,7 +10,7 @@
 //! the plugin's own `main` as the forked compiler's executable, Gradle through
 //! its init script, whose compile tasks ask the running sync for the plugin of
 //! their own JDK. Each compilation writes lines of JSON into the sync's
-//! capture directory; [`collect`] reads them, checks each line where it
+//! capture directory; [`collect()`] reads them, checks each line where it
 //! enters, and writes `.vlie/captured.json` beside the project model.
 
 mod collect;

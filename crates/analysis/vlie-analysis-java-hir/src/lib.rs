@@ -3,8 +3,8 @@
 
 //! HIR analysis — the tier that reads the **typed** model.
 //!
-//! Where [syntax analysis](../../vlie_parser/analysis) runs structural rules on
-//! the raw CST and [semantic analysis](super::semantic) needs the declaration
+//! Where [syntax analysis](vlie_parser::analysis) runs structural rules on
+//! the raw CST and [semantic analysis](vlie_analysis_jpms::semantic) needs the declaration
 //! model, HIR analysis needs an expression's inferred type, a call's resolution,
 //! the enclosing scope, and the CFG block. Type-compatibility, nullability, and
 //! call-application diagnostics live here.
@@ -14,8 +14,9 @@
 //! model builders ([`function_body`], [`inference`]) run first and record facts;
 //! this pass reads the finished, immutable model through the [`HirContext`]
 //! façade and produces diagnostics. One non-recursive, multiplexed walk
-//! ([`vlie_hir::walk_body`]) drives every registered [`HirCheck`]; the pass is a
-//! Salsa query ([`hir_diagnostics`]) so its diagnostics are memoized and
+//! ([`vlie_hir::walk_body`]) drives every registered [`HirCheck`]. The
+//! `vlie-analysis` crate memoizes each pass in its `hir_diagnostics`
+//! Salsa query, so diagnostics are reused and
 //! recomputed only when the model parts it reads change. Individual checks are
 //! not separate queries — multiplexing keeps the walk single while the query
 //! around it is the cache boundary.
@@ -112,7 +113,7 @@ impl HirFileContext<'_> {
 /// The read-only typed model for one function body, handed to every
 /// [`HirVisitor`] during the walk.
 ///
-/// Checks run **inside** the [`hir_diagnostics`] Salsa query over an already
+/// Checks run **inside** the `hir_diagnostics` Salsa query over an already
 /// computed, immutable model; every accessor here is a cheap table lookup, or
 /// is computed once per body, and none infers the body again. A check may not
 /// mutate the model — it can only read facts and push diagnostics.
@@ -384,7 +385,7 @@ pub trait HirVisitor {
 /// classes a file declares, the constructors of its classes) or reads both the
 /// declarations and the finished [`InferenceResult`] of each body it visits
 /// registers here instead of as a per-body [`HirCheck`]. It runs once per
-/// file inside [`hir_diagnostics`], gated on its [`codes`](Self::codes) like
+/// file inside `hir_diagnostics`, gated on its [`codes`](Self::codes) like
 /// every check, and receives the [`SemanticContext`] for the declaration
 /// model it reads. It may call `vlie_infer::inference`; the semantic tier
 /// may not.
@@ -404,7 +405,7 @@ pub trait HirFileCheck: Send + Sync {
 }
 
 /// Run `checks`, the ones the body's language registry
-/// ([`builtin_hir_checks`]) holds and configuration enables, over one
+/// (`builtin_hir_checks`) holds and configuration enables, over one
 /// function body in a single non-recursive walk, appending diagnostics to
 /// `out`.
 fn run_checks_on_body(

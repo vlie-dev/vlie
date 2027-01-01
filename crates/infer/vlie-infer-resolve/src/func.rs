@@ -103,7 +103,7 @@ pub enum Priority {
 }
 
 /// The method or constructor a method reference names, as
-/// [`member_signature`] reads it.
+/// `member_signature` reads it.
 pub struct RefMember<'db> {
     pub owner: TypeId<'db>,
     pub params: Vec<Type<'db>>,
@@ -350,7 +350,7 @@ pub fn collect_normal_exit_exprs<'db>(
 
 /// Every `return`'s *value* expression reachable from `root` without
 /// crossing into a nested lambda's own body — see
-/// [`lambda_block_return_value_type`]'s doc comment for why this walk exists,
+/// `lambda_block_return_value_type`'s doc comment for why this walk exists,
 /// and `collect_reachable_returns` (`walk/overload.rs`) for the identical
 /// traversal shape it mirrors.
 /// Sets `saw_valueless_return` when it passes a bare `return;`, which decides
@@ -477,7 +477,7 @@ pub fn extract_function_type<'db>(
     }
 }
 
-/// [`vlie_infer_kt_lookup::functional::function_type`]'s parameter and return types.
+/// `vlie_infer_kt_lookup::functional::function_type`'s parameter and return types.
 pub fn extract_sam_signature<'db>(
     ty: Type<'db>,
     ctx: &InferenceContext<'db>,
@@ -565,7 +565,7 @@ pub fn is_own_type_param<'db>(
 /// literal fits it, `Long` for `{ 1 }` passed as a `() -> Long`, as Case B
 /// gives it, and else the Kotlin class of the literal's own type, `Int` for
 /// `{ other: Int -> 0 }`, the class a written `Int` names. (A Java literal
-/// result has its own type, [`standalone_result`].)
+/// result has its own type, `standalone_result`.)
 pub fn kotlin_literal_result<'db>(
     ctx: &mut InferenceContext<'db>,
     literal: InferTy<'db>,

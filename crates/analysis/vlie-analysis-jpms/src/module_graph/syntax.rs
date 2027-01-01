@@ -85,7 +85,7 @@ pub(super) fn directive_operands(node: &SyntaxNode) -> (Option<SmolStr>, Vec<Smo
     (keyword, operands)
 }
 
-/// The directive keyword and its operands as [`directive_operands`] splits
+/// The directive keyword and its operands as `directive_operands` splits
 /// them, each operand as its segments with their ranges.
 pub fn directive_operand_segments(
     node: &SyntaxNode,

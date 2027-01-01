@@ -31,8 +31,8 @@ pub struct CalleeCast<'db> {
     pub unstable_report: Option<vlie_diagnostics::Diagnostic>,
 }
 
-/// Memoized, depth-bounded capture projection for [`upward_projection`],
-/// [`project_invocation_captures`], and [`project_callback_type`].
+/// Memoized, depth-bounded capture projection for `upward_projection`,
+/// `project_invocation_captures`, and `project_callback_type`.
 pub struct CaptureProjector<'a, 'db, F> {
     pub db: &'db dyn vlie_salsa::Db,
     pub view: vlie_def::ClassViewKey<'db>,
@@ -41,7 +41,7 @@ pub struct CaptureProjector<'a, 'db, F> {
 }
 
 impl<'db, F: Fn(CaptureSite) -> bool> CaptureProjector<'_, 'db, F> {
-    /// [`project_captures`] of a type in the bounds of the captures `within`. One
+    /// `project_captures` of a type in the bounds of the captures `within`. One
     /// of them met again there ends the projection (JLS 4.10.5): it is `?` as a
     /// type argument and `Object` elsewhere.
     pub fn project_captures_inner(
@@ -368,13 +368,15 @@ pub struct PackageProperty<'db> {
 /// chain (a possible qualified reference like `com.nosuch.Pkg.field`).
 pub enum QualifierOutcome {
     /// The base is not the receiver of a field-access chain — an ordinary value
-    /// name; the caller should apply the [`UnresolvedName`] (J06004) path.
+    /// name; the caller should apply the
+    /// [`vlie_diagnostics::DiagnosticKind::UnresolvedName`] (J06004) path.
     NotQualifier,
     /// The qualifier resolves (a prefix names a type, or every qualifier segment
     /// is a real package): not an error here — suppress J06004/J06001.
     Resolved,
     /// A qualifier segment resolves to neither a type nor a package. Its name and
-    /// source range are carried for [`UnresolvedQualifierSegment`] (J06001).
+    /// source range are carried for
+    /// [`vlie_diagnostics::DiagnosticKind::UnresolvedQualifierSegment`] (J06001).
     UnresolvedSegment(SmolStr, rowan::TextRange),
     /// The base is the whole qualifier of a value or method selection
     /// (`LOG.debug()`), and names neither a type nor a package. javac's
@@ -385,7 +387,8 @@ pub enum QualifierOutcome {
     /// carried name and range only when no field of the name exists.
     UnresolvedValueQualifier(SmolStr, rowan::TextRange),
     /// The leading segment names two types that on-demand imports make
-    /// visible: [`AmbiguousReference`] (J06003) at its range.
+    /// visible: [`vlie_diagnostics::DiagnosticKind::AmbiguousReference`]
+    /// (J06003) at its range.
     Ambiguous(rowan::TextRange),
 }
 
@@ -405,7 +408,7 @@ pub struct SelectedField<'db> {
     pub hidden: bool,
 }
 
-/// Memoized, depth-bounded wildcard projection for [`project_wildcard_args`].
+/// Memoized, depth-bounded wildcard projection for `project_wildcard_args`.
 pub struct WildcardProjector<'a, 'db> {
     pub db: &'db dyn vlie_salsa::Db,
     pub owner: TypeId<'db>,
@@ -661,7 +664,7 @@ pub fn body_is_static<'db>(ctx: &InferenceContext<'db>, func: vlie_hir::Function
     }
 }
 
-/// [`body_scope_type_name`] where `parameters` tells whether a type variable
+/// `body_scope_type_name` where `parameters` tells whether a type variable
 /// answers, and `check_typealias_api` whether a typealias newer than the
 /// file's Kotlin API version is passed.
 pub fn body_scope_type_name_in<'db>(
@@ -758,7 +761,7 @@ pub fn body_value_member<'a>(
         .map(|(index, member)| (index as u32, member))
 }
 
-/// [`check_top_level_visible`] for a use reported at `range`.
+/// `check_top_level_visible` for a use reported at `range`.
 pub fn check_top_level_visible_at(
     ctx: &mut InferenceContext<'_>,
     file: vlie_core::FileId,
@@ -1057,9 +1060,11 @@ pub fn enclosing_owner_type_id<'db>(ctx: &InferenceContext<'db>) -> Option<TypeI
 }
 
 /// Whether the enclosing type's whole supertype chain resolves. A bare value
-/// name can be an inherited field, so [`UnresolvedName`] (J06004) is only sound
+/// name can be an inherited field, so
+/// [`vlie_diagnostics::DiagnosticKind::UnresolvedName`] (J06004) is only sound
 /// when no enclosing supertype is unresolved — the same conservatism as
-/// [`UnresolvedField`] (J06006). A member class's body also sees what every
+/// [`vlie_diagnostics::DiagnosticKind::UnresolvedField`] (J06006). A
+/// member class's body also sees what every
 /// class enclosing it inherits, so each one's chain must resolve. Returns
 /// `true` when there is no enclosing class (a top-level function has no
 /// inherited members to miss).
@@ -1238,7 +1243,7 @@ pub fn file_declares_enum_constant_named<'db>(ctx: &InferenceContext<'db>, name:
 /// extension property, which a bare name reaches through an implicit
 /// receiver, nor a script's declarations, so the unresolved-reference report
 /// treats those as resolved bindings and leaves them alone. An extension
-/// function supplies no value, so [`unresolved_read`] decides it.
+/// function supplies no value, so `unresolved_read` decides it.
 pub fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
     use vlie_def::Item;
     let file = ctx.func.file(ctx.db);
@@ -1277,7 +1282,7 @@ pub fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, nam
 
 /// Whether any type — top-level or nested at any depth — declared in the file
 /// under inference has the simple name `name`. Used to keep
-/// [`report_unresolved_type_ref`] sound against the not-yet-implemented
+/// `report_unresolved_type_ref` sound against the not-yet-implemented
 /// nested-type resolver: a name that names a real (if unresolvable) nested type
 /// must not be reported unknown.
 pub fn file_declares_type_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
@@ -1894,7 +1899,7 @@ pub fn report_diamond_on_non_generic<'db>(
         ));
 }
 
-/// [`report_inaccessible_member`] for a use reported at `range`.
+/// `report_inaccessible_member` for a use reported at `range`.
 pub fn report_inaccessible_member_at<'db>(
     ctx: &mut InferenceContext<'db>,
     range: rowan::TextRange,

@@ -38,7 +38,7 @@ vlie-parser = { path = "../../syntax/vlie-parser" }
 vlie-project = { path = "../../workspace/vlie-project" }
 vlie-resolve = { path = "../../frontend/vlie-resolve" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-service = { path = "../../ide/vlie-service" }
 vlie-stubs = { path = "../../frontend/vlie-stubs" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }

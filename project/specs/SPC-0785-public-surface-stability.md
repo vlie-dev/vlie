@@ -61,7 +61,11 @@ The editor protocol guard identifies the wire ranges by their current
 owners and also reads their former locations when the base revision uses
 the unsplit crates. It compares the advertised request and command
 catalogs and the custom payload definitions across that move. The
-advertised command names must agree with the dispatch registry.
+advertised command names must agree with the dispatch registry. Request
+and notification method references are resolved to the literal wire
+names. A method compiled only for tests or the `test-utils` feature is
+excluded, while subsequent production declarations remain part of the
+comparison.
 
 - A contributor classifies each change to a surface in this table as
   compatible or breaking when proposing it.

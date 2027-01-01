@@ -478,7 +478,7 @@ pub fn reference_candidates<'db>(
 /// unsolved inference marker — the caller's own type parameter, not yet
 /// bound to anything. Only then is it worth describing a method reference by
 /// its own signature rather than by the target type (see
-/// [`infer_method_ref_combine`]).
+/// `infer_method_ref_combine`).
 pub fn sam_return_is_unsolved<'db>(ctx: &InferenceContext<'db>, expected: Type<'db>) -> bool {
     let Some((_, ret)) = extract_sam_signature(expected, ctx) else {
         return false;

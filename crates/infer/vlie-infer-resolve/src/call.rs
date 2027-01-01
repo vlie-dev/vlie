@@ -52,7 +52,7 @@ pub struct CreationConstructors<'db> {
     pub had_unavailable_api: bool,
 }
 
-/// What [`solve_diamond`] concluded for the constructor it settled on.
+/// What `solve_diamond` concluded for the constructor it settled on.
 pub struct DiamondSolve<'db> {
     /// The class's type arguments.
     pub args: Box<[TypeArg<'db>]>,

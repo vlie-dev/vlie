@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Conversions from extension ABI outputs into [`crate::ItemTree`] items and
+//! Conversions from extension ABI outputs into [`vlie_def_item_tree::ItemTree`] items and
 //! member signature comparisons used when merging synthesized nested types.
 
 use std::sync::Arc;

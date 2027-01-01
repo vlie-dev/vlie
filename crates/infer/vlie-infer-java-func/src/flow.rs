@@ -357,7 +357,7 @@ pub fn check_java_condition<'db>(ctx: &mut InferenceContext<'db>, condition: Exp
         ));
 }
 
-/// [`check_java_assignment`] in the context `conversion`.
+/// `check_java_assignment` in the context `conversion`.
 pub fn check_java_conversion<'db>(
     ctx: &mut InferenceContext<'db>,
     value: ExprId<'db>,
@@ -980,8 +980,9 @@ pub fn numeric_lub<'db>(
     result.map_or(a, |p| InferTy::Resolved(ctx.value_type(p)))
 }
 
-/// The step of an `assert` once its condition is typed, by [`schedule_if`]
-/// as an `if`'s is: its message is evaluated where the condition is false.
+/// The step of an `assert` once its condition is typed by
+/// [`schedule_if`](vlie_infer_resolve::flow::schedule_if) as an `if`'s is:
+/// its message is evaluated where the condition is false.
 pub fn post_assert_condition<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,

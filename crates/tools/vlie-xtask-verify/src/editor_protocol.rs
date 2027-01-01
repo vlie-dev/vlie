@@ -28,6 +28,13 @@ static CUSTOM: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"Lsp(?:Request|Notification)Method::Custom\(\s*(?:[^_\s)]|_\w)"));
 static METHOD: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"Lsp(?:Request|Notification)Method::Custom\(\s*("[^"\n]+")"#));
+static METHOD_IMPL: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#"(?s)\bimpl\s+(?:Request|Notification)\s+for\s+(\w+)\s*\{[^}]*?\bconst METHOD:[^=]+?=\s*Lsp(?:Request|Notification)Method::Custom\(\s*("[^"\n]+")"#,
+    )
+});
+static METHOD_REF_OR_STRING: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#""(?:\\.|[^"\\])*"|(?:\b\w+::)*(\w+)::METHOD\.as_str\(\)"#));
 static STRING_CONST: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"(?m)^pub const (\w+): &str = ("[^"\n]+");"#));
 static IDENT_OR_STRING: LazyLock<Regex> =
@@ -35,11 +42,14 @@ static IDENT_OR_STRING: LazyLock<Regex> =
 static COMMAND_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?m)^\s*name: ([^,\n]+),"));
 static OWNER_ALIAS_OR_STRING: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#""(?:\\.|[^"\\])*"|crate::actions::EXPLAIN_KIND|crate::workspace::settings::SETTINGS|crate::commands::options\(\)\.commands|pubfnoptions\("#,
+        r#""(?:\\.|[^"\\])*"|crate::actions::EXPLAIN_KIND|crate::workspace::(?:settings::)?SETTINGS|crate::commands::options\(\)\.commands|pubfnoptions\(|serde::(?:Serialize|Deserialize)|vlie_common::ContentHash"#,
     )
 });
-static RUNTIME_OWNER_OR_STRING: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r#""(?:\\.|[^"\\])*"|vlie_common::(?:memory|phase_spans)::"#));
+static RUNTIME_OWNER_OR_STRING: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#""(?:\\.|[^"\\])*"|vlie_common::(?:memory|phase_spans)::|usecrate::diagnostics::Shown;|Shown::of\("#,
+    )
+});
 static COMMENT_LINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?m)^\s*//[^\n]*"));
 static SPACE_OR_STRING: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"\s+|"(?:\\.|[^"\\])*"|\bpub\((?:crate|super|self)\)"#));
@@ -55,9 +65,6 @@ static NO_CODE: LazyLock<Regex> = LazyLock::new(|| {
         r#"|"(?:\\.|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^\\'\n])'"#,
     ))
 });
-static INLINE_MODULE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"^(?:pub(?:\([^)]*\))? )?mod \w+ \{"));
-
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a constant pattern compiles")
 }
@@ -116,8 +123,25 @@ fn unversioned(source: &str) -> String {
     normalize(&VERSION.replace_all(source, ""))
 }
 
-/// The code outside the items that only tests compile. An inline test module
-/// ends its file.
+/// A conditional item whose configuration cannot be enabled in the shipped
+/// build. Whitespace is immaterial, but strings inside source literals are
+/// excluded by the caller's masked code.
+fn test_only_attribute(line: &str, code: &str) -> bool {
+    if !code.trim_start().starts_with("#[cfg(") {
+        return false;
+    }
+    let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+    matches!(
+        compact.as_str(),
+        "#[cfg(test)]"
+            | "#[cfg(feature=\"test-utils\")]"
+            | "#[cfg(any(test,feature=\"test-utils\"))]"
+            | "#[cfg(any(feature=\"test-utils\",test))]"
+    )
+}
+
+/// The code outside items that only test builds compile. Preserve the code
+/// following a gated item, including one in a trait or another module.
 fn production(source: &str) -> String {
     let code = NO_CODE.replace_all(source, |found: &Captures| {
         let blank = |c| if c == '\n' { c } else { ' ' };
@@ -126,23 +150,18 @@ fn production(source: &str) -> String {
     let mut kept = String::with_capacity(source.len());
     let mut lines = source.split_inclusive('\n').zip(code.split_inclusive('\n'));
     while let Some((line, code)) = lines.next() {
-        if code.trim_end() != "#[cfg(test)]" {
+        if !test_only_attribute(line, code) {
             kept.push_str(line);
             continue;
         }
         let mut open = 0_i32;
-        let mut braced = false;
         for (_, line) in lines.by_ref() {
-            if INLINE_MODULE.is_match(line) {
-                return kept;
-            }
             for c in line.chars() {
-                open += i32::from(c == '{') - i32::from(c == '}');
-                braced |= c == '{';
+                open += i32::from(matches!(c, '{' | '(' | '['))
+                    - i32::from(matches!(c, '}' | ')' | ']'));
             }
             let line = line.trim_end();
-            let complete = line.ends_with(';') || (braced && line.ends_with('}'));
-            if line.starts_with('}') || (open == 0 && complete) {
+            if open == 0 && line.ends_with([';', '}', ',']) {
                 break;
             }
         }
@@ -175,16 +194,36 @@ fn range(source: &str, start: &str, end: &str) -> Option<String> {
 /// A catalog can spell its method names as literals or as local string
 /// constants shared with other handlers. Compare the values advertised on
 /// the wire in either representation, retaining the rest of the source.
-fn protocol_catalog(source: &str) -> String {
+fn protocol_catalog(files: &Sources, source: &str) -> String {
+    let mut methods = BTreeMap::<String, BTreeSet<String>>::new();
+    for (_, text) in files.iter().filter(|(path, _)| !test_module(path)) {
+        // The name is scoped by its type declaration; a conflicting short
+        // name is unresolved rather than selecting one of the declarations.
+        for found in METHOD_IMPL.captures_iter(&production(text)) {
+            let (_, [name, method]) = found.extract();
+            methods
+                .entry(name.to_owned())
+                .or_default()
+                .insert(method.to_owned());
+        }
+    }
+    let resolved = METHOD_REF_OR_STRING.replace_all(source, |found: &Captures| {
+        found
+            .get(1)
+            .and_then(|name| methods.get(name.as_str()))
+            .filter(|names| names.len() == 1)
+            .and_then(|names| names.first())
+            .map_or_else(|| found[0].to_owned(), String::clone)
+    });
     let names: BTreeMap<&str, &str> = STRING_CONST
-        .captures_iter(source)
+        .captures_iter(&resolved)
         .map(|found| {
             let (_, [name, value]) = found.extract();
             (name, value)
         })
         .collect();
     IDENT_OR_STRING
-        .replace_all(source, |found: &Captures| {
+        .replace_all(&resolved, |found: &Captures| {
             names
                 .get(&found[0])
                 .copied()
@@ -202,13 +241,18 @@ fn canonical_wire_range(owner: &str, value: String) -> String {
             ("crate::actions::EXPLAIN_KIND", PROTOCOL) => {
                 "crate::registration_features::EXPLAIN_KIND"
             }
-            ("crate::workspace::settings::SETTINGS", PROTOCOL) => "crate::settings::SETTINGS",
+            ("crate::workspace::settings::SETTINGS" | "crate::workspace::SETTINGS", PROTOCOL) => {
+                "crate::settings::SETTINGS"
+            }
             ("crate::commands::options().commands", PROTOCOL) => {
                 "execute_command_options().commands"
             }
             ("pubfnoptions(", "crates/app/vlie-lsp-proto/src/registration_features.rs") => {
                 "pubfnactions_options("
             }
+            ("serde::Serialize", _) => "Serialize",
+            ("serde::Deserialize", _) => "Deserialize",
+            ("vlie_common::ContentHash", _) => "vlie_core::ContentHash",
             (other, _) => other,
         }
         .to_owned()
@@ -223,11 +267,13 @@ fn canonical_custom_source(source: &str, migration: bool) -> String {
     let value = unversioned(source);
     if migration {
         RUNTIME_OWNER_OR_STRING
-            .replace_all(&value, |found: &Captures| {
-                found[0].strip_prefix("vlie_common::").map_or_else(
-                    || found[0].to_owned(),
+            .replace_all(&value, |found: &Captures| match &found[0] {
+                "usecrate::diagnostics::Shown;" => String::new(),
+                "Shown::of(" => "crate::server::shown_of(".to_owned(),
+                other => other.strip_prefix("vlie_common::").map_or_else(
+                    || other.to_owned(),
                     |module| format!("vlie_runtime::{module}"),
-                )
+                ),
             })
             .into_owned()
     } else {
@@ -313,7 +359,7 @@ fn surface(files: &Sources, migration: bool) -> BTreeMap<String, Surface> {
             listed = true;
             let catalog;
             let source = if owner.path == PROTOCOL {
-                catalog = protocol_catalog(source);
+                catalog = protocol_catalog(files, source);
                 &catalog
             } else {
                 source

@@ -22,9 +22,9 @@ use vlie_infer_ctx::state::{Candidate, OwnTypeParams};
 /// call's typing and its diagnosis both read it, so the selection runs once
 /// per call site: a bare call's and a constructor call's in place, and a
 /// Java call through a receiver's over the methods of the name its type has,
-/// a local or anonymous class's read from its body ([`ReceiverSelection`]).
+/// a local or anonymous class's read from its body (`ReceiverSelection`).
 /// A call no method applies to is typed through the candidate
-/// [`CallSelection::typed_candidate`] takes from the same selection. A
+/// `CallSelection::typed_candidate` takes from the same selection. A
 /// diamond creation's is made among its constructors read as generic
 /// methods ([`vlie_infer_ctx::state::DiamondSelection`]), which its inference and its
 /// diagnosis read.
@@ -95,7 +95,7 @@ impl Potential {
     }
 }
 
-/// How [`merge_abstracts`] compares two return types, javac's
+/// How `merge_abstracts` compares two return types, javac's
 /// `Types.MostSpecificReturnCheck`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ReturnCheck {
@@ -521,7 +521,7 @@ pub fn constrain_same_type<'db>(
     }
 }
 
-/// [`erasure`], with `depth` type-variable bounds already followed: a
+/// `erasure`, with `depth` type-variable bounds already followed: a
 /// cyclic bound (`<A extends B, B extends A>`, an error javac reports
 /// itself) erases to `Object` once the chain outgrows every declared type
 /// variable.
