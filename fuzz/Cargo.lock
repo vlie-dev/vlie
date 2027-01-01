@@ -2677,11 +2677,14 @@ dependencies = [
  "vlie-analysis-annotations-java",
  "vlie-analysis-compilation",
  "vlie-analysis-declarations-java",
+ "vlie-analysis-declarations-kotlin",
  "vlie-analysis-documentation",
  "vlie-analysis-documentation-java",
+ "vlie-analysis-hir-context",
  "vlie-analysis-hir-java",
+ "vlie-analysis-hir-kotlin",
  "vlie-analysis-inheritance-java",
- "vlie-analysis-kotlin",
+ "vlie-analysis-inheritance-kotlin",
  "vlie-analysis-modules",
  "vlie-analysis-references",
  "vlie-analysis-semantic-context",
@@ -2791,6 +2794,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-analysis-declarations-kotlin"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smol_str",
+ "vlie-analysis-semantic-context",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-declarations-kotlin",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-bodies",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-analysis-documentation"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -2838,25 +2866,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-analysis-hir-context"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "vlie-analysis-semantic-context",
+ "vlie-analysis-symbols",
+ "vlie-cfg-queries",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-bodies",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
 name = "vlie-analysis-hir-java"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
- "salsa",
  "smol_str",
  "vlie-analysis-annotations-java",
  "vlie-analysis-compilation",
  "vlie-analysis-declarations-java",
+ "vlie-analysis-hir-context",
  "vlie-analysis-modules",
  "vlie-analysis-semantic-context",
  "vlie-analysis-suppression",
- "vlie-analysis-symbols",
  "vlie-binary-declarations",
  "vlie-cfg-queries",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-queries",
+ "vlie-inference-bodies",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-syntax-kind",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-analysis-hir-kotlin"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "smol_str",
+ "vlie-analysis-declarations-kotlin",
+ "vlie-analysis-hir-context",
+ "vlie-analysis-semantic-context",
+ "vlie-analysis-symbols",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-declarations-kotlin",
  "vlie-diagnostics",
  "vlie-hir-queries",
  "vlie-inference-bodies",
@@ -2894,32 +2966,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "vlie-analysis-kotlin"
+name = "vlie-analysis-inheritance-kotlin"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "rowan",
  "rustc-hash 2.1.4",
- "salsa",
  "smol_str",
- "vlie-analysis-hir-java",
+ "vlie-analysis-declarations-kotlin",
  "vlie-analysis-semantic-context",
- "vlie-analysis-suppression",
- "vlie-analysis-symbols",
- "vlie-cfg-queries",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
- "vlie-declarations-kotlin",
  "vlie-diagnostics",
- "vlie-hir-queries",
  "vlie-inference-bodies",
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-parse-queries",
- "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
- "vlie-type-model",
 ]
 
 [[package]]
@@ -3540,6 +3603,8 @@ dependencies = [
  "vlie-inference-dataframe-kotlin",
  "vlie-inference-diagnostics",
  "vlie-inference-expressions",
+ "vlie-inference-flow-attribution-kotlin",
+ "vlie-inference-flow-facts",
  "vlie-inference-functional",
  "vlie-inference-interface",
  "vlie-inference-invocation-java",
@@ -3548,8 +3613,6 @@ dependencies = [
  "vlie-inference-overload-applicability",
  "vlie-inference-receiver-lookup",
  "vlie-inference-references-kotlin",
- "vlie-inference-refinement-kotlin",
- "vlie-inference-refinements",
  "vlie-inference-type-attribution",
  "vlie-item-tree",
  "vlie-name-resolution",
@@ -3585,6 +3648,8 @@ dependencies = [
  "vlie-inference-constraints",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
+ "vlie-inference-flow-attribution-kotlin",
+ "vlie-inference-flow-facts",
  "vlie-inference-functional",
  "vlie-inference-interface",
  "vlie-inference-invocation-java",
@@ -3592,8 +3657,6 @@ dependencies = [
  "vlie-inference-overload-applicability",
  "vlie-inference-receiver-lookup",
  "vlie-inference-references-kotlin",
- "vlie-inference-refinement-kotlin",
- "vlie-inference-refinements",
  "vlie-inference-type-attribution",
  "vlie-item-tree",
  "vlie-name-resolution",
@@ -3628,11 +3691,11 @@ dependencies = [
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
  "vlie-inference-dataframe-kotlin",
+ "vlie-inference-flow-facts",
  "vlie-inference-functional",
  "vlie-inference-invocation-java",
  "vlie-inference-overload-applicability",
  "vlie-inference-receiver-lookup",
- "vlie-inference-refinements",
  "vlie-inference-type-attribution",
  "vlie-item-tree",
  "vlie-name-resolution",
@@ -3719,8 +3782,8 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-inference-constraints",
  "vlie-inference-constraints-kotlin",
+ "vlie-inference-flow-facts",
  "vlie-inference-interface",
- "vlie-inference-refinements",
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-salsa",
@@ -3817,6 +3880,8 @@ dependencies = [
  "vlie-inference-constraints",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
+ "vlie-inference-flow-attribution-kotlin",
+ "vlie-inference-flow-facts",
  "vlie-inference-functional",
  "vlie-inference-interface",
  "vlie-inference-invocation-java",
@@ -3824,8 +3889,6 @@ dependencies = [
  "vlie-inference-overload-applicability",
  "vlie-inference-receiver-lookup",
  "vlie-inference-references-kotlin",
- "vlie-inference-refinement-kotlin",
- "vlie-inference-refinements",
  "vlie-inference-type-attribution",
  "vlie-item-tree",
  "vlie-name-resolution",
@@ -3834,6 +3897,61 @@ dependencies = [
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-overrides",
+ "vlie-type-relations",
+ "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-flow-attribution-kotlin"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "la-arena",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smallvec",
+ "smol_str",
+ "vlie-binary-declarations",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-diagnostics",
+ "vlie-hir-model",
+ "vlie-hir-queries",
+ "vlie-inference-candidate-mapping-kotlin",
+ "vlie-inference-constraints",
+ "vlie-inference-constraints-kotlin",
+ "vlie-inference-context",
+ "vlie-inference-flow-facts",
+ "vlie-inference-functional",
+ "vlie-inference-invocation-java",
+ "vlie-inference-overload-applicability",
+ "vlie-inference-receiver-lookup",
+ "vlie-inference-type-attribution",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-type-hierarchy",
+ "vlie-type-model",
+ "vlie-type-nullability-java",
+ "vlie-type-overrides",
+ "vlie-type-relations",
+ "vlie-type-views",
+]
+
+[[package]]
+name = "vlie-inference-flow-facts"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "la-arena",
+ "rustc-hash 2.1.4",
+ "smallvec",
+ "vlie-declaration-index",
+ "vlie-hir-queries",
+ "vlie-salsa",
+ "vlie-type-hierarchy",
+ "vlie-type-model",
  "vlie-type-relations",
  "vlie-type-views",
 ]
@@ -3940,9 +4058,9 @@ dependencies = [
  "vlie-inference-constraints",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
+ "vlie-inference-flow-attribution-kotlin",
  "vlie-inference-functional",
  "vlie-inference-interface",
- "vlie-inference-refinement-kotlin",
  "vlie-item-tree",
  "vlie-metadata-kotlin",
  "vlie-parse-queries",
@@ -4037,8 +4155,8 @@ dependencies = [
  "vlie-inference-constraints",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
+ "vlie-inference-flow-facts",
  "vlie-inference-interface",
- "vlie-inference-refinements",
  "vlie-item-tree",
  "vlie-metadata-kotlin",
  "vlie-name-resolution",
@@ -4074,12 +4192,12 @@ dependencies = [
  "vlie-inference-constraints",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
+ "vlie-inference-flow-attribution-kotlin",
+ "vlie-inference-flow-facts",
  "vlie-inference-functional",
  "vlie-inference-invocation-java",
  "vlie-inference-overload-applicability",
  "vlie-inference-receiver-lookup",
- "vlie-inference-refinement-kotlin",
- "vlie-inference-refinements",
  "vlie-inference-type-attribution",
  "vlie-item-tree",
  "vlie-name-resolution",
@@ -4088,61 +4206,6 @@ dependencies = [
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-overrides",
- "vlie-type-relations",
- "vlie-type-views",
-]
-
-[[package]]
-name = "vlie-inference-refinement-kotlin"
-version = "0.0.5-pre-alpha"
-dependencies = [
- "la-arena",
- "rowan",
- "rustc-hash 2.1.4",
- "salsa",
- "smallvec",
- "smol_str",
- "vlie-binary-declarations",
- "vlie-core",
- "vlie-declaration-index",
- "vlie-declaration-types",
- "vlie-diagnostics",
- "vlie-hir-model",
- "vlie-hir-queries",
- "vlie-inference-candidate-mapping-kotlin",
- "vlie-inference-constraints",
- "vlie-inference-constraints-kotlin",
- "vlie-inference-context",
- "vlie-inference-functional",
- "vlie-inference-invocation-java",
- "vlie-inference-overload-applicability",
- "vlie-inference-receiver-lookup",
- "vlie-inference-refinements",
- "vlie-inference-type-attribution",
- "vlie-item-tree",
- "vlie-name-resolution",
- "vlie-runtime",
- "vlie-salsa",
- "vlie-type-hierarchy",
- "vlie-type-model",
- "vlie-type-nullability-java",
- "vlie-type-overrides",
- "vlie-type-relations",
- "vlie-type-views",
-]
-
-[[package]]
-name = "vlie-inference-refinements"
-version = "0.0.5-pre-alpha"
-dependencies = [
- "la-arena",
- "rustc-hash 2.1.4",
- "smallvec",
- "vlie-declaration-index",
- "vlie-hir-queries",
- "vlie-salsa",
- "vlie-type-hierarchy",
- "vlie-type-model",
  "vlie-type-relations",
  "vlie-type-views",
 ]
@@ -4167,9 +4230,9 @@ dependencies = [
  "vlie-inference-constraints",
  "vlie-inference-constraints-kotlin",
  "vlie-inference-context",
+ "vlie-inference-flow-facts",
  "vlie-inference-interface",
  "vlie-inference-receiver-lookup",
- "vlie-inference-refinements",
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-runtime",
