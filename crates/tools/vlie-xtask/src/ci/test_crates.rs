@@ -66,7 +66,8 @@ fn command(root: &Path, args: &TestCratesArgs, krate: &str) -> Command {
         ])
         .arg("--archive-file")
         .arg(args.archives.join(format!("nextest-{krate}.tar.zst")))
-        .current_dir(root);
+        .current_dir(root)
+        .env("VLIE_TEST_EXACT_ARCHIVE", "1");
     for (option, value) in [
         ("--filterset", &args.filter),
         ("--partition", &args.partition),

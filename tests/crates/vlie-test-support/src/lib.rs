@@ -301,7 +301,9 @@ mod imp {
 /// example during `cargo-nextest` archive replay), and otherwise resolves
 /// `<target>/<profile>/<bin>` beside the running test executable. When no
 /// exact executable was supplied, Cargo verifies freshness before that
-/// process uses the binary.
+/// process uses the binary. The exact archive runner marks the extracted
+/// executables explicitly, since dependencies of the test package have no
+/// `NEXTEST_BIN_EXE` variable of their own.
 pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
     let nextest_var = format!("NEXTEST_BIN_EXE_{bin}");
     let cargo_var = format!("CARGO_BIN_EXE_{bin}");
@@ -327,8 +329,20 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
         })
         .map(Path::to_path_buf)
         .unwrap_or_else(|| workspace.join("target").join("debug"));
+    if std::env::var_os("VLIE_TEST_EXACT_ARCHIVE").is_some() {
+        return archived_workspace_binary(&profile_dir, bin);
+    }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     verified_workspace_binary(&cargo, workspace, &profile_dir, pkg, bin)
+}
+
+/// The exact test archive contains the declared external executables next to
+/// its own test binaries. A missing executable is a broken archive, so never
+/// try to build it on the replay runner.
+fn archived_workspace_binary(profile_dir: &Path, bin: &str) -> PathBuf {
+    let path = profile_dir.join(format!("{bin}{}", std::env::consts::EXE_SUFFIX));
+    assert!(path.is_file(), "the test archive has no executable at {}", path.display());
+    path
 }
 
 /// Cargo owns fingerprint checking for local test executables. Exact CI
@@ -433,6 +447,15 @@ exit 1
         }
         assert_eq!(fs::read(bin).unwrap(), b"current");
         assert_eq!(fs::read(dir.path().join("target/calls")).unwrap(), b"call");
+    }
+
+    #[test]
+    fn an_exact_archive_uses_its_external_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(format!("example{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&path, b"archive executable").unwrap();
+        assert_eq!(archived_workspace_binary(dir.path(), "example"), path);
+        assert!(std::panic::catch_unwind(|| archived_workspace_binary(dir.path(), "missing")).is_err());
     }
 
     #[test]
