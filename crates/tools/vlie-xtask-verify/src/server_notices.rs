@@ -4,9 +4,6 @@
 //! `cargo xtask server-notices`: generate the server notices for locked
 //! release targets.
 
-#[cfg(test)]
-mod tests;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Write;

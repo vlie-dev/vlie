@@ -36,6 +36,7 @@ fn run() -> Result<ExitCode> {
         "server-lsp-retries" => run_server_lsp_retries(),
         "server-mcp-echo" => run_server_mcp_echo(),
         "server-mcp-cancel" => run_server_mcp_cancel(),
+        "server-notices-cargo" => run_server_notices_cargo(),
         other => bail!("unknown VLIE_TEST_STUB_MODE: {other}"),
     }
 }
@@ -766,4 +767,36 @@ fn first_use_lsp() -> Result<()> {
         publish(&mut output, &app, "J08001", 9, "error")?;
     }
     Ok(())
+}
+
+
+/// The exact Cargo metadata, tree and license output used by the notice tests.
+fn run_server_notices_cargo() -> Result<ExitCode> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let root = env::current_dir()?;
+    let mut calls = OpenOptions::new().create(true).append(true).open(root.join("cargo.calls"))?;
+    writeln!(calls, "{}", args.join(" "))?;
+    let output = match args.first().map(String::as_str) {
+        Some("about") => {
+            let fallback = if env::var("VLIE_NOTICES_FALLBACK").as_deref() == Ok("true") {
+                "  SPDX fallback: fixture 1.0.0 MIT\n"
+            } else { "" };
+            format!("  Crate: fixture 1.0.0\n{fallback}")
+        }
+        Some("metadata") => json!({
+            "packages": [
+                {"id": "workspace", "name": "vlie", "version": "2.0.0"},
+                {"id": "upstream", "name": "fixture", "version": "1.0.0",
+                 "manifest_path": root.join("upstream/Cargo.toml")},
+            ],
+            "workspace_members": ["workspace"],
+        }).to_string(),
+        Some("tree") if args.iter().any(|arg| arg == "first-target") => "vlie v2.0.0\n".to_owned(),
+        Some("tree") if args.iter().any(|arg| arg == "empty-target") => String::new(),
+        Some("tree") if args.iter().any(|arg| arg == "unknown-target") => "vlie v2.0.0\nghost v3.0.0\n".to_owned(),
+        Some("tree") => "fixture v1.0.0\n".to_owned(),
+        _ => bail!("unexpected notice Cargo arguments: {args:?}"),
+    };
+    write!(io::stdout(), "{output}")?;
+    Ok(ExitCode::SUCCESS)
 }

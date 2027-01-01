@@ -8,6 +8,7 @@ use vlie_test_support as _;
 
 mod check_python;
 mod policy_api;
+mod server_notices;
 #[cfg(unix)]
 mod coverage_commands;
 mod editor_workflows;

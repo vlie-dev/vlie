@@ -362,7 +362,7 @@ they install.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-verify/src/server_notices/tests.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/server_notices.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_archives.rs,
   editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/package-local.test.ts,

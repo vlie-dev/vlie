@@ -1,12 +1,32 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::io::Write as _;
 use std::path::PathBuf;
+use std::process::{Command, ExitCode};
 
-use serde_json::json;
+use clap::Parser;
+use vlie_xtask_verify::server_notices::{self, ServerNoticesArgs};
 
-use super::generate;
-use vlie_xtask_core::workspace::workspace_root;
+const CHILD: &str = "VLIE_SERVER_NOTICES_CHILD";
+const BEGIN: &str = "VLIE_NOTICES_BEGIN";
+const END: &str = "VLIE_NOTICES_END=";
+
+fn public_child() -> bool {
+    let Some(arguments) = std::env::var_os(CHILD) else { return false; };
+    let arguments: Vec<String> = serde_json::from_str(&arguments.to_string_lossy()).unwrap();
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        args: ServerNoticesArgs,
+    }
+    let mut stdout = std::io::stdout();
+    writeln!(stdout, "{BEGIN}").unwrap();
+    stdout.flush().unwrap();
+    let result = server_notices::run(&Cli::parse_from(arguments).args).unwrap();
+    writeln!(stdout, "{END}{}", result == ExitCode::SUCCESS).unwrap();
+    true
+}
 
 /// A repository and one upstream crate, with a stand-in for Cargo.
 struct Fixture {
@@ -22,9 +42,12 @@ impl Fixture {
             fallback: false,
             calls: Vec::new(),
         };
-        for name in ["supplements", "grammars/third-party", "upstream"] {
+        for name in ["tools/third-party/server-notices", "grammars/third-party", "upstream", "bin"] {
             std::fs::create_dir_all(fixture.path(name)).unwrap();
         }
+        fixture.write("Cargo.toml", "[workspace]\n");
+        let cargo = fixture.path(&format!("bin/cargo{}", std::env::consts::EXE_SUFFIX));
+        vlie_test_support::copy_executable(crate::test_stub(), cargo).unwrap();
         fixture.write("grammars/third-party/LICENSE", "grammar license");
         fixture.write("grammars/NOTICE", "grammar notice");
         fixture.write("LICENSE", "workspace license");
@@ -45,38 +68,31 @@ impl Fixture {
     }
 
     fn generate(&mut self, targets: &[&str], offline: bool) -> anyhow::Result<String> {
-        let root = self.directory.path().to_path_buf();
-        let supplements = self.path("supplements");
-        let manifest = self.path("upstream/Cargo.toml");
-        let targets: Vec<String> = targets.iter().map(|&t| t.to_owned()).collect();
-        let fallback = self.fallback;
-        let calls = &mut self.calls;
-        generate(&root, &supplements, &targets, offline, |args| {
-            calls.push(args.join(" "));
-            Ok(match args[0] {
-                "about" => {
-                    let fallback = if fallback {
-                        "  SPDX fallback: fixture 1.0.0 MIT\n"
-                    } else {
-                        ""
-                    };
-                    format!("  Crate: fixture 1.0.0\n{fallback}")
-                }
-                "metadata" => json!({
-                    "packages": [
-                        {"id": "workspace", "name": "vlie", "version": "2.0.0"},
-                        {"id": "upstream", "name": "fixture", "version": "1.0.0",
-                         "manifest_path": manifest},
-                    ],
-                    "workspace_members": ["workspace"],
-                })
-                .to_string(),
-                _ if args.contains(&"first-target") => "vlie v2.0.0\n".to_owned(),
-                _ if args.contains(&"empty-target") => String::new(),
-                _ if args.contains(&"unknown-target") => "vlie v2.0.0\nghost v3.0.0\n".to_owned(),
-                _ => "fixture v1.0.0\n".to_owned(),
-            })
-        })
+        let mut arguments = vec!["server-notices"];
+        if offline { arguments.push("--offline"); }
+        for target in targets { arguments.extend(["--target", target]); }
+        let test = std::thread::current();
+        let name = test.name().unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .current_dir(self.directory.path())
+            .env(CHILD, serde_json::to_string(&arguments).unwrap())
+            .env("PATH", self.path("bin"))
+            .env("VLIE_TEST_STUB_MODE", "server-notices-cargo")
+            .env("VLIE_NOTICES_FALLBACK", if self.fallback { "true" } else { "false" })
+            .output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        self.calls = std::fs::read_to_string(self.path("cargo.calls")).unwrap_or_default().lines().map(str::to_owned).collect();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let body = stdout.split_once(&format!("{BEGIN}
+")).unwrap().1;
+        let (text, result) = body.split_once(END).unwrap();
+        if result.lines().next() == Some("true") {
+            Ok(text.to_owned())
+        } else {
+            anyhow::bail!("{stderr}")
+        }
     }
 
     fn rejection(&mut self, target: &str) -> String {
@@ -86,6 +102,7 @@ impl Fixture {
 
 #[test]
 fn license_policy_mismatch_fails_before_invoking_cargo() {
+    if public_child() { return; }
     let mut fixture = Fixture::new();
     fixture.write("about.toml", r#"accepted = ["Apache-2.0"]"#);
     assert!(
@@ -98,6 +115,7 @@ fn license_policy_mismatch_fails_before_invoking_cargo() {
 
 #[test]
 fn crate_license_exception_must_match_both_policies() {
+    if public_child() { return; }
     let mut fixture = Fixture::new();
     fixture.write(
         "deny.toml",
@@ -122,6 +140,7 @@ fn crate_license_exception_must_match_both_policies() {
 
 #[test]
 fn malformed_license_policy_fails_before_invoking_cargo() {
+    if public_child() { return; }
     let deny =
         |allow: &str, exceptions: &str| format!("[licenses]\n{allow}\nexceptions = {exceptions}");
     let allow = r#"allow = ["MIT"]"#;
@@ -191,6 +210,7 @@ fn malformed_license_policy_fails_before_invoking_cargo() {
 
 #[test]
 fn offline_generation_unions_targets_and_lists_workspace_crates() {
+    if public_child() { return; }
     let mut fixture = Fixture::new();
     let text = fixture
         .generate(&["first-target", "second-target"], true)
@@ -217,6 +237,7 @@ fn offline_generation_unions_targets_and_lists_workspace_crates() {
 
 #[test]
 fn a_target_whose_crates_are_not_all_known_fails() {
+    if public_child() { return; }
     // `first-target` has crates, and must not stand in for the other's.
     for (target, expected) in [
         ("empty-target", "empty-target"),
@@ -233,21 +254,23 @@ fn a_target_whose_crates_are_not_all_known_fails() {
 
 #[test]
 fn version_specific_supplement_provides_missing_original() {
+    if public_child() { return; }
     let mut fixture = Fixture::new();
     fixture.fallback = true;
-    fixture.write("supplements/fixture-0.9.0.txt", "old upstream license");
+    fixture.write("tools/third-party/server-notices/fixture-0.9.0.txt", "old upstream license");
     assert!(
         fixture
             .rejection("second-target")
             .contains("missing original license")
     );
-    fixture.write("supplements/fixture-1.0.0.txt", "current upstream license");
+    fixture.write("tools/third-party/server-notices/fixture-1.0.0.txt", "current upstream license");
     let text = fixture.generate(&["second-target"], false).unwrap();
     assert!(text.contains("current upstream license"), "{text}");
 }
 
 #[test]
 fn source_file_with_license_name_cannot_supply_license_text() {
+    if public_child() { return; }
     let mut fixture = Fixture::new();
     fixture.fallback = true;
     fixture.write("upstream/license.star", "source program");
@@ -281,6 +304,7 @@ fn source_file_with_license_name_cannot_supply_license_text() {
 
 #[test]
 fn missing_grammar_notices_fail_generation() {
+    if public_child() { return; }
     let mut fixture = Fixture::new();
     std::fs::remove_file(fixture.path("grammars/third-party/LICENSE")).unwrap();
     assert!(
@@ -292,7 +316,8 @@ fn missing_grammar_notices_fail_generation() {
 
 #[test]
 fn plain_text_template_preserves_license_name_punctuation() {
-    let template = workspace_root().unwrap().join("tools/server-notices.hbs");
+    if public_child() { return; }
+    let template = crate::support::repo_root().unwrap().join("tools/server-notices.hbs");
     let template = std::fs::read_to_string(template).unwrap();
     assert!(template.contains("{{id}} — {{{name}}}"));
 }
