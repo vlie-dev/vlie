@@ -478,6 +478,7 @@ without an extra round trip to discover available fixes.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/workspace/vlie-workspace-git/src/git_scope/tests.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
   tests/crates/vlie-ide-tests/tests/it/core_each_declaration.rs,
   tests/crates/vlie-ide-tests/tests/it/core_dependents.rs,
   tests/crates/vlie-ide-tests/tests/it/core_dependents/spellings.rs,
@@ -1045,7 +1046,7 @@ under the project root MUST be matched by project-relative paths.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-git/src/git_scope/tests.rs,
+- tests: [tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie check` receives `--changed-since <REF>`, it MUST analyze only
@@ -1350,7 +1351,7 @@ each target's directory. For `vlie check` and `vlie fmt`,
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-git/src/git_scope/tests.rs,
+- tests: [tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check --changed-since <ref>` and `vlie fmt --changed-since <ref>`

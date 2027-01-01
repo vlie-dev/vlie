@@ -139,11 +139,6 @@ impl GitScope {
         Self::open(root, is_workspace_trusted)
     }
 
-    #[cfg(test)]
-    pub(crate) fn open_for_test(root: &Path) -> Result<Self, GitFallback> {
-        Self::open(root, |_| true)
-    }
-
     fn open(root: &Path, trusted: impl Fn(&Path) -> bool) -> Result<Self, GitFallback> {
         let dirs = discover_git_dirs(root).ok_or(GitFallback::NotWorkTree)?;
         let root = root.canonicalize().map_err(|_| GitFallback::NotWorkTree)?;

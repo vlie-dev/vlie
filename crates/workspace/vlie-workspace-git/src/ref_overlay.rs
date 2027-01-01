@@ -151,6 +151,3 @@ pub fn bootstrap_ref_overlay_from_delta(
         removed_files,
     }
 }
-
-#[cfg(test)]
-mod tests;

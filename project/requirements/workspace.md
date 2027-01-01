@@ -207,7 +207,7 @@ class into an error.
   tests/crates/vlie-workspace-git-tests/tests/it/sibling_attach.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/interner.rs,
   crates/workspace/vlie-workspace/src/interner.rs,
-  crates/workspace/vlie-workspace-git/src/ref_overlay/tests.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/ref_overlay.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   crates/app/vlied/src/daemon/host.rs,
   crates/app/vlied/src/daemon/root_watch.rs,

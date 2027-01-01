@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
-
-use super::{WorkingTreeSnapshot, bootstrap_ref_overlay_from_delta};
-use crate::git_scope::{GitFallback, GitScope};
 use vlie_workspace::bootstrap::bootstrap_workspace;
+use vlie_workspace_git::{
+    GitFallback, GitScope, WorkingTreeSnapshot, bootstrap_ref_overlay_from_delta,
+};
 
 fn run_git(dir: &Path, args: &[&str]) {
     let output = Command::new("git")
@@ -38,7 +38,9 @@ fn init_repo(dir: &Path) {
 }
 
 fn trusted_scope(root: &Path) -> GitScope {
-    GitScope::open_for_test(root).expect("trusted git scope")
+    // The companion links vlie-test-support, giving it a temporary XDG config.
+    vlie_project_model::trust_workspace(root).expect("record trust in the isolated config");
+    GitScope::new(root).expect("trusted git scope")
 }
 
 #[test]

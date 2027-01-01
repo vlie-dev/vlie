@@ -7,5 +7,7 @@
 use vlie_test_support as _;
 
 mod delta;
+mod git_scope;
+mod ref_overlay;
 mod sibling_attach;
 mod snapshot_identity;
