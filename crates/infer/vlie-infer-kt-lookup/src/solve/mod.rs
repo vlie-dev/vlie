@@ -10,13 +10,14 @@
 //! constraint system" and "Language policy"; `SPC-0580`).
 //!
 //! Every consumer that infers type arguments for one call goes through
-//! [`solve`]: a source generic method, a bytecode generic method, a diamond
-//! constructor, a Kotlin call's phase-1 expected types handed to callback
-//! arguments, and a method reference's signature. Each builds a [`Problem`]
-//! from the types it already resolved — with the callee's type parameters
-//! still standing as `TypeParam { owner, index }` placeholders — and reads
-//! back a [`Solution`]. The policy is chosen by language: `JavaPolicy` or
-//! `KotlinPolicy`.
+//! [`crate::solve::solve()`]: a source generic method, a bytecode
+//! generic method, a diamond constructor, a Kotlin call's phase-1
+//! expected types handed to callback arguments, and a method
+//! reference's signature. Each builds a [`crate::solve::Problem`]
+//! from the types it already resolved — with the callee's type
+//! parameters still standing as `TypeParam { owner, index }`
+//! placeholders — and reads back a [`crate::solve::Solution`]. The
+//! policy is chosen by language: `JavaPolicy` or `KotlinPolicy`.
 //!
 //! A Java invocation's check phase (`walk::java_call`) solves once per
 //! argument that waits on its input variables, and once in full. Kotlin

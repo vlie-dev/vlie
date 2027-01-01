@@ -7,8 +7,8 @@
 //! Lower crates query body-inference results only across body boundaries
 //! (anonymous-class supertypes, omitted Kotlin member return types, and lexical
 //! ancestor environments), never on the expression-walk hot path. `vlie-infer`
-//! registers a single [`BodyInferenceProvider`] via `inventory::submit!`,
-//! mirroring `vlie_def::DeclarationResolver`.
+//! registers a single [`crate::provider::BodyInferenceProvider`] via
+//! `inventory::submit!`, mirroring `vlie_def::DeclarationResolver`.
 
 use std::sync::Arc;
 

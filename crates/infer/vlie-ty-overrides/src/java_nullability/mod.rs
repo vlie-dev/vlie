@@ -10,9 +10,10 @@
 //! `@UnmodifiableView`) in one of three modes per compilation: `strict`,
 //! `warn`, or `ignore`, computed by [`vlie_salsa::java_nullability_settings_of`].
 //!
-//! In `warn` mode, inference continues to see the flexible Java type while
-//! [`Type::warning_enhancement`] carries the enhanced type checked by the
-//! mismatch and receiver helpers in the call checks.
+//! In `warn` mode, inference continues to see the flexible Java type
+//! while its [`vlie_types::WarningEnhancement`] carries the enhanced
+//! type checked by the mismatch and receiver helpers in the call
+//! checks.
 
 mod inherited;
 pub use inherited::Flexibility;

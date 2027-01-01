@@ -16,10 +16,10 @@
 //! one is unchecked. Two unrelated classes never cast, and an interface casts
 //! to any class that isn't final, or to a final class that implements it.
 //!
-//! What can't be judged is [`Castability::Unknown`]: a function type, an
-//! intersection, an inference variable or an `Error` anywhere in either type,
-//! which the callers read as a checked cast, so a type Vlie doesn't know never
-//! makes a cast an error.
+//! What can't be judged is [`crate::castability::Castability::Unknown`]:
+//! a function type, an intersection, an inference variable or an
+//! `Error` anywhere in either type, which the callers read as a checked
+//! cast, so a type Vlie doesn't know never makes a cast an error.
 
 use vlie_def::ClassViewKey;
 use vlie_salsa::{Db, TypeId, WellKnownType};

@@ -3,10 +3,11 @@
 
 //! K2 completion-mode calculation (`CompletionModeCalculator`).
 //!
-//! Decides whether a nested Kotlin call in argument position without a proper
-//! expected type can run [`KotlinCompletionMode::Full`] immediately or must
-//! stay in [`KotlinCompletionMode::Partial`] so the enclosing call can still
-//! constrain its return-type variables.
+//! Decides whether a nested Kotlin call in argument position without a
+//! proper expected type can run
+//! [`vlie_infer_solver::KotlinCompletionMode::Full`] immediately or must
+//! stay in [`vlie_infer_solver::KotlinCompletionMode::Partial`] so the
+//! enclosing call can still constrain its return-type variables.
 
 use std::collections::VecDeque;
 

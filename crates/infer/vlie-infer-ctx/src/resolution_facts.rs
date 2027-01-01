@@ -4,12 +4,15 @@
 //! Inference-supplied [`vlie_resolve::ResolutionFacts`] helpers and live walk
 //! provider.
 //!
-//! [`WalkFacts`] serves the body walk inside [`InferenceContext`], reading
-//! selector types already inferred in lexical order for the current body
-//! (avoiding any Salsa query cycle) and delegating enclosing creating bodies
-//! to `inference_cyclic`. [`switch_is_enhanced_in`] backs both [`WalkFacts`]
-//! and the external `crate::InferredFacts` adapter in `lib.rs` without
-//! calling the `inference` dispatcher from inside the inference graph.
+//! [`crate::resolution_facts::WalkFacts`] serves the body walk inside
+//! [`crate::context::InferenceContext`], reading selector types already
+//! inferred in lexical order for the current body (avoiding any Salsa
+//! query cycle) and delegating enclosing creating bodies to
+//! `inference_cyclic`.
+//! [`crate::resolution_facts::switch_is_enhanced_in`] backs both the
+//! live walk provider and the `vlie_infer::InferredFacts` adapter
+//! without calling the `inference` dispatcher from inside the
+//! inference graph.
 
 use vlie_def::ClassViewKey;
 use vlie_hir::{ExprId, FunctionLoc};

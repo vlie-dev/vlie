@@ -4,10 +4,11 @@
 //! K2 type-variable direction calculation (`TypeVariableDirectionCalculator`)
 //! and shared Kotlin type-variance walking.
 //!
-//! Determines whether a Kotlin inference variable resolves from its lower
-//! bounds first ([`ResolveDirection::ToSubtype`] / [`ResolveDirection::Unknown`])
-//! or from its upper bounds first ([`ResolveDirection::ToSupertype`]) based on
-//! its effective variance in the call's return type and dependent bounds.
+//! Determines whether a Kotlin inference variable resolves from its
+//! lower bounds first (`ResolveDirection::ToSubtype` or
+//! `ResolveDirection::Unknown`) or from its upper bounds first
+//! (`ResolveDirection::ToSupertype`) based on its effective variance
+//! in the call's return type and dependent bounds.
 
 use std::collections::VecDeque;
 

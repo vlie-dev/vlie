@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Argument applicability checks for a single [`KotlinCandidate`], including
-//! callable-reference probing (direct vs. adapted) and nested-call solving.
+//! Argument applicability checks for a single
+//! [`vlie_infer_kt_dispatch::kotlin_call_candidate::KotlinCandidate`],
+//! including callable-reference probing (direct vs. adapted) and
+//! nested-call solving.
 
 use vlie_hir::ExprId;
 use vlie_types::{Type, TypeKind};
