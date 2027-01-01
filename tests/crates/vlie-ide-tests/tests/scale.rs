@@ -8,13 +8,11 @@
 //! warm start, which answers from the indexes a cold run stored
 //! (REQ-1320).
 //!
-//! The edit also measures the per-file word filter (REQ-1319). Measured
-//! budgets are reported alongside the correctness checks.
+//! The edit also checks the per-file word filter (REQ-1319).
 
 use vlie_test_support as _;
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_ide_symbol_queries::callables::{CallableLookup, kotlin_callables};
@@ -33,30 +31,8 @@ use {
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-// Optimized and debug test binaries report their respective product budgets.
-fn budget(debug: Duration, release_ms: u64) -> Duration {
-    if cfg!(debug_assertions) {
-        debug
-    } else {
-        Duration::from_millis(release_ms)
-    }
-}
-
-fn report_budget(name: &str, elapsed: Duration, budget: Duration) {
-    if elapsed >= budget {
-        eprintln!("{name} exceeded {budget:?}: {elapsed:?}");
-    }
-}
-
 const FILES: usize = 50_000;
 const MODULES: usize = 50;
-
-/// The most a warm query may take on a debug build.
-const WARM_QUERY: Duration = Duration::from_secs(2);
-
-/// The most a warm start may take on a debug build: loading every file's
-/// stored indexes and answering one query.
-const WARM_START: Duration = Duration::from_secs(60);
 
 /// Number of modules indexed concurrently per sweep batch so peak transient
 /// parse-tree memory stays bounded while saturating a handful of cores.
@@ -108,11 +84,11 @@ fn a_50k_file_workspace_answers_symbol_queries() {
             .sum::<usize>(),
         1_000_000
     );
-    let started = Instant::now();
+
     let warm = workspace_symbols(db.db(), "C49999", &scope);
-    let warm_query = started.elapsed();
+
     assert_eq!(warm, cold);
-    report_budget("warm query", warm_query, budget(WARM_QUERY, 10));
+
 
     // A broad query matches every file's declarations and keeps the best.
     let broad = workspace_symbols(db.db(), "c", &scope);
@@ -124,23 +100,20 @@ fn a_50k_file_workspace_answers_symbol_queries() {
     };
     assert!(vlie_source_index::word_filter::file_word_filter(db.db(), file).may_contain("C0"));
     db.set_file_text(file, "package p0;\nclass Renamed {}\n");
-    let started = Instant::now();
+
     let updated = vlie_source_index::word_filter::file_word_filter(db.db(), file);
-    let word_update = started.elapsed();
+
     assert!(updated.may_contain("Renamed"));
     let unit = SymbolUnit::new(db.db(), SmolStr::new("m0"));
-    let started = Instant::now();
+
     unit_index(db.db(), unit);
-    let rebuild = started.elapsed();
+
     let after = workspace_symbols(db.db(), "Renamed", &scope);
-    let elapsed = started.elapsed();
+
     assert_eq!(names(&after), ["Renamed"]);
-    report_budget("query after edit", elapsed, WARM_QUERY * 5);
-    eprintln!(
-        "warm query {warm_query:?}, word update {word_update:?}, module rebuild {rebuild:?}, through search {elapsed:?}"
-    );
-    report_budget("word update", word_update, budget(Duration::from_secs(2), 1));
-    report_budget("index rebuild", rebuild, budget(WARM_QUERY * 5, 5));
+
+
+
 }
 
 /// A database over `count` files of `modules` modules, sealed, with the
@@ -192,18 +165,14 @@ fn a_warm_start_answers_from_the_stored_indexes() {
     assert_eq!(persisted.ok(), Some(COUNT * indexes.len()));
 
     let (mut warm, files) = workspace(COUNT, 10);
-    let started = Instant::now();
+
     let loaded = vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
     let answered = workspace_symbols(warm.db(), "m9999", &scope);
-    let elapsed = started.elapsed();
+
     assert_eq!(loaded, COUNT);
     assert_eq!(answered, expected);
-    report_budget("warm start", elapsed, WARM_START);
-}
 
-/// The most validating every file's stored usage list may take on a debug
-/// build, the declaration graph included.
-const VALIDATE_USAGES: Duration = Duration::from_secs(5);
+}
 
 /// A usage list is validated by a lookup of each name its file spells in one
 /// declaration graph, which one pass builds, so the time follows the size of
@@ -239,17 +208,15 @@ fn stored_usages_are_validated_without_a_walk_per_file() {
     for (changed, fresh) in [(None, COUNT), (Some(COUNT - 1), COUNT - 1), (Some(1), 1)] {
         let (mut warm, files) = open(changed);
         vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
-        let started = Instant::now();
+
         let own = store.checkout().id();
         let current = files
             .iter()
             .filter(|&&file| UsageIndex::is_current(warm.db(), file, &own))
             .count();
-        let elapsed = started.elapsed();
+
         assert_eq!(current, fresh, "after a change to {changed:?}");
-        let limit = budget(VALIDATE_USAGES, 1_000);
-        report_budget("validate usage lists", elapsed, limit);
-        println!("validated {COUNT} lists in {elapsed:?}");
+
     }
 }
 
@@ -265,7 +232,7 @@ const LIBRARY_CLASSES: usize = 20_000;
 fn library_index_survives_a_restart() {
     const PHASE: &str = "VLIE_TEST_LIBRARY_PHASE";
     if let Ok(phase) = std::env::var(PHASE) {
-        let start = Instant::now();
+
         let cache = vlie_library_index::default_cache_dir(None);
         assert_eq!(cache.exists(), phase == "warm");
         let _library_cache = vlie_library_index::open_stub_cache();
@@ -334,9 +301,6 @@ fn library_index_survives_a_restart() {
         }
         vlie_library_index::flush_stub_cache();
         assert!(cache.exists());
-        if phase == "warm" {
-            report_budget("warm archive restart", start.elapsed(), budget(Duration::from_secs(10), 2_000));
-        }
         return;
     }
     let dir = tempfile::tempdir().unwrap();

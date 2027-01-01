@@ -1202,8 +1202,8 @@ fn reported(lines: &mut impl Iterator<Item = String>) -> String {
         .expect("the child exited without reporting")
 }
 
-/// Opens the store while a peer holds the write lock, reports how long that
-/// took and whether the store is read-only and serves a read, then waits for
+/// Opens the store while a peer holds the write lock, reports whether the
+/// store is read-only and serves a read, then waits for
 /// its parent and writes.
 #[test]
 fn child_open() {
@@ -1211,13 +1211,10 @@ fn child_open() {
         return;
     }
     let dir = std::env::var(DIR).unwrap();
-    let started = std::time::Instant::now();
     let store = Store::shared(Path::new(&dir)).unwrap();
-    let opened = started.elapsed();
     let read = store.get::<(u32, u64)>(Table::ItemTree, &7_u32.to_be_bytes());
     report(&format!(
-        "opened {} read_only={} read={} stale={}",
-        opened.as_millis(),
+        "opened read_only={} read={} stale={}",
         store.is_read_only(),
         read == Some(value_for(7)),
         store.stale_readers_cleared()
@@ -1284,9 +1281,7 @@ fn assert_open_under_contention(dir: &Path, release: impl FnOnce()) {
         .map_while(Result::ok);
     let opened = reported(&mut lines);
     let fields: Vec<&str> = opened.split_whitespace().collect();
-    let millis: u64 = fields[1].parse().unwrap();
-    eprintln!("opening under contention took {millis} ms");
-    assert_eq!(&fields[2..4], ["read_only=true", "read=true"], "{opened}");
+    assert_eq!(&fields[1..3], ["read_only=true", "read=true"], "{opened}");
 
     release();
     writeln!(opener.stdin.take().unwrap()).unwrap();

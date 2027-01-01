@@ -69,7 +69,6 @@ fn nested_use_site_typealias_application_is_bounded() {
         "package p\nclass Pair<A, B>\ntypealias Twice<T> = Pair<T, T>\n\
              fun accept(x: {ty}): Any? {{ return x }}\n"
     );
-    let start = std::time::Instant::now();
     let mut db = TestDb::new();
     let (sf, _) = db.add_file_at("p/NestedUse.kt", &src, Language::Kotlin);
     db.seal_workspace();
@@ -79,5 +78,5 @@ fn nested_use_site_typealias_application_is_bounded() {
         diags.is_empty(),
         "expected zero spurious diagnostics on bounded use-site alias nesting, got: {diags:#?}"
     );
-    eprintln!("alias expansion elapsed {:?}", start.elapsed());
+
 }

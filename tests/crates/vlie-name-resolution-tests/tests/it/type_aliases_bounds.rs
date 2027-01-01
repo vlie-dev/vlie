@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+
 
 use vlie_declaration_index::resolve_type_id_from;
 use vlie_declarations_kotlin::{
@@ -74,7 +74,6 @@ fn generic_doubling_chain_node_budget_and_legacy_arg_clone_bounds() {
         );
     }
 
-    let start = Instant::now();
     let mut db = TestDb::new();
     let (_, file) = db.add_file_at("bounds/Bounds.kt", &src, Language::Kotlin);
     db.seal_workspace();
@@ -126,7 +125,6 @@ fn generic_doubling_chain_node_budget_and_legacy_arg_clone_bounds() {
     let expanded_legacy = expand_type_alias(db.db(), file, &rep10_use).expect("Rep10 expands");
     assert_eq!(expanded_legacy, TypeRef::Error);
 
-    eprintln!("alias expansion elapsed {:?}", start.elapsed());
 }
 
 /// The Kotlin diagnostics fixture `OversizedTypeAliasRecovery.kt` carries a
