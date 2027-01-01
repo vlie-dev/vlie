@@ -15,8 +15,6 @@ mod inputs;
 mod markdown;
 mod performance;
 mod schema;
-#[cfg(test)]
-mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

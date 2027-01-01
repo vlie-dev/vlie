@@ -1664,7 +1664,7 @@ files changed and time of both.
 - verification: evaluation
 - tests:
   [crates/tools/vlie-xtask-release/src/release/first_use/tests.rs,
-  crates/tools/vlie-xtask-core/src/report/tests/release.rs,
+  tests/crates/vlie-xtask-tests/tests/it/report_api.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_first_use.rs,
   .github/workflows/first-use.yml, .github/workflows/release-verify.yml]
 
