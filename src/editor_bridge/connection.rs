@@ -8,25 +8,29 @@ use std::collections::VecDeque;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use vlie::daemon::{CALL_ID, CHUNK, Method};
+use crate::daemon::{CALL_ID, CHUNK, Method};
 use vlie_ipc::jsonrpc::FrameDecoder;
 use vlie_ipc::{Message, Sender, StreamKind};
 
-use super::super::Chunk;
-use vlie::editor_replay::frame;
+use super::Chunk;
+use crate::editor_replay::frame;
 use super::{REPLAY_TIMEOUT, RETRY_LIMIT, RETRY_WINDOW};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 /// The stages of initializing a replacement and carrying live traffic.
-pub(super) enum Phase {
+pub enum Phase {
+    /// Waiting for the replacement's first credit.
     Starting,
+    /// Waiting for its initialize response.
     Initializing,
+    /// Waiting for the replay-readiness barrier.
     Replaying,
+    /// Forwarding ordinary messages.
     Live,
 }
 
 /// Framing and flow control that belongs to a single daemon connection.
-pub(super) struct Connection {
+pub struct Connection {
     pub(super) phase: Phase,
     pub(super) deadline: Instant,
     pub(super) credit: usize,
@@ -36,7 +40,8 @@ pub(super) struct Connection {
 }
 
 impl Connection {
-    pub(super) fn new(method: Method) -> Self {
+    /// Initialize transport state for the requested daemon method.
+    pub fn new(method: Method) -> Self {
         Self {
             phase: if method == Method::LspReconnect {
                 Phase::Starting
@@ -49,6 +54,27 @@ impl Connection {
             outgoing: VecDeque::new(),
             offset: 0,
         }
+    }
+
+    /// Feed the connection's stdout decoder with a new transport chunk.
+    pub fn feed_stdout(&mut self, bytes: &[u8]) {
+        self.frames.push(bytes);
+    }
+
+    /// Record the daemon's input credit.
+    pub fn grant(&mut self, credit: usize) {
+        self.credit += credit;
+    }
+
+    /// Advance the dialogue after a replay handshake response.
+    pub fn set_phase(&mut self, phase: Phase) {
+        self.phase = phase;
+    }
+
+    /// Observe the decoded outbound messages awaiting the daemon.
+    #[cfg(feature = "test-utils")]
+    pub fn outgoing(&self) -> &VecDeque<Vec<u8>> {
+        &self.outgoing
     }
 
     pub(super) fn queue(&mut self, message: &Value) {
@@ -134,24 +160,28 @@ impl Unsent {
 
 #[derive(Default)]
 /// Tracks failed replacements until the bridge has a stable connection.
-pub(super) struct Failures {
+pub struct Failures {
     pub(super) attempting: bool,
     live_since: Option<Instant>,
     times: VecDeque<Instant>,
 }
 
 impl Failures {
-    pub(super) fn begin_attempt(&mut self) {
+    /// Start counting another replacement.
+    pub fn begin_attempt(&mut self) {
         self.attempting = true;
         self.live_since = None;
     }
-    pub(super) fn replayed(&mut self, now: Instant) {
+    /// Mark the time replay completed.
+    pub fn replayed(&mut self, now: Instant) {
         self.live_since = Some(now);
     }
-    pub(super) fn replaying(&self) -> bool {
+    /// Whether a replacement has started but not replayed.
+    pub fn replaying(&self) -> bool {
         self.attempting && self.live_since.is_none()
     }
-    pub(super) fn attempt_failed(&mut self, now: Instant) -> bool {
+    /// Record a failure and report when the retry budget is exhausted.
+    pub fn attempt_failed(&mut self, now: Instant) -> bool {
         if !self.attempting {
             return false;
         }

@@ -228,7 +228,7 @@ unsaved overlay is open.
   tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/overlays.rs,
-  src/client/relay/lsp/tests.rs,
+  tests/crates/vlie-tests/tests/it/editor_bridge.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   crates/app/vlied/src/daemon/editors.rs,

@@ -236,8 +236,8 @@ cache corrupt rather than crash.
 - tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/app/vlie-lsp-session/src/watch/registration.rs,
-  crates/app/vlie-lsp-session/src/watch.rs]
+  tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs]
 
 Warm start MUST start the file system watcher before walking for new
 files, and process the events accumulated during the walk. When events

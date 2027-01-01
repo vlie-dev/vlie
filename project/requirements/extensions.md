@@ -334,7 +334,7 @@ round trips to every query.
 - tests: [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
-  crates/app/vlie-lsp-session/src/watch.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
@@ -1928,7 +1928,7 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
-  crates/app/vlie-lsp-session/src/watch.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,

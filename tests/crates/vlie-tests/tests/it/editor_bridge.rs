@@ -6,8 +6,18 @@
 fn notification(method: &str, params: Value) -> Value {
     json!({"jsonrpc": "2.0", "method": method, "params": params})
 }
-use super::connection::Waiting;
-use super::*;
+use std::time::Duration;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
+use vlie::daemon::{self, CALL_ID, Call, Method, Outcome};
+use vlie::editor_bridge::{
+    ANSWERS, Bridge, CallEnd, Chunk, Connection, Conversation, Failures, MAX_UNSENT,
+    Phase, REPLAY_ID, RETRY_WINDOW, Signals,
+};
+use vlie::editor_replay::frame;
+use vlie_ipc::jsonrpc::{Envelope, Frame, FrameDecoder, encode};
+use vlie_ipc::{Channel, Message, StreamKind};
 
 #[test]
 fn three_failed_reconnects_end_the_bridge() {
@@ -35,30 +45,21 @@ fn failed_reconnects_age_out_of_the_rolling_minute() {
 #[tokio::test]
 async fn a_lost_connection_retires_its_registrations_and_progress() {
     let mut bridge = Bridge::default();
-    bridge.record_server_message(&mut json!({"method":"client/registerCapability","params":{
-        "registrations":[{"id":"watchers","method":"workspace/didChangeWatchedFiles"}]
-    }}));
-    bridge.record_server_message(
-        &mut json!({"method":"window/workDoneProgress/create","params":{"token":"vlie/1"}}),
-    );
-    bridge.record_server_message(
-        &mut json!({"method":"$/progress","params":{"token":"vlie/1","value":{"kind":"begin"}}}),
-    );
-    bridge.record_server_message(
-        &mut json!({"method":"window/workDoneProgress/create","params":{"token":"vlie/2"}}),
-    );
-    bridge.record_server_message(
-        &mut json!({"method":"window/workDoneProgress/create","params":{"token":2}}),
-    );
-    bridge.record_server_message(
-        &mut json!({"method":"window/workDoneProgress/create","params":{"token":"2"}}),
-    );
-    bridge.record_server_message(
-        &mut json!({"method":"$/progress","params":{"token":"vlie/2","value":{"kind":"end"}}}),
-    );
-    bridge.record_server_message(
-        &mut json!({"method":"$/progress","params":{"token":"vlie/2","value":{"kind":"begin"}}}),
-    );
+    let mut connection = Connection::new(Method::Lsp);
+    for message in [
+        notification("client/registerCapability", json!({
+            "registrations":[{"id":"watchers","method":"workspace/didChangeWatchedFiles"}]
+        })),
+        notification("window/workDoneProgress/create", json!({"token":"vlie/1"})),
+        notification("$/progress", json!({"token":"vlie/1","value":{"kind":"begin"}})),
+        notification("window/workDoneProgress/create", json!({"token":"vlie/2"})),
+        notification("window/workDoneProgress/create", json!({"token":2})),
+        notification("window/workDoneProgress/create", json!({"token":"2"})),
+        notification("$/progress", json!({"token":"vlie/2","value":{"kind":"end"}})),
+        notification("$/progress", json!({"token":"vlie/2","value":{"kind":"begin"}})),
+    ] {
+        assert_eq!(from_server(&mut bridge, &message, &mut connection), Some(frame(&message)));
+    }
     let (output, mut messages) = mpsc::channel(8);
     bridge.retire_server(&output).await.unwrap();
     drop(output);
@@ -141,9 +142,9 @@ async fn server_request_ids_configuration_and_late_responses() {
         frame(&json!({"jsonrpc":"2.0","id":7,"result":[{"sync":"ask"}]}))
     );
     assert!(from_editor(&mut bridge, &response, &signals).is_none());
-    bridge.failures.begin_attempt();
+    bridge.begin_attempt();
     assert!(from_server(&mut bridge, &request, &mut connection).is_none());
-    frames.push(&connection.outgoing.pop_front().unwrap());
+    frames.push(connection.outgoing().front().unwrap());
     assert_eq!(next(&mut frames)["result"], response["result"]);
     let change = json!({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{}}});
     from_editor(&mut bridge, &change, &signals);
@@ -238,14 +239,13 @@ impl Surroundings {
         }
     }
 
-    fn context(&self) -> RelayContext<'_> {
-        RelayContext {
-            engine: Path::new("vlied"),
+    fn context(&self) -> Conversation<'_> {
+        fn closed_input(_: Option<watch::Sender<Option<Instant>>>) -> mpsc::Receiver<Vec<u8>> {
+            mpsc::channel(1).1
+        }
+        Conversation {
             call: &self.call,
-            forwarding: Forwarding::of_command(&vlie::cli::Commands::Lsp {
-                settings_schema: false,
-            })
-            .unwrap(),
+            read_input: &closed_input,
             output: &self.output,
             interrupt: self.interrupt.subscribe(),
             signals: &self.signals,
@@ -266,15 +266,18 @@ async fn queued_outcome_survives_closed_daemon_input() {
         .unwrap();
     drop(from_client);
     drop(to_client);
-    let mut bridge = Bridge::default();
     let (input, receive) = mpsc::channel(1);
     drop(input);
-    bridge.input = Some(receive);
-    bridge.started = true;
-    bridge.mirror.record(&notification("exit", Value::Null));
+    let mut bridge = Bridge::with_input(receive);
+    from_editor(&mut bridge, &notification("exit", Value::Null), &Signals::new());
     let (output, _read) = mpsc::channel(4);
     let surroundings = Surroundings::new(&output);
     let mut context = surroundings.context();
+    bridge.credit(
+        &mut Connection::new(Method::Lsp),
+        &daemon::to_payload(&1usize).unwrap(),
+        &context,
+    ).unwrap();
     let end = bridge.converse(client, Method::Lsp, &mut context).await;
     assert!(
         matches!(end, CallEnd::Outcome(Outcome::Exited(0))),
@@ -306,10 +309,9 @@ async fn daemon_loss_rejects_a_transmitted_request() {
         drop(to_client);
         drop(from_client);
     };
-    let mut bridge = Bridge::default();
     let (input, receive) = mpsc::channel(1);
     input.send(bytes.clone()).await.unwrap();
-    bridge.input = Some(receive);
+    let mut bridge = Bridge::with_input(receive);
     let (output, mut responses) = mpsc::channel(4);
     let surroundings = Surroundings::new(&output);
     let mut context = surroundings.context();
@@ -330,7 +332,7 @@ fn sent_by_editor(bridge: &mut Bridge, messages: &[&str]) -> Connection {
     let mut connection = Connection::new(Method::Lsp);
     let signals = Signals::new();
     for message in messages {
-        bridge.editor_frames.push(&encode(message.as_bytes()));
+        bridge.feed_editor(&encode(message.as_bytes()));
     }
     while bridge.queue_editor(&mut connection, &signals).unwrap() {}
     connection
@@ -352,8 +354,8 @@ fn an_invalid_message_of_the_editor_is_answered_and_not_passed_on() {
         &mut bridge,
         &["{", r#"{"id":3,"method":"m"}"#, &response, valid],
     );
-    for waiting in &bridge.unsent.chunks {
-        frames.push(&waiting.chunk.1);
+    for (_, bytes) in bridge.pending_output() {
+        frames.push(bytes);
     }
     for (code, id) in [
         (-32700, Value::Null),
@@ -367,14 +369,14 @@ fn an_invalid_message_of_the_editor_is_answered_and_not_passed_on() {
         );
     }
     assert_eq!(frames.next_frame(), Ok(None));
-    for bytes in &connection.outgoing {
+    for bytes in connection.outgoing() {
         frames.push(bytes);
     }
     let failure = next(&mut frames);
     assert_eq!(failure["id"], 7);
     assert_eq!(failure["error"]["code"], -32600);
     assert_eq!(next(&mut frames)["id"], 4);
-    assert!(bridge.server_requests.is_empty());
+    assert_eq!(bridge.pending_server_requests(), 0);
 }
 
 /// REQ-9810: an invalid message of the server is logged, and the editor's
@@ -383,20 +385,16 @@ fn an_invalid_message_of_the_editor_is_answered_and_not_passed_on() {
 fn an_invalid_message_of_the_server_ends_the_request_it_answers() {
     let mut bridge = Bridge::default();
     sent_by_editor(&mut bridge, &[r#"{"jsonrpc":"2.0","id":4,"method":"m"}"#]);
+    let (output, _read) = mpsc::channel(1);
+    let surroundings = Surroundings::new(&output);
+    let mut connection = Connection::new(Method::Lsp);
     for body in ["{", r#"{"jsonrpc":"2.0","id":4}"#] {
-        let frame = Frame {
-            body: body.into(),
-            utf8: true,
-        };
-        bridge.refuse_server(&Envelope::read(&frame).unwrap_err());
+        connection.feed_stdout(&encode(body.as_bytes()));
+        assert!(bridge.stdout_messages(&mut connection, &surroundings.context()).unwrap().is_none());
     }
     let mut frames = FrameDecoder::default();
     let mut logged = 0;
-    for Waiting {
-        chunk: (kind, bytes),
-        ..
-    } in &bridge.unsent.chunks
-    {
+    for (kind, bytes) in bridge.pending_output() {
         if *kind == StreamKind::Stderr {
             logged += 1;
         } else {
@@ -410,7 +408,7 @@ fn an_invalid_message_of_the_server_ends_the_request_it_answers() {
         (&json!(4), &json!(-32603))
     );
     assert_eq!(frames.next_frame(), Ok(None));
-    assert!(bridge.mirror.cancel_pending().is_empty());
+    assert!(bridge.cancel_pending().is_empty());
 }
 
 /// REQ-9812: each of two requests with one ID is answered when the daemon is
@@ -422,7 +420,7 @@ fn a_repeated_request_id_leaves_the_other_request_pending() {
     let mut connection = sent_by_editor(&mut bridge, &[request, request]);
     let answer = json!({"jsonrpc":"2.0","id":4,"result":null});
     assert!(from_server(&mut bridge, &answer, &mut connection).is_some());
-    let cancelled = bridge.mirror.cancel_pending();
+    let cancelled = bridge.cancel_pending();
     assert_eq!(cancelled.len(), 1);
     assert_eq!(cancelled[0]["id"], 4);
 }
@@ -436,12 +434,12 @@ async fn output_waits_for_an_editor_that_does_not_read() {
     }
     let (output, mut editor) = mpsc::channel(1);
     let mut read = Vec::new();
-    while !bridge.unsent.is_empty() {
+    while bridge.has_pending_output() {
         bridge.offer(&output).unwrap();
         read.push(editor.recv().await.unwrap().1);
     }
     assert_eq!(read, [0, 1, 2, 3].map(|id| frame(&json!(id))));
-    assert_eq!((bridge.unsent.output, bridge.unsent.answers), (0, 0));
+    assert_eq!(bridge.queued_bytes(), (0, 0));
 }
 
 /// REQ-0767: the server refuses a message that can't be decoded, so it changes
@@ -467,8 +465,8 @@ fn an_undecodable_message_is_not_mirrored() {
     };
     let mut bridge = Bridge::default();
     sent_by_editor(&mut bridge, &[&undecodable("initialize")]);
-    assert_eq!(bridge.mirror.initialize().cloned(), None);
-    bridge.mirror.cancel_pending();
+    assert_eq!(bridge.mirror().initialize().cloned(), None);
+    bridge.cancel_pending();
 
     let valid = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"trace":"verbose"}}),
@@ -480,18 +478,18 @@ fn an_undecodable_message_is_not_mirrored() {
     ]
     .map(|message| message.to_string());
     sent_by_editor(&mut bridge, &valid.each_ref().map(String::as_str));
-    bridge.mirror.cancel_pending();
-    let (initialize, replay) = (bridge.mirror.initialize().cloned(), bridge.mirror.replay());
+    bridge.cancel_pending();
+    let (initialize, replay) = (bridge.mirror().initialize().cloned(), bridge.mirror().replay());
     assert_eq!(replay.len(), 3);
-    let version = bridge.configuration_version;
+    let version = bridge.configuration_version();
     for method in MIRRORED {
         let message = undecodable(method);
         let connection = sent_by_editor(&mut bridge, &[&message]);
-        assert_eq!(connection.outgoing, [encode(message.as_bytes())]);
-        assert_eq!(bridge.mirror.initialize().cloned(), initialize, "{method}");
-        assert_eq!(bridge.mirror.replay(), replay, "{method}");
-        assert_eq!(bridge.configuration_version, version, "{method}");
-        let awaited = bridge.mirror.cancel_pending();
+        assert_eq!(*connection.outgoing(), [encode(message.as_bytes())]);
+        assert_eq!(bridge.mirror().initialize().cloned(), initialize, "{method}");
+        assert_eq!(bridge.mirror().replay(), replay, "{method}");
+        assert_eq!(bridge.configuration_version(), version, "{method}");
+        let awaited = bridge.cancel_pending();
         assert_eq!(awaited.len(), 1);
         assert_eq!(awaited[0]["id"], method);
     }
@@ -513,7 +511,7 @@ fn an_undecodable_configuration_is_not_kept() {
         let id = &next(&mut frames)["id"];
         let response = format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#);
         assert_eq!(sent_by_editor(&mut bridge, &[&response]).outgoing.len(), 1);
-        assert_eq!(bridge.configuration.is_some(), kept, "{result}");
+        assert_eq!(bridge.configuration_cached(), kept, "{result}");
     }
 }
 
@@ -534,9 +532,9 @@ fn a_refused_initialize_request_is_not_replayed() {
     sent_by_editor(&mut bridge, &[&request(2).to_string()]);
     let result = json!({"jsonrpc":"2.0","id":2,"result":{"capabilities":{}}});
     from_server(&mut bridge, &result, &mut connection).unwrap();
-    assert!(bridge.mirror.initialize_answered());
-    assert_eq!(bridge.mirror.initialize().cloned(), Some(request(2)));
-    assert!(bridge.mirror.replay().is_empty());
+    assert!(bridge.mirror().initialize_answered());
+    assert_eq!(bridge.mirror().initialize().cloned(), Some(request(2)));
+    assert!(bridge.mirror().replay().is_empty());
 }
 
 /// REQ-9812: a long message of the server that crosses the limit of what waits
@@ -550,25 +548,22 @@ async fn a_long_message_past_the_output_limit_lets_a_cancellation_pass() {
     let surroundings = Surroundings::new(&output);
     let mut context = surroundings.context();
     let mut connection = Connection::new(Method::Lsp);
-    connection.credit = 1;
-    let mut bridge = Bridge::default();
-    bridge
-        .unsent
-        .push(StreamKind::Stdout, vec![b' '; MAX_UNSENT - 1]);
+    connection.grant(1);
+    let (input, receive) = mpsc::channel(1);
+    let mut bridge = Bridge::with_input(receive);
+    bridge.queue_output(StreamKind::Stdout, vec![b' '; MAX_UNSENT - 1]);
     let long = json!({"jsonrpc":"2.0","method":"m","params":["x".repeat(2 * ANSWERS)]});
-    connection.frames.push(&frame(&long));
+    connection.feed_stdout(&frame(&long));
     assert!(
         bridge
             .stdout_messages(&mut connection, &context)
             .unwrap()
             .is_none()
     );
-    assert!(bridge.unsent.output > MAX_UNSENT + ANSWERS);
+    assert!(bridge.queued_bytes().0 > MAX_UNSENT + ANSWERS);
 
     let cancel = frame(&json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":4}}));
-    let (input, receive) = mpsc::channel(1);
     input.send(cancel.clone()).await.unwrap();
-    bridge.input = Some(receive);
     let passed = async {
         loop {
             match from_client.receive().await.unwrap().unwrap() {
@@ -601,11 +596,10 @@ async fn unread_answers_of_the_bridge_hold_the_editor_back() {
     let (output, _unread) = mpsc::channel(1);
     output.try_send((StreamKind::Stdout, Vec::new())).unwrap();
     let surroundings = Surroundings::new(&output);
-    let mut bridge = Bridge::default();
-    bridge.unsent.answer(vec![b' '; ANSWERS]);
     let (input, receive) = mpsc::channel(1);
     input.send(b"more".to_vec()).await.unwrap();
-    bridge.input = Some(receive);
+    let mut bridge = Bridge::with_input(receive);
+    bridge.queue_answer(vec![b' '; ANSWERS]);
     let end = bridge
         .converse(client, Method::Lsp, &mut surroundings.context())
         .await;
@@ -613,7 +607,7 @@ async fn unread_answers_of_the_bridge_hold_the_editor_back() {
         matches!(end, CallEnd::Outcome(Outcome::Exited(0))),
         "{end:?}"
     );
-    assert_eq!(bridge.input.unwrap().try_recv(), Ok(b"more".to_vec()));
+    assert_eq!(bridge.into_input().unwrap().try_recv(), Ok(b"more".to_vec()));
 }
 
 /// REQ-0767: a replacement that answers the replay with an invalid response is
@@ -625,15 +619,13 @@ fn an_invalid_answer_to_the_replay_loses_the_replacement() {
     for phase in [Phase::Initializing, Phase::Replaying] {
         let mut bridge = Bridge::default();
         let mut connection = Connection::new(Method::LspReconnect);
-        connection.phase = phase;
-        connection
-            .frames
-            .push(&frame(&json!({"jsonrpc":"2.0","id":REPLAY_ID})));
+        connection.set_phase(phase);
+        connection.feed_stdout(&frame(&json!({"jsonrpc":"2.0","id":REPLAY_ID})));
         let end = bridge
             .stdout_messages(&mut connection, &surroundings.context())
             .unwrap();
         assert!(matches!(end, Some(CallEnd::Lost(_))), "{end:?}");
-        assert!(bridge.unsent.is_empty());
+        assert!(!bridge.has_pending_output());
     }
 }
 
@@ -645,12 +637,9 @@ async fn input_that_ends_during_a_replay_is_not_reported_as_broken() {
     let (output, _unread) = mpsc::channel(1);
     let surroundings = Surroundings::new(&output);
     let mut connection = Connection::new(Method::LspReconnect);
-    connection.phase = Phase::Initializing;
-    let mut bridge = Bridge::default();
-    bridge
-        .editor_frames
-        .push(&frame(&json!({"jsonrpc":"2.0","method":"m"})));
-    bridge.input = Some(mpsc::channel(1).1);
+    connection.set_phase(Phase::Initializing);
+    let mut bridge = Bridge::with_input(mpsc::channel(1).1);
+    bridge.feed_editor(&frame(&json!({"jsonrpc":"2.0","method":"m"})));
     let end = bridge
         .exchange(
             client,
@@ -661,7 +650,7 @@ async fn input_that_ends_during_a_replay_is_not_reported_as_broken() {
         .await
         .unwrap();
     assert!(matches!(end, CallEnd::Editor(_)), "{end:?}");
-    assert!(bridge.unsent.is_empty());
+    assert!(!bridge.has_pending_output());
 }
 
 /// REQ-9810: a server that ends inside a message counts as lost, unless the
@@ -687,7 +676,7 @@ async fn a_server_that_ends_inside_a_message_is_lost() {
         let surroundings = Surroundings::new(&output);
         let mut bridge = Bridge::default();
         if closing {
-            bridge.mirror.record(&notification("exit", Value::Null));
+            from_editor(&mut bridge, &notification("exit", Value::Null), &Signals::new());
         }
         let end = bridge
             .converse(client, Method::Lsp, &mut surroundings.context())

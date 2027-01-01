@@ -12,7 +12,7 @@ use tokio::time::Instant;
 const EDITOR_EXIT_BOUND: Duration = Duration::from_secs(5);
 
 /// Independent lifetime signals also observed while connecting or draining output.
-pub(super) struct Signals {
+pub struct Signals {
     dead: watch::Sender<bool>,
     /// When the input reader encountered the end of the editor stream.
     pub(super) closed: watch::Sender<Option<Instant>>,
@@ -22,9 +22,15 @@ pub(super) struct Signals {
     pub(super) exiting: watch::Sender<bool>,
 }
 
+impl Default for Signals {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Signals {
     /// Create signals that initially describe a live editor.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             dead: watch::channel(false).0,
             closed: watch::channel(None).0,
@@ -53,7 +59,7 @@ impl Signals {
     }
 
     /// End the bridge independently of a stalled daemon or output writer.
-    pub(super) async fn editor_gone(&self) {
+    pub async fn editor_gone(&self) {
         let mut dead = self.dead.subscribe();
         let mut closed = self.closed.subscribe();
         let mut recovering = self.recovering.subscribe();
@@ -70,7 +76,7 @@ impl Signals {
                 .filter(|_| !exiting_now)
                 .map(|closed| closed + EDITOR_EXIT_BOUND);
             tokio::select! {
-                () = super::super::until(deadline), if deadline.is_some() => return,
+                () = super::until(deadline), if deadline.is_some() => return,
                 _ = dead.changed() => {},
                 _ = closed.changed() => {},
                 _ = recovering.changed() => {},

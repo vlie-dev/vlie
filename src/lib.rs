@@ -85,27 +85,27 @@
 //! | Deeply nested LSP payloads forward intact while rewriting only the top-level ID | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::nested_payload_is_forwarded_and_only_the_id_is_rewritten` |
 //! | LSP bridge frame parser never panics on arbitrary bytes and reconstructs frames across any split | generated-input property | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::frames_never_panic_on_arbitrary_bytes_and_reconstruct_across_any_split` |
 //! | LSP bridge `apply_changes` matches plain string edits in UTF-8, UTF-16, and UTF-32 encodings | generated-input property | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::apply_changes_matches_plain_string_edit_in_every_encoding` |
-//! | Three failed LSP reconnect attempts end the bridge | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::three_failed_reconnects_end_the_bridge` |
-//! | Failed LSP reconnect attempts age out of the rolling one-minute window | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::failed_reconnects_age_out_of_the_rolling_minute` |
-//! | Lost LSP connections retire server registrations and active progress tokens | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::a_lost_connection_retires_its_registrations_and_progress` |
-//! | Three short-lived replacement LSP connections count toward the reconnect limit even after replay | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::three_short_lived_replacements_count_even_after_replay` |
-//! | LSP bridge isolates server request IDs, caches configuration across reconnects, and drops late replies | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::server_request_ids_configuration_and_late_responses` |
-//! | In-flight editor requests receive one `-32801` rejection when the daemon drops | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::in_flight_request_is_answered_to_the_editor_on_loss` |
-//! | Queued daemon outcomes survive a closed daemon input stream during LSP shutdown | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::queued_outcome_survives_closed_daemon_input` |
-//! | Daemon loss after request transmission rejects the pending request deterministically | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::daemon_loss_rejects_a_transmitted_request` |
+//! | Three failed LSP reconnect attempts end the bridge | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::three_failed_reconnects_end_the_bridge` |
+//! | Failed LSP reconnect attempts age out of the rolling one-minute window | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::failed_reconnects_age_out_of_the_rolling_minute` |
+//! | Lost LSP connections retire server registrations and active progress tokens | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::a_lost_connection_retires_its_registrations_and_progress` |
+//! | Three short-lived replacement LSP connections count toward the reconnect limit even after replay | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::three_short_lived_replacements_count_even_after_replay` |
+//! | LSP bridge isolates server request IDs, caches configuration across reconnects, and drops late replies | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::server_request_ids_configuration_and_late_responses` |
+//! | In-flight editor requests receive one `-32801` rejection when the daemon drops | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::in_flight_request_is_answered_to_the_editor_on_loss` |
+//! | Queued daemon outcomes survive a closed daemon input stream during LSP shutdown | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::queued_outcome_survives_closed_daemon_input` |
+//! | Daemon loss after request transmission rejects the pending request deterministically | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::daemon_loss_rejects_a_transmitted_request` |
 //! | A change past the range of an LSP `uinteger` is not mirrored | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::a_change_past_the_range_of_a_uinteger_is_not_mirrored` |
-//! | An invalid message of the editor is answered and not passed on | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::an_invalid_message_of_the_editor_is_answered_and_not_passed_on` |
-//! | An invalid message of the server ends the request it answers | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::an_invalid_message_of_the_server_ends_the_request_it_answers` |
-//! | Each of two requests with one ID is answered after daemon loss | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::a_repeated_request_id_leaves_the_other_request_pending` |
-//! | Output waits in order for an editor that does not read | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::output_waits_for_an_editor_that_does_not_read` |
-//! | A message that cannot be decoded leaves the replay state unchanged | an error path that no source file can reach | REQ-0767 | `client::relay::lsp::tests::an_undecodable_message_is_not_mirrored` |
-//! | A configuration response that cannot be decoded is not kept for a replacement | an error path that no source file can reach | REQ-0767 | `client::relay::lsp::tests::an_undecodable_configuration_is_not_kept` |
-//! | A replacement gets the `initialize` request that was accepted, not a refused one | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::a_refused_initialize_request_is_not_replayed` |
-//! | A long server message past the output limit does not hold back a cancellation | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::a_long_message_past_the_output_limit_lets_a_cancellation_pass` |
-//! | Unread answers of the bridge hold back the editor that causes them | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::unread_answers_of_the_bridge_hold_the_editor_back` |
-//! | An invalid answer to the replay loses the replacement and does not reach the editor | an error path that no source file can reach | REQ-0767 | `client::relay::lsp::tests::an_invalid_answer_to_the_replay_loses_the_replacement` |
-//! | Input that ends during a replay is not reported as broken | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::input_that_ends_during_a_replay_is_not_reported_as_broken` |
-//! | A server that ends inside a message is lost unless the editor asked it to end | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::a_server_that_ends_inside_a_message_is_lost` |
+//! | An invalid message of the editor is answered and not passed on | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::an_invalid_message_of_the_editor_is_answered_and_not_passed_on` |
+//! | An invalid message of the server ends the request it answers | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::an_invalid_message_of_the_server_ends_the_request_it_answers` |
+//! | Each of two requests with one ID is answered after daemon loss | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::a_repeated_request_id_leaves_the_other_request_pending` |
+//! | Output waits in order for an editor that does not read | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::output_waits_for_an_editor_that_does_not_read` |
+//! | A message that cannot be decoded leaves the replay state unchanged | an error path that no source file can reach | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::an_undecodable_message_is_not_mirrored` |
+//! | A configuration response that cannot be decoded is not kept for a replacement | an error path that no source file can reach | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::an_undecodable_configuration_is_not_kept` |
+//! | A replacement gets the `initialize` request that was accepted, not a refused one | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::a_refused_initialize_request_is_not_replayed` |
+//! | A long server message past the output limit does not hold back a cancellation | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::a_long_message_past_the_output_limit_lets_a_cancellation_pass` |
+//! | Unread answers of the bridge hold back the editor that causes them | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::unread_answers_of_the_bridge_hold_the_editor_back` |
+//! | An invalid answer to the replay loses the replacement and does not reach the editor | an error path that no source file can reach | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::an_invalid_answer_to_the_replay_loses_the_replacement` |
+//! | Input that ends during a replay is not reported as broken | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::input_that_ends_during_a_replay_is_not_reported_as_broken` |
+//! | A server that ends inside a message is lost unless the editor asked it to end | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::a_server_that_ends_inside_a_message_is_lost` |
 //! | Log tail slicing preserves trailing newline boundaries | pure data structure or algorithm | — | `client::management::logs::tests::the_last_lines_keep_their_ends` |
 //! | Daemon log reader follows every retained generation across multiple rotations | concurrency or cancellation | — | `client::management::logs::tests::a_reader_follows_every_retained_generation` |
 //! | Daemon log reader follows rotated generations without repeating records | concurrency or cancellation | — | `client::management::logs::tests::a_reader_beside_a_rotating_writer_repeats_nothing` |
@@ -129,6 +129,7 @@ use vlie_test_support as _;
 
 pub mod cli;
 pub mod daemon;
+pub mod editor_bridge;
 pub mod editor_replay;
 pub mod handoff;
 pub mod logging;

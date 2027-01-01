@@ -639,7 +639,7 @@ LSP 3.18 sections:
   tests/crates/vlie-tests/tests/it/lsp_process/transport.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
-  src/client/relay/lsp/tests.rs,
+  tests/crates/vlie-tests/tests/it/editor_bridge.rs,
   tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
@@ -684,7 +684,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/wire/router_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
-  src/client/relay/lsp/tests.rs,
+  tests/crates/vlie-tests/tests/it/editor_bridge.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -1048,7 +1048,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/window.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/first_sync.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs,
-  crates/app/vlie-lsp-session/src/watch.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   crates/app/vlie-lsp/src/commands.rs]
 
 When a session starts with, or is given, a workspace folder that holds a
@@ -1791,10 +1791,10 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-sync-inputs-tests/tests/build_inputs.rs,
-  crates/app/vlie-lsp-session/src/watch/registration.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
-  crates/app/vlie-lsp-session/src/watch.rs]
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs]
 
 When the client adds or removes a workspace folder, the LSP server MUST
 add or remove that folder's projects without a restart. Watch coverage
@@ -3169,7 +3169,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/server/project_config.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  crates/app/vlie-lsp-session/src/watch.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
   crates/workspace/vlie-vfs/src/watcher.rs]

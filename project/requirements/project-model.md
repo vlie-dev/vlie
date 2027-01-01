@@ -324,7 +324,7 @@ later or a `JAVA_HOME` setting.
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/staleness.rs,
   tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
-  crates/app/vlie-lsp-session/src/watch.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-watch-tests/tests/it/main.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,

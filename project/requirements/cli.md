@@ -1341,7 +1341,7 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   crates/app/vlied-engine/src/overlay/staged.rs,
-  crates/app/vlie-lsp-session/src/watch.rs,
+  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
   crates/app/vlied/src/rename_cli.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
