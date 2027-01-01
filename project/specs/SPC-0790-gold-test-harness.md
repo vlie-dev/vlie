@@ -459,8 +459,8 @@ stable compiler can't measure them.
   verified it, builds what the unit jobs build, crate by crate, runs no
   test and saves the first: no pull request can read a cache of a merge
   group, and no unit job saves one. The first gold job of a run on
-  `main` that measures saves the second. The summary of each job that
-  compiles shows the hits and misses.
+  `main` that measures saves the second. The log and the summary of each
+  job that compiles show the hits and misses.
 - **Form** — the figures are on the summary page of the run, and the
   report of a CI, nightly or preparation run holds them without the
   tables by module. The artifact `coverage-report` has `report.json`,

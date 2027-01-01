@@ -242,16 +242,18 @@ jobs:
         env:
           COVERAGE_JOB: ${{ matrix.name }}
           XDG_CONFIG_HOME: ${{ runner.temp }}/coverage-test-config
+      # In the log too: the summary page is all that no API returns.
       - &statistics
         name: Compiler cache statistics
         if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
+        shell: bash
         run: |
           {
             echo '### Compiler cache (rustc calls)'
             echo '```'
             "$RUSTC_WRAPPER" --show-stats
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-part-${{ matrix.name }}
