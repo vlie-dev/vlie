@@ -620,7 +620,8 @@ comment.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs]
+- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs,
+  tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
 
 Java composite node kinds MUST lie in the range 0x1000 to 0x1FFF and
 Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
@@ -2112,6 +2113,7 @@ Kotlin compiler corpora.
 - revised: 2026-12-19
 - verification: static
 - tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs,
+  tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs,
   crates/syntax/vlie-parse-queries/src/queries.rs]
 
 The `SyntaxKind` values of one language MUST occupy a range that no
@@ -2156,7 +2158,7 @@ with the module-declaration grammar entry point.
 - verification: behavioural
 - elaborates: SPC-0450
 - imposed: the owner's instruction of 2026-12-07
-- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs]
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
 
 Converting a raw `u16` syntax kind into a `SyntaxKind` MUST fail for any
 value that does not match a defined `SyntaxKind` variant discriminant.

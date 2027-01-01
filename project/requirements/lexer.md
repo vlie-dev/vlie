@@ -233,7 +233,7 @@ consecutive `$` characters and lex fewer as literal text.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs,
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs,
   tests/layers/lexer/java/lex_contextual_keywords.java,
   tests/layers/lexer/kotlin/lex_soft_keywords.kt]
 
@@ -320,7 +320,7 @@ KB file in under 0.5 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs]
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
 
 The token kinds of different languages in `SyntaxKind` MUST NOT collide,
 which the hex-aligned range per language guarantees.

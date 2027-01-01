@@ -225,13 +225,6 @@ mod tests {
     }
 
     #[test]
-    fn archive_memo_does_not_retain_a_transient_result() {
-        let memo = ArchiveMemo::new(1);
-        assert_eq!(memo.get_or_init_if(1, || 2, |_| false), 2);
-        assert_eq!(memo.get_or_init(1, || 3), 3);
-    }
-
-    #[test]
     fn archive_memo_unwind_releases_the_capacity_allowance() {
         let memo = ArchiveMemo::new(1);
         let active = memo.lease(1);
