@@ -38,7 +38,7 @@ pub struct Budget {
 
 impl Budget {
     /// A budget of `slots` permits, at least one.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub(super) fn new(slots: usize) -> Self {
         let slots = slots.max(1);
         Budget {
@@ -51,7 +51,7 @@ impl Budget {
     /// interactive requests, and at most [`BACKGROUND_SNAPSHOTS`], so
     /// background work leaves interactive requests half the snapshots the
     /// guard tolerates.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub(super) fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
         Budget::new(Self::slots_for_jobs(jobs))
     }

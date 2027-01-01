@@ -152,7 +152,7 @@ struct Tracked {
 pub struct Superseding {
     tracked: Arc<Mutex<Tracked>>,
     /// One completion probe, extracted by the handler before running it.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub hold_next: Option<oneshot::Sender<CancelHandle>>,
 }
 
@@ -208,7 +208,7 @@ impl Superseding {
     }
 
     /// How many documents have a request in flight.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn in_flight(&self) -> usize {
         self.tracked.lock().latest.len()
     }

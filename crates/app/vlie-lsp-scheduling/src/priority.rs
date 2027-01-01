@@ -65,7 +65,7 @@ pub struct PriorityLayer {
 
 impl PriorityLayer {
     /// A test layer whose background pool holds `slots` permits.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn new(slots: usize) -> Self {
         PriorityLayer {
             budget: Budget::new(slots),
@@ -75,7 +75,7 @@ impl PriorityLayer {
     /// A pool sized for `jobs`: one permit for each worker beside a batch's
     /// coordinator, `jobs - 1`, at most half the snapshot guard's limit of
     /// 16 live database snapshots, and at least one.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
         PriorityLayer {
             budget: Budget::for_jobs(jobs),

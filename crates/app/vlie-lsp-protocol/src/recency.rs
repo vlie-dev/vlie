@@ -41,7 +41,7 @@ impl Recency {
     }
 
     /// How many symbols are remembered.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn remembered_count(&self) -> usize {
         self.ranked.len()
     }

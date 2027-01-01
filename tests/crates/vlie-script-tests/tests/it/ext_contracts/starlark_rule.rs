@@ -3,6 +3,7 @@
 
 mod cases {
     use std::collections::BTreeSet;
+    use vlie_extension_starlark::{LoadError, RuleModule};
 
 
     /// Reviewed list of every global symbol exposed to repository rule files:

@@ -15,9 +15,6 @@
 //! | Javac option parsing reads separate and inline option spellings identically. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-compiler-options-tests/tests/javac_options.rs::separate_and_inline_values_read_alike` |
 //! | A `--module-source-path` javac rejects records the rejection and takes no effect. | configuration, project-model or command-line parsing | REQ-6913 | `tests/crates/vlie-compiler-options-tests/tests/javac_options.rs::a_module_source_path_javac_rejects_takes_no_effect` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 use std::path::{Path, PathBuf};
 
 mod javac_options;

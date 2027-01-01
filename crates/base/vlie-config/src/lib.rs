@@ -30,9 +30,6 @@
 //! | Bazel target patterns accept supported package, target and repository forms. | configuration, project-model or command-line parsing | REQ-9521 | `tests/crates/vlie-config-tests/tests/it/sync.rs::accepts_valid_bazel_target_patterns` |
 //! | Malformed Bazel target patterns are refused. | configuration, project-model or command-line parsing | REQ-9521 | `tests/crates/vlie-config-tests/tests/it/sync.rs::rejects_invalid_bazel_target_patterns` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 use std::error::Error as _;
 use std::ffi::OsString;
 use std::fs;

@@ -92,8 +92,28 @@ name = "Extensions and scripts"
 packages = ["vlie-extension-abi-tests", "vlie-extension-wasm-tests", "vlie-script-tests"]
 
 [[group]]
-name = "LSP protocol and session"
-packages = ["vlie-lsp-tests", "vlie-lsp-scheduling-tests", "vlie-lsp-watch-tests"]
+name = "LSP scheduling and file watching"
+packages = ["vlie-lsp-scheduling-tests", "vlie-lsp-watch-tests"]
+
+[[group]]
+name = "LSP protocol and capabilities"
+package = "vlie-lsp-tests"
+modules = ["protocol_*", "scheduling_snapshot_slots"]
+
+[[group]]
+name = "LSP session state and delivery"
+package = "vlie-lsp-tests"
+modules = ["session*", "build_state", "delivery", "invalidation", "idle_public", "library_changes", "lifecycle", "server_public", "executor_reruns", "snapshot_guard", "window", "watch_public", "watch_registration_public", "@root"]
+
+[[group]]
+name = "LSP editor features"
+package = "vlie-lsp-tests"
+modules = ["handler_*", "conformance", "constructor_calls", "search", "semantic_tokens", "signature_help"]
+
+[[group]]
+name = "LSP end-to-end wire contracts"
+package = "vlie-lsp-tests"
+modules = ["wire"]
 
 [[group]]
 name = "Agent setup and MCP"
@@ -115,8 +135,20 @@ package = "vlie-tests"
 modules = ["api_change", "base_overlay", "baseline_cli", "build_id", "check_*", "cli_public", "doctor_cli", "environment_public", "exit_codes", "fix_cli", "init_cli", "inspection_cli", "kmp_metadata", "kotlin_source_sets", "list_groups", "multiplatform", "navigation_cli", "private_network", "refactor_cli", "release_notice", "rename_cli", "smoke", "sync_cli", "terminal_public", "trust_cli", "@root"]
 
 [[group]]
-name = "Daemon engine and output"
-packages = ["vlied-tests"]
+name = "Daemon analysis and workspace lifecycle"
+package = "vlied-tests"
+modules = ["check_engine", "check_rebuild_contract", "cst_dump_engine", "diagnostics_engine", "diagnostic_reporting_parity_contract", "load_*", "scope_*", "store_costs", "toolchain_engine", "watch_*", "waves_engine", "wave_order_contract", "interrupt_handler_contract", "working_set_engine", "workspace_session_engine", "workspace_recovery_contract", "workspace_bench", "worktrees", "strict_structure_contract", "navigation_*", "session_retry_contract", "query_cli_contract"]
+
+[[group]]
+name = "Daemon editing, scripts and formatting"
+package = "vlied-tests"
+modules = ["body_edit", "check_fix_*", "editor_script", "fmt_engine", "format_*", "overlay_*", "staged_overlay_contract", "fix_*", "single_fix_engine", "script*", "transaction_engine", "refactor_transaction_contract", "editor_transaction_revision_contract", "rename_cli_contract"]
+
+[[group]]
+name = "Daemon process, transport and output"
+package = "vlied-tests"
+modules = ["daemon_*", "agent_output", "baseline_output", "doctor_public", "gitlab_output", "init_output", "logging_*", "rotating_log", "output_*", "path_translation", "project_output", "transport_*", "worker_client_engine", "worker_request_contract", "editor_buffer_query_contract", "timing_output_contract", "mcp_provenance_contract", "trace_recording", "@root"]
+targets = ["allocator_contract", "confined_commands"]
 
 [[group]]
 name = "Compiler oracle and source corpus"
