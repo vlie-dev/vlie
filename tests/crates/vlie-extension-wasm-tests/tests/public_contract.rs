@@ -3,8 +3,9 @@
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, resume_unwind};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use parking_lot::Mutex;
 use semver::Version;
 use sha2::{Digest, Sha256};
 use tracing::field::{Field, Visit};
@@ -88,7 +89,7 @@ impl<S: tracing::Subscriber> Layer<S> for Fuel {
             }
             fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
         }
-        event.record(&mut Record(&mut self.0.lock().unwrap()));
+        event.record(&mut Record(&mut self.0.lock()));
     }
 }
 
@@ -103,7 +104,7 @@ fn observed_call(host: &WasmHost, id: &str) -> ObservedCall {
     let result = tracing::subscriber::with_default(subscriber, || {
         host.evaluate(id, &empty_class(), &|| false).map(|_| ())
     });
-    let recorded = fuel.0.lock().unwrap();
+    let recorded = fuel.0.lock();
     assert_eq!(recorded.len(), 1, "one trace event for {id}");
     ObservedCall {
         result,

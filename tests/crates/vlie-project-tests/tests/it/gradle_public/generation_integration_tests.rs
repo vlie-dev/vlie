@@ -167,7 +167,7 @@ fn a_compile_task_reading_a_broken_generator_is_left_out_of_generation() {
             .any(|w| w.contains("left out task :compileJava") && w.contains(":badGen")),
         "{warnings:?}"
     );
-    let distinct: std::collections::HashSet<&String> = warnings.iter().collect();
+    let distinct: std::collections::BTreeSet<&String> = warnings.iter().collect();
     assert_eq!(distinct.len(), warnings.len(), "{warnings:?}");
 }
 

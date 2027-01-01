@@ -42,8 +42,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use build::package_modules;
 use vlie_sync_core::Extracted;
-#[cfg(test)]
-use vlie_sync_core::options::BuildTool;
 use vlie_sync_core::options::{SyncError, SyncOptions};
 
 use build::{ModelLifecycle, compile_processors, model_lifecycle};

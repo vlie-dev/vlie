@@ -76,7 +76,7 @@ async fn resync_after_indexing_preserves_another_connections_overlay() {
     state.set_text(file, &editor, salsa::Durability::LOW);
     assert!(state.open.is_empty());
     std::fs::remove_file(&path).unwrap();
-    state.workspace.synced_while_indexing.insert(path.clone());
+    state.workspace.synced_while_indexing.insert(path);
     resync_after_indexing(&mut state);
     let source = state.workspace.db.lookup_file(file).unwrap();
     assert_eq!(source.content(&state.workspace.db), &editor);

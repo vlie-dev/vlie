@@ -12,6 +12,7 @@ description = "WebAssembly extension admission, deterministic execution, cancell
 workspace = true
 
 [dev-dependencies]
+parking_lot = { workspace = true }
 salsa = "0.28"
 scoped-tls-hkt = "0.1.5"
 semver = "1"

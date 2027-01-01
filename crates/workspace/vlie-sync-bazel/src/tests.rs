@@ -13,7 +13,6 @@ use rustc_hash::FxHashSet;
 use serde_json::json;
 
 use super::{BUNDLED_ASPECT_BODY, aspect_source, bep, extract_with_bazel, model};
-use crate::sync_bazel_full as sync;
 use vlie_sync_core::config::{ClasspathItem, CompilationConfig, ProjectConfig};
 use vlie_sync_core::model_file::load_project_config;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};

@@ -272,8 +272,8 @@ mod tests {
 
     use super::{ResolveDirection, resolve_direction};
     use crate::KotlinPolicy;
+    use vlie_inference_constraints::InferenceSession;
     use vlie_inference_constraints::bounds::{Bound, BoundSource};
-    use vlie_inference_constraints::{CompletionMode, InferenceSession, KotlinCompletionMode};
 
     fn applied<'db>(
         db: &'db dyn vlie_salsa::Db,

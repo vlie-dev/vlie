@@ -103,7 +103,7 @@ fn ct_sym_stubs_clear_host_class_file_version() {
         return;
     };
     let db = vlie_salsa::VlieDatabase::new();
-    let jar = vlie_salsa::JarEntry::at_release(ct_sym.clone(), [0; 16], 8).jar_id(&db);
+    let jar = vlie_salsa::JarEntry::at_release(ct_sym, [0; 16], 8).jar_id(&db);
     let index = jar_class_index(&db, jar);
     let class_path = index
         .class_path_for("java.lang.String")
@@ -129,7 +129,7 @@ fn release_signatures_preserve_native_handle_methods_only() {
         return;
     };
     let db = vlie_salsa::VlieDatabase::new();
-    let jar = vlie_salsa::JarEntry::at_release(ct_sym.clone(), [0; 16], 8).jar_id(&db);
+    let jar = vlie_salsa::JarEntry::at_release(ct_sym, [0; 16], 8).jar_id(&db);
     let index = jar_class_index(&db, jar);
     let path = index
         .class_path_for("java.lang.invoke.MethodHandle")

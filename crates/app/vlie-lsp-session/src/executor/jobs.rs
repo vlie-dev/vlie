@@ -807,7 +807,7 @@ mod tests {
     /// started, and kinds don't supersede each other.
     #[test]
     fn a_later_job_supersedes_an_earlier_one_of_its_kind() {
-        let mut jobs = Jobs::default();
+        let mut jobs = vlie_lsp_scheduling::jobs::Jobs::default();
         let first = jobs.start("usage collection");
         let other = jobs.start("indexing");
         assert!(jobs.is_latest("usage collection", first));

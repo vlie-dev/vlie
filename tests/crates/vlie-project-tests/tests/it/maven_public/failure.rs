@@ -47,10 +47,6 @@ fn effective_pom(dirs: &[PathBuf]) -> String {
 /// A single-module project at a new temporary root whose `mvnw` runs
 /// `body`. The root it returns is canonical.
 #[cfg(unix)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "a temporary Maven fixture must be writable"
-)]
 fn project(body: &str) -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
@@ -69,10 +65,6 @@ fn project(body: &str) -> (tempfile::TempDir, PathBuf) {
 /// Declares an external dependency in the project's effective POM, so a
 /// module the model run wrote no list for needs the resolve run.
 #[cfg(unix)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "a temporary Maven fixture must be writable"
-)]
 fn declare_dependency(root: &Path) {
     let fixture = root.join("effective-pom.fixture");
     let pom = std::fs::read_to_string(&fixture).unwrap().replace(

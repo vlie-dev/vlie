@@ -319,7 +319,7 @@ impl Selected {
         root: &Path,
         list: &TestList,
         graph: &WorkspaceGraph,
-        scope: ChangeScope,
+        scope: &ChangeScope,
         diff: &str,
     ) -> Result<Self> {
         if scope.run_all_crates {
@@ -327,7 +327,7 @@ impl Selected {
         }
         Ok(Self {
             crates: tested_crates(list, graph, Some(&scope.pull_request_crates(graph))),
-            fixtures: selection::select(root, &scope, diff)?,
+            fixtures: selection::select(root, scope, diff)?,
             layers: scope.run_layers,
         })
     }
@@ -384,7 +384,7 @@ pub fn plan_with_programs(
             ensure!(scope.git_available, "git cannot tell what changed");
             let diff = rust_diff(&root, Some(base));
             (
-                Selected::for_change(&root, &list, &graph, scope, &diff)?,
+                Selected::for_change(&root, &list, &graph, &scope, &diff)?,
                 EditScope::Stated,
             )
         }
@@ -548,7 +548,7 @@ pub(super) mod tests {
         let (root, graph) = workspace();
         let list = listing(&graph);
         let select = |file: &str| {
-            Selected::for_change(&root, &list, &graph, scope(&graph, &[file]), "").expect("tests")
+            Selected::for_change(&root, &list, &graph, &scope(&graph, &[file]), "").expect("tests")
         };
         for file in ["Cargo.lock", "Cargo.toml"] {
             let selected = select(file);

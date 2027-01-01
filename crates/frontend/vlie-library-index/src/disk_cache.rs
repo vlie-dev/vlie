@@ -771,7 +771,7 @@ mod tests {
                 .is_some()
         );
         assert_eq!(read_jdk_module_descriptors(7, &cache_dir), Some(Vec::new()));
-        let descriptor = crate::jdk_modules::module_descriptor_from_class_bytes(include_bytes!(
+        let descriptor = vlie_binary_archives::module_descriptor_from_class_bytes(include_bytes!(
             "../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/api/module-info.class"
         ))
         .unwrap();

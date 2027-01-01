@@ -362,7 +362,7 @@ pub(super) fn kt_enum_constant_target(arg: &SyntaxNode) -> Option<Name> {
         }
         match token.kind() {
             SyntaxKind::IDENT => {
-                idents.push(Name::new(vlie_parse_queries::identifier_name(token.text())))
+                idents.push(Name::new(vlie_parse_queries::identifier_name(token.text())));
             }
             SyntaxKind::DOT | SyntaxKind::EQ => {}
             _ => return None,

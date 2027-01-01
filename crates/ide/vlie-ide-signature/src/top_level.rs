@@ -34,7 +34,7 @@ fn packages_in_scope(db: &dyn Db, file: SourceFile, name: &str) -> Vec<(SmolStr,
                 }
             }
             vlie_item_tree::ImportItem::Star { path, .. } => {
-                scope.push((dotted(path), name.into()))
+                scope.push((dotted(path), name.into()));
             }
             _ => {}
         }

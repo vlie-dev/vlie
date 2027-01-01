@@ -288,7 +288,7 @@ mod tests {
             Kind::Unreachable,
             Kind::Offline,
         ];
-        let messages: std::collections::HashSet<String> = kinds.map(message).into_iter().collect();
+        let messages: std::collections::BTreeSet<String> = kinds.map(message).into_iter().collect();
         assert_eq!(messages.len(), kinds.len());
     }
 

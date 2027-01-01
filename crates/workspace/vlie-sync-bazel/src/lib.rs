@@ -73,34 +73,6 @@ struct BazelInfo {
     major_version: Option<u32>,
 }
 
-#[cfg(test)]
-pub(crate) struct BazelOnlyBackend;
-
-#[cfg(test)]
-impl vlie_sync_core::SyncBackend for BazelOnlyBackend {
-    fn extract(
-        &self,
-        root: &Path,
-        options: &SyncOptions,
-        build_system: BuildSystem,
-        _scope: vlie_project_model::ExtractionScope,
-        input_hashes: &BTreeMap<String, String>,
-    ) -> Result<Extracted, SyncError> {
-        match build_system {
-            BuildSystem::Bazel => extract(root, options, input_hashes),
-            _ => Err(SyncError::NoBuild),
-        }
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn sync_bazel_full(
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<vlie_project_model::ProjectConfig, SyncError> {
-    vlie_sync_core::sync_locked(root, options, Some(BuildSystem::Bazel), &BazelOnlyBackend)
-}
-
 /// Extract the project model of the Bazel workspace at `root`.
 ///
 /// # Errors

@@ -12,8 +12,8 @@ description = "Shared test setup, isolated settings, executable fixtures, option
 [package.metadata.vlie]
 test-crate = true
 
-# The default build has no dependencies, including for xtask's tests,
-# which build while the parser the other crates depend on doesn't.
+# Keep the default build independent of the production crates so xtask's
+# tests can build even when the parser cannot.
 [lints]
 workspace = true
 
@@ -21,6 +21,7 @@ workspace = true
 prerequisites = ["dep:tracing"]
 
 [dependencies]
+parking_lot = { workspace = true }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]

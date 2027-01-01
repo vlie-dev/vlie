@@ -341,15 +341,14 @@ fn verified_workspace_binary(
     bin: &str,
 ) -> PathBuf {
     use std::collections::BTreeSet;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::OnceLock;
+
+    use parking_lot::Mutex;
 
     // A cached executable can predate the sources even when its file format
     // is correct. Let Cargo decide freshness once per executable and process.
     static VERIFIED: OnceLock<Mutex<BTreeSet<(PathBuf, String, String)>>> = OnceLock::new();
-    let mut verified = VERIFIED
-        .get_or_init(|| Mutex::new(BTreeSet::new()))
-        .lock()
-        .expect("binary verification lock");
+    let mut verified = VERIFIED.get_or_init(|| Mutex::new(BTreeSet::new())).lock();
     let key = (profile_dir.to_path_buf(), pkg.to_owned(), bin.to_owned());
     let path = profile_dir.join(format!("{bin}{}", std::env::consts::EXE_SUFFIX));
     if verified.contains(&key) {

@@ -41,6 +41,7 @@ vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
 vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }

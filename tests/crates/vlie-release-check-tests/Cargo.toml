@@ -12,6 +12,7 @@ description = "Public release policy and HTTP transport tests."
 workspace = true
 
 [dev-dependencies]
+parking_lot = { workspace = true }
 semver = "1"
 serde_json = { workspace = true }
 tempfile = "3"

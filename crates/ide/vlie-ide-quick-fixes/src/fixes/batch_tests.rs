@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;

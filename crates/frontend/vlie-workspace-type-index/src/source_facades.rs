@@ -101,13 +101,10 @@ pub fn source_facade_parts_for_file<'db>(
     let classes = source_facade_classes(db);
     let key = (package, name);
     let start = classes.partition_point(|c| (c.package.as_str(), c.name.as_str()) < key);
-    let Some(class) = classes[start..]
+    let class = classes[start..]
         .iter()
         .take_while(|c| (c.package.as_str(), c.name.as_str()) == key)
-        .find(|c| c.files.contains(&file))
-    else {
-        return None;
-    };
+        .find(|c| c.files.contains(&file))?;
     Some(
         class
             .files

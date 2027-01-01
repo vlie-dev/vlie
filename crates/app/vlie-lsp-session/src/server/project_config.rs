@@ -384,7 +384,6 @@ mod tests {
     use smol_str::SmolStr;
     use vlie_core::{ContentHash, FileId, Language};
     use vlie_diagnostics::DiagnosticKind;
-    use vlie_lsp_watch::canonical_target_path;
     use vlie_salsa::{Db, SourceFile, VlieDatabase, check_enabled, rule_params_for_code};
     use vlie_vfs::Vfs;
 

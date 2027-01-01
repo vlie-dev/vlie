@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use semver::Version;
 use std::fs;
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use parking_lot::Mutex;
+use semver::Version;
 use vlie_release_check::{Clock, ReleaseTransport, UreqReleaseTransport, check_with};
 
 const RELEASES: &str = "https://api.github.com/repos/vlie-dev/vlie/releases?per_page=30";
@@ -28,7 +29,7 @@ where
 {
     fn get_bytes(&self, url: &str, _: u64) -> Option<Vec<u8>> {
         assert_eq!(url, RELEASES);
-        let (stable, preview) = self.0.lock().unwrap().take().expect("only one lookup")()?;
+        let (stable, preview) = self.0.lock().take().expect("only one lookup")()?;
         let body: Vec<_> = [(stable, false), (preview, true)].into_iter().filter_map(|(tag, prerelease)| {
             Some(serde_json::json!({"tag_name": format!("v{}", tag?), "draft": false, "prerelease": prerelease}))
         }).collect();

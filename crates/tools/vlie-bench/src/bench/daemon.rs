@@ -63,7 +63,7 @@ fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
         let Some(file) = db.lookup_file(id) else {
             continue;
         };
-        let symbols = vlie_ide_symbol_queries::file_symbols(db, file);
+        let symbols = vlie_ide_symbol_search::workspace_symbols::file_symbols(db, file);
         for symbol in symbols.iter().filter(|symbol| {
             symbol.name == member
                 && symbol.kind == SymbolKind::Method

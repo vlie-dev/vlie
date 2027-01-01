@@ -91,7 +91,7 @@ fn a_symlinked_cache_directory_cannot_escape_the_library_root() {
     std::fs::create_dir(&outside).unwrap();
     std::os::unix::fs::symlink(&outside, root.join("0a1b/java")).unwrap();
     assert_eq!(
-        LibraryUris::new(false, root.clone()).uri(&document("class String {}")),
+        LibraryUris::new(false, root).uri(&document("class String {}")),
         None
     );
     assert!(!outside.join("lang").exists());

@@ -8,58 +8,6 @@ use vlie_salsa::TestDb;
 /// database has no library for.
 const BUILTINS: &str = "package kotlin\nclass Int\nclass Long\nclass Byte\nclass Short\nclass Char\nclass Boolean\nclass Double\nclass Float\nclass String\nclass UByte\nclass UShort\nclass UInt\nclass ULong\n";
 
-fn constant_with(
-    source: &str,
-    extra_java: Option<&str>,
-    class: Option<&str>,
-    name: &str,
-    versions: TargetVersions,
-) -> Option<Constant> {
-    let mut db = TestDb::new();
-    db.add_kotlin(BUILTINS);
-    if let Some(java) = extra_java {
-        db.add_java(java);
-    }
-    let (file, _) = db.add_kotlin(source);
-    let lv = LanguageVersions::new(db.db(), BTreeMap::new(), versions);
-    db.db_mut().set_language_versions(lv);
-    db.seal_workspace();
-    let db = db.db();
-    match class {
-        Some(class) => {
-            let mut path = class.split('.');
-            let mut owner = vlie_declaration_index::resolve_type_id(db, "", path.next()?)?;
-            for nested in path {
-                owner = vlie_declaration_index::declared_nested_type_id(db, owner, nested)?;
-            }
-            let index = vlie_declaration_index::type_decl(db, owner)
-                .members(db)
-                .iter()
-                .find(|m| m.name.as_str() == name)?
-                .member_index;
-            super::super::field_constant(db, file.file_id(db), owner, index)
-        }
-        None => {
-            let owner = vlie_declaration_index::source_facade(db, file)?;
-            let index = item_tree(db, file)
-                .items
-                .iter()
-                .position(|item| matches!(item, Item::Property(p) if p.name.as_str() == name))?;
-            super::super::field_constant(db, file.file_id(db), owner, index as u32)
-        }
-    }
-}
-
-/// The value of the `const val` `name` of the Kotlin file `source`, a
-/// member of `class` or a top-level one.
-fn constant(source: &str, class: Option<&str>, name: &str) -> Option<Constant> {
-    constant_with(source, None, class, name, TargetVersions::default())
-}
-
-fn top_level(declaration: &str) -> Option<Constant> {
-    constant(&format!("const val X{declaration}\n"), None, "X")
-}
-
 #[test]
 fn kotlin_string_concat_folds_many_parts_linearly() {
     let mut db = TestDb::new();

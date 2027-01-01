@@ -190,7 +190,7 @@ fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Ve
         let item_loc = vlie_hir_queries::ItemLoc::top_level(index as u32);
         match item {
             vlie_item_tree::Item::Class(class) => {
-                collect_class_specs(class, "", &item_loc, &mut specs)
+                collect_class_specs(class, "", &item_loc, &mut specs);
             }
             vlie_item_tree::Item::Function(f) if language == Language::Kotlin => {
                 specs.push((f.name.as_str().to_string(), item_loc, 0));
