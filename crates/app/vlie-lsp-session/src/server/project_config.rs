@@ -4,7 +4,7 @@
 //! The `.vlie.toml` of each workspace folder, and the extension trust that
 //! decides what it may load.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use vlie_vfs::Vfs;
