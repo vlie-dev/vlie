@@ -28,3 +28,7 @@ mod source_nullability;
 mod kotlin_internal_annotations;
 mod canonical_views;
 mod actual_views;
+
+mod declaration_provider;
+mod kotlin_api_availability;
+mod kotlin_builtins;

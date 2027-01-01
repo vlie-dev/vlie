@@ -9,8 +9,8 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Explicit unknown field and return types stay flexible in a marked class. | bytecode decoding | REQ-3101 | `crates/frontend/vlie-declaration-index/src/decl_provider/tests/bytecode.rs::null_marked_bytecode_preserves_flexible_fields_and_results` |
-//! | Decoded metadata hides JVM-only interface forwarders while ambiguous or undecoded metadata retains recovery. | bytecode decoding | REQ-9716 | `crates/frontend/vlie-declaration-index/src/decl_provider/tests/member_lookup.rs::kotlin_member_lookup_hides_legacy_interface_forwarders` |
+//! | Explicit unknown field and return types stay flexible in a marked class. | bytecode decoding | REQ-3101 | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider/bytecode.rs::null_marked_bytecode_preserves_flexible_fields_and_results` |
+//! | Decoded metadata hides JVM-only interface forwarders while ambiguous or undecoded metadata retains recovery. | bytecode decoding | REQ-9716 | `tests/crates/vlie-declaration-tests/tests/it/declaration_provider/member_lookup.rs::kotlin_member_lookup_hides_legacy_interface_forwarders` |
 //! | Ambiguous facade metadata keeps its exact structural candidate methods visible. | bytecode decoding | REQ-3102 | `crates/frontend/vlie-declaration-index/src/decl_provider/tests/member_lookup.rs::ambiguous_kotlin_facade_package_names_keep_recovery_candidates` |
 //! | A schema declaration retains paired column slots and stable identity. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-declaration-tests/tests/it/declaration_visibility.rs::dataframe_schema_decl_preserves_column_slots_and_identity` |
 //! | The nearest source view shadows the same file along a compilation chain and follows membership changes | incremental recomputation | REQ-7028 | `tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs::shared_source_view_shadows_its_dependency_copy` |
@@ -22,7 +22,7 @@
 //! | Nested erased Kotlin signature arguments retain metadata types while Java reads the raw signature of the same class file. | bytecode decoding | REQ-3011 | `crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_types/tests.rs::compiler_nested_supertype_arguments_differ_by_language_view` |
 //! | Nested argument recovery preserves written JVM references, raw Java types, star projections and enclosing types. | pure data structure or algorithm | REQ-3011 | `crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_types/tests.rs::nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw` |
 //! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `crates/frontend/vlie-declaration-index/src/decl_provider/tests/member_lookup.rs::bytecode_jvm_view_excludes_kotlin_only_members` |
-//! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api/tests.rs::annotation_facts_gate_properties_and_preserve_experimental_apis` |
+//! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_api_availability.rs::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 //! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_internal_annotations.rs::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
 
 #[cfg(test)]

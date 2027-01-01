@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Real-archive (JAR) incremental nullability scope and canonical FQN tests
-//! for [`super::super::BytecodeTypeDecl`].
+//! for public bytecode declarations.
 
 use std::sync::Arc;
 
@@ -12,7 +12,8 @@ use vlie_library_index::ClassLocation;
 
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef};
 
-use super::super::{SYNTHETIC_ENUM_ENTRIES_INDEX, TypeDecl};
+use vlie_declaration_index::TypeDecl;
+use vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX;
 use super::{MinimalClassSpec, build_minimal_class_bytes, write_test_jar};
 
 /// Real-archive incremental test for Salsa-tracked `jar_class_scope_defaults`:
@@ -77,11 +78,11 @@ fn jar_scope_defaults_update_incrementally_when_package_or_outer_changes() {
     };
 
     let read_inner_nullability = |db: &vlie_salsa::VlieDatabase| {
-        let outer = crate::classpath_type_id(db, "p", "Outer").expect("p.Outer");
+        let outer = vlie_declaration_index::classpath_type_id(db, "p", "Outer").expect("p.Outer");
         let inner =
-            crate::declared_nested_type_id_in(db, crate::ClassViewKey::POOL, outer, "Inner")
+            vlie_declaration_index::declared_nested_type_id_in(db, vlie_declaration_index::ClassViewKey::POOL, outer, "Inner")
                 .expect("p.Outer.Inner");
-        let decl = crate::type_decl(db, inner);
+        let decl = vlie_declaration_index::type_decl(db, inner);
         let get_idx = decl
             .members_by_name(db, &Name::new("get"))
             .first()
