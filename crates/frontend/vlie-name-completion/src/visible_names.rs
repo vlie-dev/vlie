@@ -674,7 +674,7 @@ fn for_each_visible_member<'db>(
 /// Layer 3: collect all declared members of the function's enclosing classes,
 /// innermost first.
 ///
-/// For `Namespace::Type`, returns nothing: `vlie-service` enumerates enclosing
+/// For `Namespace::Type`, returns nothing: `vlie-ide-completion` enumerates enclosing
 /// member types directly via `enclosing_member_types`.
 fn collect_enclosing_class_members<'db>(
     db: &'db dyn Db,

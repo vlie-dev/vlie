@@ -3,7 +3,7 @@
 
 //! Canonical Java and Kotlin import ordering and layout rules.
 //!
-//! Shared between the formatter and `vlie-service`'s `ImportBlock` so quick
+//! Shared between the formatter and `vlie-ide-edit`'s `ImportBlock` so quick
 //! fixes, completion auto-imports, organize-imports actions, and formatting
 //! agree on import grouping and ordering.
 

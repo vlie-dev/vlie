@@ -125,7 +125,7 @@ impl SourceFile {
 /// Content-addressed in-memory artifact cache attached to a [`SourceFile`].
 ///
 /// Values are type-erased as `Arc<dyn Any + Send + Sync>` so `vlie-salsa`
-/// remains below `vlie-def` and `vlie-service`.
+/// remains below the declaration index and IDE owner crates.
 pub trait SharedArtifacts: Send + Sync {
     /// Cached path-independent `Arc<ItemTree>` for this content and parser
     /// entry point. `module_info` selects the Java module descriptor grammar.
