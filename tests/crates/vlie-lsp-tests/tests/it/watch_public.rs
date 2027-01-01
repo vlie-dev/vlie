@@ -4,11 +4,12 @@
 use std::path::{Path, PathBuf};
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::watch::{
-    DiskChanged, MAX_BUFFERED_EVENTS, RecoveredExtensions, ScannerSnapshotRequested, Watch,
+    RecoveredExtensions,
     begin, disk_changed, indexed, install_recovered_extensions, is_extension_config,
     is_extension_config_ancestor, replay_buffered, snapshot_requested, start_scanner,
 };
 use vlie_lsp_session::workspace::files_changed;
+use vlie_lsp_watch::session_watch::{DiskChanged, MAX_BUFFERED_EVENTS, ScannerSnapshotRequested, Watch};
 use vlie_lsp_tests::state::closed_state;
 use vlie_vfs::{ChangeKind, RawFileEvent};
 

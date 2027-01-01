@@ -74,14 +74,14 @@ formats the declarations it recognizes.
   `didSave`, and `didClose`, and `vlie-lsp` does not advertise
   `notebookDocumentSync` in server capabilities.
 - **Gradle build scripts**:
-  `crates/app/vlie-lsp-session/src/disk_sync.rs` classifies a file named
+  `crates/app/vlie-lsp-disk-changes/src/lib.rs` classifies a file named
   `build.gradle`, `build.gradle.kts`, `settings.gradle`,
   `settings.gradle.kts` or `pom.xml` as a build file (`is_build_file`),
-  by file name alone, and `disk_sync::files_changed` checks it before
+  by file name alone, and `workspace::files_changed` checks it before
   any other rule, so a change to `build.gradle.kts` or
   `settings.gradle.kts` is a sync trigger, a prompt or an automatic sync
   as `vlie.sync` says (`SPC-0264`), and is never synced as a source
-  file. Any other `.kts` file is a source (`disk_sync::is_source`). In
+  file. Any other `.kts` file is a source (`vlie_lsp_watch::is_source`). In
   `crates/workspace/vlie-sync-gradle/src/model.rs`,
   `drop_kotlin_dsl_roots` explicitly drops
   `generated-sources/kotlin-dsl` accessor roots during Gradle sync to

@@ -19,10 +19,10 @@
 //! walked and read on a background job, and its result is applied when the
 //! latest rescan of the current watch generation ends (REQ-6049).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use vlie_salsa::FileId;
 use vlie_vfs::{ChangeKind, DiskValidation, FileDurability, RawFileEvent};
+use vlie_lsp_disk_changes::EventPlan;
 
 use crate::guard::Update;
 use crate::router::Router;
@@ -34,56 +34,8 @@ mod rescan;
 
 pub use command::refresh_for_command;
 use membership::apply_discovered;
-pub use membership::{Discovered, closed, discovered, reconcile_later};
-pub use rescan::{OperationWait, Rescanned, rescanned};
-
-/// What waits for work off the main loop: the files a discovery of the
-/// folders places or rejects, and the directories a rescan reads.
-#[derive(Default)]
-pub struct Membership {
-    /// The files that arrived on disk, or an editor closed, outside the
-    /// workspace, and the members a discovery no longer selects that an
-    /// editor holds.
-    arrived: Vec<FileId>,
-    /// Whether the latest membership discovery has yet to deliver.
-    discovery_pending: bool,
-    /// The directories a rescan reads off the main loop.
-    rescans: rescan::Rescans,
-}
-
-impl Membership {
-    /// Disk events still waiting for the latest rescan.
-    pub fn pending_rescan_events(&self) -> &[RawFileEvent] {
-        self.rescans.events()
-    }
-
-    /// Forget everything that waits, as a reload does with the database it
-    /// was of.
-    pub fn forget(&mut self) {
-        self.arrived.clear();
-        self.discovery_pending = false;
-        self.rescans.forget();
-    }
-
-    /// Whether a discovery or file-operation stage must settle before a
-    /// finite or shutdown turn takes its snapshot.
-    pub fn discovery_pending(&self) -> bool {
-        self.discovery_pending || self.rescans.required()
-    }
-
-    pub fn begin_file_operations(&mut self) {
-        self.rescans.require_operations();
-    }
-
-    pub fn wait_for_file_operations(&self) -> Option<OperationWait> {
-        self.rescans.wait_for_operations()
-    }
-
-    /// Whether `file` waits for a discovery to place or reject it.
-    pub fn waits_for(&self, file: FileId) -> bool {
-        self.arrived.contains(&file)
-    }
-}
+pub use membership::{closed, discovered, reconcile_later};
+pub use rescan::rescanned;
 
 /// Bring every source file the changes affect into line with the disk, in
 /// one batch: each change names a file or a whole directory, as a file
@@ -109,30 +61,17 @@ pub fn sync_paths(
         .into_iter()
         .map(|(path, kind)| RawFileEvent { path, kind })
         .collect();
-    let is_directory =
-        |event: &RawFileEvent| event.kind == ChangeKind::Created && event.path.is_dir();
-    // A file-operation notification is one transaction. If a directory
-    // needs a walk, keep its deletions and creations together, including
-    // subsequent reports received before the stage lands.
-    if state.workspace.membership.rescans.required()
-        && (state.workspace.membership.rescans.in_flight() || events.iter().any(is_directory))
-    {
-        rescan::later(state, events);
-        return;
-    }
-    let (rescans, events): (Vec<_>, Vec<_>) = events.into_iter().partition(is_directory);
+    let (events, rescans) = match state.workspace.membership.plan_events(events) {
+        EventPlan::Immediate { events, rescans } => (events, rescans),
+        EventPlan::Stage(events) => {
+            rescan::later(state, events);
+            return;
+        }
+    };
     let mut result = Ok(());
     if !events.is_empty() {
-        state
-            .workspace
-            .membership
-            .rescans
-            .settle(events.iter().map(|event| event.path.as_path()));
-        let validated = state
-            .workspace
-            .vfs
-            .validate_disk_events(&events, |_| FileDurability::Medium);
-        result = operation_result(&validated);
+        let validated = state.workspace.vfs.validate_disk_events(&events, |_| FileDurability::Medium);
+        result = vlie_lsp_disk_changes::operation_result(&validated);
         apply(state, validated);
     }
     if rescans.is_empty() {
@@ -142,42 +81,15 @@ pub fn sync_paths(
     }
 }
 
-/// A failed source read cannot establish a complete result for a request
-/// waiting on the file operation.
-fn operation_result(validated: &DiskValidation) -> Result<(), String> {
-    if let Some(path) = validated.unread.first() {
-        Err(format!(
-            "could not read {}; retry after workspace discovery",
-            path.display()
-        ))
-    } else {
-        Ok(())
-    }
-}
-
 fn finish_operations(state: &mut ServerState, result: Result<(), String>) {
-    if state.workspace.membership.rescans.finish_operations(result) {
+    if state.workspace.membership.finish_operations(result) {
         crate::executor::resume_waiting(state);
     }
 }
 
-/// Record paths to retry when a disk validation could not read them.
+/// Retain the unread paths for a following discovery.
 pub(super) fn record_unread(state: &mut ServerState, validated: &mut DiskValidation) {
-    if let Some(first) = validated.unread.first() {
-        crate::window::log_error(
-            &state.client,
-            format!(
-                "could not read {} changed paths (first: {}); \
-                 workspace discovery will retry unread paths",
-                validated.unread.len(),
-                first.display()
-            ),
-        );
-        state
-            .workspace
-            .layout
-            .record_unread(std::mem::take(&mut validated.unread));
-    }
+    vlie_lsp_disk_changes::record_unread(&state.client, &mut state.workspace.layout, validated);
 }
 
 /// Apply what a report's validation changed to the database, in one batch.
@@ -207,24 +119,8 @@ fn apply_changes(
     }
     state.internal_change();
     state.before_db_mutation(Update::Disk);
-    let summary = vlie_workspace::apply_disk_changes(
-        &mut state.workspace.db,
-        &state.workspace.vfs,
-        validated.changes,
-    );
-    if summary.needs_reconcile() {
-        for file in vlie_workspace::place_arrivals(
-            &mut state.workspace.db,
-            &mut state.workspace.vfs,
-            &summary.arrived,
-        ) {
-            state.workspace.usages.track(&state.workspace.vfs, file);
-        }
-    }
-    state
-        .workspace
-        .usages
-        .retire(&state.workspace.db, &state.workspace.vfs, &summary);
+    let workspace = &mut state.workspace;
+    let summary = vlie_lsp_disk_changes::apply_validated(&mut workspace.db, &mut workspace.vfs, &mut workspace.usages, validated.changes);
     Some(summary)
 }
 
@@ -232,9 +128,4 @@ fn apply_changes(
 pub fn register(router: &mut Router<ServerState>) {
     membership::register(router);
     rescan::register(router);
-}
-
-/// Whether `path` names a Gradle, Maven, or Bazel build input file.
-pub fn is_build_file(path: &Path) -> bool {
-    vlie_sync_dispatch::is_build_input(path)
 }

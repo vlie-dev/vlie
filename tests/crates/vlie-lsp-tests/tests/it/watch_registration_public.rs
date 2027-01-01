@@ -6,10 +6,11 @@ use std::sync::Arc;
 use serde_json::json;
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::watch::{
-    RegistrationPhase, RegistrationState, WatchReply, WatchRequest, begin,
+    begin,
     refresh_config_watch, registration_finished, watch_inputs,
 };
 use vlie_lsp_tests::state::closed_state;
+use vlie_lsp_watch::session_watch::{RegistrationPhase, RegistrationState, WatchReply, WatchRequest};
 
 /// A client whose capabilities permit registration but whose replies are
 /// delivered directly to the real writer-side response adapter.

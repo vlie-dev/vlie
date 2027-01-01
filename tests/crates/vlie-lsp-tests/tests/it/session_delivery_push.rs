@@ -7,7 +7,8 @@ use vlie_core::FileId;
 use vlie_lsp_session::uri;
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::diagnostics::FileReport;
-use vlie_lsp_session::delivery::push::{ComputedReport, prune_excluded, publish_computed, take_batch};
+use vlie_lsp_delivery::push::{ComputedReport, take_batch};
+use vlie_lsp_session::delivery::push::{prune_excluded, publish_computed};
 
 #[tokio::test]
 async fn partial_diagnostic_delivery_marks_published_items() {

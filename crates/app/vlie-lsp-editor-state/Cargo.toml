@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "LSP editor document identity and resolution, connection-owned buffers, and versioned workspace edits."
+description = "LSP document identity, connection-owned buffers, read selection, and versioned editor edits."
 
 [lints]
 workspace = true
@@ -17,6 +17,8 @@ test-utils = []
 [dependencies]
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
 gen-lsp-types = "0.11.0"
+salsa = "0.28"
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 rustc-hash = { workspace = true }
 thiserror = "2"
 tempfile = "3"

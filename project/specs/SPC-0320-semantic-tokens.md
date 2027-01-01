@@ -28,7 +28,7 @@ states:
 | Field                   | Value                                                                                                                                                                                    |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                          |
-| Owning crates / modules | `crates/ide/vlie-ide-semantic-tokens/src/lib.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-semantic-tokens/src/lib.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs`, `crates/app/vlie-lsp-delivery/src/refresh.rs` |
 
 The service returns no tokens at `Lexical`. Full, delta and range
 requests receive lexical classification at `OpenFilesParsed`, outline
@@ -246,7 +246,7 @@ resolved semantic facts refine identifiers after indexing.
 
 ### LSP encoding, delta caching, range splitting, and refresh
 
-- **Registration (`crates/app/vlie-lsp-session/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-protocol/src/registration.rs`)**:
   `textDocument/semanticTokens` registers dynamically at
   `OpenFilesParsed` with full, delta, and range support. An explicit
   `textDocument.semanticTokens.formats` list without `relative` leaves
@@ -289,7 +289,7 @@ resolved semantic facts refine identifiers after indexing.
   larger single-edit payloads on scattered edits (such as a rename or
   type change reclassifying identifiers across a file). An unknown or
   stale `previous_result_id` returns a full `SemanticTokens` payload.
-- **Refresh (`crates/app/vlie-lsp-session/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-delivery/src/refresh.rs`)**: sends
   `workspace/semanticTokens/refresh` (coalesced over 50 ms) on
   `Cause::LevelReached`, `Indexed`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares

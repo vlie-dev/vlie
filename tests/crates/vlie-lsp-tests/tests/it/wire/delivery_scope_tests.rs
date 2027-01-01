@@ -24,7 +24,8 @@ use vlie_lsp_protocol::router::Router;
 use vlie_lsp_protocol::uri;
 use vlie_lsp_scheduling::priority::Budget;
 use vlie_lsp_scheduling::revisions::Reruns;
-use vlie_lsp_session::delivery::{Batch, Target, delivered_views};
+use vlie_lsp_delivery::Target;
+use vlie_lsp_session::delivery::{batch, delivered_views};
 use vlie_lsp_session::executor::{on_job, spawn_resuming_job};
 use vlie_lsp_session::idle::test_utils::{Logs, log_queries};
 use vlie_lsp_tests::wire::hold_until_cancelled;
@@ -335,7 +336,7 @@ fn routes(
                 demand: Demand::Open,
             })
             .collect();
-        let batch = Batch::new(state, targets);
+        let batch = batch(state, targets);
         let started = started.clone();
         spawn_resuming_job(state, "held", Reruns::AFTER_INTERNAL, move |snapshots| {
             let mut hold = true;

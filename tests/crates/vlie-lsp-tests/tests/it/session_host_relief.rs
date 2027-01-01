@@ -4,7 +4,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use std::sync::Arc;
-use vlie_lsp_session::host_link::{HostLink, relieve};
+use vlie_lsp_session::host_link::relieve;
+use vlie_lsp_memory::host_link::HostLink;
 
 #[test]
 fn a_request_waits_until_the_session_joins_and_flushes() {

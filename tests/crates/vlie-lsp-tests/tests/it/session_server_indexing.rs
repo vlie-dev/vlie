@@ -6,15 +6,15 @@ use gen_lsp_types::{
     TextDocumentIdentifier, TextDocumentItem,
 };
 
-use vlie_lsp_session::server::indexing::{Classpath, Scan};
+use vlie_lsp_workspace_indexing::{Classpath, Scan};
 use std::future::Future;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vlie_lsp_session::{uri, router::Router};
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::server::indexing::{Scanned, ClasspathResult};
-use vlie_lsp_session::window::Progress;
+use vlie_lsp_workspace_indexing::{Scanned, ClasspathResult};
+use vlie_lsp_delivery::window::Progress;
 use vlie_salsa::{AvailabilityLevel, Db as _};
 use vlie_vfs::Vfs;
 
@@ -185,7 +185,7 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
         roots: state.roots.clone(),
         scans: vec![(
             tmp.path().to_path_buf(),
-            vlie_lsp_session::server::indexing::FolderScan::Plain(Box::new(scan)),
+            vlie_lsp_workspace_indexing::FolderScan::Plain(Box::new(scan)),
         )],
         stores: vec![None],
     }));
@@ -255,7 +255,7 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
         roots: state.roots.clone(),
         scans: vec![(
             root,
-            vlie_lsp_session::server::indexing::FolderScan::Plain(Box::new(scan)),
+            vlie_lsp_workspace_indexing::FolderScan::Plain(Box::new(scan)),
         )],
         stores: vec![None],
     }));

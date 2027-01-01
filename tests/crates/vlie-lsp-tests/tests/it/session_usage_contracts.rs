@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use vlie_salsa::VlieDatabase;
 
-use vlie_lsp_session::usages::permits::{collection_gates, lock_collection, usage_lock_paths};
+use vlie_lsp_usage_collection::permits::{collection_gates, lock_collection, usage_lock_paths};
 use std::path::PathBuf;
 use std::sync::Arc;
 use salsa::Setter;
@@ -14,7 +14,8 @@ use vlie_core::FileId;
 use vlie_salsa::{CompletionStats, UsageCounts};
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::usages::{Collection, Collector, IndexWrite, StoreFiles, UsageCollected, collect, deliver, edits_paused};
+use vlie_lsp_usage_collection::{Collection, Collector, IndexWrite, StoreFiles, UsageCollected};
+use vlie_lsp_session::usages::{collect, deliver, edits_paused};
 use crate::session_disk_membership::reconcile_now;
 
 /// A collection of `counts` on `state`'s current revision that probed nothing.
@@ -349,7 +350,7 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
             .open
             .insert(path.clone(), OpenDocument { file, version: 1 });
         let logs = log_queries(&mut state);
-        let counts = IndexWrite::new(&state).count(&state.workspace.db);
+        let counts = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs).count(&state.workspace.db);
         assert_eq!(counts.overall.get("K#f()"), Some(&1), "{callee}");
         assert_eq!(
             logs.lock()
@@ -370,7 +371,7 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
             },
         });
         assert!(state.open.is_empty());
-        let closed = IndexWrite::new(&state).count(&state.workspace.db);
+        let closed = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs).count(&state.workspace.db);
         assert!(closed.overall.is_empty());
         assert_eq!(full_parses(&logs), 0);
     }

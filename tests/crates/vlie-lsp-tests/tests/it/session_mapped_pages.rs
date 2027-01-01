@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::time::{Duration, Instant};
-use vlie_lsp_session::idle::Idle;
+use vlie_lsp_memory::Idle;
 const TICK: Duration = Duration::from_secs(1);
 
 fn idle(memory_limit: usize) -> Idle {

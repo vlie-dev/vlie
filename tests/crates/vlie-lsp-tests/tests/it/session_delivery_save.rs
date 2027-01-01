@@ -4,7 +4,8 @@
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::delivery::documents::{declaration_hash, republished_on_save};
+use vlie_lsp_delivery::declarations::declaration_hash;
+use vlie_lsp_session::delivery::documents::republished_on_save;
 use vlie_lsp_session::uri;
 
 fn open(state: &mut ServerState, path: &str, text: &str) -> FileId {
@@ -75,7 +76,7 @@ async fn a_save_republishes_others_only_when_declarations_change() {
     assert!(republished_on_save(&mut state, a).is_empty());
 
     edit(&mut state, "/w/A.java", "class A {}");
-    let current = declaration_hash(&state, a).unwrap();
+    let current = declaration_hash(&state.workspace.db, a).unwrap();
     state.delivery.probe().saved_declarations.insert(a, current);
     edit(
         &mut state,

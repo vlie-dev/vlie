@@ -33,7 +33,7 @@ use crate::server::ServerState;
 /// The language whose documentation a hint in the document `uri` shows.
 pub fn language_of(uri: &Uri) -> Option<Language> {
     let path = crate::uri::to_path(uri)?;
-    let language = crate::document::language_of(&path);
+    let language = vlie_lsp_editor_state::document_text::language_of(&path);
     (language != Language::Unknown).then_some(language)
 }
 

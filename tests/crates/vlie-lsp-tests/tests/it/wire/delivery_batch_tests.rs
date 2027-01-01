@@ -18,8 +18,10 @@ use super::Wire;
 use vlie_lsp_protocol::uri;
 use vlie_lsp_scheduling::priority::Budget;
 use vlie_lsp_scheduling::revisions::Reruns;
-use vlie_lsp_session::delivery::*;
-use vlie_lsp_session::executor::{Snapshots, on_job, spawn_resuming_job};
+use vlie_lsp_delivery::Target;
+use vlie_lsp_session::delivery::{batch, delivered_views};
+use vlie_lsp_execution::Snapshots;
+use vlie_lsp_session::executor::{on_job, spawn_resuming_job};
 use vlie_lsp_tests::wire::hold_until_cancelled;
 
 /// The jobs the scenario's client asks for, as a 16-CPU host has.
@@ -103,7 +105,8 @@ struct Converged {
 /// its snapshot. The next run must prepare a new plan for the storage.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
-    use vlie_lsp_session::executor::{Resuming, run_on_snapshot};
+    use vlie_lsp_execution::Resuming;
+    use vlie_lsp_session::executor::run_on_snapshot;
     use vlie_lsp_session::guard::Update;
     use vlie_salsa::{Durability, VfsChange, apply_vfs_changes};
 
@@ -157,7 +160,7 @@ async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
                         })
                         .collect();
                     let edited = targets[0].file;
-                    let batch = Batch::new(state, targets);
+                    let batch = batch(state, targets);
                     let runs = runs.clone();
                     let client = state.client.clone();
                     Resuming(move |snapshots: &mut Snapshots| {
@@ -282,7 +285,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
             for &view in &edited_target.views {
                 assert_eq!(state.workspace.db.file_durability(view), Some(expected));
             }
-            let batch = Batch::new(state, targets);
+            let batch = batch(state, targets);
             let (started, hold) = (started.clone(), hold.clone());
             let (resumed, released, hold_again) =
                 (resumed.clone(), released.clone(), hold_again.clone());

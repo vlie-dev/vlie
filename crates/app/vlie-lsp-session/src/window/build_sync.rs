@@ -20,7 +20,7 @@ use super::{SyncAccepted, log_error, log_warning, prompt_sync};
 /// Select candidate build paths after configuration and model dispatch.
 /// The disk worker checks whether discovery can actually reach the path.
 pub fn candidate(state: &ServerState, path: &Path) -> bool {
-    crate::disk_sync::is_build_file(path)
+    vlie_lsp_disk_changes::is_build_file(path)
         || state
             .roots
             .iter()

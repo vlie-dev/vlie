@@ -12,7 +12,7 @@ states: [REQ-9844, REQ-9845]
 
 | Aspect            | State                                                                                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/ide/vlie-ide-decorations/src/colors.rs`, `crates/app/vlie-lsp/src/colors.rs`, `crates/app/vlie-lsp-session/src/registration.rs` |
+| Owning crates     | `crates/ide/vlie-ide-decorations/src/colors.rs`, `crates/app/vlie-lsp/src/colors.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs` |
 | Provided requests | `textDocument/documentColor` (`REQ-9844`), `textDocument/colorPresentation` (`REQ-9845`)                                                |
 
 ## Scope

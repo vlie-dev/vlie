@@ -137,6 +137,6 @@ pub fn apply_settings(state: &mut ServerState, settings: EditorSettings) {
     // Of the settings, only the inlay hint kinds change a result the client
     // holds; telemetry and sync change only what later events do (REQ-9864).
     if inlay_hints_changed {
-        crate::refresh::request(state, crate::refresh::Cause::InlayHintSettingsChanged);
+        crate::refresh::request(state, vlie_lsp_delivery::refresh::Cause::InlayHintSettingsChanged);
     }
 }

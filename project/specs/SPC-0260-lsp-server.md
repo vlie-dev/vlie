@@ -87,7 +87,7 @@ states:
 | Field              | Value                                                                                         |
 | ------------------ | --------------------------------------------------------------------------------------------- |
 | Implementation     | Implemented                                                                                   |
-| Owning crate       | `crates/app/vlie-lsp`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`)               |
+| Owning crate       | `crates/app/vlie-lsp`, `vlie-lsp-session`, `vlie-lsp-protocol`, `vlie-lsp-scheduling`, `vlie-lsp-execution`, `vlie-lsp-editor-state`, `vlie-lsp-build-state`, `vlie-lsp-watch`, `vlie-lsp-disk-changes`, `vlie-lsp-usage-collection`, `vlie-lsp-delivery`, `vlie-lsp-memory`, `vlie-lsp-workspace-indexing`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`)               |
 | Related boundaries | `crates/ide/` (IDE owner crates), `crates/analysis/vlie-analysis` (diagnostics), `vlie-store` |
 
 `crates/app/vlie-lsp` implements the LSP 3.18.0 stdio server, its
@@ -432,7 +432,7 @@ flowchart LR
    Snapshot jobs such as diagnostic pushes, warm-up, usage collection,
    and library refresh share that budget through
    `ServerState::background` (a `priority::Budget`). A diagnostics batch
-   (`delivery/batch.rs::Batch::diagnostics`) runs on the permit of the
+   (`vlie-lsp-delivery/src/batch.rs::Batch::diagnostics`) runs on the permit of the
    request or job that calls it and asks `Budget::workers` for up to
    `min(jobs, units) - 1` additional workers, where `jobs` is the
    client's `jobs` initialization option, `VLIE_JOBS`, `[analysis] jobs`
@@ -524,8 +524,8 @@ kept for the connection and across document closes; see `SPC-0300`),
 `trust_config_dir: Option<PathBuf>`, `encoding: Encoding`,
 `open: FxHashMap<PathBuf, OpenDocument>`, `delivery: Delivery`,
 `registrations: Registrations`, `window: Window`,
-`semantic: SemanticCache`, `completions: executor::Superseding`,
-`library: library::Served`, `library_root: PathBuf`,
+`semantic: SemanticCache`, `completions: Superseding`,
+`library: Served`, `library_root: PathBuf`,
 `background: Option<priority::Budget>`, `syncs: sync::Syncs`, and
 `refresh: refresh::Refresh`.
 
@@ -538,13 +538,13 @@ diagnostic reports for workspace pulls live in the shared
 | Cache                                          | Owning module                                                                         | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `semantic: SemanticCache`                      | `semantic.rs`                                                                         | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
-| `completions: executor::Superseding`           | `executor/superseding.rs`                                                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
-| `delivery.published` / `published_descriptors` | `delivery.rs`                                                                         | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
+| `completions: Superseding`           | `vlie-lsp-scheduling/src/superseding.rs`                                                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
+| `delivery.published` / `published_descriptors` | `vlie-lsp-delivery/src/lib.rs`                                                        | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
 | `open` (`OpenDocument::version`)               | `server.rs`                                                                           | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
-| `library: library::Served`                     | `library.rs`                                                                          | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
-| `refresh.declarations`                         | `refresh.rs`                                                                          | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
-| `refresh.pending_declarations`                 | `refresh.rs`                                                                          | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
-| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-session` (`guard.rs`, `idle.rs`), `vlie-ide-symbol-queries` (`document.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
+| `library: Served`                     | `vlie-lsp-editor-state/src/library_documents.rs`                                    | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
+| `refresh.declarations`                         | `vlie-lsp-delivery/src/refresh.rs`                                                    | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
+| `refresh.pending_declarations`                 | `vlie-lsp-delivery/src/refresh.rs`                                                    | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
+| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-session` (`guard.rs`, `idle.rs`), `vlie-lsp-delivery` (`document_edit.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
 lenses, and inlay hints is stateless via `ResolveData` (`resolve.rs`)
@@ -653,8 +653,8 @@ features the level unlocks and requests `Cause::LevelReached` refreshes,
 so a client holding answers from a lower level asks again (`REQ-1383`).
 
 Capability registration follows
-`crates/app/vlie-lsp-session/src/registration.rs` and the feature table
-in `registration/features.rs`. The negotiated client capability data is
+`crates/app/vlie-lsp-protocol/src/registration.rs` and the feature table
+in `vlie-lsp-protocol/src/registration_features.rs`. The negotiated client capability data is
 constructed in `capabilities/negotiated.rs`. Each `Feature` states its
 options once (`options: fn -> Value`), deriving both `advertised` (for
 `initialize`) and `register_options` (for `client/registerCapability`)
@@ -1085,9 +1085,9 @@ standalone server owns a private scheduler and transport runtime:
   write cancels, and shows a `window/showMessage` warning once at least
   three breaches fall in a sliding 60-second window, at most once every
   60 seconds.
-- **Resuming work (`executor/resuming.rs`, `REQ-9887`)**: Work that runs
+- **Resuming work (`vlie-lsp-execution/src/resuming.rs`, `REQ-9887`)**: Work that runs
   through `spawn_resuming_job` or `on_snapshot_resuming`
-  (`executor::Work` for `Resuming`) takes its snapshots from a
+  (`vlie_lsp_execution::Work` for `Resuming`) takes its snapshots from a
   `Snapshots` source rather than holding the one its run started on. The
   source hands that snapshot out first. After that, the work asks for a
   newer snapshot holding none: a `SnapshotWanted` event blocks the
@@ -1166,7 +1166,7 @@ standalone server owns a private scheduler and transport runtime:
   on one worktree collect in turn, and sibling worktrees, which share
   its store (`SPC-0175`), don't wait for each other (`REQ-0773`). A run
   takes them before its first query and holds them to its end
-  (`usages/permits.rs`). Its wait for them ends once a change cancels
+  (`vlie-lsp-usage-collection/src/permits.rs`). Its wait for them ends once a change cancels
   its snapshot. The job holds a snapshot only while it reads the
   database. It drops the snapshot before it reads a saved file or probes
   or writes a store, where it reaches no cancellation point, so an edit
@@ -1177,7 +1177,7 @@ standalone server owns a private scheduler and transport runtime:
   read. Any input change or storage rebuild in between ends the run as
   cancelled, and its rerun rules apply. A semantic gate in between
   changes no input, so the run and its result stand.
-- **Turns at the stores (`usages/turns.rs`, `REQ-6049`, `REQ-9909`)**:
+- **Turns at the stores (`vlie-lsp-usage-collection/src/turns.rs`, `REQ-6049`, `REQ-9909`)**:
   Collections and the shutdown flush take turns at a session's workspace
   stores. A turn covers one record of the files held, one probe or one
   write and never a query, and `Access` waits for it only where its run

@@ -19,7 +19,9 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
-use crate::delivery::{DIAGNOSTIC_IDENTIFIER, delivered_views, log_internal_errors, sources};
+use crate::delivery::delivered_views;
+use vlie_lsp_delivery::{log_internal_errors, sources};
+use vlie_lsp_protocol::registration_features::DIAGNOSTIC_IDENTIFIER;
 
 /// Whether `path` can match any entry produced by `descriptor_reports_in`,
 /// avoiding compilation-descriptor aggregation on ordinary source pulls.

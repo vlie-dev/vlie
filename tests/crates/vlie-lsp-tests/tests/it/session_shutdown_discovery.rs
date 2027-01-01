@@ -8,7 +8,8 @@ use vlie_salsa::VlieDatabase;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::executor::{Lease, runs, wanted_run};
+use vlie_lsp_execution::Lease;
+use vlie_lsp_session::executor::{runs, wanted_run};
 use vlie_lsp_scheduling::execution::Run;
 use vlie_lsp_scheduling::revisions::{Reruns, StartKind};
 use vlie_lsp_scheduling::retry::Rerun;
@@ -69,7 +70,7 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
         Arc::new(prepare),
         Lease::default(),
     );
-    wanted.deliver(&mut state);
+    vlie_lsp_session::executor::deliver_snapshot(&mut state, wanted);
     assert_eq!(
         prepared.load(Ordering::SeqCst),
         0,

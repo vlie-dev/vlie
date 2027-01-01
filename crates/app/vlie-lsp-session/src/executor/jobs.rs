@@ -9,8 +9,10 @@ use std::ops::ControlFlow;
 use vlie_salsa::VlieDatabase;
 
 use super::reruns::runs;
-use super::{PROPAGATED, Run, Snapshots, Work, analysis_scheduler, resumed, reused};
-use crate::cancellation::is_cancellation;
+use super::{Run, resumed, reused};
+use vlie_lsp_execution::{PROPAGATED, Snapshots, Work};
+use vlie_lsp_execution::disk::{admit_disk, run_job};
+use vlie_lsp_scheduling::execution::analysis_scheduler;
 use crate::router::Router;
 use crate::server::ServerState;
 use vlie_lsp_scheduling::revisions::Reruns;
@@ -194,34 +196,6 @@ fn dispatch_disk_job<E, W, F>(
     }
 }
 
-/// Failure to admit or finish a disk worker.
-#[derive(Debug, thiserror::Error)]
-enum DiskAdmissionError {
-    #[error("disk admission closed")]
-    AdmissionClosed(#[from] tokio::sync::AcquireError),
-    #[error("disk worker closed")]
-    WorkerClosed(#[from] tokio::sync::oneshot::error::RecvError),
-    #[error("disk worker panicked: {0}")]
-    WorkerPanicked(String),
-}
-
-/// Admit disk work on the shared background lane. The permit belongs to
-/// the worker through completion, including after its caller stops waiting.
-async fn admit_disk<E: Send + 'static>(
-    scheduler: vlie_runtime::scheduler::Scheduler,
-    pool: std::sync::Arc<tokio::sync::Semaphore>,
-    work: impl FnOnce() -> E + Send + 'static,
-) -> Result<E, DiskAdmissionError> {
-    let permit = pool.acquire_owned().await?;
-    scheduler
-        .submit(vlie_runtime::scheduler::Lane::Background, move || {
-            let _permit = permit;
-            work()
-        })
-        .await?
-        .map_err(|payload| DiskAdmissionError::WorkerPanicked(crate::panic_message(&*payload)))
-}
-
 /// A disk result is delivered by the origin connection's event handler.
 /// Only this turn may access the server state or perform editor effects.
 struct DiskFinished(Box<dyn FnOnce(&mut ServerState) + Send>);
@@ -384,24 +358,6 @@ where
             })))
             .map_err(|error| internal_error(error.to_string()))?;
         result.await.map_err(|_| cancelled_error())?
-    }
-}
-
-/// Run a disk job's `work`, catching its cancellation and its panic.
-/// Run a disk job, distinguishing cancellation from a panic.
-pub fn run_job<E>(work: impl FnOnce() -> E) -> Run<E> {
-    // Asserting unwind safety is sound here: `work` is moved in and dropped
-    // by the unwind, so nothing it owns can be seen half-updated afterwards.
-    // What it shares with the main loop is a progress token's `AtomicBool`
-    // and the client's message channel, which a panic leaves consistent.
-    // It works on disk through values it owns, such as a `DiskReader` or a
-    // root path, never through the database, and the
-    // caller hands the failure on as the job's terminal outcome instead of
-    // reusing anything the work touched.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
-        Ok(value) => Run::Done(value),
-        Err(payload) if is_cancellation(&*payload) => Run::Cancelled,
-        Err(payload) => Run::Panicked(crate::panic_message(&*payload)),
     }
 }
 

@@ -21,7 +21,8 @@ use tower::Service;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_workspace_writes::write::UnsavedBuffer;
 
-use super::{SessionError, WorkspaceSharing};
+use super::SessionError;
+use vlie_lsp_workspace_indexing::WorkspaceSharing;
 use crate::router::Router;
 use crate::server::{ServerState, WorkspaceData};
 
@@ -83,7 +84,7 @@ impl BufferSnapshot {
 /// Owns the sole writable workspace data and receives serialized turns.
 pub struct WorkspaceActor {
     turns: mpsc::Sender<Turn>,
-    host: Option<Arc<crate::HostLink>>,
+    host: Option<Arc<vlie_lsp_memory::host_link::HostLink>>,
     scheduler: Option<Scheduler>,
     sharing: Option<WorkspaceSharing>,
     buffers: Arc<Mutex<Option<Arc<BufferSnapshot>>>>,
@@ -126,19 +127,19 @@ impl WorkspaceActor {
     /// # Errors
     /// Returns an error if its thread cannot start.
     pub fn hosted_with_sharing(
-        link: Arc<crate::HostLink>,
+        link: Arc<vlie_lsp_memory::host_link::HostLink>,
         sharing: WorkspaceSharing,
     ) -> io::Result<Arc<Self>> {
         Self::start(Some(link), Some(sharing))
     }
 
     /// The memory link of this workspace, if daemon-hosted.
-    pub fn host_link(&self) -> Option<Arc<crate::HostLink>> {
+    pub fn host_link(&self) -> Option<Arc<vlie_lsp_memory::host_link::HostLink>> {
         self.host.clone()
     }
 
     fn start(
-        host: Option<Arc<crate::HostLink>>,
+        host: Option<Arc<vlie_lsp_memory::host_link::HostLink>>,
         sharing: Option<WorkspaceSharing>,
     ) -> io::Result<Arc<Self>> {
         let (turns, receiver) = mpsc::channel::<Turn>();
@@ -362,7 +363,7 @@ pub type ResponseFuture = <Router<ServerState> as Service<AnyRequest>>::Future;
 /// URIs synchronously, before it asks the executor for a snapshot.
 pub enum Dispatch {
     Ready(ResponseFuture),
-    Waiting(crate::disk_sync::OperationWait, AnyRequest),
+    Waiting(vlie_lsp_disk_changes::OperationWait, AnyRequest),
 }
 
 /// Admit a whole handler after pending file operations have settled.

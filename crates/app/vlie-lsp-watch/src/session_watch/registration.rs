@@ -4,7 +4,6 @@
 //! Connection-owned protocol registrations driven by the workspace writer.
 
 use std::collections::BTreeMap;
-use std::ops::ControlFlow;
 use std::time::Duration;
 
 use gen_lsp_types::{
@@ -13,12 +12,12 @@ use gen_lsp_types::{
 };
 use serde_json::{Value, json};
 
-use crate::bridge::Client;
-use crate::router::Router;
-use crate::server::ServerState;
-use crate::window;
+use std::path::PathBuf;
+use vlie_lsp_protocol::bridge::Client;
+use vlie_lsp_protocol::window_log as window;
+use super::Watch;
 
-use vlie_lsp_watch::{baseline_watchers, extension_config_watchers, input_watchers, watchers};
+use crate::{baseline_watchers, extension_config_watchers, input_watchers, watchers};
 
 /// The id of the file watchers' registration.
 const WATCHERS: &str = "vlie:watched-files";
@@ -130,16 +129,12 @@ impl ClientCoverage {
 /// two sources can name one place, and the client watches it once. Install
 /// native coverage before waiting for any client request, including removal of
 /// an old registration.
-pub(super) fn coverage_changed(state: &mut ServerState) {
-    let patterns = state
-        .workspace
-        .watch
+pub(super) fn coverage_changed(watch: &mut Watch, roots: &[PathBuf], client: &Client) {
+    let patterns = watch
         .coverage
         .as_ref()
-        .map(|coverage| client_patterns(state, coverage));
-    let covered = state
-        .workspace
-        .watch
+        .map(|coverage| client_patterns(watch, roots, coverage));
+    let covered = watch
         .coverage
         .as_ref()
         .filter(|coverage| coverage.patterns == patterns);
@@ -147,29 +142,29 @@ pub(super) fn coverage_changed(state: &mut ServerState) {
         return;
     }
     let covered = covered.is_some();
-    if let Some(sink) = state.workspace.watch.sink.clone() {
-        super::watch_natively(state, sink);
+    if let Some(sink) = watch.sink.clone() {
+        super::watch_natively(watch, roots, client, sink);
     }
     if covered {
         return;
     }
-    let Some(coverage) = state.workspace.watch.coverage.as_mut() else {
+    let Some(coverage) = watch.coverage.as_mut() else {
         return;
     };
     coverage.supersede();
     coverage.patterns = patterns;
-    drive_registration(state);
+    drive_registration(watch, roots);
 }
 
 /// Everything the client has to watch for the current configuration and build
 /// inputs.
-fn client_patterns(state: &ServerState, coverage: &ClientCoverage) -> Patterns {
+fn client_patterns(watch: &Watch, roots: &[PathBuf], coverage: &ClientCoverage) -> Patterns {
     let relative = coverage.client.filter().negotiated().watched_files_relative;
-    let config = state.workspace.watch.configuration();
-    watchers(&state.roots, relative, config.project_watch_targets())
+    let config = watch.configuration();
+    watchers(roots, relative, config.project_watch_targets())
         .into_iter()
-        .chain(input_watchers(&state.workspace.watch.input_watch, relative))
-        .chain(extension_config_watchers(&state.roots, relative, &config))
+        .chain(input_watchers(&watch.input_watch, relative))
+        .chain(extension_config_watchers(roots, relative, &config))
         .chain(baseline_watchers(relative, &config))
         .map(|watcher| (watcher.to_string(), watcher))
         .collect()
@@ -177,11 +172,11 @@ fn client_patterns(state: &ServerState, coverage: &ClientCoverage) -> Patterns {
 
 /// Only one operation may be in flight on the owning connection. An
 /// obsolete successful registration must be removed before its replacement.
-fn drive_registration(state: &mut ServerState) {
-    if state.workspace.watch.sink.is_none() {
+fn drive_registration(watch: &mut Watch, roots: &[PathBuf]) {
+    if watch.sink.is_none() {
         return;
     }
-    let Some(coverage) = state.workspace.watch.coverage.as_ref() else {
+    let Some(coverage) = watch.coverage.as_ref() else {
         return;
     };
     if !coverage
@@ -202,7 +197,7 @@ fn drive_registration(state: &mut ServerState) {
     let client = coverage.client.clone();
     let registration = match request {
         WatchRequest::Register(_) => {
-            let patterns: Vec<_> = client_patterns(state, coverage).into_values().collect();
+            let patterns: Vec<_> = client_patterns(watch, roots, coverage).into_values().collect();
             Some(Registration {
                 id: WATCHERS.to_owned(),
                 method: "workspace/didChangeWatchedFiles".to_owned(),
@@ -211,7 +206,7 @@ fn drive_registration(state: &mut ServerState) {
         }
         WatchRequest::Remove(_) => None,
     };
-    if let Some(coverage) = state.workspace.watch.coverage.as_mut() {
+    if let Some(coverage) = watch.coverage.as_mut() {
         coverage.phase = RegistrationPhase::Pending(request);
     }
     vlie_runtime::context::spawn(async move {
@@ -250,12 +245,12 @@ fn drive_registration(state: &mut ServerState) {
 }
 
 /// Apply an answer from the owning connection to its current handshake.
-pub fn registration_finished(state: &mut ServerState, reply: WatchReply) {
-    let Some(coverage) = state.workspace.watch.coverage.as_mut() else {
-        return;
+pub fn registration_finished(watch: &mut Watch, roots: &[PathBuf], reply: WatchReply) -> bool {
+    let Some(coverage) = watch.coverage.as_mut() else {
+        return false;
     };
     if coverage.owner != reply.owner || coverage.phase != RegistrationPhase::Pending(reply.request) {
-        return;
+        return false;
     }
     coverage.phase = RegistrationPhase::Idle;
     if let Some(error) = reply.error {
@@ -271,28 +266,18 @@ pub fn registration_finished(state: &mut ServerState, reply: WatchReply) {
             &coverage.client,
             format!("could not {operation} file watchers: {error}; using native watchers"),
         );
-        if state.workspace.watch.sink.is_some() {
-            super::recover(state);
-        }
-        return;
+        return watch.sink.is_some();
     }
     match reply.request {
         WatchRequest::Register(revision) => coverage.confirmed = Some(revision),
         WatchRequest::Remove(_) => coverage.confirmed = None,
     }
-    if coverage.confirmed == Some(coverage.desired) && state.workspace.watch.sink.is_some() {
-        state.workspace.watch.native = None;
-        state.workspace.watch.native_targets = None;
-        super::recover(state);
+    if coverage.confirmed == Some(coverage.desired) && watch.sink.is_some() {
+        watch.native = None;
+        watch.native_targets = None;
+        true
     } else {
-        drive_registration(state);
+        drive_registration(watch, roots);
+        false
     }
-}
-
-/// Connect asynchronous watch replies to the serialized writer.
-pub(super) fn register(router: &mut Router<ServerState>) {
-    router.event::<WatchReply>(|state, reply| {
-        registration_finished(state, reply);
-        ControlFlow::Continue(())
-    });
 }

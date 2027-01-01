@@ -23,7 +23,7 @@ use vlie_item_tree::persist::{Batch, CheckoutStore, Fresh, StoreEntry, StoredInd
 use vlie_salsa::VlieDatabase;
 use vlie_store::StoreError;
 
-use crate::executor::Snapshots;
+use vlie_lsp_execution::Snapshots;
 use vlie_lsp_scheduling::revisions::SnapshotVersion;
 
 /// The turns the runs of one session take at its workspace stores.

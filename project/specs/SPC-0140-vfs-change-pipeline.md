@@ -852,7 +852,7 @@ excluded files do not leak into Salsa as false diagnostics:
   Ctrl+Break on Windows; the watch then stops the scanner and watcher,
   flushes the stub cache once the loop has run, and exits `0`.
 - **`vlie-lsp-session`
-  (`crates/app/vlie-lsp-session/src/{watch,disk_sync}.rs`)**: Handles
+  (`crates/app/vlie-lsp-session/src/{watch,disk_sync}.rs`, `crates/app/vlie-lsp-watch/src/session_watch.rs`, `crates/app/vlie-lsp-disk-changes/src/`)**: Handles
   `workspace/didChangeWatchedFiles` and
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers
   client file watchers (with LSP 3.18 relative patterns when supported)

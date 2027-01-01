@@ -12,7 +12,8 @@ use gen_lsp_types::{
 use serde_json::json;
 use vlie_salsa::AvailabilityLevel;
 
-use vlie_lsp_session::refresh::{Cause, Feature, take_due};
+use vlie_lsp_delivery::refresh::{Cause, Feature};
+use vlie_lsp_session::refresh::take_due;
 use vlie_lsp_session::server::ServerState;
 
 fn open(state: &mut ServerState, path: &str, language: &'static str, text: &str) {

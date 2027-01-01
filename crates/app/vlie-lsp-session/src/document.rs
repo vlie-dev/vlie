@@ -11,7 +11,6 @@
 //! document on a snapshot. A handler gets the `Document` and answers both
 //! kinds; none decides by URI scheme.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use gen_lsp_types::{
@@ -19,10 +18,10 @@ use gen_lsp_types::{
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Durability;
-use vlie_core::{FileId, Language};
+use vlie_core::FileId;
 use vlie_ide_symbol_queries::archive::extracted_document_path;
 use vlie_salsa::{Db, SourceFile, VfsChange, apply_vfs_changes};
-use vlie_vfs::{FileLanguage, Vfs};
+use vlie_vfs::Vfs;
 
 use crate::delivery;
 use crate::guard::Update;
@@ -30,6 +29,7 @@ use crate::server::{OpenDocument, ServerState};
 use crate::uri;
 use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 use vlie_lsp_editor_state::document::Located;
+use vlie_lsp_editor_state::document_text::{self, file_language, language_of, same_text};
 
 /// Locate an editor request against the session's current file table.
 pub fn locate(state: &ServerState, uri: &gen_lsp_types::Uri) -> Located {
@@ -37,22 +37,6 @@ pub fn locate(state: &ServerState, uri: &gen_lsp_types::Uri) -> Located {
 }
 
 impl ServerState {
-    /// Whether any id in `ids` lacks a Salsa `SourceFile` or is missing from
-    /// `Workspace::files`.
-    pub fn missing_from_db_or_workspace(&self, ids: &[FileId]) -> bool {
-        let workspace_files = self
-            .workspace
-            .db
-            .workspace()
-            .map(|w| w.files(&self.workspace.db));
-        ids.iter().any(|&id| {
-            self.workspace.db.lookup_file(id).is_none()
-                || workspace_files
-                    .as_ref()
-                    .is_some_and(|files| !files.contains(&id))
-        })
-    }
-
     /// Put every open document's editor text back into the database and ensure
     /// every view of each open document is listed in `Workspace::files`.
     pub fn reapply_open_documents(&mut self) {
@@ -132,15 +116,9 @@ impl ServerState {
     /// so retained diagnostic reports for untouched files survive a body-only
     /// edit, and reports whether any view actually changed.
     pub fn set_edited_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) -> bool {
-        let changes: Vec<VfsChange> = self
-            .workspace
-            .vfs
-            .ids_of(file)
-            .into_iter()
-            .filter(|&id| self.workspace.db.lookup_file(id).is_some())
-            .map(|id| VfsChange::modify(id, text.clone(), durability))
-            .filter(|change| change.writes(&self.workspace.db))
-            .collect();
+        let changes = document_text::text_changes(
+            &self.workspace.db, &self.workspace.vfs, file, text, None, durability,
+        );
         if changes.is_empty() {
             return false;
         }
@@ -149,71 +127,23 @@ impl ServerState {
         true
     }
 
-    /// Capture the pre-edit [`vlie_ide_diagnostic_reports::CrossFileSurface`] of
-    /// each view in `views` when the diagnostic cache holds entries, without
-    /// ever holding the cache mutex across a Salsa query.
+    /// Capture diagnostic surfaces before the edit.
     pub fn capture_surfaces_for_edit(
-        &self,
-        views: &[FileId],
+        &self, views: &[FileId],
     ) -> Option<Vec<(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)>> {
-        let (cached, missing): (Vec<_>, Vec<_>) = {
-            let cache = self.workspace.diagnostics.lock();
-            if cache.is_empty() {
-                return None;
-            }
-            let mut cached = Vec::with_capacity(views.len());
-            let mut missing = Vec::new();
-            for &id in views {
-                if let Some(surface) = cache.surface_of(id) {
-                    cached.push((id, surface.clone()));
-                } else {
-                    missing.push(id);
-                }
-            }
-            (cached, missing)
-        };
-        let mut surfaces = cached;
-        for id in missing {
-            if let Some(sf) = self.workspace.db.lookup_file(id) {
-                surfaces.push((
-                    id,
-                    vlie_ide_diagnostic_reports::file_cross_file_surface(&self.workspace.db, sf),
-                ));
-            }
-        }
-        Some(surfaces)
+        vlie_lsp_delivery::document_edit::capture_surfaces_for_edit(
+            &self.workspace.db, &self.workspace.diagnostics, views,
+        )
     }
 
-    /// Compare each view's post-edit cross-file surface against `before` and
-    /// invalidate either the edited views (plus related/`J06010` dependents)
-    /// or the entire diagnostic cache.
+    /// Invalidate diagnostic reports in accordance with the edit's surfaces.
     pub fn finish_diagnostic_cache_edit(
-        &self,
-        views: &[FileId],
+        &self, views: &[FileId],
         before: Option<&[(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)]>,
     ) {
-        let Some(before) = before else {
-            // The cache was empty when the edit began; clear any report a
-            // concurrent workspace pull worker may have inserted before
-            // `before_db_mutation(Update::DocumentEdit)` bumped the generation.
-            self.workspace.diagnostics.lock().clear();
-            return;
-        };
-        let surface_changed = before.len() != views.len()
-            || before.iter().any(|(id, prior)| {
-                self.workspace
-                    .db
-                    .lookup_file(*id)
-                    .map(|sf| {
-                        vlie_ide_diagnostic_reports::file_cross_file_surface(&self.workspace.db, sf)
-                    })
-                    .as_ref()
-                    != Some(prior)
-            });
-        self.workspace
-            .diagnostics
-            .lock()
-            .invalidate_after_batch(views, surface_changed);
+        vlie_lsp_delivery::document_edit::finish_diagnostic_cache_edit(
+            &self.workspace.db, &self.workspace.diagnostics, views, before,
+        );
     }
 
     /// [`Self::set_text`] with the text on disk and the byte sequences its
@@ -226,18 +156,9 @@ impl ServerState {
         undecodable: Option<&Arc<vlie_core::Undecodable>>,
         durability: Durability,
     ) {
-        let changes: Vec<VfsChange> = self
-            .workspace
-            .vfs
-            .ids_of(file)
-            .into_iter()
-            .filter(|&id| self.workspace.db.lookup_file(id).is_some())
-            .map(|id| {
-                VfsChange::modify(id, text.clone(), durability)
-                    .decoded_from_disk(undecodable.cloned())
-            })
-            .filter(|change| change.writes(&self.workspace.db))
-            .collect();
+        let changes = document_text::text_changes(
+            &self.workspace.db, &self.workspace.vfs, file, text, undecodable, durability,
+        );
         if changes.is_empty() {
             return;
         }
@@ -294,7 +215,7 @@ impl ServerState {
         self.workspace.vfs.set_overlay(file, content.clone());
         let hash = vlie_core::ContentHash::of(&content);
         let ids = self.workspace.vfs.ids_of(file);
-        let mutated = if self.missing_from_db_or_workspace(&ids) {
+        let mutated = if document_text::missing_from_db_or_workspace(&self.workspace.db, &ids) {
             self.before_db_mutation(Update::Document);
             let change = vlie_vfs::ValidatedChange {
                 file,
@@ -613,24 +534,3 @@ impl ServerState {
     }
 }
 
-fn same_text(left: &Arc<str>, right: &Arc<str>) -> bool {
-    Arc::ptr_eq(left, right) || left == right
-}
-
-pub fn language_of(path: &Path) -> Language {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("java") => Language::Java,
-        Some("kt") => Language::Kotlin,
-        Some("kts") => Language::KotlinScript,
-        _ => Language::Unknown,
-    }
-}
-
-pub fn file_language(language: Language) -> FileLanguage {
-    match language {
-        Language::Java => FileLanguage::Java,
-        Language::Kotlin => FileLanguage::Kotlin,
-        Language::KotlinScript => FileLanguage::KotlinScript,
-        _ => FileLanguage::Unknown,
-    }
-}

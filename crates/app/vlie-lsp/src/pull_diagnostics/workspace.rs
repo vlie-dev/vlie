@@ -25,7 +25,8 @@ use crate::partial::PartialSender;
 use crate::server::ServerState;
 use crate::uri;
 
-use crate::delivery::{Analyzed, Batch, PARTIAL_CHUNK, Target, log_internal_errors};
+use vlie_lsp_delivery::{Analyzed, PARTIAL_CHUNK, Target, log_internal_errors};
+use crate::delivery::batch;
 
 /// The workspace report for one file, or `None` when the file has no
 /// diagnostics and the client holds no earlier result for it.
@@ -120,7 +121,7 @@ pub(super) fn workspace_pull(
         Demand::Open => 1u8,
         _ => 2u8,
     });
-    let batch = Batch::new(state, ordered);
+    let batch = batch(state, ordered);
     let cache = state.workspace.diagnostics.clone();
     let generation = cache.lock().generation();
     let stream = params

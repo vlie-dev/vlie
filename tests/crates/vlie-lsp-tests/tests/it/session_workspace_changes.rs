@@ -176,17 +176,17 @@ async fn a_symlinked_workspace_uses_the_clients_config_ancestors() {
 
 #[test]
 fn build_files_and_sources_are_told_apart() {
-    assert!(vlie_lsp_session::disk_sync::is_build_file(Path::new(
+    assert!(vlie_lsp_disk_changes::is_build_file(Path::new(
         "/w/app/build.gradle.kts"
     )));
-    assert!(vlie_lsp_session::disk_sync::is_build_file(Path::new("/w/pom.xml")));
-    assert!(vlie_lsp_session::disk_sync::is_build_file(Path::new(
+    assert!(vlie_lsp_disk_changes::is_build_file(Path::new("/w/pom.xml")));
+    assert!(vlie_lsp_disk_changes::is_build_file(Path::new(
         "/w/MODULE.bazel"
     )));
-    assert!(vlie_lsp_session::disk_sync::is_build_file(Path::new(
+    assert!(vlie_lsp_disk_changes::is_build_file(Path::new(
         "/w/app/BUILD.bazel"
     )));
-    assert!(!vlie_lsp_session::disk_sync::is_build_file(Path::new("/w/App.java")));
+    assert!(!vlie_lsp_disk_changes::is_build_file(Path::new("/w/App.java")));
     assert!(vlie_lsp_watch::is_source(Path::new("/w/App.kt")));
 }
 

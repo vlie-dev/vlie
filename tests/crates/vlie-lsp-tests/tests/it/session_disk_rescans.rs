@@ -4,7 +4,8 @@
 use std::path::Path;
 use vlie_vfs::RawFileEvent;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::disk_sync::{Rescanned, rescanned, sync_paths};
+use vlie_lsp_session::disk_sync::{rescanned, sync_paths};
+use vlie_lsp_disk_changes::rescan::Rescanned;
 use crate::session_disk_changes::{open, state_over, sync};
 use vlie_vfs::ChangeKind;
 

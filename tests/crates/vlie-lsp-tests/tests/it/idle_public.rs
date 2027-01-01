@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use vlie_core::MemoBudget;
 use vlie_lsp_protocol::uri;
-use vlie_lsp_session::idle::{Action, Idle, activity, busy, edited, flush, is_activity, rebuild, tick};
+use vlie_lsp_memory::{Action, Idle, is_activity};
+use vlie_lsp_session::idle::{activity, busy, edited, flush, rebuild, tick};
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_tests::state::closed_state;
 use vlie_salsa::VlieDatabase;

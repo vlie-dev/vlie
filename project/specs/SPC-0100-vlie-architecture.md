@@ -480,12 +480,18 @@ together (`default-members`).
 | --------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `vlie-agent-setup`    | Local coding-agent configuration, patching, hooks, and packaged skills.                                    |
 | `vlie-lsp`            | LSP 3.18 request handlers, router, capability filter, and server entry point.                              |
-| `vlie-lsp-protocol`   | LSP 3.18 protocol types, transport, middleware, URI/encoding codecs, and stateless converters (SPC-0260).  |
+| `vlie-lsp-protocol` | LSP 3.18 protocol types, transport, middleware, capability negotiation, and stateless conversions (SPC-0260). |
 | `vlie-lsp-scheduling` | LSP admission priority, cancellation, snapshot leases, and scheduling policy.                              |
-| `vlie-lsp-editor-state` | LSP editor document identity and resolution, connection-owned buffers, and versioned workspace edits. |
+| `vlie-lsp-editor-state` | LSP document identity, connection-owned buffers, read selection, and versioned editor edits. |
 | `vlie-lsp-build-state` | Build-input observations, model freshness generation ordering, and per-folder sync lifecycle for LSP workspaces. |
-| `vlie-lsp-session`    | LSP session actor, workspace lifecycle, request execution, and diagnostic delivery.                        |
-| `vlie-lsp-watch`      | LSP file watch coverage, path matching, and registration input planning.                                   |
+| `vlie-lsp-session` | LSP session actor, workspace lifecycle, and orchestration of analysis, delivery, and synchronization. |
+| `vlie-lsp-execution` | LSP analysis work, resuming snapshot leases, and disk worker admission. |
+| `vlie-lsp-usage-collection` | LSP workspace usage collection, persisted file membership, and writeback. |
+| `vlie-lsp-delivery` | LSP diagnostic batches, publication history, unsolicited feature refreshes, and window channels. |
+| `vlie-lsp-disk-changes` | LSP disk event admission, membership discovery, and staged rescans. |
+| `vlie-lsp-memory` | LSP idle memory reclamation, database memo capacities, and pressure policy. |
+| `vlie-lsp-workspace-indexing` | LSP workspace source indexing, checkout stores, and sibling publication. |
+| `vlie-lsp-watch` | LSP native file watch lifecycle, path coverage, and registration planning. |
 | `vlie-mcp`            | Stream-based Model Context Protocol adapter behind EvalHost with no direct analysis dependency (SPC-0750). |
 | `vlied`               | Engine binary, background daemon server, admin RPC handlers, and vlie bench workspace (SPC-0755).          |
 | `vlied-engine`        | Core engine workspace sessions, check, fix, refactor, script, watch loop, and LMDB CostLedger adapter.     |

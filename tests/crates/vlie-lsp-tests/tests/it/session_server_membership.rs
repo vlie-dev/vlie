@@ -20,7 +20,7 @@ async fn watch_coverage_reattaches_orphaned_workspace() {
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
     let root = tempfile::tempdir().unwrap();
-    let host = Arc::<vlie_lsp_session::HostLink>::default();
+    let host = Arc::<vlie_lsp_memory::host_link::HostLink>::default();
     let mut departed = vlie_lsp_tests::state::closed_state();
     departed.join_host(host.clone());
     let (mut client_io, server_io) = tokio::io::duplex(1 << 16);

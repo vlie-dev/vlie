@@ -65,7 +65,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 - **Registration**: `textDocument/codeLens` (with
   `resolveProvider: true`) registers at `FullSemantic`
-  (`crates/app/vlie-lsp-session/src/registration.rs`). Library documents
+  (`crates/app/vlie-lsp-protocol/src/registration.rs`). Library documents
   list reference lenses for their resolved declarations, with symbols
   identifying the document's archive view.
 - **References lens (`REQ-9837`)**: Placed on the declaration name range

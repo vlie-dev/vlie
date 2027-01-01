@@ -4,7 +4,8 @@
 use std::ops::ControlFlow;
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::router::Router;
-use vlie_lsp_session::executor::jobs::{DiskKind, DiskOrigin, on_disk, on_job, run_job, spawn_disk_job};
+use vlie_lsp_execution::disk::run_job;
+use vlie_lsp_session::executor::jobs::{DiskKind, DiskOrigin, on_disk, on_job, spawn_disk_job};
 use vlie_lsp_scheduling::execution::Run;
 
 /// REQ-1305: a live disk request pins no database revision and

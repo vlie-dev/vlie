@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 use vlie_core::Language;
-use vlie_lsp_session::usages::IndexWrite;
+use vlie_lsp_usage_collection::IndexWrite;
 use vlie_salsa::{Durability, VfsChange, Workspace, apply_vfs_changes};
 use vlie_vfs::FileLanguage;
 
@@ -29,7 +29,7 @@ fn unsaved_declarations_resolve_the_view_in_the_current_storage() {
             Durability::LOW,
         )],
     );
-    let write = IndexWrite::new(&state);
+    let write = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs);
     let prepared = write.prepare(&state.workspace.db);
     let unsaved = write.unsaved(&prepared);
     assert_eq!(unsaved.len(), 1);

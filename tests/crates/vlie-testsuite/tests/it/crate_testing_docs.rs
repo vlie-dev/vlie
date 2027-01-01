@@ -33,6 +33,12 @@ use vlie_gold::layer::workspace_root;
 const REQUIRED: &[&str] = &[
     "vlie-lsp-editor-state",
     "vlie-lsp-build-state",
+    "vlie-lsp-execution",
+    "vlie-lsp-usage-collection",
+    "vlie-lsp-delivery",
+    "vlie-lsp-disk-changes",
+    "vlie-lsp-memory",
+    "vlie-lsp-workspace-indexing",
     "vlie",
     "vlie-analysis",
     "vlie-config",

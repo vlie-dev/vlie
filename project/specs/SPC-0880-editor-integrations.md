@@ -364,7 +364,7 @@ uses each option's default for other actions.
   source/stub text via `workspace/textDocumentContent`. Other clients
   receive `file:` URIs pointing to read-only files extracted atomically
   under `<cache>/vlie/library`.
-- **Indexing progress (`crates/app/vlie-lsp-session/src/server.rs`)**:
+- **Indexing progress (`crates/app/vlie-lsp-workspace-indexing/src/lib.rs`)**:
   Indexing uses work-done progress titled `Indexing`, emits
   `Indexing: N/M files` (and step suffixes `loading the classpath` /
   `reading the index store`), and ends with `Indexed M files`,

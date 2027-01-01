@@ -4,6 +4,7 @@
 //! Reconcile workspace membership against an off-writer discovery.
 
 use std::path::PathBuf;
+use vlie_lsp_disk_changes::membership::{Discovered, DiscoveredOutcome};
 
 use vlie_salsa::{Db as _, FileId};
 use vlie_workspace::Discovery;
@@ -11,13 +12,6 @@ use vlie_workspace::Discovery;
 use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
-
-/// A discovery of the folders, made off the main loop under watch
-/// generation `generation`.
-pub struct Discovered {
-    pub generation: u64,
-    pub discovery: Discovery,
-}
 
 /// Whether the workspace lists `file`, as bootstrap or a reconciliation
 /// placed it, unlike a file only an editor opened.
@@ -49,8 +43,7 @@ pub fn reconcile_later(state: &mut ServerState, arrived: Vec<FileId>) {
     if state.roots.is_empty() {
         return;
     }
-    state.workspace.membership.arrived.extend(arrived);
-    state.workspace.membership.discovery_pending = true;
+    state.workspace.membership.begin_discovery(arrived);
     let roots = state.roots.clone();
     let reader = state.workspace.vfs.disk_reader();
     let generation = state.workspace.watch.generation();
@@ -67,73 +60,30 @@ pub fn reconcile_later(state: &mut ServerState, arrived: Vec<FileId>) {
     );
 }
 
-/// Outcome of applying an off-writer membership discovery to the database.
-pub(super) struct DiscoveredOutcome {
-    pub(super) unread: Vec<PathBuf>,
-    pub(super) changed: bool,
-    pub(super) notify_files_changed: bool,
-}
-
-/// Apply the latest discovery, unless a reload replaced the database since
-/// it began: place each selected file the workspace lacks, retire each
-/// member it no longer selects, reject each waiting file it leaves out, and
-/// list the members in bootstrap's order (SPC-0150). Leaves sibling-base
-/// refresh and diagnostic invalidation notification to the caller so batch
-/// commands can perform each once.
-pub(super) fn apply_discovered(
-    state: &mut ServerState,
-    Discovered {
-        generation,
-        discovery,
-    }: Discovered,
-) -> DiscoveredOutcome {
-    if generation != state.workspace.watch.generation() {
-        return DiscoveredOutcome {
-            unread: Vec::new(),
-            changed: false,
-            notify_files_changed: false,
-        };
+/// Apply an admitted discovery and maintain the session's mutation accounting.
+pub(super) fn apply_discovered(state: &mut ServerState, discovered: Discovered) -> DiscoveredOutcome {
+    let generation = state.workspace.watch.generation();
+    if discovered.generation == generation {
+        state.guard_snapshots(Update::Disk, std::time::Instant::now());
     }
-    state.workspace.membership.discovery_pending = false;
-    let arrived = std::mem::take(&mut state.workspace.membership.arrived);
-    let copy_keepers_before = state
-        .workspace
-        .db
-        .workspace()
-        .map(|w| w.copy_keepers(&state.workspace.db).clone());
-    // Release queued snapshots past the limit before a possible Salsa write so
-    // `reconcile_membership` cannot stall on unclaimed snapshots.
-    state.guard_snapshots(Update::Disk, std::time::Instant::now());
-    let mut summary = vlie_workspace::reconcile_membership(
-        &mut state.workspace.db,
-        &mut state.workspace.vfs,
-        &discovery,
-        &arrived,
-    );
-    let copy_keepers_changed =
-        state.workspace.db.workspace().is_some_and(|w| {
-            copy_keepers_before.as_ref() != Some(w.copy_keepers(&state.workspace.db))
-        });
-    let notify_files_changed = summary.changed_membership() || !summary.rejected.is_empty();
-    let changed = notify_files_changed || copy_keepers_changed;
-    if changed {
+    let workspace = &mut state.workspace;
+    let Some(reconciled) = vlie_lsp_disk_changes::membership::reconcile(
+        &mut workspace.membership, &mut workspace.db, &mut workspace.vfs,
+        generation, discovered,
+    ) else {
+        return DiscoveredOutcome {
+            unread: Vec::new(), changed: false, notify_files_changed: false,
+        };
+    };
+    if reconciled.changed() {
         state.internal_change();
         state.record_db_mutation(Update::Disk);
     }
-    state.workspace.layout = discovery.into_layout();
-    state.workspace.membership.arrived = std::mem::take(&mut summary.arrived);
-    state
-        .workspace
-        .usages
-        .retire(&state.workspace.db, &state.workspace.vfs, &summary);
-    for &file in &summary.added {
-        state.workspace.usages.track(&state.workspace.vfs, file);
-    }
-    DiscoveredOutcome {
-        unread: summary.unread,
-        changed,
-        notify_files_changed,
-    }
+    let workspace = &mut state.workspace;
+    reconciled.finish(
+        &mut workspace.membership, &workspace.db, &workspace.vfs,
+        &mut workspace.layout, &mut workspace.usages,
+    )
 }
 
 /// Apply the latest discovery and refresh published bases and client
@@ -157,7 +107,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
             let unread = discovered(state, result);
             state.workspace.layout.record_unread(unread);
         } else {
-            state.workspace.membership.discovery_pending = false;
+            state.workspace.membership.cancel_discovery();
         }
         crate::executor::resume_waiting(state);
     });

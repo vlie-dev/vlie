@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use gen_lsp_types::{TraceValue, Uri};
 use serde_json::json;
 
-use vlie_lsp::window::{TelemetryEvent, Trace, log_debug, log_info, show_document, trace};
+use vlie_lsp::window::{Trace, log_debug, log_info, trace};
+use vlie_lsp_delivery::window::{TelemetryEvent, show_document};
 use vlie_lsp_tests::wire::Wire;
 
 /// REQ-9829: an event serializes to a name, counts, durations and the

@@ -37,7 +37,7 @@ async fn review_cancelled_partial_stream_cannot_send_on_reused_token() {
                 let token = params.partial_result_params.partial_result_token.unwrap();
                 let stream = state.client().partial_sender(token).unwrap();
                 let first = params.text_document_position_params.position.line == 0;
-                vlie_lsp_session::delivery::stream_partial(
+                vlie_lsp_delivery::stream_partial(
                     &stream,
                     &[location(if first { "first" } else { "second" })],
                 )
@@ -47,7 +47,7 @@ async fn review_cancelled_partial_stream_cannot_send_on_reused_token() {
                     let attempted = worker_attempted.clone();
                     tokio::spawn(async move {
                         release.notified().await;
-                        vlie_lsp_session::delivery::stream_partial(&stream, &[location("late")])
+                        vlie_lsp_delivery::stream_partial(&stream, &[location("late")])
                             .unwrap();
                         attempted.notify_one();
                     });
@@ -117,7 +117,7 @@ async fn a_response_follows_the_partial_results_it_stands_for() {
                 .unwrap();
             async move {
                 for n in 0..3 {
-                    vlie_lsp_session::delivery::stream_partial(
+                    vlie_lsp_delivery::stream_partial(
                         &stream,
                         &[Location {
                             uri: Uri(format!("file:///F{n}.java")),

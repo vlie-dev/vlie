@@ -3,7 +3,8 @@
 
 use vlie_salsa::Db as _;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::disk_sync::{Discovered, discovered};
+use vlie_lsp_session::disk_sync::discovered;
+use vlie_lsp_disk_changes::membership::Discovered;
 use vlie_workspace::Discovery;
 use crate::session_disk_changes::{members, open, state_over, sync};
 use std::path::Path;

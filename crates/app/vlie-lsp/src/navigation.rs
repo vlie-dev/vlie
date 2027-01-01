@@ -233,7 +233,7 @@ impl Partial {
             locations.retain(|location| sent.insert(location.clone()));
         }
         if !locations.is_empty() {
-            crate::delivery::stream_partial(&self.sender, &locations)?;
+            vlie_lsp_delivery::stream_partial(&self.sender, &locations)?;
         }
         Ok(())
     }
@@ -294,7 +294,7 @@ pub fn register(router: &mut Router<ServerState>) {
         async move {
             let mut found = answered.await??;
             if let Some(stream) = &stream {
-                crate::delivery::stream_partial(stream, &found)?;
+                vlie_lsp_delivery::stream_partial(stream, &found)?;
                 found.clear();
             }
             Ok(Some(WorkspaceSymbolResponse::WorkspaceSymbolList(found)))

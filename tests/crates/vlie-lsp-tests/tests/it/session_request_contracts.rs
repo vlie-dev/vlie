@@ -3,7 +3,8 @@
 
 use async_lsp::ErrorCode;
 use gen_lsp_types::Uri;
-use vlie_lsp_session::executor::requests::{answer, on_document, on_snapshot, reruns_of};
+use vlie_lsp_execution::response::answer;
+use vlie_lsp_session::executor::requests::{on_document, on_snapshot, reruns_of};
 use vlie_lsp_session::cancellation::cancellation_error;
 use vlie_lsp_scheduling::execution::Run;
 use vlie_lsp_scheduling::revisions::Reruns;

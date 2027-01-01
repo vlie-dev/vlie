@@ -1,0 +1,31 @@
+[package]
+name = "vlie-lsp-usage-collection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "LSP workspace usage collection, persisted file membership, and writeback."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+vlie-core = { path = "../../base/vlie-core" }
+vlie-ide-invalidation = { path = "../../ide/vlie-ide-invalidation" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-workspace-indexes = { path = "../../ide/vlie-ide-workspace-indexes" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-lsp-execution = { path = "../vlie-lsp-execution" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }

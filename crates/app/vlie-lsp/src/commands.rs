@@ -214,7 +214,7 @@ fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
             };
             let uri = crate::uri::from_path(&path);
             if state.client.filter().negotiated().show_document {
-                crate::window::show_document(&state.client, uri);
+                vlie_lsp_delivery::window::show_document(&state.client, uri);
                 return Ok(Value::Null);
             }
             let location = gen_lsp_types::Location {

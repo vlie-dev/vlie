@@ -8,7 +8,7 @@ use vlie_lsp_scheduling::superseding::Superseding;
 use vlie_lsp_tests::scheduling::{holding, occupied};
 
 use std::sync::Arc;
-use vlie_lsp_session::executor::{Lease, start_on};
+use vlie_lsp_execution::{Lease, start_on};
 use vlie_salsa::VlieDatabase;
 use vlie_lsp_scheduling::execution::Run;
 

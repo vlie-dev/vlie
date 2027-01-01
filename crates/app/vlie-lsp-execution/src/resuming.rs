@@ -22,20 +22,20 @@ use parking_lot::Mutex;
 use tokio::sync::oneshot;
 use vlie_salsa::VlieDatabase;
 
-use super::reruns::{SnapshotRoute, SnapshotWanted};
 use super::{CancelHandle, Lease, Run, Work, unwound};
-use crate::cancellation::revision_cancelled;
-use crate::server::ServerState;
+use vlie_lsp_protocol::bridge::Client;
+use vlie_lsp_protocol::cancellation::revision_cancelled;
 use vlie_lsp_scheduling::gates::{GateMark, TurnCause};
 use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
-use vlie_lsp_scheduling::snapshots::Claim;
+use vlie_lsp_scheduling::snapshots::{Claim, SnapshotGuard};
 
 /// How a run's resuming work asks for newer snapshots: the loopback to the
 /// main loop, the run's rerun rules, and the revision of the last snapshot
 /// the run took, which a rerun of the run asks from as well.
 #[derive(Clone)]
 pub struct Resume {
-    route: SnapshotRoute,
+    client: Client,
+    workspace: Arc<()>,
     reruns: Reruns,
     latest: Arc<Mutex<Latest>>,
 }
@@ -49,21 +49,19 @@ pub struct Latest {
 }
 
 impl Latest {
-    /// A snapshot taken in this turn of `state`.
-    fn of(state: &ServerState) -> Self {
-        Self {
-            version: state.snapshot_version(),
-            gate: state.workspace.gates.mark(),
-        }
+    /// A snapshot taken in this admitted writer turn.
+    fn of(access: &SnapshotAccess<'_>) -> Self {
+        Self { version: access.version, gate: access.gate.clone() }
     }
 }
 
 impl Resume {
-    /// Asks through `route` for a run of revision `started` that goes on
+    /// Asks the originating connection for a run of revision `started` that goes on
     /// as `reruns` allow.
-    pub(super) fn new(route: SnapshotRoute, reruns: Reruns, started: SnapshotVersion) -> Self {
+    pub fn new(client: Client, workspace: Arc<()>, reruns: Reruns, started: SnapshotVersion) -> Self {
         Self {
-            route,
+            client,
+            workspace,
             reruns,
             latest: Arc::new(Mutex::new(Latest {
                 version: started,
@@ -73,19 +71,19 @@ impl Resume {
     }
 
     /// The revision of the last snapshot the run took.
-    pub(super) fn latest(&self) -> SnapshotVersion {
+    pub fn latest(&self) -> SnapshotVersion {
         self.latest.lock().version
     }
 
     /// The script's write turn that cancelled the last snapshot the run
     /// took, if one did.
-    pub(super) fn turn_cause(&self) -> Option<TurnCause> {
+    pub fn turn_cause(&self) -> Option<TurnCause> {
         self.latest.lock().gate.cause()
     }
 
-    /// The run starts on a snapshot of `state`'s revision.
-    pub(super) fn started_at(&self, state: &ServerState) {
-        *self.latest.lock() = Latest::of(state);
+    /// The run starts on a snapshot of the writer's revision.
+    pub fn started_at(&self, version: SnapshotVersion, gate: GateMark) {
+        *self.latest.lock() = Latest { version, gate };
     }
 
     /// What `answer` gives on the main loop at the ask's turn, blocking this
@@ -93,17 +91,43 @@ impl Resume {
     /// down.
     fn ask<A: Send + 'static>(
         &self,
-        answer: impl FnOnce(&mut ServerState) -> A + Send + 'static,
+        answer: impl FnOnce(SnapshotAccess<'_>) -> A + Send + 'static,
     ) -> Option<A> {
         let (sender, receiver) = oneshot::channel();
-        let wanted = SnapshotWanted::new(false, false, move |state| {
-            // A run that stopped waiting takes no snapshot.
-            if !sender.is_closed() {
-                let _ = sender.send(answer(state));
-            }
-        });
-        self.route.emit(wanted).ok()?;
+        let wanted = SnapshotRequest {
+            workspace: self.workspace.clone(),
+            answer: Box::new(move |access| {
+                // A run that stopped waiting takes no snapshot.
+                if !sender.is_closed() {
+                    let _ = sender.send(answer(access));
+                }
+            }),
+        };
+        self.client.emit(wanted).ok()?;
         receiver.blocking_recv().ok()
+    }
+}
+
+/// The snapshot inputs available at one admitted writer turn.
+pub struct SnapshotAccess<'a> {
+    pub db: &'a VlieDatabase,
+    pub guard: &'a mut SnapshotGuard,
+    pub version: SnapshotVersion,
+    pub gate: GateMark,
+}
+
+/// A worker's ask, bound to the workspace from which its first snapshot came.
+pub struct SnapshotRequest {
+    workspace: Arc<()>,
+    answer: Box<dyn FnOnce(SnapshotAccess<'_>) + Send>,
+}
+
+impl SnapshotRequest {
+    /// Answer only on the originating workspace's writer.
+    pub fn deliver(self, workspace: &Arc<()>, access: SnapshotAccess<'_>) {
+        if Arc::ptr_eq(&self.workspace, workspace) {
+            (self.answer)(access);
+        }
     }
 }
 
@@ -148,8 +172,8 @@ impl Snapshots {
         let reruns = resume.reruns;
         let latest = resume.latest.clone();
         let cancel = self.cancel.clone();
-        let claim = resume.ask(move |state| {
-            let (claim, granted) = grant(state, started, reruns, cancel.as_ref())?;
+        let claim = resume.ask(move |access| {
+            let (claim, granted) = grant(access, started, reruns, cancel.as_ref())?;
             *latest.lock() = granted;
             Some(claim)
         })??;
@@ -173,12 +197,13 @@ impl Snapshots {
         let started = resume.latest();
         let latest = resume.latest.clone();
         let cancel = self.cancel.clone();
-        let claim = resume.ask(move |state| {
-            if !state.snapshot_version().has_inputs_of(started) {
+        let claim = resume.ask(move |access| {
+            if !access.version.has_inputs_of(started) {
                 return None;
             }
-            let claim = claim(state, cancel.as_ref())?;
-            *latest.lock() = Latest::of(state);
+            let latest_version = Latest::of(&access);
+            let claim = claim(access, cancel.as_ref())?;
+            *latest.lock() = latest_version;
             Some(claim)
         })??;
         claim.take()
@@ -195,7 +220,7 @@ impl Snapshots {
         let resume = self.resume.as_ref()?;
         let started = resume.latest();
         resume
-            .ask(move |state| state.snapshot_version().has_inputs_of(started))?
+            .ask(move |state| state.version.has_inputs_of(started))?
             .then_some(started)
     }
 
@@ -216,36 +241,37 @@ impl Snapshots {
         // main loop answers after the write.
         let since = resume.latest();
         resume
-            .ask(move |state| state.snapshot_version() != since)
+            .ask(move |state| state.version != since)
             .unwrap_or(true)
     }
 }
 
-/// A snapshot of `state`'s current revision, claimed through the guard,
+/// A snapshot of the current writer revision, claimed through the guard,
 /// with what the run records of it, when `reruns` let a run whose last
 /// snapshot was of revision `started` go on at it; `None` after storage
 /// replacement or once a newer request superseded the run.
 pub fn grant(
-    state: &mut ServerState,
+    access: SnapshotAccess<'_>,
     started: SnapshotVersion,
     reruns: Reruns,
     cancel: Option<&CancelHandle>,
 ) -> Option<(Claim, Latest)> {
-    let current = state.snapshot_version();
+    let current = access.version;
     if !current.same_storage(started) || !current.permits(started, reruns, StartKind::Rerun) {
         return None;
     }
-    Some((claim(state, cancel)?, Latest::of(state)))
+    let latest = Latest::of(&access);
+    Some((claim(access, cancel)?, latest))
 }
 
-/// A snapshot of `state`'s current revision, claimed through the guard, or
+/// A snapshot of the current writer revision, claimed through the guard, or
 /// `None` once a newer request superseded the run `cancel` cancels.
-fn claim(state: &mut ServerState, cancel: Option<&CancelHandle>) -> Option<Claim> {
+fn claim(access: SnapshotAccess<'_>, cancel: Option<&CancelHandle>) -> Option<Claim> {
     if cancel.is_some_and(CancelHandle::is_cancelled) {
         return None;
     }
-    let snapshot = state.snapshot();
-    let claim = state.workspace.snapshots.hand_off(snapshot);
+    let snapshot = access.db.clone();
+    let claim = access.guard.hand_off(snapshot);
     if let Some(cancel) = cancel {
         cancel.track_claim(claim.slot());
     }

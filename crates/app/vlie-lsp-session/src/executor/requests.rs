@@ -6,12 +6,14 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use async_lsp::{ErrorCode, ResponseError};
+use async_lsp::ResponseError;
+use vlie_lsp_execution::{Snapshots, Work};
+use vlie_lsp_execution::response::answer;
 use gen_lsp_types::{Request, Uri};
 use vlie_salsa::VlieDatabase;
 
 use super::{
-    CancelHandle, PROPAGATED, Reruns, Run, Snapshots, Ticket, Work, reruns, resumed, reused,
+    CancelHandle, Reruns, Ticket, reruns, resumed, reused,
 };
 use crate::cancellation::{cancellation_error, server_cancellable, superseded};
 use vlie_lsp_editor_state::document::{Document, Located};
@@ -60,7 +62,7 @@ where
 /// Whether request `R` can run on the current revision.
 pub fn available<R: Request>(state: &ServerState) -> bool {
     state.workspace.db.availability()
-        >= crate::registration::minimum_execution_level(R::METHOD.as_str())
+        >= vlie_lsp_protocol::registration::minimum_execution_level(R::METHOD.as_str())
 }
 
 /// Run a request on a snapshot with its method's rerun policy.
@@ -161,36 +163,6 @@ where
     let background = vlie_lsp_scheduling::priority::claim_background_pool();
     let ended = reruns::runs(state, prepare, reruns, background, cancel);
     async move { answer(method, ended.await, cancelled) }
-}
-
-/// What request `method` answers for how its last run ended, with
-/// `cancelled` the error a cancellation gets.
-pub fn answer<T>(
-    method: &str,
-    ended: Result<T, Run<T>>,
-    cancelled: ResponseError,
-) -> Result<T, ResponseError> {
-    match ended {
-        Ok(value) => Ok(value),
-        Err(Run::Panicked(message)) => {
-            crate::logging::record_panic(Some(method), None);
-            Err(ResponseError::new(
-                ErrorCode::INTERNAL_ERROR,
-                format_args!("{method} panicked: {message}"),
-            ))
-        }
-        Err(Run::Propagated) => Err(ResponseError::new(
-            ErrorCode::INTERNAL_ERROR,
-            format_args!("{method} {PROPAGATED}"),
-        )),
-        Err(Run::Failed(error)) => Err(error),
-        Err(Run::Gated(cause)) => {
-            let mut error = cancelled;
-            error.message = format!("a script's {} cancelled {method}", cause.describe());
-            Err(error)
-        }
-        Err(Run::Cancelled | Run::Done(_)) => Err(cancelled),
-    }
 }
 
 /// Run request `R`'s `work` on the document `uri` names, a workspace file

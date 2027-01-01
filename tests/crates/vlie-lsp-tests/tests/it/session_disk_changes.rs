@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 use vlie_salsa::FileId;
 use vlie_vfs::{ChangeKind, DiskValidation};
-use vlie_lsp_session::disk_sync::{apply, is_build_file, sync_paths};
+use vlie_lsp_session::disk_sync::{apply, sync_paths};
+use vlie_lsp_disk_changes::is_build_file;
 use vlie_lsp_session::server::ServerState;
 use crate::session_disk_membership::reconcile_now;
 use vlie_lsp_session::workspace::files_changed;

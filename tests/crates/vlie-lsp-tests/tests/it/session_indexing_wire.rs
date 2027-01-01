@@ -15,7 +15,7 @@ async fn review_shared_multi_root_progress_is_monotone() {
     std::fs::write(first.join("A.java"), "class A {}\n").unwrap();
     std::fs::write(second.join("B.kt"), "class B\n").unwrap();
     let mut wire = Wire::serve(|router| {
-        router.state_mut().workspace.sharing = Some(vlie_lsp_session::session::WorkspaceSharing {
+        router.state_mut().workspace.sharing = Some(vlie_lsp_workspace_indexing::WorkspaceSharing {
             interner: Arc::new(vlie_workspace::ContentInterner::new()),
             tenant: vlie_workspace::TenantId::LOCAL,
             find_sibling: Arc::new(|_, _| None),

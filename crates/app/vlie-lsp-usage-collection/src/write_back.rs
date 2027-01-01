@@ -14,13 +14,13 @@ use vlie_ide_invalidation::DeclarationHash;
 use vlie_item_tree::persist::{BATCH_FILES, Batch, CheckoutStore, StoreEntry, StoredIndex};
 use vlie_salsa::{SourceFile, UsageCounts, VlieDatabase};
 use vlie_store::StoreError;
-use vlie_vfs::{DiskRead, DiskReader};
+use vlie_vfs::{DiskRead, DiskReader, Vfs};
 
 use super::permits::Permits;
 use super::turns::{Access, Turns};
-use super::{Refreshed, UsageCollected};
-use crate::executor::Snapshots;
-use crate::server::ServerState;
+use super::{Collector, Refreshed, UsageCollected};
+use vlie_lsp_execution::Snapshots;
+
 
 /// One view of an open document, as a snapshot had it.
 struct Buffer {
@@ -114,30 +114,25 @@ pub struct IndexWrite {
 }
 
 impl IndexWrite {
-    pub fn new(state: &ServerState) -> Self {
+    /// Capture the concrete store and VFS inputs for an off-writer collection.
+    pub fn new(collector: &Collector, roots: &[PathBuf], vfs: &Vfs) -> Self {
         Self {
             // The main loop can install another scan while this job runs.
-            stores: state
-                .workspace
-                .usages
-                .stores
+            stores: collector.stores
                 .iter()
                 .map(|folder| FolderSnapshot {
                     store: folder.store.clone(),
                     files: folder.files.iter().copied().collect(),
                 })
                 .collect(),
-            permits: Permits::new(state.workspace.usages.local_gate.clone(), &state.roots),
-            turns: state.workspace.usages.turns.clone(),
-            reader: state.workspace.vfs.disk_reader(),
-            overlays: state
-                .workspace
-                .vfs
-                .overlay_files()
+            permits: Permits::new(collector.local_gate.clone(), roots),
+            turns: collector.turns.clone(),
+            reader: vfs.disk_reader(),
+            overlays: vfs.overlay_files()
                 .map(|file| {
                     (
-                        state.workspace.vfs.file_path(file).to_path_buf(),
-                        state.workspace.vfs.ids_of(file),
+                        vfs.file_path(file).to_path_buf(),
+                        vfs.ids_of(file),
                     )
                 })
                 .collect(),
@@ -151,7 +146,7 @@ impl IndexWrite {
     /// # Errors
     ///
     /// Returns `Err` when a permit's lock file can't be opened or locked.
-    pub(super) fn collect(
+    pub fn collect(
         &self,
         snapshots: &mut Snapshots,
     ) -> Option<std::io::Result<UsageCollected>> {

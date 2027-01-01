@@ -9,7 +9,7 @@ use salsa::Database as _;
 use vlie_salsa::VlieDatabase;
 
 use super::ServerState;
-use crate::executor::{Resuming, Snapshots};
+use vlie_lsp_execution::{Resuming, Snapshots};
 use crate::guard::Update;
 
 /// Ends the session's work with the session, because the process may go on to
@@ -52,7 +52,7 @@ impl ServerState {
             crate::executor::run_on_snapshot::<ShutdownRequest, _, _, _>(
                 self,
                 |state| {
-                    let write = crate::usages::IndexWrite::new(state);
+                    let write = vlie_lsp_usage_collection::IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs);
                     Resuming(move |snapshots: &mut Snapshots| write.persist(snapshots))
                 },
                 vlie_lsp_scheduling::revisions::Reruns::AFTER_MEMBERSHIP,

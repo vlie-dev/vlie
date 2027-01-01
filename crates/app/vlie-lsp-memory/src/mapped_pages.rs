@@ -5,8 +5,6 @@
 
 use std::time::Instant;
 
-use crate::server::ServerState;
-
 use super::{Idle, TICK};
 
 /// A release that left resident memory no lower.
@@ -46,24 +44,3 @@ impl Idle {
     }
 }
 
-/// Release clean store pages at a message boundary or tick. The store
-/// skips reclamation while a transaction holds its mapping gate.
-pub(super) fn release_open_store_pages(state: &mut ServerState, now: Instant) {
-    if state.open.is_empty()
-        || !state.workspace.usages.has_stores()
-        || state.workspace.indexing.is_some()
-        || state.workspace.usages.is_running()
-    {
-        return;
-    }
-    let Some(before) = vlie_runtime::memory::current_rss()
-        .filter(|&rss| state.workspace.idle.page_release_due(now, rss))
-    else {
-        return;
-    };
-    state.workspace.usages.release_pages();
-    state
-        .workspace
-        .idle
-        .pages_released(now, before, vlie_runtime::memory::current_rss());
-}

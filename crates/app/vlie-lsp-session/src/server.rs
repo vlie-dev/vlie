@@ -29,17 +29,20 @@ use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 use vlie_vfs::Vfs;
 
 pub use self::indexing::Index;
-use self::indexing::{ClasspathResult, Scanned};
+use vlie_lsp_workspace_indexing::{ClasspathResult, PublishedRoot, Scanned, WorkspaceSharing};
 use crate::bridge::Client;
-use crate::delivery::{self, Delivery};
-use crate::document::{file_language, language_of};
+use crate::delivery;
+use vlie_lsp_delivery::Delivery;
+use vlie_lsp_editor_state::document_text::{file_language, language_of};
 use crate::guard::Update;
 use vlie_lsp_editor_state::poison::DocumentChange;
 use crate::position::Encoding;
-use crate::registration::{self, Registrations};
+use crate::registration;
+use vlie_lsp_protocol::registration::Registrations;
 use crate::router::Router;
 use crate::uri;
-use crate::window::{self, Progress, ProgressReady, Window};
+use crate::window;
+use vlie_lsp_delivery::window::{Progress, ProgressReady, Window};
 use crate::workspace::EditorSettings;
 pub use vlie_lsp_protocol::scan_hold::ScanHold;
 pub use vlie_lsp_protocol::uri_mapper::{OpenDocument, UriMapper};
@@ -52,25 +55,15 @@ mod release_notice;
 mod reload;
 mod teardown;
 
-/// Metadata retained for each workspace folder whose disk-only `SiblingBase`
-/// was published to the daemon host, so post-bootstrap disk updates can
-/// refresh the snapshot without losing model fingerprints or generated roots.
-pub struct PublishedRoot {
-    pub root: PathBuf,
-    pub model_fingerprint: u64,
-    pub generated_roots_rel: Vec<PathBuf>,
-    pub delta_files: Option<usize>,
-}
-
 /// Mutable analysis inputs and workspace-scoped background state. A session
 /// lends this data to a connection for one serialized handler turn.
 pub struct WorkspaceData {
     pub db: VlieDatabase,
     pub vfs: Vfs,
     /// The daemon memory link for this shared workspace.
-    pub host: Option<Arc<crate::HostLink>>,
+    pub host: Option<Arc<vlie_lsp_memory::host_link::HostLink>>,
     /// Daemon content interner and sibling coordination hooks, when hosted.
-    pub sharing: Option<crate::session::WorkspaceSharing>,
+    pub sharing: Option<WorkspaceSharing>,
     /// Per-folder interner retentions kept alive while this workspace holds them.
     pub retentions: Vec<vlie_workspace::SessionRetention>,
     /// Roots for which this workspace published a disk-only sibling base.
@@ -85,11 +78,11 @@ pub struct WorkspaceData {
     /// Per-workspace-root working-set selections in workspace-folder order.
     pub working_sets: WorkingSets,
     /// Local watch sources and the generation they report under.
-    pub watch: crate::watch::Watch,
+    pub watch: vlie_lsp_watch::session_watch::Watch,
     /// Discovery and directory reads waiting on the disk.
-    pub membership: crate::disk_sync::Membership,
+    pub membership: vlie_lsp_disk_changes::Membership,
     /// The background usage collection's stores (ADR-0452).
-    pub usages: crate::usages::Collector,
+    pub usages: vlie_lsp_usage_collection::Collector,
     /// Retained per-file diagnostic reports shared across workspace pulls
     /// and connections, invalidated on database writes without holding the
     /// lock across Salsa queries.
@@ -114,7 +107,7 @@ pub struct WorkspaceData {
     pub snapshots: vlie_lsp_scheduling::snapshots::SnapshotGuard,
     /// The reloads that renumbered the files, and the runs that wait for
     /// the workspace index being built (REQ-9865).
-    pub rebuilds: crate::executor::Rebuilds,
+    pub rebuilds: vlie_lsp_execution::deferred::Rebuilds<ServerState>,
     /// The progress of the indexing in flight. A reload or a later indexing
     /// cancels and ends it, so the client never keeps the bar of a scan the
     /// server won't install.
@@ -140,7 +133,7 @@ pub struct WorkspaceData {
     /// The resolved `[lint].baseline` path of each workspace folder in root order.
     pub baseline_paths: Vec<Option<PathBuf>>,
     /// Where memory reclamation stands (ADR-0871).
-    pub idle: crate::idle::Idle,
+    pub idle: vlie_lsp_memory::Idle,
     /// The background warming of the installed classpath's archive indexes.
     /// Demand lookups stay authoritative; this only decides whether one
     /// blocks. Replaced with each installed classpath and cancelled by a
@@ -178,9 +171,9 @@ impl Default for WorkspaceData {
             workspace_warnings: Vec::new(),
             layout: vlie_workspace::SourceLayout::default(),
             working_sets: WorkingSets::default(),
-            watch: crate::watch::Watch::default(),
-            membership: crate::disk_sync::Membership::default(),
-            usages: crate::usages::Collector::default(),
+            watch: Default::default(),
+            membership: Default::default(),
+            usages: Default::default(),
             diagnostics: Arc::new(parking_lot::Mutex::new(
                 vlie_ide_diagnostic_reports::DiagnosticCache::new(),
             )),
@@ -189,7 +182,7 @@ impl Default for WorkspaceData {
             gates: vlie_lsp_scheduling::gates::GateTurns::default(),
             jobs: vlie_lsp_scheduling::jobs::Jobs::default(),
             snapshots: vlie_lsp_scheduling::snapshots::SnapshotGuard::default(),
-            rebuilds: crate::executor::Rebuilds::default(),
+            rebuilds: Default::default(),
             indexing: None,
             scanning_sources: false,
             scan_hold: None,
@@ -202,7 +195,7 @@ impl Default for WorkspaceData {
             build_prompts: Default::default(),
             project_configs: Vec::new(),
             baseline_paths: Vec::new(),
-            idle: crate::idle::Idle::default(),
+            idle: vlie_lsp_memory::Idle::default(),
             classpath_prefetch: vlie_library_index::Prefetch::default(),
             started: false,
             fingerprints: Vec::new(),
@@ -324,7 +317,7 @@ pub struct ServerState {
     #[cfg(feature = "test-utils")]
     pub change_fault: Option<fn(DocumentChange, &str, Option<&str>)>,
     /// The refreshes waiting to go out (ADR-0461).
-    pub refresh: crate::refresh::Refresh,
+    pub refresh: vlie_lsp_delivery::refresh::Refresh,
     /// The `[format]` tables of the nearest `.vlie.toml` of each file, read
     /// on demand: formatting answers before indexing ends and for files
     /// outside the first folder.
@@ -399,7 +392,7 @@ impl ServerState {
             poisoned: vlie_lsp_editor_state::poison::Poisoned::default(),
             #[cfg(feature = "test-utils")]
             change_fault: None,
-            refresh: crate::refresh::Refresh::default(),
+            refresh: Default::default(),
             format_configs,
             shutting_down: false,
             requested_jobs: None,
@@ -695,7 +688,7 @@ impl ServerState {
             .lock()
             .clear_if_availability_changed(self.workspace.db.availability());
         registration::level_reached(self);
-        crate::refresh::request(self, crate::refresh::Cause::LevelReached);
+        crate::refresh::request(self, vlie_lsp_delivery::refresh::Cause::LevelReached);
     }
 
     fn schedule_open_diagnostics(&mut self) {

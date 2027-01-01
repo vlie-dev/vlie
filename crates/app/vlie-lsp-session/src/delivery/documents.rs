@@ -8,24 +8,20 @@ use vlie_core::FileId;
 
 use crate::server::ServerState;
 
-use super::{Mode, Publish, configuration_notices, publish, schedule, warm};
+use super::{Publish, configuration_notices, publish, schedule, warm};
+use vlie_lsp_delivery::Mode;
 
 /// A document opened: compute its diagnostics at once, bypassing the edit
 /// debounce (REQ-8797), and record its declarations for later refresh checks.
 /// An open that `mutated` the database cancels every in-flight publish job
 /// without a rerun, so push publishes every open document again, and requests
-/// [`Cause::FilesChanged`](crate::refresh::Cause::FilesChanged) so pull
+/// [`Cause::FilesChanged`](vlie_lsp_delivery::refresh::Cause::FilesChanged) so pull
 /// clients and cross-file features refresh dependent open documents
 /// (REQ-9927). An open that leaves the database unchanged publishes the opened
 /// document before rechecking closed files with prior diagnostics.
 pub fn document_opened(state: &mut ServerState, file: FileId, mutated: bool) {
-    state.delivery.last_active = Some(file);
-    if state.delivery.mode == Mode::Push
-        && let Some(hash) = declaration_hash(state, file)
-    {
-        state.delivery.saved_declarations.insert(file, hash);
-    }
-    match state.delivery.mode {
+    state.delivery.remember_opened(&state.workspace.db, file);
+    match state.delivery.mode() {
         Mode::Push if mutated => publish(state, Publish::All),
         Mode::Push => publish(state, Publish::Opened(file)),
         // Warming the memo is all a pull client can use before it asks
@@ -34,7 +30,7 @@ pub fn document_opened(state: &mut ServerState, file: FileId, mutated: bool) {
     }
     if mutated {
         configuration_notices(state);
-        crate::refresh::request(state, crate::refresh::Cause::FilesChanged);
+        crate::refresh::request(state, vlie_lsp_delivery::refresh::Cause::FilesChanged);
     }
     crate::refresh::document_opened(state, file);
 }
@@ -53,7 +49,7 @@ pub fn document_changed(state: &mut ServerState, file: FileId) {
 /// `willSave` computes the saved document at once (REQ-9832).
 pub fn will_save(state: &mut ServerState, file: FileId) {
     state.delivery.last_active = Some(file);
-    match state.delivery.mode {
+    match state.delivery.mode() {
         Mode::Push => publish(state, Publish::WillSave(file)),
         // Warming the memo is all a pull client can use before it asks.
         Mode::Pull => warm(state, file),
@@ -68,7 +64,7 @@ pub fn will_save(state: &mut ServerState, file: FileId) {
 /// diagnostics.
 pub fn did_save(state: &mut ServerState, file: FileId) {
     state.delivery.last_active = Some(file);
-    if state.delivery.mode == Mode::Push {
+    if state.delivery.mode() == Mode::Push {
         let republished = republished_on_save(state, file);
         if !republished.is_empty() {
             publish(state, Publish::Selected(std::sync::Arc::new(republished)));
@@ -77,51 +73,8 @@ pub fn did_save(state: &mut ServerState, file: FileId) {
     crate::refresh::document_changed(state, file);
 }
 
-/// The other open documents a save of `file` republishes, as [`did_save`]
-/// decides them, recording `file`'s declaration hash as the one they are
-/// published against: none when the hash is the one recorded last.
+
+/// The save transition's dependent files on the writer's current revision.
 pub fn republished_on_save(state: &mut ServerState, file: FileId) -> FxHashSet<FileId> {
-    let Some(hash) = declaration_hash(state, file) else {
-        return FxHashSet::default();
-    };
-    if state.delivery.saved_declarations.insert(file, hash) == Some(hash) {
-        return FxHashSet::default();
-    }
-    let mut republished = dependents(state, file);
-    republished.remove(&file);
-    republished
-}
-
-/// The declaration hash of the open document `file`, or `None` when the
-/// database doesn't hold it.
-pub fn declaration_hash(
-    state: &ServerState,
-    file: FileId,
-) -> Option<vlie_ide_invalidation::DeclarationHash> {
-    let source = state.workspace.db.lookup_file(file)?;
-    Some(vlie_ide_invalidation::file_declaration_hash(
-        &state.workspace.db,
-        source,
-    ))
-}
-
-/// The open documents whose diagnostics can read `file`'s declarations: a
-/// document any of whose compilation views is one of `file`'s views'
-/// compilations, or depends on one. A view of no compilation reads as its
-/// module's `main`, or the whole workspace where the module has none, and
-/// every document can read a `file` of no compilation.
-fn dependents(state: &ServerState, file: FileId) -> FxHashSet<FileId> {
-    let saved = state.workspace.vfs.ids_of(file);
-    state
-        .open
-        .values()
-        .map(|doc| doc.file)
-        .filter(|&other| {
-            state.workspace.vfs.ids_of(other).iter().any(|&from| {
-                saved.iter().any(|&declaring| {
-                    vlie_declaration_index::compilation_sees(&state.workspace.db, from, declaring)
-                })
-            })
-        })
-        .collect()
+    vlie_lsp_delivery::declarations::republished_on_save(&mut state.delivery, &state.workspace.db, &state.workspace.vfs, &state.open, file)
 }

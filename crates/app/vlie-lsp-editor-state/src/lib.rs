@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! LSP editor document identity and resolution, connection-owned buffers,
-//! and versioned workspace edits.
+//! LSP document identity, connection-owned buffers, read selection, and versioned editor
+//! edits.
 //!
 //! # Testing
 //!
@@ -16,3 +16,5 @@ pub mod library_documents;
 pub mod overlays;
 pub mod poison;
 pub mod versioned_edits;
+pub mod read_selection;
+pub mod document_text;

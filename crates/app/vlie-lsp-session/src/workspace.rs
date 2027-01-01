@@ -153,7 +153,7 @@ fn dispatch_file_changes(
         if build_sync::candidate(state, &path) {
             build_paths.push(path.clone());
         }
-        if crate::disk_sync::is_build_file(&path) {
+        if vlie_lsp_disk_changes::is_build_file(&path) {
             continue;
         }
         // A watcher reports a created or deleted directory as one event

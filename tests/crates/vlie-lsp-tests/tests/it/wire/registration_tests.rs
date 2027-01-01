@@ -7,7 +7,8 @@ use vlie_ide_code_actions::code_actions::CodeActionRegistry;
 use vlie_salsa::AvailabilityLevel;
 
 use vlie_lsp::capabilities::{CapabilityFilter, Negotiated};
-use vlie_lsp::registration::{Feature, Registrations, features, minimum_execution_level};
+use vlie_lsp_protocol::registration::{Registrations, minimum_execution_level};
+use vlie_lsp_protocol::registration_features::{Feature, features};
 
 fn filter(capabilities: Value) -> CapabilityFilter {
     let filter = CapabilityFilter::new();

@@ -148,7 +148,7 @@ fn stream_calls<T: serde::Serialize>(
     mut calls: Option<Vec<T>>,
 ) -> Result<Option<Vec<T>>, ResponseError> {
     if let (Some(stream), Some(calls)) = (stream, &mut calls) {
-        crate::delivery::stream_partial(stream, calls)?;
+        vlie_lsp_delivery::stream_partial(stream, calls)?;
         calls.clear();
     }
     Ok(calls)

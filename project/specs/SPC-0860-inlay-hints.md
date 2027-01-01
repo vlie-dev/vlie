@@ -24,7 +24,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                  |
-| Owning crates / modules | `crates/ide/vlie-ide-decorations/src/inlay_hints.rs`, `crates/ide/vlie-ide-decorations/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-session/src/workspace.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-decorations/src/inlay_hints.rs`, `crates/ide/vlie-ide-decorations/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-session/src/workspace.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs`, `crates/app/vlie-lsp-delivery/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 ## Scope
 
@@ -190,7 +190,7 @@ before the last expression of its body (`REQ-8493`):
 
 ### LSP wiring, settings, refresh, and resolve
 
-- **Registration (`crates/app/vlie-lsp-session/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-protocol/src/registration.rs`)**:
   `textDocument/inlayHint` registers at
   `AvailabilityLevel::FullSemantic` with `{"resolveProvider": true}`.
   Library documents (`Document::Library`) return an empty array `[]`.
@@ -200,7 +200,7 @@ before the last expression of its body (`REQ-8493`):
   default to `true` (`REQ-9937`). Toggling one updates
   `ServerState.settings.inlay_hints` and triggers a refresh; the
   editor's own inlay-hint toggle hides all hints (`REQ-8483`).
-- **Refresh (`crates/app/vlie-lsp-session/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-delivery/src/refresh.rs`)**: sends
   `workspace/inlayHint/refresh` (coalesced over 50 ms) on
   `Cause::Indexed`, `InlayHintSettingsChanged`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares

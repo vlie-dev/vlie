@@ -31,6 +31,12 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils
 vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling", features = ["test-utils"] }
 
 [dev-dependencies]
+vlie-lsp-workspace-indexing = { path = "../../../crates/app/vlie-lsp-workspace-indexing" }
+vlie-lsp-memory = { path = "../../../crates/app/vlie-lsp-memory" }
+vlie-lsp-disk-changes = { path = "../../../crates/app/vlie-lsp-disk-changes" }
+vlie-lsp-delivery = { path = "../../../crates/app/vlie-lsp-delivery" }
+vlie-lsp-usage-collection = { path = "../../../crates/app/vlie-lsp-usage-collection", features = ["test-utils"] }
+vlie-lsp-execution = { path = "../../../crates/app/vlie-lsp-execution" }
 vlie-ide-invalidation = { path = "../../../crates/ide/vlie-ide-invalidation" }
 vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state", features = ["test-utils"] }
 vlie-lsp-build-state = { path = "../../../crates/app/vlie-lsp-build-state" }

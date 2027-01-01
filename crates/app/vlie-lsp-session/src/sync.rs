@@ -22,7 +22,8 @@ use vlie_lsp_build_state::sync::{Ended, refusal_message, trust_remedy};
 
 use crate::router::Router;
 use crate::server::ServerState;
-use crate::window::{self, Progress, ProgressReady, SyncAccepted};
+use crate::window::{self, SyncAccepted};
+use vlie_lsp_delivery::window::{Progress, ProgressReady};
 use crate::workspace::SyncMode;
 
 /// Notify the editor of the latest sync outcome for a workspace folder.

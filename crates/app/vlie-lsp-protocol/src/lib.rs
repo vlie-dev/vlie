@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! LSP 3.18 protocol types, transport, middleware, URI/encoding codecs,
-//! and stateless converters (SPC-0260).
+//! LSP 3.18 protocol types, transport, middleware, capability negotiation, and stateless
+//! conversions (SPC-0260).
 
 pub mod bridge;
 pub mod cancellation;
@@ -21,6 +21,7 @@ pub mod partial;
 pub mod position;
 pub mod protocol;
 pub mod recency;
+pub mod registration;
 pub mod registration_features;
 pub mod resolve;
 pub mod router;

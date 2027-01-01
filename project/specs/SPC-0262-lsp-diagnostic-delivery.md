@@ -28,7 +28,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                  |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                                            |
-| Owning modules | `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/cache.rs`, `crates/app/vlie-lsp-session/src/delivery.rs`, `delivery/`, `diagnostics.rs`, `diagnostics/`, `refresh.rs` |
+| Owning modules | `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/cache.rs`, `crates/app/vlie-lsp-delivery/src/`, `crates/app/vlie-lsp-session/src/delivery.rs`, `delivery/`, `refresh.rs`, `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `diagnostics/` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
 `workspace/diagnostic/refresh`), debounced push diagnostics
@@ -97,7 +97,7 @@ flowchart LR
   fewer than two (`SPC-0260`). `Schedule::PriorityFirst` places the most
   recently opened, edited or saved document's views before other open
   views. Push publishes, closed-file ticks and workspace pulls run the
-  batch on `diagnostics_resuming` as resuming work (`delivery/batch.rs`,
+  batch on `diagnostics_resuming` as resuming work (`vlie-lsp-delivery/src/batch.rs`,
   `SPC-0260`): the plan is made on the run's first snapshot, a round a
   change cancels requeues the whole batch on a newer snapshot the
   executor grants within the same Salsa storage under the run's rerun
@@ -126,7 +126,7 @@ flowchart LR
   index once even when many findings refer to it. Tags, code-description
   links and related information pass through the client capability
   filter.
-- **Internal-error logging (`delivery.rs::log_internal_errors`,
+- **Internal-error logging (`vlie-lsp-delivery/src/lib.rs::log_internal_errors`,
   `REQ-9822`)** checks the outgoing codes against
   `DiagnosticKind::JInternalError.code()` (`J90001`) and
   `DiagnosticKind::KInternalError.code()` (`K90001`). Push and pull
@@ -187,7 +187,7 @@ module is in the working set (`ServerState::file_in_working_set`,
   background permit can't analyze a file that has since left it.
   Document pulls and warm-ups take their views from the server state at
   each start. A batch records how often a close had withdrawn a file
-  when it was planned (`delivery/batch.rs::Admission`) and ends, before
+  when it was planned (`vlie-lsp-delivery/src/batch.rs::Admission`) and ends, before
   its first round or a resumed one, when that count moved. The close
   that moved it publishes the open documents again in push mode, which
   also queues the closed files anew, and a workspace pull answers

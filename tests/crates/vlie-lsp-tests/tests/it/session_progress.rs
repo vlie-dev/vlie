@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use gen_lsp_types::ProgressToken;
-use vlie_lsp_session::window::{Window, log_info};
+use vlie_lsp_delivery::window::{Window, log_info};
 
 #[test]
 fn completed_and_abandoned_progress_release_their_flags() {

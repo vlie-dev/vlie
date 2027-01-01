@@ -6,25 +6,23 @@
 //! such as new usage counts, on the newer revision; an edit drops it,
 //! because the edit's own debounced publish does its work again.
 
-use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
-use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
 use vlie_ide_diagnostic_reports::DiagnosticScope;
 
-use crate::diagnostics::{Descriptors, FileReport};
-use crate::executor::{Snapshots, on_each_job, on_job, spawn_resuming_job};
+use crate::diagnostics::FileReport;
+use crate::executor::{on_each_job, on_job, spawn_resuming_job};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 use vlie_lsp_scheduling::revisions::Reruns;
 
-use super::{Analyzed, Batch, Mode, Target, log_internal_errors};
+use super::batch;
+use vlie_lsp_delivery::{Mode, Target, WorkingSetView};
+use vlie_lsp_delivery::push::{ComputedReport, compute, publish_descriptors};
 
 /// Limit the work between turns of the main loop, even for large prior sets.
-const CLOSED_BATCH: usize = 16;
 
 #[derive(Clone)]
 pub(super) enum Publish {
@@ -51,14 +49,6 @@ struct Closed {
     reports: Vec<ComputedReport>,
 }
 
-/// A report produced on a snapshot, tagged with the originating document.
-pub struct ComputedReport {
-    pub file: FileId,
-    pub uri: Uri,
-    pub version: Option<i32>,
-    pub report: FileReport,
-}
-
 pub(super) fn publish(state: &mut ServerState, scope: Publish) {
     let admitted = DiagnosticScope::new().with_open(state.open.values().map(|doc| doc.file));
     let mut targets: Vec<_> = state
@@ -81,8 +71,8 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
         .collect();
     let active = state.delivery.last_active;
     targets.sort_unstable_by_key(|t| (Some(t.file) != active, t.file));
-    let batch = Batch::new(state, targets);
-    let generation = state.delivery.generation;
+    let batch = batch(state, targets);
+    let generation = state.delivery.generation();
     // An open build file's list is its document's, which holds what goes on
     // it, and so is the list of a closed one that is still rechecked.
     let documents: Vec<PathBuf> = state
@@ -90,11 +80,7 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
         .keys()
         .cloned()
         .chain(
-            state
-                .delivery
-                .prior_diagnostics
-                .values()
-                .filter_map(uri::to_path),
+            state.delivery.retained_paths(),
         )
         .collect();
     spawn_resuming_job(state, "publish", Reruns::AFTER_INTERNAL, move |snapshots| {
@@ -114,130 +100,46 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
     });
 }
 
-/// The reports of every target of `batch`, rendered on the snapshot of the
-/// round that finished clean, with what goes on the build files that aren't
-/// targets (only once `FullSemantic` is reached); `None` when the run's
-/// snapshots gave out first.
-fn compute(
-    snapshots: &mut Snapshots,
-    batch: &Batch,
-) -> Option<(Vec<ComputedReport>, Option<Descriptors>)> {
-    let Analyzed { db, plan, reports } = batch.diagnostics(snapshots, |_, _, _| {})?;
-    let mut descriptors = (db.availability() >= vlie_salsa::AvailabilityLevel::FullSemantic)
-        .then(|| batch.descriptors(&db));
-    let computed = batch
-        .targets
-        .iter()
-        .zip(plan.ranges)
-        .filter_map(|(target, range)| {
-            // A missing closed file clears the report the editor still holds.
-            if range.is_empty() && target.version.is_some() {
-                return None;
-            }
-            let mut report = batch.render(&db, &reports[range]);
-            if let Some(descriptors) = &mut descriptors {
-                descriptors.merge_into_file(&db, target.file, &target.uri, &mut report);
-            }
-            Some(ComputedReport {
-                file: target.file,
-                uri: target.uri.clone(),
-                version: target.version,
-                report,
-            })
-        })
-        .collect();
-    Some((computed, descriptors))
-}
-
 pub(super) fn register(router: &mut Router<ServerState>) {
     // willSave and didSave cover disjoint sets, so both results matter.
     on_each_job::<Computed>(router, |state, computed| {
-        if computed.generation != state.delivery.generation || state.delivery.mode != Mode::Push {
+        if computed.generation != state.delivery.generation() || state.delivery.mode() != Mode::Push {
             return;
         }
         publish_computed(state, computed.reports);
         if let Some(descriptors) = computed.descriptors {
-            publish_descriptors(state, &computed.documents, descriptors);
+            publish_descriptors(&mut state.delivery, &state.client, &state.open, &computed.documents, descriptors);
         }
         if !matches!(computed.scope, Publish::WillSave(_)) {
             prune_excluded(state);
-            let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
-            state.delivery.closed = state
-                .delivery
-                .prior_diagnostics
-                .keys()
-                .copied()
-                .filter(|file| !open.contains(file))
-                .collect();
+            state.delivery.queue_closed(&state.open);
             tick(state);
         }
     });
     on_job::<Closed>(router, |state, closed| {
-        if closed.generation == state.delivery.generation && state.delivery.mode == Mode::Push {
+        if closed.generation == state.delivery.generation() && state.delivery.mode() == Mode::Push {
             publish_computed(state, closed.reports);
             tick(state);
         }
     });
 }
 
-/// Stop rechecking the closed files outside the working set, which another
-/// editor's reload can change, and clear what the client holds for them
-/// (REQ-9907).
-/// Remove retained reports for closed files outside the working set.
+/// Prune the retained reports whose files left the working set.
 pub fn prune_excluded(state: &mut ServerState) {
-    let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
-    let excluded: Vec<FileId> = state
-        .delivery
-        .prior_diagnostics
-        .keys()
-        .copied()
-        .filter(|file| !open.contains(file) && !state.file_in_working_set(*file))
-        .collect();
-    let empty = FileReport::empty().result_id;
-    for file in excluded {
-        let published = state.delivery.published.remove(&file);
-        if let Some(uri) = state.delivery.prior_diagnostics.remove(&file)
-            && published.as_ref() != Some(&empty)
-        {
-            super::clear(&state.client, uri);
-        }
-    }
-}
-
-/// Take the next bounded closed-file delivery batch.
-pub fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> + '_ {
-    queue.drain(..queue.len().min(CLOSED_BATCH))
+    let workspace = &state.workspace;
+    let working_set = WorkingSetView { sets: &workspace.working_sets, db: &workspace.db, vfs: &workspace.vfs };
+    vlie_lsp_delivery::push::prune_excluded(&mut state.delivery, &state.client, &state.open, &working_set);
 }
 
 pub fn tick(state: &mut ServerState) {
-    // A closed file is rechecked only while it holds a report (REQ-8804).
-    let admitted = DiagnosticScope::new()
-        .with_open(state.open.values().map(|doc| doc.file))
-        .with_reported(
-            state
-                .delivery
-                .prior_diagnostics
-                .keys()
-                .copied()
-                .filter(|&file| state.file_in_working_set(file)),
-        );
-    let targets: Vec<_> = take_batch(&mut state.delivery.closed)
-        .filter_map(|file| {
-            let uri = state.delivery.prior_diagnostics.get(&file)?.clone();
-            Some(Target {
-                file,
-                views: state.workspace.vfs.ids_of(file),
-                uri,
-                version: None,
-                demand: admitted.demand(file)?,
-            })
-        })
-        .collect();
+    let workspace = &state.workspace;
+    let working_set = WorkingSetView { sets: &workspace.working_sets, db: &workspace.db, vfs: &workspace.vfs };
+    let targets = state.delivery.closed_targets(&state.open, &working_set);
     if targets.is_empty() {
         return;
     }
-    let generation = state.delivery.generation;
-    let batch = Batch::new(state, targets);
+    let generation = state.delivery.generation();
+    let batch = batch(state, targets);
     spawn_resuming_job(
         state,
         "publish-closed",
@@ -252,107 +154,9 @@ pub fn tick(state: &mut ServerState) {
     );
 }
 
-/// Deliver reports still current for the live editor state.
+/// Deliver current reports through the connection's publication history.
 pub fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
-    let mut versions = FxHashMap::default();
-    for doc in state.open.values() {
-        versions.entry(doc.file).or_insert(doc.version);
-    }
-    for computed in reports {
-        let current = versions.get(&computed.file).copied();
-        if current != computed.version
-            // A closed file's job can predate a change of the working set.
-            || current.is_none() && !state.file_in_working_set(computed.file)
-        {
-            continue;
-        }
-        let empty = computed.report.items.is_empty();
-        if empty {
-            let had_prior = state
-                .delivery
-                .prior_diagnostics
-                .remove(&computed.file)
-                .is_some();
-            if current.is_none() && !had_prior {
-                state.delivery.published.remove(&computed.file);
-                continue;
-            }
-        }
-        if state.delivery.published.get(&computed.file) == Some(&computed.report.result_id) {
-            if empty && current.is_none() {
-                state.delivery.published.remove(&computed.file);
-            }
-            continue;
-        }
-        log_internal_errors(&state.client, &computed.uri, &computed.report);
-        let sent =
-            state
-                .client
-                .notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
-                    uri: computed.uri.clone(),
-                    version: computed.version,
-                    diagnostics: computed.report.items,
-                });
-        if sent.is_ok() {
-            if !empty {
-                state
-                    .delivery
-                    .prior_diagnostics
-                    .insert(computed.file, computed.uri);
-            }
-            if empty && current.is_none() {
-                state.delivery.published.remove(&computed.file);
-            } else {
-                state
-                    .delivery
-                    .published
-                    .insert(computed.file, computed.report.result_id);
-            }
-        }
-    }
-}
-
-fn publish_descriptors(
-    state: &mut ServerState,
-    documents: &[PathBuf],
-    descriptors: Vec<(PathBuf, FileReport)>,
-) {
-    // What a document's list replaced is published again once it has none.
-    for path in documents.iter().chain(state.open.keys()) {
-        state.delivery.published_descriptors.remove(path);
-    }
-    // A file that no longer is a build file with something on it is cleared.
-    let paths: FxHashSet<_> = descriptors.iter().map(|(path, _)| path).collect();
-    let gone: Vec<PathBuf> = state
-        .delivery
-        .published_descriptors
-        .keys()
-        .filter(|held| !paths.contains(*held))
-        .cloned()
-        .collect();
-    for path in gone {
-        state.delivery.published_descriptors.remove(&path);
-        super::clear(&state.client, uri::from_path(&path));
-    }
-    for (path, report) in descriptors {
-        let last = state.delivery.published_descriptors.get(&path);
-        // An empty report goes out only to clear one the client holds.
-        if last == Some(&report.result_id) || (last.is_none() && report.items.is_empty()) {
-            continue;
-        }
-        let sent =
-            state
-                .client
-                .notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
-                    uri: uri::from_path(&path),
-                    version: None,
-                    diagnostics: report.items,
-                });
-        if sent.is_ok() {
-            state
-                .delivery
-                .published_descriptors
-                .insert(path, report.result_id);
-        }
-    }
+    let workspace = &state.workspace;
+    let working_set = WorkingSetView { sets: &workspace.working_sets, db: &workspace.db, vfs: &workspace.vfs };
+    vlie_lsp_delivery::push::publish_computed(&mut state.delivery, &state.client, &state.open, &working_set, reports);
 }

@@ -18,6 +18,7 @@ workspace = true
 test-utils = ["vlie-lsp-scheduling/test-utils", "vlie-lsp-session/test-utils"]
 
 [dependencies]
+vlie-lsp-delivery = { path = "../vlie-lsp-delivery" }
 vlie-lsp-editor-state = { path = "../vlie-lsp-editor-state" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-ide-completion = { path = "../../ide/vlie-ide-completion" }

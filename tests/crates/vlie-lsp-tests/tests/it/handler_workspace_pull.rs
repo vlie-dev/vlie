@@ -3,7 +3,7 @@
 
 use gen_lsp_types::{Uri, WorkspaceDocumentDiagnosticReport};
 use rustc_hash::FxHashMap;
-use vlie_lsp::delivery::PARTIAL_CHUNK;
+use vlie_lsp_delivery::PARTIAL_CHUNK;
 use vlie_lsp::pull_diagnostics::workspace::{Pulled, workspace_item};
 use vlie_lsp::uri;
 use vlie_lsp_tests::report;

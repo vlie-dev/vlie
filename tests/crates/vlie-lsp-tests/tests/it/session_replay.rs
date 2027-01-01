@@ -122,14 +122,14 @@ async fn a_duplicate_modified_event_neither_breaches_nor_cancels_a_queued_reques
     let held: Vec<_> = (0..vlie_lsp_scheduling::snapshots::MAX_OUTSTANDING_SNAPSHOTS)
         .map(|_| state.snapshot())
         .collect();
-    let queued = vlie_lsp_session::executor::start_on(
+    let queued = vlie_lsp_execution::start_on(
         &runtime,
         state.snapshot(),
         move |db: &vlie_salsa::VlieDatabase| {
             db.lookup_file(primary).unwrap().content(db).to_string()
         },
         &mut state.workspace.snapshots,
-        vlie_lsp_session::executor::Lease::default(),
+        vlie_lsp_execution::Lease::default(),
     );
     assert_eq!(state.workspace.db.outstanding_snapshots(), 17);
 

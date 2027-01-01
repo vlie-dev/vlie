@@ -153,7 +153,7 @@ pub use vlie_lsp_protocol::{
 use vlie_lsp_scheduling::priority;
 use vlie_lsp_session::sync;
 pub use vlie_lsp_session::{
-    HostLink, delivery, document, executor, idle, refresh, registration, server, session, usages,
+    delivery, document, executor, idle, refresh, registration, server, session, usages,
     window, workspace,
 };
 

@@ -6,24 +6,27 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "LSP session actor, workspace lifecycle, request execution, and diagnostic delivery."
+description = "LSP session actor, workspace lifecycle, and orchestration of analysis, delivery, and synchronization."
 
 [lints]
 workspace = true
 
 [features]
 ## Export the in-memory wire harness and probes for downstream LSP tests.
-test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils", "vlie-salsa/test-utils"]
+test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils", "vlie-salsa/test-utils", "vlie-lsp-execution/test-utils", "vlie-lsp-usage-collection/test-utils", "vlie-lsp-delivery/test-utils", "vlie-lsp-watch/test-utils"]
 
 [dependencies]
+vlie-lsp-workspace-indexing = { path = "../vlie-lsp-workspace-indexing" }
+vlie-lsp-memory = { path = "../vlie-lsp-memory" }
+vlie-lsp-disk-changes = { path = "../vlie-lsp-disk-changes" }
+vlie-lsp-delivery = { path = "../vlie-lsp-delivery" }
+vlie-lsp-usage-collection = { path = "../vlie-lsp-usage-collection" }
+vlie-lsp-execution = { path = "../vlie-lsp-execution" }
 vlie-lsp-editor-state = { path = "../vlie-lsp-editor-state" }
 vlie-lsp-build-state = { path = "../vlie-lsp-build-state" }
-vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
-vlie-ide-invalidation = { path = "../../ide/vlie-ide-invalidation" }
 vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
 vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
-vlie-ide-workspace-indexes = { path = "../../ide/vlie-ide-workspace-indexes" }
 vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
@@ -46,7 +49,6 @@ tracing-subscriber = { workspace = true }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-config = { path = "../../base/vlie-config" }
 vlie-core = { path = "../../base/vlie-core" }
-vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-ipc = { path = "../../base/vlie-ipc" }
@@ -58,9 +60,7 @@ vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../base/vlie-release-check" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-store = { path = "../../base/vlie-store" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
-xxhash-rust = { workspace = true }

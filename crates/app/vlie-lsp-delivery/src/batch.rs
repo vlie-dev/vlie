@@ -20,11 +20,13 @@ use vlie_core::FileId;
 use vlie_ide_diagnostic_reports::Demand;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
-use crate::diagnostics::{
+use vlie_lsp_protocol::diagnostics::{
     Descriptors, FileReport, Rendering, descriptor_reports_in, file_diagnostics_from_reports,
 };
-use crate::executor::Snapshots;
-use crate::server::{ModuleWorkingSets, ServerState, UriMapper};
+use vlie_lsp_execution::Snapshots;
+use vlie_lsp_protocol::working_set::ModuleWorkingSets;
+use vlie_lsp_protocol::uri_mapper::UriMapper;
+use crate::Delivery;
 use vlie_lsp_scheduling::priority::{Budget, Workers};
 
 /// One file a batch reports on, with the views it analyzes.
@@ -89,30 +91,17 @@ pub struct Analyzed {
     pub reports: Vec<UnitReport>,
 }
 
-/// The session's job limit follows its initialization option, VLIE_JOBS,
-/// project configuration, then machine parallelism (SPC-0130).
-pub fn analysis_jobs(state: &ServerState) -> Jobs {
-    vlie_analysis::resolve_jobs(
-        state.requested_jobs,
-        state.project_config().and_then(|c| c.analysis.jobs),
-    )
-    .0
-}
-
 impl Batch {
-    pub fn new(state: &ServerState, targets: Vec<Target>) -> Self {
+    pub fn new(
+        delivery: &Delivery, targets: Vec<Target>, jobs: Jobs,
+        budget: Option<Budget>, uris: UriMapper, working_sets: ModuleWorkingSets,
+    ) -> Self {
         Self {
-            targets,
-            active: state.delivery.last_active,
-            jobs: analysis_jobs(state),
-            budget: state.background.clone(),
-            rendering: state.delivery.rendering,
-            uris: state.uri_mapper(),
-            stale: state.delivery.stale.clone(),
-            working_sets: state.workspace.working_sets.module_selection(),
+            targets, active: delivery.last_active, jobs, budget,
+            rendering: delivery.rendering, uris, stale: delivery.stale.clone(), working_sets,
             admission: Admission {
-                withdrawals: state.delivery.withdrawals.clone(),
-                planned: state.delivery.withdrawals.load(Ordering::Acquire),
+                withdrawals: delivery.withdrawals.clone(),
+                planned: delivery.withdrawals.load(Ordering::Acquire),
             },
         }
     }

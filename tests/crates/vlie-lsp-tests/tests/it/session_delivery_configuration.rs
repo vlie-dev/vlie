@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashSet;
 use vlie_salsa::VlieDatabase;
-use vlie_lsp_session::delivery::configuration::{ConfigurationNotices, descriptorless_configuration, newly_active_configuration};
+use vlie_lsp_delivery::configuration::{ConfigurationNotices, descriptorless_configuration, newly_active_configuration};
 use vlie_lsp_session::diagnostics::Rendering;
 
 #[test]
