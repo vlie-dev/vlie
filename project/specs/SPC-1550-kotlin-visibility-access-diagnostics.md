@@ -15,7 +15,7 @@ states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 | Implementation state | **Implemented**                                                                                                                                                                                                                                          |
 | Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                                                                                                             |
 | Reserved codes       | **0**                                                                                                                                                                                                                                                    |
-| Emitting crates      | `vlie-analysis-kotlin` (`semantic/visibility.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`), `vlie-inference-refinement-kotlin` (`setter_access.rs`), `vlie-name-resolution` (`import_map.rs`) |
+| Emitting crates      | `vlie-analysis-kotlin` (`semantic/visibility.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`), `vlie-inference-candidate-mapping-kotlin` (`setter_access.rs`), `vlie-name-resolution` (`import_map.rs`) |
 
 All 4 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
@@ -193,7 +193,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 ### K04003 InvisibleSetter
 
 - **Trigger**: `setter_access::check`
-  (`crates/infer/vlie-inference-refinement-kotlin/src/setter_access.rs`) runs on
+  (`crates/infer/vlie-inference-candidate-mapping-kotlin/src/setter_access.rs`) runs on
   the target of every write that calls a setter: `=`, a compound
   assignment that writes back, `++` and `--`, through any receiver, a
   safe call's included, and of a top-level property named directly or

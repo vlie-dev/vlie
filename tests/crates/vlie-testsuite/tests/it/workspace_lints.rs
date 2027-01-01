@@ -63,7 +63,7 @@ const CLI_ROOTS: &[&str] = &[
 /// CLI roots whose output uses explicit writes, so they expect no print lint.
 const PRINTLESS_ROOTS: &[&str] = &[
     "crates/app/vlied/src/main.rs",
-    "crates/tools/vlie-corpus/src/main.rs",
+    "crates/tools/vlie-source-conformance-corpus/src/main.rs",
     "src/main.rs",
 ];
 

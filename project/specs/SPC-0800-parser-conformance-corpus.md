@@ -38,7 +38,7 @@ states:
 | Field         | Value                                                                                                                                                       |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State         | **Live**                                                                                                                                                    |
-| Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-fixtures` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/tools/vlie-xtask/src/main.rs` forwarder) |
+| Owning crates | `vlie-source-conformance-corpus` (`src/corpus/`), `vlie-fixtures` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/tools/vlie-xtask/src/main.rs` forwarder) |
 
 `cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and
 `toolchains`), sparse checkouts of pinned upstream commits, multi-file
@@ -78,7 +78,7 @@ Upstream sources are never committed or vendored into this repository
 because they carry GPL and EPL licenses (`REQ-3712`).
 `cargo xtask corpus download` fetches one commit of each upstream
 repository into gitignored `tests/.cache/java/` and
-`tests/.cache/kotlin/` (`crates/tools/vlie-corpus/src/corpus/mod.rs`,
+`tests/.cache/kotlin/` (`crates/tools/vlie-source-conformance-corpus/src/corpus/mod.rs`,
 `download.rs`) (`REQ-8120`). Each `UpstreamSource` names the full hash
 of its commit, the only revision ever asked for, and a `git_ref`: the
 release tag the commit is known by, or the hash itself. The `git_ref`
@@ -123,7 +123,7 @@ the download command to run unless every source is current.
 One `cargo xtask corpus` entry point drives every conformance subcommand
 (`REQ-8936`), forwarding to `vlie-corpus corpus`
 (`crates/tools/vlie-xtask/src/main.rs`,
-`crates/tools/vlie-corpus/src/corpus/mod.rs`):
+`crates/tools/vlie-source-conformance-corpus/src/corpus/mod.rs`):
 
 ```text
 cargo xtask corpus download [java|kotlin|all]
@@ -140,7 +140,7 @@ cargo xtask corpus toolchains
   stale-entry scope for a given corpus file or directory. External
   sources keep their absolute paths in the report and have no
   cache-relative allowlist.
-- `dump` (`crates/tools/vlie-corpus/src/corpus/dump.rs`) writes the
+- `dump` (`crates/tools/vlie-source-conformance-corpus/src/corpus/dump.rs`) writes the
   `javac` parse-only manifest (see below) for every `.java` file of the
   Java cache to `--out`, which defaults to
   `tests/corpus-javac-manifest.json`. It is the only subcommand that
@@ -166,7 +166,7 @@ cargo xtask corpus toolchains
   JSON report carries only the failure messages; the artifacts carry the
   text. A write error is a warning that does not fail the check
   (`REQ-8938`).
-- `corpus compare` (`crates/tools/vlie-corpus/src/corpus/compare.rs`)
+- `corpus compare` (`crates/tools/vlie-source-conformance-corpus/src/corpus/compare.rs`)
   loads two reports through `StoredReport` (`check/stored.rs`) and
   prints `mismatches: <baseline> -> <candidate> (net <delta>)`, each
   newly failing unit, and the number and the first 25 of the baseline's
@@ -201,7 +201,7 @@ cargo xtask corpus toolchains
   the successful installation, the command fails before touching Maven
   toolchains. Otherwise it merges missing JDKs into
   `~/.m2/toolchains.xml` and backs up an existing file before writing
-  (`crates/tools/vlie-corpus/src/corpus/toolchains.rs`). A file that is
+  (`crates/tools/vlie-source-conformance-corpus/src/corpus/toolchains.rs`). A file that is
   not well-formed XML with a `<toolchains>` root is an error and stays
   as it is, and so is a merge whose result is not well-formed.
 
@@ -209,14 +209,14 @@ cargo xtask corpus toolchains
 | ------------------------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------- |
 | `mise run corpus-download` / `-java` / `-kotlin` | `cargo xtask corpus download all\|java\|kotlin`                    | Download upstream source corpora into `tests/.cache/`          |
 | `mise run corpus-dump`                           | `cargo xtask corpus dump`                                          | Regenerate the `javac` parse-only manifest from the Java cache |
-| `mise run corpus-check`                          | `cargo run --release -p vlie-corpus -- corpus check`               | Run corpus checks across all cached Java and Kotlin corpora    |
-| `mise run corpus-check-path <lang>/<path>`       | `cargo run --release -p vlie-corpus -- corpus check "$usage_path"` | Run corpus checks for one file or directory under `.cache/`    |
+| `mise run corpus-check`                          | `cargo run --release -p vlie-source-conformance-corpus -- corpus check`               | Run corpus checks across all cached Java and Kotlin corpora    |
+| `mise run corpus-check-path <lang>/<path>`       | `cargo run --release -p vlie-source-conformance-corpus -- corpus check "$usage_path"` | Run corpus checks for one file or directory under `.cache/`    |
 | `mise run corpus`                                | Depends on `corpus-download`, `corpus-check`                       | Download corpora and run the corpus check                      |
 | `mise run corpus-toolchains`                     | `cargo xtask corpus toolchains`                                    | Install JDKs and Gradle 8, then update Maven toolchains        |
 
 ### Project and unit extraction
 
-`crates/tools/vlie-corpus/src/corpus/check_common.rs` builds a
+`crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs` builds a
 `CorpusProject` for each scanned `.java` or `.kt` file:
 
 ```rust
@@ -281,13 +281,13 @@ Extraction rules:
 
 ### Unified check pipeline
 
-`crates/tools/vlie-corpus/src/corpus/check/mod.rs` runs projects in
+`crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs` runs projects in
 parallel on an owned Rayon thread pool sized with
 `vlie_runtime::depth::stack_size`, executing units within each project
 sequentially:
 
 1. **Project-level HIR lowering
-   (`crates/tools/vlie-corpus/src/corpus/check/hir.rs`):** Builds one
+   (`crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs`):** Builds one
    production `vlie_salsa::VlieDatabase`, registers every Java and
    Kotlin unit in document order, sets the workspace input and full
    semantic availability, and collects every method and constructor of
@@ -313,7 +313,7 @@ sequentially:
      `structural_failures`.
 
 2. **Per-unit parse and checks (`check_unit`,
-   `crates/tools/vlie-corpus/src/corpus/check/unit.rs`):**
+   `crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs`):**
 
    - Runs each unit's checks inside `std::panic::catch_unwind`
      (`isolate_unit`); a panic records a `FilePanic` with stage `"unit"`
@@ -422,7 +422,7 @@ Java repository and `git_ref`), and `rejected` (sorted `path`,
 `REQ-7081`).
 
 `corpus check` loads the manifest through `JavacManifest::load`
-(`crates/tools/vlie-corpus/src/corpus/check/javac.rs`) before scanning.
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs`) before scanning.
 A missing, malformed, or unsupported manifest, an entry outside `java/`,
 or `sources` that differ from the pinned `upstream_sources("java")` refs
 is an error, so the manifest must be regenerated whenever a pinned Java
@@ -459,7 +459,7 @@ counted and listed in the report without failing the check.
 ### Allowlist
 
 `Allowlist::load`
-(`crates/tools/vlie-corpus/src/corpus/check/report.rs`) reads
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs`) reads
 `tests/corpus-allowlist.json` (`REQ-3718`):
 
 ```json

@@ -974,7 +974,7 @@ local goal, measured with `cargo xtask bench`.
 - revised: 2026-12-23
 - verification: evaluation
 - tests: [tests/crates/vlie-corpus-tests/tests/it/cli.rs,
-  crates/tools/vlie-corpus/src/corpus/check/javac.rs]
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs]
 
 The Java parser MUST report no parse error on any file of the OpenJDK
 corpus that `javac` accepts in parse-only mode.
@@ -985,7 +985,7 @@ corpus that `javac` accepts in parse-only mode.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-corpus/src/main.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/main.rs]
 
 The lossless invariant MUST hold for every file of the OpenJDK and
 Kotlin compiler corpora.
@@ -996,9 +996,9 @@ Kotlin compiler corpora.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/corpus/check/javac.rs,
-  crates/tools/vlie-corpus/src/corpus/check/mod.rs,
-  crates/tools/vlie-corpus/src/corpus/dump.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs,
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
+  crates/tools/vlie-source-conformance-corpus/src/corpus/dump.rs]
 
 The Java parser conformance check MUST report false positives, false
 negatives, and error-position mismatches greater than 50 bytes against
@@ -1510,8 +1510,8 @@ elsewhere, including local statement bodies.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/corpus/mod.rs,
-  crates/tools/vlie-corpus/src/corpus/download.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/mod.rs,
+  crates/tools/vlie-source-conformance-corpus/src/corpus/download.rs]
 
 The source corpus download MUST pin each source to a full commit hash
 and verify what it receives against it, so a repeated download leaves
@@ -1526,7 +1526,7 @@ that source holding exactly the files of the new commit.
 - verification: evaluation
 - tests: [tests/layers/cst/kotlin/it_where_clause_terminators.kt,
   tests/layers/cst/kotlin/it_get_after_local_property.kt,
-  crates/tools/vlie-corpus/src/corpus/check/unit.rs]
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs]
 
 Every valid Kotlin corpus file MUST parse without `ERROR` nodes unless
 it carries a documented known limitation.
@@ -1961,7 +1961,7 @@ declarations.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/corpus/check/mod.rs,
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_annotations.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_destructuring.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
@@ -1993,7 +1993,7 @@ destructuring patterns.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/corpus/check_common.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs]
 
 Corpus extraction MUST recognize `// MODULE:`, `// FILE:` and `//FILE:`
 sections, assign each unit a distinct name and its own language, and
@@ -2118,7 +2118,7 @@ outside the 2.5 obligation.
 - revised: 2026-12-23
 - verification: evaluation
 - tests: [tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
-  crates/tools/vlie-corpus/src/corpus/check/mod.rs]
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs]
 
 The Java and Kotlin parsers MUST NOT panic on any file of the OpenJDK or
 Kotlin compiler corpora.

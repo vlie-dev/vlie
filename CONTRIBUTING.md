@@ -116,7 +116,7 @@ script-host ranking tests when skill files change. See the
   to compare cold and warm indexing against the 10 s and 2 s targets
   (default 100,000 files for memory measurements).
 - **Corpus solver-state check:** run
-  `VLIE_PHASES=1 cargo run --release -p vlie-corpus -- check-corpus --no-cache`
+  `VLIE_PHASES=1 cargo run --release -p vlie-source-conformance-corpus -- check-corpus --no-cache`
   to report `escaped_solver_state` per corpus project (types replaced by
   an error at the inference fixup boundary).
 - **Memory budget (50,000-file generated workspace, Linux with JDK,

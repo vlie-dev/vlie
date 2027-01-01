@@ -38,7 +38,7 @@ workspace-trust refusal from diagnostic findings and other errors.
   tests/crates/vlie-project-tests/tests/it/snapshot.rs,
   crates/app/vlied/src/daemon/host.rs,
   tests/crates/vlie-project-tests/tests/it/concurrency.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/sync.rs,
+  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs,
   crates/workspace/vlie-sync-core/src/flight.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-inputs/src/hashes/references.rs,
@@ -711,7 +711,7 @@ reported `J11002` that javac doesn't.
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
   crates/app/vlie-lsp-session/src/sync.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/sync.rs,
+  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync that failed partway MUST NOT be reported as synced or cached as
@@ -1013,7 +1013,7 @@ reaches only Gradle.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/sync.rs]
+  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs]
 
 `vlie sync` MUST state in its output each Maven run it starts, with the
 goals and phases it ran and how long it took, and whether it compiled

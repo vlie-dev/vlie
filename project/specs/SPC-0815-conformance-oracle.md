@@ -316,7 +316,7 @@ recorded as `not run`, in every mode that writes `versions`.
 `REQ-6043, REQ-6044`) reads upstream Kotlin compiler diagnostic tests in
 place from the local cache using `vlie_fixtures::parse_kotlin_testdata`.
 `crates/tools/vlie-fixtures/src/kotlin_testdata.rs` is the single
-`testData` parser and marker stripper shared by both `vlie-corpus`
+`testData` parser and marker stripper shared by both `vlie-source-conformance-corpus`
 (`check_common.rs`) and `vlie-fixtures` (`kotlin_testdata.rs`) to
 prevent section and directive drift:
 

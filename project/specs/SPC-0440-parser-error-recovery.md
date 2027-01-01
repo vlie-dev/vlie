@@ -38,7 +38,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                        |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Lossless `ERROR`-node recovery, fuel/error/depth budgets, Java `ErrorFrontier` and `ResyncStops`, Java open-body recovery in full and diet mode (`REQ-9010`), Kotlin context/dedup recovery, and the lex/parse/HIR corpus panic gate are implemented |
-| Owning crates  | `vlie-syntax` (`parser/core/errors.rs`, `parser/core/recovery.rs`), `vlie-parser-java` (`recovery.rs`, `statements/01_public_api.rs`), `vlie-runtime` (`depth.rs`), `vlie-corpus`                                                                    |
+| Owning crates  | `vlie-syntax` (`parser/core/errors.rs`, `parser/core/recovery.rs`), `vlie-parser-java` (`recovery.rs`, `statements/01_public_api.rs`), `vlie-runtime` (`depth.rs`), `vlie-source-conformance-corpus`                                                                    |
 | Related specs  | `SPC-0190` (lossless CST invariants), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST)                                                                                                                     |
 
 ## Scope
@@ -272,11 +272,11 @@ accepts in parse-only mode carries a lexer or parser error that the
 allowlist does not list, or HIR lowering panics, breaks an arena
 invariant, or produces an unexpected `Expr::Missing` not mapped to a CST
 `ERROR` node
-(`crates/tools/vlie-corpus/src/corpus/check/mod.rs:163-187`, `REQ-8392`,
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs:163-187`, `REQ-8392`,
 `REQ-8078`, `REQ-8122`).
 
 Upstream repositories fetched by `cargo xtask corpus download`
-(`crates/tools/vlie-corpus/src/corpus/mod.rs:96-155`):
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/mod.rs:96-155`):
 
 | Language | Repository                  | Pinned ref                                 | Paths                                                                                                                |
 | -------- | --------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -288,9 +288,9 @@ Upstream repositories fetched by `cargo xtask corpus download`
 
 The real-world projects under `tests/check-corpus/` run through
 `vlie check` against per-project baselines as a separate false-positive
-gate, outside this recovery gate. In `vlie-corpus`, `catch_unwind` wraps
+gate, outside this recovery gate. In `vlie-source-conformance-corpus`, `catch_unwind` wraps
 lexing, parsing, and HIR `function_body` lowering
-(`crates/tools/vlie-corpus/src/corpus/check/hir.rs:62`).
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs:62`).
 
 ## Failure paths
 

@@ -449,7 +449,7 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   `#![expect(clippy::print_stdout, reason = "...")]` and
   `#![expect(clippy::print_stderr, reason = "...")]`, so a module that
   prints belongs to a binary, and a library returns what its caller must
-  show. `vlie`, `vlied`, and `vlie-corpus` declare neither: they write
+  show. `vlie`, `vlied`, and `vlie-source-conformance-corpus` declare neither: they write
   through explicit I/O at command boundaries. Where an external protocol type
   requires a banned `std` type at a wire boundary, annotate that exact
   site with `#[expect(clippy::disallowed_types, reason = "...")]`.

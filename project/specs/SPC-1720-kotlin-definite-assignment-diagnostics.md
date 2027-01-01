@@ -16,7 +16,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                                |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                           |
 | Gold fixtures     | `110` (`K21001`: 27, `K21002`: 29, both: 10, `K21003`: 9, other codes only: 7, clean: 28)                                                                  |
-| Emitting crates   | `vlie-cfg-queries` (`src/kotlin_flow.rs`), `vlie-syntax-check-kotlin` (`syntax_shape.rs`), `vlie-inference-bodies` (`expr.rs`), `vlie-inference-refinement-kotlin` (`setter_access.rs`) |
+| Emitting crates   | `vlie-cfg-queries` (`src/kotlin_flow.rs`), `vlie-syntax-check-kotlin` (`syntax_shape.rs`), `vlie-inference-bodies` (`expr.rs`), `vlie-inference-candidate-mapping-kotlin` (`setter_access.rs`) |
 
 ## Scope
 
@@ -68,7 +68,7 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   reports `K21002`.
 - `K21002` for a property, a Java field, an enum entry and the implicit
   `it` runs in type inference
-  (`crates/infer/vlie-inference-refinement-kotlin/src/setter_access.rs`), which
+  (`crates/infer/vlie-inference-candidate-mapping-kotlin/src/setter_access.rs`), which
   resolves the target of a write.
 - `K21003` runs in two complementary passes: syntax analysis
   (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) checks
@@ -218,7 +218,7 @@ lint category, and `Counterpart::Kotlinc` in
 - **Stage and range**: flow analysis
   (`crates/analysis/vlie-cfg-queries/src/kotlin_flow.rs`), anchored on the write
   expression, and type inference
-  (`crates/infer/vlie-inference-refinement-kotlin/src/setter_access.rs`), anchored
+  (`crates/infer/vlie-inference-candidate-mapping-kotlin/src/setter_access.rs`), anchored
   on the property's name.
 - **Message template**:
   `"'{0}' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment."`

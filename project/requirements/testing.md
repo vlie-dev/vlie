@@ -273,8 +273,8 @@ cache management, and a uniform `mise run corpus-check-path`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/corpus/check/failures.rs,
-  crates/tools/vlie-corpus/src/corpus/check/mod.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/failures.rs,
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs]
 
 When `corpus check` finds a round-trip or structural failure in a unit,
 the harness SHOULD save the unit's source, the text its tree
@@ -311,8 +311,8 @@ so the test runs unignored on every platform.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/corpus/check/unit.rs,
-  crates/tools/vlie-corpus/src/corpus/check_common.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs]
 
 The Kotlin corpus diagnostics sweep MUST skip, or parse only the first
 Kotlin section of, a multi-file test file with `// FILE:` sections in

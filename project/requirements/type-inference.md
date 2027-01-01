@@ -2531,7 +2531,7 @@ call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-corpus/src/main.rs,
+- tests: [crates/tools/vlie-source-conformance-corpus/src/main.rs,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyUnrelatedBuilderReceiverIsSkipped.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionUnrelatedBoundedBuilderReceiverIsSkipped.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadOnUnrelatedBuilderReceiverIsClean.kt,

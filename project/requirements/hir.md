@@ -93,7 +93,7 @@ A function that has no body by declaration (abstract, interface, native,
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
-  crates/tools/vlie-corpus/src/corpus/check/hir.rs,
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs,
   tests/layers/cst/java/TypeOperandRecovery.java]
 
 Every `Expr::Missing` that lowering produces for source text MUST map in

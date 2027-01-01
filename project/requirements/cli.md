@@ -922,7 +922,7 @@ the floor is serialized or written.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs,
+- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]
@@ -1447,8 +1447,8 @@ text by default, including in `--watch` mode.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-project-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs]
+- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
+  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
 
 `cargo xtask check-corpus` MUST compare `vlie check` output on real
 projects against a committed baseline, fail on a crash or a new unknown
@@ -1461,7 +1461,7 @@ baseline path MUST be relative to the workspace root.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-project-corpus/src/check_corpus/download.rs,
+- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs]
 
 The check-corpus harness MUST download its real-world projects from

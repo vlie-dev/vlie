@@ -151,7 +151,7 @@ In `queries::parse_text` (`crates/syntax/vlie-parse-queries/src/queries.rs`),
 `Language::Java` routes to `parse_java_at` with the file's `path`, so a
 `module-info.java` takes the module entry point in `diet_cst` and
 `full_cst` alike. Every caller that holds a Java file's path passes it
-on too: `vlie-corpus`, `vlie-gold`, the edit transaction's syntax guard,
+on too: `vlie-source-conformance-corpus`, `vlie-gold`, the edit transaction's syntax guard,
 `vlie fmt` (`format_source_at`), the agent output's re-parse, and
 `declaration_hash_of_text`. Text that is no file's, such as a library
 document, a completion probe or a range-format probe, is read as an

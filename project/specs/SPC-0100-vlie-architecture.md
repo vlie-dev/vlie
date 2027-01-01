@@ -389,8 +389,8 @@ together (`default-members`).
 | `vlie-inference-overload-applicability` | Shared overload applicability, receiver compatibility, and constraint assembly. |
 | `vlie-inference-receiver-lookup` | Member and receiver scope lookup and expression resolution helpers. |
 | `vlie-inference-references-kotlin` | Kotlin callable-reference candidate and declaration lookup, matching and adaptation, shape-based call and member lookup, and literal, pattern, and path attribution. |
-| `vlie-inference-refinement-kotlin` | Kotlin contracts and when facts, smart-cast application and invalidation, alias and loop-control facts, and receiver and member candidate mapping. |
-| `vlie-inference-refinements` | Pure flow facts, narrowing, aliases, loops, and graph joins. |
+| `vlie-inference-flow-attribution-kotlin` | Kotlin contracts and when facts, smart-cast application and invalidation, alias and loop-control facts, and receiver and member candidate mapping. |
+| `vlie-inference-flow-facts` | Pure flow facts, narrowing, aliases, loops, and graph joins. |
 | `vlie-inference-type-attribution` | Context-sensitive type projections and target attribution. |
 | `vlie-type-display` | Human-readable type rendering and structured type text. |
 | `vlie-type-hierarchy` | Type-reference resolution, parameterized supertypes, declared bounds, `known_subtypes`, and body class signatures. |
@@ -474,8 +474,8 @@ together (`default-members`).
 | `vlie-bench-harness` | Shared LSP client, `javac` facts oracle, server installer, and benchmark recording harness. |
 | `vlie-bench-servers` | Multi-server comparison scenarios and drivers. |
 | `vlie-bench-interactive` | Interactive LSP latency, memory, and soak budgets. |
-| `vlie-corpus` | Raw upstream source corpus download, parsing, HIR checks, and compiler comparison. |
-| `vlie-project-corpus` | Pinned real-world projects, workspace model tracking, diagnostic baselines, and corpus reporting. |
+| `vlie-source-conformance-corpus` | Raw upstream source corpus download, parsing, HIR checks, and compiler comparison. |
+| `vlie-real-project-corpus` | Pinned real-world projects, workspace model tracking, diagnostic baselines, and corpus reporting. |
 | `vlie-fixtures` | Fixture splitting, verdict hashing, reference compiler pins, and testdata utilities shared by conformance tools. |
 | `vlie-oracle` | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`). |
 | `vlie-xtask` | `cargo xtask` dispatcher forwarding engine jobs while linking no analysis crate (`REQ-9460`, `REQ-9461`). |
@@ -567,7 +567,7 @@ workflow, a local action, or `tools/`, except in `editor-sublime.yml`.
 So building, checking, and releasing Vlie requires only the Rust,
 JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
 and no Python toolchain. Hot-loop tasks in `mise.toml` invoke
-`vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested
+`vlie-source-conformance-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested
 `cargo run` overhead while `cargo xtask <job>` remains the single CLI
 entry point forwarding every job. Because `vlie-xtask`,
 `vlie-xtask-core`, `vlie-xtask-verify`, `vlie-xtask-release`,
@@ -755,7 +755,7 @@ Vlie implements its own native Rust semantic model (`vlie-type-model`,
 analysis API or JVM compiler frontend so analysis remains zero-JVM,
 Salsa-incremental, headless, and exposed through one stable service API
 across interfaces; accuracy against `javac` and `kotlinc` is verified
-through compiler-conformance testing (`vlie-oracle`, `vlie-corpus`, and
+through compiler-conformance testing (`vlie-oracle`, `vlie-source-conformance-corpus`, and
 `tests/diagnostics`).
 
 Normal analysis never starts a JVM; only build synchronization
@@ -864,7 +864,7 @@ hygiene rules at compile time (`REQ-6213`, verified by
   `#![expect(clippy::print_stdout|print_stderr, reason = "...")]`, so
   only modules those roots declare use the print macros. The
   source-corpus and project-corpus commands write their reports through
-  explicit I/O at the command boundary. `vlie-corpus`, `vlie`, and
+  explicit I/O at the command boundary. `vlie-source-conformance-corpus`, `vlie`, and
   `vlied` expect neither lint: they write through `writeln!` and handle a failed
   write. `workspace_lints.rs` scans workspace Rust sources for actual
   print-lint attributes outside comments and string literals and

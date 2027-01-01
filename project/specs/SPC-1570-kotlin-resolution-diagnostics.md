@@ -50,7 +50,7 @@ states:
 - `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-receiver-lookup` (`lib.rs`),
   `vlie-inference-call-completion-kotlin` (`kotlin_call_diagnostics.rs`,
   `delegate.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`),
-  `vlie-inference-refinement-kotlin` (`setter_access.rs`), `vlie-inference-functional`
+  `vlie-inference-candidate-mapping-kotlin` (`setter_access.rs`), `vlie-inference-functional`
   (`func.rs`), `vlie-inference-expressions` (`convention.rs`, `flow.rs`): `K06004`,
   `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
 - `vlie-analysis-kotlin` (`semantic/resolution.rs`,
@@ -732,7 +732,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   where `{0}` is the accessed member name.
 - Emission: inference (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs` for
   a property access, `crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs` and
-  `crates/infer/vlie-inference-refinement-kotlin/src/property_invoke_candidates.rs` for a call); FIR
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/property_invoke_candidates.rs` for a call); FIR
   `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
 
 ### K06012 CallableReferenceLhsNotAClass

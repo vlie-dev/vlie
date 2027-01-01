@@ -1261,7 +1261,7 @@ and survives arbitrarily deep nesting on a 2 MiB default thread stack
 lowering diagnostics and is drained by
 `vlie_analysis::hir::hir_diagnostics`
 (`crates/analysis/vlie-analysis/src/hir.rs`, also read by
-`crates/tools/vlie-corpus/src/corpus/check/hir.rs`). Jump-context checks
+`crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs`). Jump-context checks
 (`J19001`–`J19005`, `K19001`–`K19002`), undefined labels (`J06002`),
 empty `when` (`K22004`), and valueless `yield` (`J01064`) live in
 `vlie-parse-queries` syntax analysis to avoid duplicating CST checks, while
@@ -1386,6 +1386,6 @@ ordinary operand, to `Expr::Missing`.
   or another first argument is a violation; `lower_kt_safe_access_expr`
   always builds a `FieldAccess` on the receiver, so `a?.` with no member
   name lowers to `SafeCall` over a `FieldAccess` named `MISSING_NAME`;
-  corpus checking (`crates/tools/vlie-corpus/src/corpus/check/hir.rs`)
+  corpus checking (`crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs`)
   additionally verifies that `Expr::Missing` maps to a CST
   `SyntaxKind::ERROR` node.

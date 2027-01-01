@@ -159,7 +159,7 @@ diagnostic tests — including multi-file `// FILE:`, multi-module
 `// MODULE:`, mixed `.kt` and `.java` tests, and compiler directives
 (`// LANGUAGE:`, `// LANGUAGE_VERSION:`, `// API_VERSION:`,
 `// OPT_IN:`, `// JVM_TARGET:`, `// TARGET_BACKEND:`) — through the same
-`vlie-fixtures` test-data parser used by `vlie-corpus`.
+`vlie-fixtures` test-data parser used by `vlie-source-conformance-corpus`.
 
 Sharing one parser eliminates drift between the parser corpus and the
 conformance oracle and lets the oracle exercise both pure-Kotlin and
@@ -379,8 +379,8 @@ enters the repository.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-project-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs]
+- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
+  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
 
 When a `check-corpus` run reports an error whose file, line and code its
 project's baseline doesn't record, the run MUST fail.
@@ -395,7 +395,7 @@ same code went away. The owner set the false-positive tolerance to 0 on
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-project-corpus/src/check_corpus/download.rs,
+- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 Every `check-corpus` project MUST be fetched at a recorded upstream

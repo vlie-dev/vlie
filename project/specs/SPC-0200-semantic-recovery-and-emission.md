@@ -243,7 +243,7 @@ rules apply to the stages that remain available.
   imports, and Kotlin outer-class receivers), and `hir_diagnostics` also
   forwards lowering diagnostics from `BodySourceMap::diagnostics` (such
   as `JInternalLimit` / `KInternalLimit`). Structural HIR validation
-  (`vlie_hir_queries::validate_body`) runs in `vlie-corpus` and in CLI checks
+  (`vlie_hir_queries::validate_body`) runs in `vlie-source-conformance-corpus` and in CLI checks
   with `--strict` (`SPC-0750`).
 - **Post-processing in `all_diagnostics`**:
 
