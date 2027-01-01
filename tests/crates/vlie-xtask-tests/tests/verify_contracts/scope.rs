@@ -275,13 +275,14 @@ fn without_git_every_check_runs() {
 
 /// Files that the Rust sources name and no test reads from the checkout: a
 /// test writes one of its own under the name, or only compares the path.
-const NAMED_NOT_READ: [&str; 6] = [
+const NAMED_NOT_READ: [&str; 7] = [
     "CHANGELOG.md",
     "README.md",
     "editors/sublime/plugin.py",
     "editors/vscode/test/e2e/maven/pom.xml",
     "editors/sublime/test/test_client.py",
     "grammars/NOTICE",
+    "guide/src/index.md",
 ];
 
 /// The files of the repository that a string literal in its Rust sources

@@ -54,15 +54,13 @@ const REQUIRED_DISALLOWED_METHODS: &[&str] = &[
 /// The command-line binaries' crate roots, the only files that may expect
 /// `clippy::print_stdout` and `clippy::print_stderr` (`REQ-6213`,
 /// `REQ-8876`).
-const CLI_ROOTS: &[&str] = &[
-    "crates/tools/vlie-bench/src/main.rs",
-    "crates/tools/vlie-oracle/src/main.rs",
-    "crates/tools/vlie-xtask/src/main.rs",
-];
+const CLI_ROOTS: &[&str] = &["crates/tools/vlie-xtask/src/main.rs"];
 
 /// CLI roots whose output uses explicit writes, so they expect no print lint.
 const PRINTLESS_ROOTS: &[&str] = &[
     "crates/app/vlied/src/main.rs",
+    "crates/tools/vlie-bench/src/main.rs",
+    "crates/tools/vlie-oracle/src/main.rs",
     "crates/tools/vlie-source-conformance-corpus/src/main.rs",
     "src/main.rs",
 ];
@@ -221,7 +219,7 @@ fn member_manifests() -> Vec<String> {
         .collect()
 }
 
-/// Only the three command-line programs' crate roots may expect the print
+/// Only command-line programs' crate roots may expect the print
 /// lints: a library, a test harness or a helper module that prints would
 /// write into `vlie lsp`'s protocol stream or a client's stderr pipe.
 #[test]

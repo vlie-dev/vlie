@@ -12,11 +12,9 @@ runs:
   steps:
     - name: Install the pinned compiler cache
       continue-on-error: true
-      shell: bash
-      env:
-        MISE_GITHUB_TOKEN: ${{ github.token }}
-      run: |
-        "$GITHUB_ACTION_PATH/../../../tools/attempt.sh" "sccache" mise install sccache
+      uses: ./.github/actions/setup-mise
+      with:
+        tools: sccache
     - name: Choose a local disk budget
       id: capacity
       continue-on-error: true
@@ -46,6 +44,7 @@ runs:
         "$VLIE_XTASK" ci compiler-cache lookup --family "$FAMILY" \
           --toolchain "$TOOLCHAIN" --limit "$LIMIT"
     - name: Restore the compiler cache
+      id: restore
       if: steps.lookup.outputs.key != ''
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -53,6 +52,7 @@ runs:
         path: ${{ runner.temp }}/sccache
         key: ${{ steps.lookup.outputs.key }}
     - name: Take the finished deltas
+      id: prepare
       if: steps.capacity.outputs.limit != ''
       continue-on-error: true
       shell: bash
@@ -65,13 +65,14 @@ runs:
           --cache "$RUNNER_TEMP/sccache" \
           --baseline "$RUNNER_TEMP/sccache-baseline.json" --limit "$LIMIT"
     - name: Enable the available compiler cache
+      id: enable
       if: steps.capacity.outputs.limit != ''
       continue-on-error: true
       shell: bash
       env:
         LIMIT: ${{ steps.capacity.outputs.limit }}
       run: |
-        wrapper=$(mise which sccache) || exit 0
+        wrapper=$(mise which sccache)
         "$wrapper" --stop-server || true
         export SCCACHE_DIR="$RUNNER_TEMP/sccache"
         export SCCACHE_CACHE_SIZE="$((LIMIT / 1048576))M"
@@ -87,6 +88,23 @@ runs:
             echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
             echo "VLIE_COMPILER_CACHE_BYTES=$LIMIT"
           } >> "$GITHUB_ENV"
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
         else
-          echo "::warning::Compiler cache unavailable, compiling without it."
+          exit 1
+        fi
+    - name: Report cache setup failures
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        ENABLED: ${{ steps.enable.outputs.enabled }}
+        LOOKUP: ${{ steps.lookup.outcome }}
+        RESTORE: ${{ steps.restore.outcome }}
+        PREPARE: ${{ steps.prepare.outcome }}
+        KEY: ${{ steps.lookup.outputs.key }}
+        HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: |
+        if [[ "$ENABLED" != true ]]; then
+          echo '::warning::Compiler cache unavailable; compiling without it.'
+        elif [[ "$LOOKUP" == failure || "$RESTORE" == failure || "$PREPARE" == failure || ( -n "$KEY" && "$HIT" != true ) ]]; then
+          echo '::warning::Compiler cache reuse was incomplete; compiling with the available local entries.'
         fi

@@ -1096,8 +1096,10 @@ and of the gold fixtures as two reports that are never added up. The
 merge queue, each commit on `main`, the nightly run and the release
 preparation have both, and a pull request has the unit tests of the
 crates it changes with the changed lines that none of them reaches. A
-lower figure MUST NOT fail a build or hold up a merge. A report that
-can't be made, or that lacks a figure, MUST fail its job.
+lower figure MUST NOT fail a build or hold up a merge. A failed
+measurement MUST give a warning, and an incomplete report MUST list the
+jobs without figures and withhold the comparison. Neither MUST change
+the required test verdict.
 
 The unit tests are meant to reach the whole product by themselves, and
 only a figure that no fixture adds to shows how far they are, while a

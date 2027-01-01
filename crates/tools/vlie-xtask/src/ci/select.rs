@@ -128,7 +128,10 @@ impl Selection {
             ("grammars", self.grammars),
             (
                 "editors",
-                self.editors.iter().copied().any(|editor| !runs_server(editor)),
+                self.editors
+                    .iter()
+                    .copied()
+                    .any(|editor| !runs_server(editor)),
             ),
             ("server-editors", self.debug()),
             ("guide", self.guide),

@@ -3,6 +3,8 @@
 
 //! Public foundational data, language, and pure algorithm tests.
 
+use vlie_test_support as _;
+
 use std::ffi::OsString;
 #[cfg(windows)]
 use std::path::PathBuf;

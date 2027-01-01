@@ -28,10 +28,25 @@ fn packages() -> Vec<PathBuf> {
 /// ones it finds by their place and the ones the manifest names, without a
 /// target the manifest excludes from testing.
 fn test_roots(package: &Path) -> BTreeSet<PathBuf> {
+    // Product crates no longer hold unit tests. Empty harnesses emitted by
+    // Cargo cannot read settings; the companion test targets still can.
+    let companion = package.starts_with(vlie_gold::layer::workspace_root().join("tests/crates"));
+    let mut source_files = Vec::new();
+    if package.join("src").is_dir() {
+        rust_files(&package.join("src"), &mut source_files);
+    }
+    let has_unit_tests = companion
+        || source_files.iter().any(|file| {
+            std::fs::read_to_string(file)
+                .expect("a source file")
+                .lines()
+                .map(str::trim)
+                .any(|line| line == "#[test]" || line.starts_with("#[tokio::test"))
+        });
     let mut roots: BTreeSet<PathBuf> = ["src/lib.rs", "src/main.rs"]
         .map(|file| package.join(file))
         .into_iter()
-        .filter(|file| file.is_file())
+        .filter(|file| has_unit_tests && file.is_file())
         .collect();
     if let Ok(entries) = std::fs::read_dir(package.join("tests")) {
         for entry in entries {
@@ -56,7 +71,7 @@ fn test_roots(package: &Path) -> BTreeSet<PathBuf> {
             };
             if target.get("test").and_then(toml::Value::as_bool) == Some(false) {
                 roots.remove(&package.join(path));
-            } else {
+            } else if kind == "test" || has_unit_tests {
                 roots.insert(package.join(path));
             }
         }

@@ -5,6 +5,9 @@
 //! comparison contract tests.
 
 /// Loopback LSP client and framing helpers shared by unit tests across bench crates.
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod lsp {
     use std::io::BufRead;
     use std::net::{TcpListener, TcpStream};

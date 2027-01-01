@@ -1309,17 +1309,18 @@ id, URL, event and time), the `findings` with their severity and
 section, the jobs in `failed` that the failures come from, the `jobs`
 with their results, the `artifacts` with whether each was read, missing,
 skipped or malformed, the sizes of `vlie` and `vlied` per platform in
-`binaries`, `cache` when a job recorded its cache use, `sections`, and
-`performance`. When the run has the artifact `coverage-report`,
-`coverage` holds its short Markdown, which `summary.md` ends with
-(`SPC-0790`). `sections` holds what the parts of the run found:
-`corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`, `memory`,
-`references`, `first-use`, `pgo-compare`, `build-info`, `signing` and
-`attestation`. A part that gave nothing is absent. The figures of
-`corpus` have only the projects that were measured, and `without_result`
-names the others. The counts of `oracle` include `failed_runs`, the tool
-runs without a verdict, and `invalid_comparisons`. Each benchmark record
-keeps the conditions it was measured under (`REQ-3920`).
+`binaries`, `cache` with hits and misses per compiling subject (null
+when unavailable), `sections`, and `performance`. When the run has the
+artifact `coverage-report`, `coverage` holds its short Markdown, which
+`summary.md` ends with (`SPC-0790`). `sections` holds what the parts of
+the run found: `corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`,
+`memory`, `references`, `first-use`, `pgo-compare`, `build-info`,
+`signing` and `attestation`. A part that gave nothing is absent. The
+figures of `corpus` have only the projects that were measured, and
+`without_result` names the others. The counts of `oracle` include
+`failed_runs`, the tool runs without a verdict, and
+`invalid_comparisons`. Each benchmark record keeps the conditions it was
+measured under (`REQ-3920`).
 
 `performance.figures` has every figure with a budget, and the figures
 whose change is watched without one: `total` and `peak_rss` of

@@ -57,7 +57,7 @@ pub const RANGES: &[WireSource] = &[
         legacy: "crates/vlie-lsp/src/sync.rs",
         ranges: &[moved(
             "pub struct SyncStatusNotification",
-            "impl Syncs",
+            "pub struct FirstSyncAccepted",
             "pub(crate) struct SyncStatusNotification",
             "impl Syncs",
         )],

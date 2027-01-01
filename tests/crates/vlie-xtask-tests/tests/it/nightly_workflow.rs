@@ -85,7 +85,12 @@ fn the_report_and_the_tracking_issue_cover_every_part() -> Result<()> {
         .copied()
         .filter(|name| !CHANNEL.contains(name) && !["report", "track"].contains(name))
         .collect();
-    for required in ["binaries", "debug-binaries", "determinism", "server-editors"] {
+    for required in [
+        "binaries",
+        "debug-binaries",
+        "determinism",
+        "server-editors",
+    ] {
         assert!(parts.contains(required), "{required}");
     }
     assert_eq!(needs(jobs["report"]), parts);

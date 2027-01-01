@@ -273,8 +273,7 @@ pub fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
     Ok(())
 }
 
-/// Merges `parts`, which must hold exactly what `plan` planned.
-pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merged)> {
+fn expected_parts(plan: &Plan) -> BTreeSet<(&str, &str)> {
     let mut missing = BTreeSet::new();
     for job in &plan.jobs {
         match &job.work {
@@ -289,6 +288,20 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
             }
         }
     }
+    missing
+}
+
+fn part_key(part: &Part) -> (&str, &str) {
+    let krate = match &part.measured {
+        Measured::Unit { krate, .. } => krate.as_str(),
+        Measured::Gold { .. } => "",
+    };
+    (&part.job, krate)
+}
+
+/// Merges `parts`, which must hold exactly what `plan` planned.
+pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merged)> {
+    let mut missing = expected_parts(plan);
     let planned_gold = plan
         .jobs
         .iter()
@@ -312,10 +325,7 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
             "a part of {} is of another commit",
             part.job
         );
-        let krate = match &part.measured {
-            Measured::Unit { krate, .. } => krate.as_str(),
-            Measured::Gold { .. } => "",
-        };
+        let (_, krate) = part_key(part);
         ensure!(
             missing.remove(&(part.job.as_str(), krate)),
             "a part of {} {krate} is there twice or wasn't planned",
@@ -601,7 +611,42 @@ pub fn run(args: &CombineArgs) -> Result<()> {
     let parts = read_parts(&args.parts)?;
     let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
     let counted = Counted::read(&root, &dirs)?;
-    let (report, merged) = merge(&plan, &parts, &counted)?;
+    let (report, merged) = match merge(&plan, &parts, &counted) {
+        Ok(report) => report,
+        Err(error) => {
+            let mut missing = expected_parts(&plan);
+            for part in &parts {
+                let key = part_key(part);
+                if missing.contains(&key)
+                    && part.commit == plan.commit
+                    && part.tree == plan.tree
+                    && check_part(&plan, part, &counted).is_ok()
+                {
+                    missing.remove(&key);
+                }
+            }
+            let jobs: BTreeSet<_> = missing.into_iter().map(|(job, _)| job).collect();
+            let mut summary = format!("## Test coverage\n\nCoverage unavailable. {error:#}\n");
+            if !jobs.is_empty() {
+                summary.push_str("\nJobs without figures\n\n");
+                for job in jobs {
+                    summary.push_str("- ");
+                    summary.push_str(job);
+                    summary.push('\n');
+                }
+            }
+            std::fs::create_dir_all(&args.out)?;
+            let previous = args.out.join("report.json");
+            if previous.is_file() {
+                std::fs::remove_file(previous)?;
+            }
+            for name in ["brief.md", "summary.md"] {
+                std::fs::write(args.out.join(name), &summary)?;
+            }
+            actions::summary(&summary)?;
+            return Err(error);
+        }
+    };
     // Reports to compare with that can't be read are no reason to have none.
     let baseline = args.baseline.as_deref().and_then(|folder| {
         read_report(folder).unwrap_or_else(|error| {

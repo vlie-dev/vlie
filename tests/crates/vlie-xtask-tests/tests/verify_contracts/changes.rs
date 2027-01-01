@@ -101,7 +101,7 @@ pub(super) mod cases {
         let out = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "verify::changes::tests::a_local_main_ahead_of_its_remote_wins",
+                "changes::cases::a_local_main_ahead_of_its_remote_wins",
             ])
             .env("GIT_CONFIG_COUNT", "3")
             .env("GIT_CONFIG_KEY_0", "commit.gpgsign")

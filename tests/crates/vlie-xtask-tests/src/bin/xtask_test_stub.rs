@@ -358,7 +358,7 @@ fn cache_start() -> Result<&'static str> {
 }
 
 fn write_llvm_profile(silent: &str) -> Result<()> {
-    let Some(raw) = env::var_os("LLVM_PROFILE_FILE") else {
+    let Some(raw) = env::var_os("VLIE_TEST_STUB_PROFILE").filter(|path| !path.is_empty()) else {
         return Ok(());
     };
     let raw_str = raw.to_string_lossy();

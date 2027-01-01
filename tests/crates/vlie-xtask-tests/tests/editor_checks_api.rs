@@ -3,6 +3,8 @@
 
 //! Editor verification contracts exercised without installed editor clients.
 
+use vlie_test_support as _;
+
 mod cases {
     use anyhow::bail;
     use std::process::{Command, ExitCode};

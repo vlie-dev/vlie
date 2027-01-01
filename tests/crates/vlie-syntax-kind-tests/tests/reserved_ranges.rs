@@ -3,6 +3,8 @@
 
 //! Public syntax token taxonomy and classification tests.
 
+use vlie_test_support as _;
+
 use vlie_syntax_kind::SyntaxKind;
 
 #[test]

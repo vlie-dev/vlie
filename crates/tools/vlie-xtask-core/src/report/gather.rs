@@ -13,8 +13,8 @@ use serde::de::DeserializeOwned;
 
 use super::expected::{self, Expected};
 use super::inputs::{
-    Budget, BuildInfoFile, CacheFile, Conditions, CorpusProject, CorpusRun, Figure, NeededJob,
-    OracleRun, PgoTimes, Project, Record, Unit,
+    Budget, BuildInfoFile, CacheFile, CachePlan, Conditions, CorpusProject, CorpusRun, Figure,
+    NeededJob, OracleRun, PgoTimes, Project, Record, Unit,
 };
 use super::performance::Measured;
 use super::schema::{
@@ -78,6 +78,37 @@ pub(super) fn gather(
             found.insert(name);
         }
     }
+    // A pattern matching one artifact may extract its file directly into
+    // the download directory.
+    let single_cache = directory.join("cache-use.json");
+    if single_cache.is_file() {
+        match read_json::<CacheFile>(&single_cache) {
+            Ok(usage) => gathered.add_cache("Compiler build", &usage),
+            Err(error) => gathered.report_malformed("cache-use.json", Section::Cache, &error),
+        }
+    }
+    let debug_compiled = ["binaries", "debug-binaries"].iter().any(|name| {
+        jobs.get(*name)
+            .and_then(|job| job.outputs.get("debug-compiled"))
+            .is_some_and(|compiled| compiled == "true")
+    });
+    if debug_compiled && !gathered.has_cache("cache-use-debug", "Debug build") {
+        gathered.add_cache("Debug build", &CacheFile::default());
+    }
+    let plan = directory.join("coverage-plan/plan.json");
+    if plan.is_file() {
+        match read_json::<CachePlan>(&plan) {
+            Ok(plan) => {
+                for (index, job) in plan.jobs.into_iter().enumerate() {
+                    let artifact = format!("cache-use-coverage-part-{index}");
+                    if !gathered.has_cache(&artifact, &job.name) {
+                        gathered.add_cache(&job.name, &CacheFile::default());
+                    }
+                }
+            }
+            Err(error) => gathered.report_malformed("coverage-plan", Section::Cache, &error),
+        }
+    }
     gathered.check_signing(pipeline, &verifications);
     // A coverage job that passed has its reports. One that failed is a finding
     // of its own, and a release has none.
@@ -91,7 +122,7 @@ pub(super) fn gather(
             Section::Coverage,
             COVERAGE,
             ("coverage", coverage),
-            Status::Fail,
+            Status::Warn,
         );
     }
     for expected in expected::artifacts(pipeline) {
@@ -126,6 +157,18 @@ pub(super) fn gather(
 }
 
 impl Gathered {
+    /// Statistics read by their artifact identity or their subject name
+    /// when the download contained just one file.
+    fn has_cache(&self, artifact: &str, name: &str) -> bool {
+        self.artifacts
+            .iter()
+            .any(|entry| entry.name == artifact && entry.status == ArtifactStatus::Read)
+            || self
+                .cache
+                .as_ref()
+                .is_some_and(|cache| cache.compiler.iter().any(|entry| entry.name == name))
+    }
+
     fn read_jobs(&mut self, pipeline: Pipeline, jobs: &BTreeMap<String, NeededJob>) {
         for (name, job) in jobs {
             if !matches!(job.result.as_str(), "success" | "skipped") {
@@ -272,8 +315,12 @@ impl Gathered {
 
     fn report_malformed(&mut self, artifact: &str, section: Section, error: &anyhow::Error) {
         let message = format!("the artifact {artifact} is malformed: {error:#}");
-        self.findings
-            .push(Finding::fail(section, message).caused_by(Cause::Artifact));
+        let finding = if section == Section::Cache {
+            Finding::warn(section, message)
+        } else {
+            Finding::fail(section, message)
+        };
+        self.findings.push(finding.caused_by(Cause::Artifact));
     }
 
     /// Notes that `artifact` isn't there, which is right when the run didn't
@@ -501,12 +548,18 @@ impl Gathered {
             });
         let status = match brief {
             Ok(brief) => {
+                if brief.starts_with("## Test coverage\n\nCoverage unavailable.") {
+                    self.findings.push(
+                        Finding::warn(Section::Coverage, "coverage measurement is incomplete")
+                            .caused_by(Cause::Artifact),
+                    );
+                }
                 self.coverage = Some(brief);
                 ArtifactStatus::Read
             }
             Err(error) => {
                 let message = format!("the coverage report can't be read: {error}");
-                let finding = Finding::fail(Section::Coverage, message);
+                let finding = Finding::warn(Section::Coverage, message);
                 self.findings.push(finding.caused_by(Cause::Artifact));
                 ArtifactStatus::Malformed
             }
@@ -649,9 +702,15 @@ impl Gathered {
     fn add_cache(&mut self, job: &str, usage: &CacheFile) {
         let cache = self.cache.get_or_insert_default();
         cache.compiler.push(CompilerCache {
-            name: job.to_owned(),
-            hits: usage.stats.cache_hits.counts.values().sum(),
-            misses: usage.stats.cache_misses.counts.values().sum(),
+            name: usage.name.clone().unwrap_or_else(|| job.to_owned()),
+            hits: usage
+                .stats
+                .as_ref()
+                .map(|stats| stats.cache_hits.counts.values().sum()),
+            misses: usage
+                .stats
+                .as_ref()
+                .map(|stats| stats.cache_misses.counts.values().sum()),
             bytes: usage.cache_size,
         });
     }

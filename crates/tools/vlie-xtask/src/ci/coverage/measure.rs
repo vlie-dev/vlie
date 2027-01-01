@@ -291,16 +291,24 @@ pub fn test_program_environment(command: &mut Command, programs: &BTreeMap<Strin
 
 /// Removes what earlier runs of this job measured, so a part holds its own
 /// run alone. The build stays.
-fn clean(root: &Path) -> Result<()> {
+fn clean(root: &Path, environment: &BTreeMap<String, String>) -> Result<()> {
     let mut command = llvm_cov(root);
+    command.envs(environment);
     command.args(["clean", "--profraw-only"]);
     succeed(command, "cargo llvm-cov clean")
 }
 
 /// The counted files of the packages, as the last runs covered them.
-fn report(root: &Path, counted: &Counted, scratch: &Path, objects: &[PathBuf]) -> Result<Files> {
+fn report(
+    root: &Path,
+    counted: &Counted,
+    scratch: &Path,
+    objects: &[PathBuf],
+    environment: &BTreeMap<String, String>,
+) -> Result<Files> {
     for (format, file) in [("--json", "export.json"), ("--lcov", "export.lcov")] {
         let mut command = llvm_cov(root);
+        command.envs(environment);
         command.args([
             "report",
             "--locked",
@@ -493,7 +501,7 @@ fn unit(
         filter = format!("({filter}) and ({})", job.filter);
     }
     let environment = coverage_environment(root)?;
-    clean(root)?;
+    clean(root, &environment)?;
     let mut listing = nextest_list(root, crates);
     unit_targets(&mut listing, &graph, crates);
     listing.envs(&environment);
@@ -544,6 +552,7 @@ fn unit(
             counted,
             scratch.path(),
             &programs.values().cloned().collect::<Vec<_>>(),
+            &environment,
         )?
     } else {
         Files::new()
@@ -631,7 +640,7 @@ fn gold(
     ensure!(!share.is_empty(), "{} has no fixture", job.name);
     let scratch = tempfile::tempdir().context("creating a folder")?;
     let environment = coverage_environment(root)?;
-    clean(root)?;
+    clean(root, &environment)?;
     let name = if suite == Suite::Layers {
         "layers"
     } else {
@@ -675,7 +684,7 @@ fn gold(
     if let Some(path) = verdict {
         std::fs::write(path, "passed\n")?;
     }
-    let mut files = report(root, counted, scratch.path(), &[runner])?;
+    let mut files = report(root, counted, scratch.path(), &[runner], &environment)?;
     files.retain(|path, _| {
         crate_of(plan, path)
             .and_then(|krate| plan.crates.get(krate))

@@ -163,10 +163,23 @@ pub(super) struct BuildInfoFile {
 
 /// What a job says about its compiler cache: the output of
 /// `sccache --show-stats --stats-format json`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub(super) struct CacheFile {
-    pub(super) stats: SccacheStats,
+    pub(super) name: Option<String>,
+    pub(super) stats: Option<SccacheStats>,
     pub(super) cache_size: Option<u64>,
+}
+
+/// Compiling subjects from the coverage plan, including jobs that never
+/// managed to upload cache statistics.
+#[derive(Debug, Deserialize)]
+pub(super) struct CachePlan {
+    pub(super) jobs: Vec<CacheJob>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct CacheJob {
+    pub(super) name: String,
 }
 
 #[derive(Debug, Deserialize)]

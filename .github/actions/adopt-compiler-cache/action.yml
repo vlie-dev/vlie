@@ -96,12 +96,17 @@ runs:
         if [[ -n "$RESTORED" ]]; then args+=(--restored-key "$RESTORED"); fi
         "$VLIE_XTASK" ci compiler-cache adopt "${args[@]}"
     - name: Save the consolidated main cache
+      id: save
       if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && steps.adopt.outputs.changed == 'true' && (steps.cache.outputs.cache-hit != 'true' || steps.lookup.outputs.key != steps.capacity.outputs.key)
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/sccache
         key: ${{ steps.capacity.outputs.key }}
+    - name: Report compiler cache adoption failures
+      if: ${{ !cancelled() && (steps.capacity.outcome == 'failure' || steps.lookup.outcome == 'failure' || steps.cache.outcome == 'failure' || steps.adopt.outcome == 'failure' || steps.save.outcome == 'failure') }}
+      shell: bash
+      run: echo '::warning::Compiler cache adoption was incomplete.'
     # Each family's restore/save uses the same path as its old cache keys.
     # This runner has no compilation step that needs the adopted cache.
     - name: Release the adoption workspace

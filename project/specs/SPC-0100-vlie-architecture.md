@@ -1034,39 +1034,42 @@ three finished deltas from its own run. It records the existing
 content-addressed keys and publishes only the new objects in a short-
 lived artifact. No job waits for another subject to compile its tests.
 The jobs log the cache hits, misses, and retained and newly compiled
-bytes. Cache unavailability never changes the verdict.
-Instrumented tests wait for selection and the test environment. The
-normal debug build is selected only for parallel determinism or the
-editor integrations that start the server. Other checks have their own
-dependencies, including the independent nightly release builds.
+bytes. Cache setup and statistics failures give warnings. The CI report
+names the compiling subjects whose cache statistics are unavailable.
+Cache unavailability never changes the verdict. Instrumented tests wait
+for selection and the test environment. The normal debug build is
+selected only for parallel determinism or the editor integrations that
+start the server. Other checks have their own dependencies, including
+the independent nightly release builds.
 
-After CI completes for a push to `main`, `compiler-cache.yml` consolidates
-objects from builds of that run and from a merge group of this repository
-whose head is exactly the checked-out commit. Its concurrency group can
-replace obsolete pending maintenance without changing the CI result.
-It never imports from a pull request or compiles solely to populate a cache. The
-adopter counts distinct object sizes before retention, keeps each family
-within the available repository and runner disk capacity, and saves a
-new immutable snapshot only when needed. The local ceiling is 20 GiB or
-half the free runner disk, whichever is smaller. Repository variables
-`VLIE_CACHE_BUDGET_BYTES`, `VLIE_COMPILER_CACHE_LOCAL_BYTES` and
-`VLIE_COMPILER_CACHE_FAMILY_BYTES` can lower the budget or set a
-different ceiling. The two compiler families share the remaining
-repository budget equally after other caches have been accounted for.
-`ci retire-caches` keeps the newest of each family of keys. Both
-operations are outside the required check and skip a checkout that
-`main` has left behind. The merge queue checks one pull request per
-entry, with up to eight entries concurrently and `ALLGREEN` required.
-Each entry runs the gate against its own merge commit and may select
-checks against the entry ahead. Concurrency never cancels another
-merge-group run. A push to `main` reuses only the result and coverage of
-its exact merge-group commit, including when several entries land
-together. `tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs`
-holds every workflow and action to the shared rules, such as a time
-limit for each job, a lock file for each Cargo command, a name that
-starts with the group of the workflow, and a checksum for each download.
-Composite actions receive repository variables and secrets through inputs
-from their calling workflows.
+After CI completes for a push to `main`, `compiler-cache.yml`
+consolidates objects from builds of that run and from a merge group of
+this repository whose head is exactly the checked-out commit. Its
+concurrency group can replace obsolete pending maintenance without
+changing the CI result. It never imports from a pull request or compiles
+solely to populate a cache. The adopter counts distinct object sizes
+before retention, keeps each family within the available repository and
+runner disk capacity, and saves a new immutable snapshot only when
+needed. The local ceiling is 20 GiB or half the free runner disk,
+whichever is smaller. Repository variables `VLIE_CACHE_BUDGET_BYTES`,
+`VLIE_COMPILER_CACHE_LOCAL_BYTES` and `VLIE_COMPILER_CACHE_FAMILY_BYTES`
+can lower the budget or set a different ceiling. The two compiler
+families share the remaining repository budget equally after other
+caches have been accounted for. `ci retire-caches` keeps the newest of
+each family of keys. Both operations are outside the required check and
+skip a checkout that `main` has left behind. The merge queue checks one
+pull request per entry, with up to eight entries concurrently and
+`ALLGREEN` required. Each entry runs the gate against its own merge
+commit and may select checks against the entry ahead. Concurrency never
+cancels another merge-group run. A push to `main` reuses only the result
+and coverage of its exact merge-group commit, including when several
+entries land together.
+`tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs` holds every
+workflow and action to the shared rules, such as a time limit for each
+job, a lock file for each Cargo command, a name that starts with the
+group of the workflow, and a checksum for each download. Composite
+actions receive repository variables and secrets through inputs from
+their calling workflows.
 
 The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
 in `tests/oracle/reference.toml` (27.0.1.1 by default, with

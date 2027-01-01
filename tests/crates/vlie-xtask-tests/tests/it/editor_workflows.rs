@@ -249,15 +249,25 @@ fn editors_without_a_server_need_no_build() -> Result<()> {
 fn the_vscode_tasks_test_the_preparation_of_the_end_to_end_project() -> Result<()> {
     let root = repo_root()?;
     let tests =
-        fs::read_to_string(root.join("crates/tools/vlie-xtask-test-stores/src/prepare_e2e.rs"))?;
-    assert!(tests.contains("#[test]"), "the filter finds no test");
+        fs::read_to_string(root.join("tests/crates/vlie-xtask-tests/tests/test_stores_api.rs"))?;
+    let e2e = tests
+        .split_once("mod e2e {")
+        .context("the e2e test module")?
+        .1;
+    assert!(
+        e2e.split_once("mod gradle {")
+            .context("the next module")?
+            .0
+            .contains("#[test]"),
+        "the filter finds no test"
+    );
     let manifest = fs::read_to_string(root.join("editors/vscode/mise.toml"))?;
     let manifest: toml::Table = toml::from_str(&manifest)?;
     for task in ["test:unit", "test"] {
         let run = manifest["tasks"][task]["run"]
             .as_array()
             .context("the commands")?;
-        let command = "cargo test --locked -p vlie-xtask-release editor_test::prepare";
+        let command = "cargo test --locked -p vlie-xtask-tests --test test_stores_api e2e::";
         assert!(
             run.iter().any(|run| run.as_str() == Some(command)),
             "{task}: {run:?}"

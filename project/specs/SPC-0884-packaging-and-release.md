@@ -438,8 +438,10 @@ commits publishes nothing.
   failed in place of the report. A failure of the report's own stops the
   publication: malformed results of the jobs, artifacts that can't be
   read, an artifact that is malformed or missing although its job
-  passed, malformed cache statistics, or a report that was cancelled or
-  broke before it was written.
+  passed, or a report that was canceled or broke before it was written.
+  Missing or malformed coverage and compiler cache statistics are
+  advisory. The report names the compiling subjects without cache
+  figures alongside hits and misses.
 - `package-nightly` runs `mise run nightly:package`
   (`crates/tools/vlie-xtask/src/nightly/package.rs`). It packages the
   builds of `binaries.yml` for `linux-x64-glibc`, `darwin-arm64` and

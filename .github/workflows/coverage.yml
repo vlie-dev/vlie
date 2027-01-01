@@ -312,13 +312,21 @@ jobs:
         env:
           COVERAGE_JOB: ${{ matrix.name }}
           XDG_CONFIG_HOME: ${{ runner.temp }}/coverage-test-config
+      - name: Report unavailable coverage
+        if: ${{ !cancelled() && steps.measure.outcome != 'success' }}
+        run: echo '::warning::This job did not produce coverage figures.'
       - name: Share newly compiled objects
+        id: save-cache
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: ./.github/actions/save-compiler-cache
         with:
           family: coverage
           subject: ${{ matrix.part }}
+          label: ${{ matrix.name }}
+      - name: Report cache publication failure
+        if: ${{ !cancelled() && steps.save-cache.outcome == 'failure' }}
+        run: echo '::warning::Compiler cache statistics or delta could not be published.'
       - name: Verify the test verdict
         if: ${{ always() && !cancelled() }}
         run: test "$(cat "$RUNNER_TEMP/test-verdict")" = passed
@@ -406,7 +414,7 @@ jobs:
         if: steps.merge.outcome == 'success'
         run: echo "tree=$(jq -r .tree "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
       - name: Upload the reports
-        if: steps.merge.outcome == 'success'
+        if: ${{ !cancelled() && (steps.merge.outcome == 'success' || steps.merge.outcome == 'failure') }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -414,7 +422,7 @@ jobs:
           path: ${{ runner.temp }}/report/
           overwrite: true
           retention-days: 14
-          if-no-files-found: error
+          if-no-files-found: warn
       # A push to `main` and a release preparation of this commit take these.
       - name: Hand the reports on
         if: inputs.mode == 'full' && steps.merge.outcome == 'success'

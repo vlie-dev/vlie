@@ -183,10 +183,10 @@ mod check {
     #[test]
     fn parse_reads_a_joined_prefetch() {
         let stderr = "\
-    Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
-    Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch joined before analysis. No build-system invocation.
-      analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
-    ";
+Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
+Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch joined before analysis. No build-system invocation.
+  analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
+";
         // Above one worker there is no phase record.
         assert!(parse(stderr).unwrap().prefetch_joined);
         let recorded = format!("{stderr}  prefetch joined=true\n");
@@ -220,15 +220,15 @@ mod check {
     #[test]
     fn parse_reads_the_check_report() {
         let stderr = "\
-    Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
-    Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch left in the background. No build-system invocation.
-      analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
-    Phase totals (self time; counted work):
-      phase lexing 0.010000s files_lexed=3 tokens_lexed=900
-      phase parsing 0.020000s full_parses=3
-      prefetch joined=false
-    Memos: 4096 bytes in 12 memo(s), inline size and metadata only.
-    ";
+Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
+Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch left in the background. No build-system invocation.
+  analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
+Phase totals (self time; counted work):
+  phase lexing 0.010000s files_lexed=3 tokens_lexed=900
+  phase parsing 0.020000s full_parses=3
+  prefetch joined=false
+Memos: 4096 bytes in 12 memo(s), inline size and metadata only.
+";
         let sample = parse(stderr).unwrap();
         assert_eq!(sample.files, 3.0);
         assert_eq!(sample.lines, 120.0);

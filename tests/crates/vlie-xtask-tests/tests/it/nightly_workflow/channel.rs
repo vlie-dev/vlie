@@ -304,12 +304,14 @@ fn a_broken_report_stops_the_publication_and_a_missed_budget_does_not() -> Resul
         ("true".to_owned(), parts.to_owned())
     );
 
-    let broken = ("false".to_owned(), format!("{parts} report"));
     let cache = |artifacts: &Path| -> Result<()> {
         fs::create_dir(artifacts.join("cache-use-build"))?;
         Ok(fs::write(artifacts.join("cache-use-build/a.json"), "{")?)
     };
-    assert_eq!(decide(&night, &cache)?, broken);
+    assert_eq!(
+        decide(&night, &cache)?,
+        ("true".to_owned(), parts.to_owned())
+    );
     // The job passed, so what it uploaded should be there and sound.
     let malformed = |artifacts: &Path| -> Result<()> {
         Ok(fs::write(

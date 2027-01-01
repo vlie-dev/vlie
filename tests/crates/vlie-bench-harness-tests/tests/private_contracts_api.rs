@@ -659,46 +659,46 @@ mod facts_oracle {
     /// A project override, two JDK overrides and a label two loops name.
     const RENAME_MODELS: &str = "package p;
 
-    interface Shape { double area(); }
+interface Shape { double area(); }
 
-    class Circle implements Shape, Comparable<Circle> {
-        Circle() {}
-        public double area() { return 1; }
-        public int compareTo(Circle o) { return 0; }
-        public String toString() { return \"c\"; }
-    }
+class Circle implements Shape, Comparable<Circle> {
+    Circle() {}
+    public double area() { return 1; }
+    public int compareTo(Circle o) { return 0; }
+    public String toString() { return \"c\"; }
+}
 
-    class Loops {
-        int count(int[][] grid) {
-            int n = 0;
-            outer:
-            for (int[] row : grid) {
-                for (int v : row) {
-                    if (v < 0) continue outer;
-                    if (v > 9) break outer;
-                    n++;
-                }
+class Loops {
+    int count(int[][] grid) {
+        int n = 0;
+        outer:
+        for (int[] row : grid) {
+            for (int v : row) {
+                if (v < 0) continue outer;
+                if (v > 9) break outer;
+                n++;
             }
-            return n;
         }
+        return n;
     }
-    ";
+}
+";
 
     const OUTER: &str = "package p;
 
-    public class Outer {
-        public static class Inner {}
-    }
-    ";
+public class Outer {
+    public static class Inner {}
+}
+";
 
     const USES: &str = "package q;
 
-    import p.Outer.Inner;
+import p.Outer.Inner;
 
-    class Uses {
-        Inner inner;
-    }
-    ";
+class Uses {
+    Inner inner;
+}
+";
 
     /// The facts of a scratch project holding `files`, each a path under
     /// `src/main/java` and its text.

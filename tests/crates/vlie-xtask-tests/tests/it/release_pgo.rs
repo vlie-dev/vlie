@@ -105,8 +105,17 @@ impl PgoFixture {
         let sh_quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
         let log = self.log.to_string_lossy().into_owned();
         let jobs = self.dir.join("jobs").to_string_lossy().into_owned();
+        // The stub simulates PGO output. Its own coverage counters must go
+        // to the test job's profile, rather than into the simulated PGO run.
+        let coverage = std::env::var("LLVM_PROFILE_FILE").unwrap_or_else(|_| {
+            self.dir
+                .join("stub-coverage-%p-%m.profraw")
+                .to_string_lossy()
+                .into_owned()
+        });
         let body = format!(
-            "#!/bin/sh\nVLIE_TEST_STUB_MODE=pgo-engine VLIE_TEST_STUB_LOG={} VLIE_TEST_STUB_JOBS={} VLIE_TEST_STUB_STATUS={} VLIE_TEST_STUB_SILENT={} VLIE_TEST_STUB_REFUSES={} exec {} \"$@\"\n",
+            "#!/bin/sh\nVLIE_TEST_STUB_PROFILE=\"${{LLVM_PROFILE_FILE-}}\" LLVM_PROFILE_FILE={} VLIE_TEST_STUB_MODE=pgo-engine VLIE_TEST_STUB_LOG={} VLIE_TEST_STUB_JOBS={} VLIE_TEST_STUB_STATUS={} VLIE_TEST_STUB_SILENT={} VLIE_TEST_STUB_REFUSES={} exec {} \"$@\"\n",
+            sh_quote(&coverage),
             sh_quote(&log),
             sh_quote(&jobs),
             status,
@@ -706,8 +715,15 @@ fn training_exercises_complete_cli_lsp_and_mcp_sequences_in_order() -> Result<()
     let stub = crate::test_stub().to_string_lossy().into_owned();
     let sh_quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let trace = trace_path.to_string_lossy().into_owned();
+    let coverage = std::env::var("LLVM_PROFILE_FILE").unwrap_or_else(|_| {
+        fx.dir
+            .join("stub-coverage-%p-%m.profraw")
+            .to_string_lossy()
+            .into_owned()
+    });
     let body = format!(
-        "#!/bin/sh\nVLIE_TEST_STUB_MODE=pgo-trace VLIE_TEST_STUB_TRACE={} exec {} \"$@\"\n",
+        "#!/bin/sh\nVLIE_TEST_STUB_PROFILE=\"${{LLVM_PROFILE_FILE-}}\" LLVM_PROFILE_FILE={} VLIE_TEST_STUB_MODE=pgo-trace VLIE_TEST_STUB_TRACE={} exec {} \"$@\"\n",
+        sh_quote(&coverage),
         sh_quote(&trace),
         sh_quote(&stub),
     );

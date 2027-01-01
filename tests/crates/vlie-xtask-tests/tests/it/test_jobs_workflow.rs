@@ -171,7 +171,11 @@ fn every_layer_is_filled_before_a_job_restores_it() -> Result<()> {
         assert!(!needs(&workflow["build-and-test"], "binaries"));
         assert!(!needs(&workflow["build-and-test"], "debug-binaries"));
         assert!(needs(&workflow["determinism"], "test-environment"));
-        let debug_build = if pipeline == "ci" { "binaries" } else { "debug-binaries" };
+        let debug_build = if pipeline == "ci" {
+            "binaries"
+        } else {
+            "debug-binaries"
+        };
         assert!(needs(&workflow["determinism"], debug_build));
         assert!(needs(&workflow["server-editors"], debug_build));
         assert!(!needs(&workflow["editors"], debug_build));
@@ -267,7 +271,10 @@ fn a_change_builds_its_tests_once_for_verdict_and_coverage() -> Result<()> {
     assert!(text(&tests["jobs-invariance"], "if").contains("inputs.standalone && inputs.full"));
     for pipeline in ["ci", "nightly"] {
         let jobs = jobs(&format!(".github/workflows/{pipeline}.yml"))?;
-        assert_eq!(jobs["determinism"]["uses"], "./.github/workflows/parallel-determinism.yml");
+        assert_eq!(
+            jobs["determinism"]["uses"],
+            "./.github/workflows/parallel-determinism.yml"
+        );
     }
     let coverage = jobs(COVERAGE)?;
     assert!(
@@ -427,6 +434,7 @@ fn compiler_cache_is_shared_by_debug_builds_and_adopted_on_main() -> Result<()> 
     assert_eq!(restore["with"]["family"], "debug");
     assert_eq!(save["with"]["family"], "debug");
     assert_eq!(save["with"]["subject"], "debug");
+    assert_eq!(save["with"]["label"], "Debug build");
     assert_eq!(save["continue-on-error"], true);
     assert!(text(save, "if").contains("!cancelled()"));
     assert!(
@@ -439,9 +447,12 @@ fn compiler_cache_is_shared_by_debug_builds_and_adopted_on_main() -> Result<()> 
     assert!(ci["warm-compiler-cache"].is_null());
     assert!(ci["retire-caches"].is_null());
     let maintenance: Value = oneyaml::from_str(&read(CACHE)?)?;
-    assert_eq!(maintenance["on"]["workflow_run"], json!({
-        "workflows": ["CI"], "types": ["completed"], "branches": ["main"]
-    }));
+    assert_eq!(
+        maintenance["on"]["workflow_run"],
+        json!({
+            "workflows": ["CI"], "types": ["completed"], "branches": ["main"]
+        })
+    );
     let retire = &maintenance["jobs"]["retire-caches"];
     let adopt = using(retire, "./.github/actions/adopt-compiler-cache")?;
     assert_eq!(adopt["with"]["family"], "debug");
@@ -489,8 +500,14 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
     let ci = jobs(".github/workflows/ci.yml")?;
     let maintenance: Value = oneyaml::from_str(&read(CACHE)?)?;
     let retire = &maintenance["jobs"]["retire-caches"];
-    assert_eq!(maintenance["on"]["workflow_run"]["workflows"], json!(["CI"]));
-    assert_eq!(maintenance["on"]["workflow_run"]["types"], json!(["completed"]));
+    assert_eq!(
+        maintenance["on"]["workflow_run"]["workflows"],
+        json!(["CI"])
+    );
+    assert_eq!(
+        maintenance["on"]["workflow_run"]["types"],
+        json!(["completed"])
+    );
     let mut writers = Vec::new();
     for (name, job) in ci.as_object().context("the jobs")? {
         let called = text(job, "uses")
@@ -513,7 +530,10 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
     assert!(!required.contains(&Value::from("retire-caches")));
     // Pushes that arrive while it waits don't change the commit it adopts.
     let checkout = using(retire, "actions/checkout@")?;
-    assert_eq!(checkout["with"]["ref"], "${{ github.event.workflow_run.head_sha }}");
+    assert_eq!(
+        checkout["with"]["ref"],
+        "${{ github.event.workflow_run.head_sha }}"
+    );
     let all = steps(retire)?;
     let run = running(retire, "ci:retire-caches")?;
     let position = |found: &Value| all.iter().position(|step| step == found);
@@ -524,8 +544,14 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
     {
         assert!(position(adopt) < position(run));
         assert_eq!(adopt["continue-on-error"], true);
-        assert_eq!(adopt["with"]["source-run"], "${{ github.event.workflow_run.id }}");
-        assert_eq!(adopt["with"]["source-commit"], "${{ github.event.workflow_run.head_sha }}");
+        assert_eq!(
+            adopt["with"]["source-run"],
+            "${{ github.event.workflow_run.id }}"
+        );
+        assert_eq!(
+            adopt["with"]["source-commit"],
+            "${{ github.event.workflow_run.head_sha }}"
+        );
         families.insert(text(&adopt["with"], "family"));
     }
     assert_eq!(families, BTreeSet::from(["debug", "coverage"]));
@@ -555,6 +581,7 @@ fn the_unit_jobs_share_compiler_objects_for_main_to_adopt() -> Result<()> {
     assert_eq!(restore["with"]["family"], "coverage");
     assert_eq!(save["with"]["family"], "coverage");
     assert_eq!(save["with"]["subject"], "${{ matrix.part }}");
+    assert_eq!(save["with"]["label"], "${{ matrix.name }}");
     assert_eq!(save["continue-on-error"], true);
     assert!(text(save, "if").contains("!cancelled()"));
     assert!(text(verdict, "if").contains("always()"));

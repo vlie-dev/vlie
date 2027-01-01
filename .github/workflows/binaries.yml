@@ -7,6 +7,10 @@ name: "Build: Binaries"
 
 on:
   workflow_call:
+    outputs:
+      debug-compiled:
+        description: Whether the debug job compiled binaries instead of reusing an exact build
+        value: ${{ jobs.debug.outputs.compiled }}
     inputs:
       debug:
         description: "Build `vlie`, `vlied`, and `xtask` in the debug profile"
@@ -42,6 +46,8 @@ jobs:
     if: inputs.debug || inputs.tests
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      compiled: ${{ steps.make.outcome == 'success' || steps.make.outcome == 'failure' }}
     permissions:
       contents: read
       actions: read
@@ -96,6 +102,7 @@ jobs:
         if: steps.restored.outputs.hit != 'true'
         run: tools/attempt.sh "Rust packages" cargo fetch --locked
       - name: Build the binaries
+        id: make
         if: steps.restored.outputs.hit != 'true'
         run: >-
           mise run ci:exact-build make
@@ -121,12 +128,17 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Share newly compiled objects
+        id: save-cache
         if: ${{ !cancelled() && steps.restored.outputs.hit != 'true' }}
         continue-on-error: true
         uses: ./.github/actions/save-compiler-cache
         with:
           family: debug
           subject: debug
+          label: Debug build
+      - name: Report cache publication failure
+        if: ${{ !cancelled() && steps.save-cache.outcome == 'failure' }}
+        run: echo '::warning::Compiler cache statistics or delta could not be published.'
 
   # Everything a night needs, in one Cargo call for each system: the jobs behind
   # it compile nothing. The nightly channel publishes these builds, so they need

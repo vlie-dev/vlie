@@ -3,8 +3,8 @@ name: vlie-mcp
 description: >-
   Query Java and Kotlin workspaces through the vlie_eval MCP tool. Use
   for declaration lookup, callers, references, types, diagnostics,
-  transactional renames, API changes, `quickfix` code actions, and Vlie script API
-  discovery.
+  transactional renames, API changes, `quickfix` code actions, and Vlie
+  script API discovery.
 keywords:
   [
     semantic query,
@@ -14,7 +14,7 @@ keywords:
     change signature,
     add parameter,
     transaction,
-    '`quickfix` code action',
+    "`quickfix` code action",
     dry run,
     verification,
     callers,

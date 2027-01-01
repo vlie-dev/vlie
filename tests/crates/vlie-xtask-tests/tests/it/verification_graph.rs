@@ -172,6 +172,6 @@ fn the_test_stub_is_built_by_the_test_package_that_owns_it() {
     );
     assert_eq!(
         graph.test_programs("vlie-xtask-release").unwrap(),
-        BTreeMap::from([("xtask-test-stub", "vlie-xtask-tests")])
+        BTreeMap::new()
     );
 }

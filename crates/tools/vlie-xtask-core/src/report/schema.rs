@@ -221,8 +221,8 @@ pub(super) struct CacheUse {
 #[derive(Debug, Serialize)]
 pub(super) struct CompilerCache {
     pub(super) name: String,
-    pub(super) hits: u64,
-    pub(super) misses: u64,
+    pub(super) hits: Option<u64>,
+    pub(super) misses: Option<u64>,
     pub(super) bytes: Option<u64>,
 }
 

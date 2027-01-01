@@ -67,10 +67,7 @@ mod cases {
                 let selection = select(event, &[path]);
                 assert!(selection.tests, "{path}");
                 assert!(!selection.rust && !selection.full, "{path}");
-                assert_eq!(
-                    selection.expected(),
-                    "changes policies build-and-test"
-                );
+                assert_eq!(selection.expected(), "changes policies build-and-test");
             }
             assert!(select(event, &[".github/workflows/build-and-test.yml"]).rust);
             // Only a Rust change measures the coverage of a pull request.

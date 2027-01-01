@@ -433,8 +433,12 @@ fn render_cache(out: &mut String, cache: &CacheUse) {
     let compiler = cache.compiler.iter().map(|cache| {
         vec![
             cache.name.clone(),
-            cache.hits.to_string(),
-            cache.misses.to_string(),
+            cache
+                .hits
+                .map_or_else(|| "Unavailable".to_owned(), |hits| hits.to_string()),
+            cache
+                .misses
+                .map_or_else(|| "–".to_owned(), |misses| misses.to_string()),
             cache.bytes.map_or_else(|| "–".to_owned(), megabytes),
         ]
     });

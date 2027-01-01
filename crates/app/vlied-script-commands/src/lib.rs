@@ -7,7 +7,8 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Repeated staged reads and final delta reuse one trial, and unchanged staging needs none. | incremental recomputation | REQ-6221 | `tests/crates/vlied-tests/tests/it/script.rs::staged_reads_and_final_delta_share_one_draft`, `tests/crates/vlied-tests/tests/it/script.rs::empty_or_unchanged_staging_never_allocates_a_draft` |
+//! | Repeated staged reads and final delta reuse one trial. | incremental recomputation | REQ-6221 | `tests/crates/vlied-tests/tests/it/script.rs::staged_reads_and_final_delta_share_one_draft` |
+//! | Empty or unchanged staging needs no draft. | incremental recomputation | REQ-6221 | `tests/crates/vlied-tests/tests/it/script.rs::empty_or_unchanged_staging_never_allocates_a_draft` |
 //! | Explicit overlays reuse the existing trial when they describe the same texts, or a cached layered trial when they describe a different state. | incremental recomputation | REQ-0668 | `tests/crates/vlied-tests/tests/it/script.rs::staged_explicit_overlays_reuse_equal_source_states` |
 //! | A staged analysis preserves explicit language settings. | incremental recomputation | REQ-3313 | `tests/crates/vlied-tests/tests/it/script_staged_analysis_contract.rs::staged_analysis_keeps_explicit_language_settings` |
 

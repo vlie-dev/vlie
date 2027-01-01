@@ -656,8 +656,7 @@ fn a_name_from_the_data_stays_in_its_cell() {
     assert!(!summary.contains("\n# c"));
 }
 
-/// A coverage job that passed must have left reports with figures, in every
-/// pipeline that runs it.
+/// A coverage job must report its figures or warn of unavailable coverage.
 #[test]
 fn the_coverage_report_is_required_and_read() {
     if child_report() {
@@ -676,6 +675,15 @@ fn the_coverage_report_is_required_and_read() {
         let written = Artifacts::new().report(pipeline, &passed);
         let report = &written.report;
         assert_eq!(of_coverage(report), 1, "{pipeline:?}: missing");
+        assert!(
+            report["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|finding| {
+                    finding["section"] == "coverage" && finding["severity"] == "warn"
+                })
+        );
         for (file, text) in [("brief.md", ""), ("report.json", "{}")] {
             let artifacts = Artifacts::new().with_text("coverage-report", file, text);
             let written = artifacts.report(pipeline, &passed);
@@ -688,6 +696,11 @@ fn the_coverage_report_is_required_and_read() {
         let report = &written.report;
         assert_eq!(of_coverage(report), 0, "{pipeline:?}");
         assert!(written.summary.ends_with(brief), "{pipeline:?}");
+        let incomplete = "## Test coverage\n\nCoverage unavailable.\n\nJobs without figures\n\n- Parser contracts\n";
+        let artifacts = Artifacts::new().with_text("coverage-report", "brief.md", incomplete);
+        let written = artifacts.report(pipeline, &passed);
+        assert_eq!(of_coverage(&written.report), 1, "{pipeline:?}");
+        assert!(written.summary.ends_with(incomplete), "{pipeline:?}");
     }
     let skipped = json!({"coverage": "skipped"});
     let written = Artifacts::new().report(Pipeline::Ci, &skipped);
@@ -1051,6 +1064,40 @@ fn the_report_has_the_documented_shape() {
         serde_json::from_str(include_str!("../fixtures/report/report.json")).unwrap();
     expected["run"]["time"] = report_time(&report).into();
     assert_eq!(report, expected, "{report:#}");
+}
+
+#[test]
+fn cache_statistics_name_missing_compiling_subjects_without_failing() {
+    if child_report() {
+        return;
+    }
+    let artifacts = Artifacts::new()
+        .with("coverage-plan", "plan.json", &json!({"jobs": [
+            {"name": "Parser contracts"}, {"name": "Compiler oracle"}, {"name": "Gold layers / Java"}
+        ]}))
+        .with("cache-use-coverage-part-0", "cache-use.json", &json!({
+            "name": "Parser contracts", "stats": {"cache_hits": {"counts": {"Rust": 36}},
+            "cache_misses": {"counts": {"Rust": 5}}}, "cache_size": 4000
+        }))
+        .with("cache-use-coverage-part-1", "cache-use.json", &json!({
+            "name": "Compiler oracle", "stats": null
+        }));
+    let jobs = json!({"binaries": {"result": "success", "outputs": {"debug-compiled": "true"}}});
+    let (error, written) = artifacts.write(Pipeline::Ci, &jobs.to_string());
+    assert!(error.is_none(), "{error:?}");
+    let rows = written.report["cache"]["compiler"].as_array().unwrap();
+    let row = |name| rows.iter().find(|row| row["name"] == name).unwrap();
+    assert_eq!(row("Parser contracts")["hits"], 36);
+    assert_eq!(row("Parser contracts")["misses"], 5);
+    for name in ["Debug build", "Compiler oracle", "Gold layers / Java"] {
+        assert!(row(name)["hits"].is_null());
+        assert!(row(name)["misses"].is_null());
+        assert!(
+            written
+                .summary
+                .contains(&format!("| {name} | Unavailable |"))
+        );
+    }
 }
 
 #[test]

@@ -120,25 +120,25 @@ closes it.
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow             | Name on GitHub                 | What it checks                                        |
-| -------------------- | ------------------------------ | ----------------------------------------------------- |
-| `build-and-test.yml` | Test: Crates and gold fixtures | The tests of the crates and the gold fixtures         |
-| `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, and MSRV              |
-| `corpora.yml`        | Test: All corpora              | Every corpus, one language after another              |
-| `corpus.yml`         | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus     |
-| `coverage.yml`       | Check: Coverage                | What unit tests and gold fixtures cover               |
-| `editors.yml`        | Editor: All                    | Every editor integration, or the ones you name        |
-| `first-use.yml`      | Performance: First use         | First-use answers and clean installation              |
-| `fuzz.yml`           | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`         |
-| `grammars.yml`       | Check: Grammars                | The grammars and editing rules                        |
-| `guide.yml`          | Check: User guide              | The user guide's links and pages                      |
-| `kotlin-probes.yml`  | Performance: Kotlin probes     | Memory and counted work on Kotlin probes              |
-| `lsp-budgets.yml`    | Performance: Language server   | Language server correctness, counters, editing memory |
-| `memory.yml`         | Performance: Memory            | The memory budgets of the server and the batch check  |
-| `oracle.yml`         | Test: Compiler oracle          | Agreement with the compilers' own diagnostic tests    |
-| `parallel-determinism.yml` | Test: Parallel determinism | Equal results from one, two, and every worker      |
-| `platforms.yml`      | Test: Platforms                | Local IPC, the daemon, and end-to-end scenarios       |
-| `policies.yml`       | Check: Policies                | Contribution, static checks, and dependencies         |
+| Workflow                   | Name on GitHub                 | What it checks                                        |
+| -------------------------- | ------------------------------ | ----------------------------------------------------- |
+| `build-and-test.yml`       | Test: Crates and gold fixtures | The tests of the crates and the gold fixtures         |
+| `code-checks.yml`          | Check: Code                    | Clippy, API docs, EditorConfig, and MSRV              |
+| `corpora.yml`              | Test: All corpora              | Every corpus, one language after another              |
+| `corpus.yml`               | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus     |
+| `coverage.yml`             | Check: Coverage                | What unit tests and gold fixtures cover               |
+| `editors.yml`              | Editor: All                    | Every editor integration, or the ones you name        |
+| `first-use.yml`            | Performance: First use         | First-use answers and clean installation              |
+| `fuzz.yml`                 | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`         |
+| `grammars.yml`             | Check: Grammars                | The grammars and editing rules                        |
+| `guide.yml`                | Check: User guide              | The user guide's links and pages                      |
+| `kotlin-probes.yml`        | Performance: Kotlin probes     | Memory and counted work on Kotlin probes              |
+| `lsp-budgets.yml`          | Performance: Language server   | Language server correctness, counters, editing memory |
+| `memory.yml`               | Performance: Memory            | The memory budgets of the server and the batch check  |
+| `oracle.yml`               | Test: Compiler oracle          | Agreement with the compilers' own diagnostic tests    |
+| `parallel-determinism.yml` | Test: Parallel determinism     | Equal results from one, two, and every worker         |
+| `platforms.yml`            | Test: Platforms                | Local IPC, the daemon, and end-to-end scenarios       |
+| `policies.yml`             | Check: Policies                | Contribution, static checks, and dependencies         |
 
 Parallel determinism and the server-backed editor checks take the debug
 programs from `binaries.yml`. CI selects this build only when one of
@@ -146,8 +146,8 @@ those checks is selected. Instrumented tests start when their selection
 and test environment are ready. At night, the release builds run
 independently of the normal debug build. A corpus, the oracle and the
 release-profile checks take their programs from the release builds.
-Workflows that need shared binaries call `binaries.yml` themselves
-when started by hand (`standalone`).
+Workflows that need shared binaries call `binaries.yml` themselves when
+started by hand (`standalone`).
 
 Release builds run in the nightly and release pipelines. Their automated
 checks measure memory and counted work and check answers. Timing
@@ -212,7 +212,8 @@ workflow and local action to these rules:
   `Release 1` and `Release 2`.
 - Each job has a name. GitHub shows a job of a called workflow behind
   its caller, as in `Tests / Instrumented / Gold layers / Java`, so it
-  doesn't repeat the caller's name. The required check is the job named `CI`.
+  doesn't repeat the caller's name. The required check is the job named
+  `CI`.
 
 ## Commits and pull requests
 

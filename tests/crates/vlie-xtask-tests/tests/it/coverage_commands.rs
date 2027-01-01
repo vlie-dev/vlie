@@ -47,16 +47,23 @@ case "$1:$sub" in
     [ "$RUSTFLAGS" = "-C instrument-coverage --remap-path-prefix=/workspace=." ] || exit 1
     [ ! -f "$FAKE/build.broken" ] || exit 1
     cat "$FAKE/listing.json" ;;
-  llvm-cov:show-env) printf "export RUSTFLAGS='-C instrument-coverage --remap-path-prefix=/workspace=.'\n" ;;
-  llvm-cov:clean) rm -f "$FAKE/last" ;;
+  llvm-cov:show-env)
+    printf "export RUSTFLAGS='-C instrument-coverage --remap-path-prefix=/workspace=.'\n"
+    printf "export LLVM_PROFILE_FILE='%s/target/custom/run.profraw'\n" "$PWD" ;;
+  llvm-cov:clean)
+    [ "$LLVM_PROFILE_FILE" = "$PWD/target/custom/run.profraw" ]
+    rm -f "$FAKE/last" "$LLVM_PROFILE_FILE" ;;
   nextest:run)
     [ "$VLIE_TEST_EXACT_BUILD" = 1 ] || exit 1
     [ "$RUSTFLAGS" = "-C instrument-coverage --remap-path-prefix=/workspace=." ] || exit 1
     [ "$CARGO_BIN_EXE_vlie" = "$FAKE/vlie" ] || exit 1
     [ ! -f "$FAKE/new.broken" ] || exit 1
     echo new > "$FAKE/last"
+    touch "$LLVM_PROFILE_FILE"
     cp "$FAKE/new.junit" target/nextest/coverage/junit.xml ;;
   llvm-cov:report)
+    [ "$LLVM_PROFILE_FILE" = "$PWD/target/custom/run.profraw" ]
+    [ -f "$LLVM_PROFILE_FILE" ]
     [ ! -f "$FAKE/export.broken" ] || exit 1
     cp "$FAKE/$(cat "$FAKE/last").$format" "$output" ;;
   *) exit 2 ;;
@@ -68,6 +75,7 @@ set -eu
 printf 'gold %s %s\n' "${0##*/}" "$*" >> "$FAKE/log"
 if [ -n "${VLIE_GOLD_ONLY:-}" ]; then cat "$VLIE_GOLD_ONLY" >> "$FAKE/log"; fi
 echo gold > "$FAKE/last"
+touch "$LLVM_PROFILE_FILE"
 "#;
 
 fn write(root: &Path, path: &str, text: &str) -> Result<()> {
@@ -230,6 +238,94 @@ fn succeeded(output: &Output) -> Result<()> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    Ok(())
+}
+
+/// Exercise the real profile directory and LLVM export, including on an
+/// already instrumented parent test job.
+#[test]
+fn measure_exports_covered_lines_from_a_real_crate() -> Result<()> {
+    let checkout = tempfile::tempdir()?;
+    let root = checkout.path().canonicalize()?;
+    let scratch = tempfile::tempdir()?;
+    for (path, text) in [
+        (".gitignore", "target/\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = 'vlie-testsuite'\nversion = '0.1.0'\nedition = '2024'\n[workspace]\nmembers = []\n",
+        ),
+        (
+            "src/lib.rs",
+            "pub fn covered(x: u32) -> u32 {\n    x + 1\n}\n\n#[test]\nfn calls_product() { assert_eq!(covered(2), 3); }\n",
+        ),
+        ("tests/diagnostics.rs", "#[test]\nfn excluded() {}\n"),
+        ("tests/layers.rs", "#[test]\nfn excluded() {}\n"),
+        ("tests/layers/.gitkeep", ""),
+        ("tests/diagnostics/.gitkeep", ""),
+        ("tests/pipeline/.gitkeep", ""),
+        (
+            ".config/coverage.toml",
+            "[[exclude]]\npath = '(^|/)tests/'\nreason = 'tests'\n",
+        ),
+        (
+            ".config/nextest.toml",
+            "[store]\ndir = 'target/nextest'\n[profile.coverage.junit]\npath = 'junit.xml'\n",
+        ),
+        (
+            ".config/test-jobs.toml",
+            "gold = []\n[[group]]\nname = 'Tiny crate'\npackages = ['vlie-testsuite']\n",
+        ),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = 'vlie-testsuite'\nversion = '0.1.0'\n",
+        ),
+    ] {
+        write(&root, path, text)?;
+    }
+    fs::copy(
+        crate::support::repo_root()?.join("rust-toolchain.toml"),
+        root.join("rust-toolchain.toml"),
+    )?;
+    git(&root, &["init", "--quiet"])?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "-m", "tiny"])?;
+    let path = |name| scratch.path().join(name).display().to_string();
+    let (plan, parts) = (path("plan.json"), path("parts"));
+    let run = |args: &[&str]| -> Result<()> {
+        let output = Command::new(crate::xtask())
+            .args(["ci", "coverage"])
+            .args(args)
+            .current_dir(&root)
+            .env_remove("GITHUB_OUTPUT")
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .env_remove("RUSTFLAGS")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env_remove("RUSTC_WRAPPER")
+            .env_remove("CARGO_LLVM_COV_TARGET_DIR")
+            .env_remove("CARGO_LLVM_COV")
+            .env_remove("CARGO_LLVM_COV_SHOW_ENV")
+            .env_remove("LLVM_PROFILE_FILE")
+            .env("CARGO_TARGET_DIR", root.join("target/custom"))
+            .output()?;
+        succeeded(&output)
+    };
+    run(&["plan", "--mode", "full", "--out", &plan])?;
+    run(&[
+        "measure",
+        "--plan",
+        &plan,
+        "--job",
+        "Tiny crate",
+        "--out",
+        &parts,
+    ])?;
+    let files = fs::read_dir(&parts)?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(files.len(), 1);
+    let part: Value = serde_json::from_slice(&fs::read(files[0].path())?)?;
+    let hit = part["files"]["src/lib.rs"]["lines"]["hit"]
+        .as_array()
+        .context("the real coverage part has no covered lines")?;
+    assert!(hit.contains(&json!(2)), "{part:#}");
     Ok(())
 }
 
@@ -396,6 +492,28 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     write(fake, "export.broken", "")?;
     assert!(!coverage(&root, fake, &measure)?.status.success());
     assert_eq!(fs::read_to_string(&verdict)?, "passed\n");
+    let missing = path("missing-parts");
+    let incomplete = path("incomplete-report");
+    let result = coverage(
+        &root,
+        fake,
+        &[
+            "combine",
+            "--plan",
+            &plan,
+            "--parts",
+            &missing,
+            "--out",
+            &incomplete,
+        ],
+    )?;
+    assert!(!result.status.success());
+    let brief = fs::read_to_string(Path::new(&incomplete).join("brief.md"))?;
+    assert!(brief.contains("Jobs without figures"));
+    for name in &names {
+        assert!(brief.contains(name));
+    }
+    assert!(!Path::new(&incomplete).join("report.json").exists());
     fs::remove_file(&verdict)?;
     fs::remove_file(fake.join("export.broken"))?;
     // Identical counts are insufficient when a different test ran.
