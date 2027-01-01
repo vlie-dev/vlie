@@ -8,10 +8,14 @@
 //! fails when a case fails. A case whose tool is missing skips, unless
 //! `VLIE_TEST_REQUIRE` is set, as in CI.
 
-mod emacs;
-mod helix;
-mod input_server;
-mod neovim;
+/// Emacs client configuration checks.
+pub mod emacs;
+/// Helix client configuration checks.
+pub mod helix;
+/// Scripted editor input-request protocol server.
+pub mod input_server;
+/// Neovim specs and client configuration checks.
+pub mod neovim;
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -36,19 +40,19 @@ pub struct EditorTestArgs {
 /// The arguments of a client's test, those of the unittest runner it
 /// replaces.
 #[derive(clap::Args)]
-pub(crate) struct ClientTestArgs {
+pub struct ClientTestArgs {
     /// Print only failures, skips and the summary.
     #[arg(short, long)]
-    quiet: bool,
+    pub quiet: bool,
     /// Print every case (the default).
     #[arg(short, long)]
-    verbose: bool,
+    pub verbose: bool,
     /// Stop at the first failure.
     #[arg(short = 'f', long)]
-    failfast: bool,
+    pub failfast: bool,
     /// The cases to run, as `Class.test_name`, `Class` or `test_name`; all
     /// when none is named.
-    tests: Vec<String>,
+    pub tests: Vec<String>,
 }
 
 #[derive(Subcommand)]
@@ -106,14 +110,16 @@ pub fn run(args: EditorTestArgs) -> Result<ExitCode> {
 
 /// What a case that ran to the end found.
 #[derive(Debug)]
-pub(crate) enum Outcome {
+pub enum Outcome {
+    /// The selected case passed.
     Passed,
+    /// A prerequisite was unavailable.
     Skipped(String),
 }
 
 /// A client's cases, run one after another so a failure doesn't hide the
 /// rest.
-pub(crate) struct Cases {
+pub struct Cases {
     required: bool,
     quiet: bool,
     failfast: bool,
@@ -123,7 +129,8 @@ pub(crate) struct Cases {
 }
 
 impl Cases {
-    pub(crate) fn new(args: &ClientTestArgs) -> Self {
+    /// Creates a runner with the requested case selectors.
+    pub fn new(args: &ClientTestArgs) -> Self {
         Self {
             required: std::env::var_os("VLIE_TEST_REQUIRE").is_some_and(|value| !value.is_empty()),
             quiet: args.quiet && !args.verbose,
@@ -135,17 +142,18 @@ impl Cases {
     }
 
     /// Whether a missing tool fails its case instead of skipping it.
-    pub(crate) fn required(&self) -> bool {
+    pub fn required(&self) -> bool {
         self.required
     }
 
     /// Whether a selector names the case `Class.test_name`.
-    fn selects(selector: &str, name: &str) -> bool {
+    pub fn selects(selector: &str, name: &str) -> bool {
         let (class, test) = name.split_once('.').unwrap_or(("", name));
         selector == name || selector == class || selector == test
     }
 
-    pub(crate) fn case(&mut self, name: &str, body: impl FnOnce() -> Result<Outcome>) {
+    /// Runs a selected case and records its outcome.
+    pub fn case(&mut self, name: &str, body: impl FnOnce() -> Result<Outcome>) {
         if !self.selectors.is_empty() {
             let mut selected = false;
             for (selector, matched) in self.selectors.iter().zip(&mut self.matched) {
@@ -177,7 +185,7 @@ impl Cases {
     }
 
     /// The selectors that named no case.
-    fn unknown(&self) -> Vec<&String> {
+    pub fn unknown(&self) -> Vec<&String> {
         self.selectors
             .iter()
             .zip(&self.matched)
@@ -186,7 +194,8 @@ impl Cases {
             .collect()
     }
 
-    pub(crate) fn finish(self) -> ExitCode {
+    /// Reports failures and unknown selectors and returns the command status.
+    pub fn finish(self) -> ExitCode {
         let unknown = self.unknown();
         if !unknown.is_empty() {
             let _ = writeln!(std::io::stderr(), "error: no such case: {unknown:?}");
@@ -202,7 +211,7 @@ impl Cases {
 }
 
 /// The outcome of a case that needs `what`, which isn't there.
-pub(crate) fn missing(required: bool, what: &str) -> Result<Outcome> {
+pub fn missing(required: bool, what: &str) -> Result<Outcome> {
     if required {
         bail!("{what} is required");
     }
@@ -222,15 +231,18 @@ pub(crate) fn path_with_first(directory: &Path) -> Result<OsString> {
 }
 
 /// What a finished process wrote and how it ended.
-pub(crate) struct Finished {
-    pub(crate) status: ExitStatus,
-    pub(crate) stdout: String,
-    pub(crate) stderr: String,
+pub struct Finished {
+    /// Process exit status.
+    pub status: ExitStatus,
+    /// Captured standard output.
+    pub stdout: String,
+    /// Captured standard error.
+    pub stderr: String,
 }
 
 /// Runs `command` for at most `limit`, killing it after. With `capture` the
 /// output comes back in the result, otherwise it goes to this process's own.
-pub(crate) fn run_within(
+pub fn run_within(
     command: &mut Command,
     limit: Duration,
     capture: bool,
@@ -288,119 +300,4 @@ use vlie_xtask_core::filesystem::copy_tree;
 /// The text of `path`, named in the error when it can't be read.
 pub(crate) fn read(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_missing_tool_skips_unless_it_is_required() {
-        assert!(matches!(
-            missing(false, "Emacs").unwrap(),
-            Outcome::Skipped(reason) if reason == "Emacs is required"
-        ));
-        assert_eq!(
-            missing(true, "Emacs").unwrap_err().to_string(),
-            "Emacs is required"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_process_that_outlives_its_limit_is_killed_and_reaped() {
-        let mut sleeper = Command::new("sleep");
-        sleeper.arg("30");
-        let started = Instant::now();
-        let error = run_within(&mut sleeper, Duration::from_millis(100), true)
-            .err()
-            .expect("a process past its limit fails");
-        assert!(error.to_string().contains("didn't finish in 0 seconds"));
-        // Killed, not waited out.
-        assert!(started.elapsed() < Duration::from_secs(20));
-    }
-
-    fn selection(tests: &[&str]) -> ClientTestArgs {
-        ClientTestArgs {
-            quiet: true,
-            verbose: false,
-            failfast: false,
-            tests: tests.iter().map(|test| (*test).to_owned()).collect(),
-        }
-    }
-
-    #[test]
-    fn selectors_name_a_case_its_class_or_its_test() {
-        for selector in ["Specs.test_client", "Specs", "test_client"] {
-            assert!(Cases::selects(selector, "Specs.test_client"), "{selector}");
-        }
-        assert!(!Cases::selects("test_trust", "Specs.test_client"));
-    }
-
-    #[test]
-    fn only_the_selected_cases_run_and_an_unknown_selector_fails() {
-        let mut ran = Vec::new();
-        let mut cases = Cases::new(&selection(&["test_b"]));
-        for name in ["A.test_a", "A.test_b"] {
-            cases.case(name, || {
-                ran.push(name);
-                Ok(Outcome::Passed)
-            });
-        }
-        assert_eq!(ran, ["A.test_b"]);
-        assert_eq!(cases.finish(), ExitCode::SUCCESS);
-        let mut unknown = Cases::new(&selection(&["test_c"]));
-        unknown.case("A.test_a", || Ok(Outcome::Passed));
-        assert_eq!(unknown.finish(), ExitCode::FAILURE);
-    }
-
-    #[test]
-    fn failfast_stops_after_the_first_failure() {
-        let mut args = selection(&[]);
-        args.failfast = true;
-        let mut cases = Cases::new(&args);
-        let mut ran = 0;
-        for _ in 0..3 {
-            cases.case("A.test_a", || {
-                ran += 1;
-                bail!("broken")
-            });
-        }
-        assert_eq!(ran, 1);
-        assert_eq!(cases.finish(), ExitCode::FAILURE);
-    }
-
-    #[test]
-    fn a_selected_case_behind_a_failure_is_not_reported_as_unknown() {
-        let mut args = selection(&["test_a", "test_b", "test_c"]);
-        args.failfast = true;
-        let mut cases = Cases::new(&args);
-        cases.case("A.test_a", || bail!("broken"));
-        cases.case("A.test_b", || Ok(Outcome::Passed));
-        assert_eq!(cases.unknown(), ["test_c"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_killed_process_shows_what_it_had_written() {
-        let mut stuck = Command::new("sh");
-        stuck.args(["-c", "echo reached the sync; exec sleep 30"]);
-        let error = run_within(&mut stuck, Duration::from_secs(1), true)
-            .err()
-            .expect("a process past its limit fails");
-        assert!(error.to_string().contains("reached the sync"), "{error}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn captured_output_comes_back() {
-        let mut echo = Command::new("sh");
-        echo.args(["-c", "echo out; echo err >&2; exit 3"]);
-        let finished = run_within(&mut echo, Duration::from_secs(30), true).unwrap();
-        assert_eq!(finished.status.code(), Some(3));
-        assert_eq!(
-            (finished.stdout.trim(), finished.stderr.trim()),
-            ("out", "err")
-        );
-    }
 }

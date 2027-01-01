@@ -78,9 +78,11 @@ fn java_home() -> Result<Option<OsString>> {
 
 /// The tools the specs need, found before any case runs. Looking costs no
 /// process.
-struct Tools {
-    nvim: Option<PathBuf>,
-    server: Option<PathBuf>,
+pub struct Tools {
+    /// Neovim executable, when available.
+    pub nvim: Option<PathBuf>,
+    /// Built Vlie server, when available.
+    pub server: Option<PathBuf>,
 }
 
 pub(super) fn run_specs(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> {
@@ -145,7 +147,7 @@ pub(super) fn run_specs(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> 
 
 /// Runs one spec in a fresh Neovim. The JDK is looked up only once the spec's
 /// tools are there, so a missing tool skips it before Java is asked.
-fn run_spec(
+pub fn run_spec(
     root: &Path,
     required: bool,
     tools: &Tools,
@@ -207,7 +209,8 @@ fn load_toml(path: &Path) -> Result<toml::Table> {
 }
 
 /// `lua/vlie/pins.lua` repeats `grammars/tree-sitter/pins.toml`.
-fn check_grammar_pins(root: &Path) -> Result<()> {
+/// Checks that the plugin repeats the pinned grammar revisions.
+pub fn check_grammar_pins(root: &Path) -> Result<()> {
     let pins = load_toml(&root.join("grammars/tree-sitter/pins.toml"))?;
     let lua = read(&root.join("editors/neovim/lua/vlie/pins.lua"))?;
     for (language, pin) in pins_of(&pins)? {
@@ -239,7 +242,8 @@ fn pin_field<'a>(pin: &'a toml::Value, field: &str) -> Result<&'a str> {
 }
 
 /// `lua/vlie/version.lua` returns the workspace version.
-fn check_version(root: &Path) -> Result<()> {
+/// Checks that the plugin reports the workspace version.
+pub fn check_version(root: &Path) -> Result<()> {
     let cargo = load_toml(&root.join("Cargo.toml"))?;
     let version = cargo
         .get("workspace")
@@ -256,10 +260,10 @@ fn check_version(root: &Path) -> Result<()> {
 }
 
 /// The type of a setting and the values it allows.
-type Kind = (String, Option<Vec<String>>);
+pub type Kind = (String, Option<Vec<String>>);
 
 /// The kinds of a Lua table of `settings.lua`, as JSON schema says them.
-fn lua_table(lua: &str, name: &str) -> Result<BTreeMap<String, Kind>> {
+pub fn lua_table(lua: &str, name: &str) -> Result<BTreeMap<String, Kind>> {
     static ENTRY: LazyLock<Regex> =
         LazyLock::new(|| pattern(r"\['([\w.]+)'\] = ('\w+'|\{[^}]*\})"));
     static WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"'(\w+)'"));
@@ -324,7 +328,8 @@ fn properties_of(schema: &Value) -> Result<&Map<String, Value>> {
 /// The server's schema, which `vlie lsp --settings-schema` printed, must
 /// equal VS Code's, and the settings tables of `settings.lua` must agree with
 /// it and with the VS Code manifest.
-fn check_settings(root: &Path, server_schema: &str) -> Result<()> {
+/// Checks Lua settings against the client manifest and server schema.
+pub fn check_settings(root: &Path, server_schema: &str) -> Result<()> {
     let schema: Value = serde_json::from_str(server_schema).context("the server's schema")?;
     let vscode: Value = serde_json::from_str(&read(
         &root.join("editors/vscode/schema/settings.schema.json"),
@@ -363,7 +368,8 @@ fn check_settings(root: &Path, server_schema: &str) -> Result<()> {
 }
 
 /// Every entry of the server's legend past the LSP's has a highlight link.
-fn check_semantic_legend(root: &Path) -> Result<()> {
+/// Checks highlight mappings against the shared semantic legend.
+pub fn check_semantic_legend(root: &Path) -> Result<()> {
     let source = read(&root.join("crates/ide/vlie-ide-semantic-tokens/src/lib.rs"))?;
     let legend = |name: &str| -> Result<Vec<String>> {
         let body = Regex::new(&format!(r"(?s)pub const {name}: &\[&str\] = &\[(.*?)\];"))?
@@ -469,7 +475,8 @@ pub(super) fn run_e2e(root: &Path) -> Result<()> {
 
 /// Runs the end-to-end script of `client` in `nvim` on a fresh copy of
 /// `fixture`, with the `vlie` of the directory `binaries`.
-fn run_e2e_project(nvim: &Path, client: &Path, fixture: &Path, binaries: &Path) -> Result<()> {
+/// Runs an end-to-end fixture in an isolated editor process.
+pub fn run_e2e_project(nvim: &Path, client: &Path, fixture: &Path, binaries: &Path) -> Result<()> {
     let name = fixture
         .file_name()
         .context("a fixture has a name")?
@@ -503,206 +510,4 @@ fn run_e2e_project(nvim: &Path, client: &Path, fixture: &Path, binaries: &Path) 
         }
     );
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn repository_root() -> PathBuf {
-        vlie_xtask_core::workspace::find_workspace_root(Path::new(env!("CARGO_MANIFEST_DIR")))
-            .expect("the crate is inside the workspace")
-    }
-
-    fn unreachable_java() -> Result<Option<OsString>> {
-        panic!("Java was asked before the spec's tools were found")
-    }
-
-    #[test]
-    fn a_spec_without_neovim_skips_before_java_is_asked() {
-        let tools = Tools {
-            nvim: None,
-            server: None,
-        };
-        let root = repository_root();
-        let skipped = run_spec(&root, false, &tools, unreachable_java, "unit", false, &[]).unwrap();
-        assert!(matches!(skipped, Outcome::Skipped(reason) if reason == "Neovim is required"));
-        let refused = run_spec(&root, true, &tools, unreachable_java, "unit", false, &[]);
-        assert_eq!(refused.unwrap_err().to_string(), "Neovim is required");
-    }
-
-    #[test]
-    fn a_spec_that_needs_a_server_skips_without_one_and_before_java() {
-        let tools = Tools {
-            nvim: Some(PathBuf::from("nvim")),
-            server: None,
-        };
-        let root = repository_root();
-        let skipped =
-            run_spec(&root, false, &tools, unreachable_java, "client", true, &[]).unwrap();
-        assert!(
-            matches!(skipped, Outcome::Skipped(reason) if reason == "a built vlie is required")
-        );
-        let refused = run_spec(&root, true, &tools, unreachable_java, "client", true, &[]);
-        assert_eq!(refused.unwrap_err().to_string(), "a built vlie is required");
-    }
-
-    #[test]
-    fn a_java_lookup_failure_fails_only_its_spec() {
-        let tools = Tools {
-            nvim: Some(PathBuf::from("nvim")),
-            server: None,
-        };
-        let failing = || -> Result<Option<OsString>> { Err(anyhow::anyhow!("java didn't answer")) };
-        let error = run_spec(
-            &repository_root(),
-            false,
-            &tools,
-            failing,
-            "unit",
-            false,
-            &[],
-        )
-        .unwrap_err();
-        assert_eq!(error.to_string(), "java didn't answer");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_end_to_end_run_passes_only_when_its_script_reached_the_end() {
-        let directory = tempfile::tempdir().unwrap();
-        let fixture = directory.path().join("maven");
-        std::fs::create_dir(&fixture).unwrap();
-        // What the script the job runs prints last.
-        let script =
-            std::fs::read_to_string(repository_root().join("editors/neovim/e2e.lua")).unwrap();
-        let last = script
-            .lines()
-            .rev()
-            .find_map(|line| line.trim().strip_prefix("print('")?.strip_suffix("')"))
-            .expect("the script prints its result");
-        for (body, passes) in [
-            (format!("echo '{last}' >&2"), true),
-            (format!("echo '{last}'"), true),
-            ("echo 'Vlie project sync completed'".to_owned(), false),
-            ("exit 0".to_owned(), false),
-            (format!("echo '{last}'; exit 1"), false),
-        ] {
-            let nvim = directory.path().join("nvim");
-            vlie_test_support::write_executable(&nvim, format!("#!/bin/sh\n{body}\n")).unwrap();
-            let result = run_e2e_project(&nvim, directory.path(), &fixture, directory.path());
-            assert_eq!(result.is_ok(), passes, "{body}: {result:?}");
-        }
-    }
-
-    #[test]
-    fn the_plugin_repeats_the_grammar_pins() {
-        check_grammar_pins(&repository_root()).unwrap();
-    }
-
-    #[test]
-    fn the_plugin_returns_the_workspace_version() {
-        check_version(&repository_root()).unwrap();
-    }
-
-    #[test]
-    fn the_legend_has_highlight_links() {
-        check_semantic_legend(&repository_root()).unwrap();
-    }
-
-    #[test]
-    fn the_settings_tables_match_the_schema_and_the_manifest() {
-        let root = repository_root();
-        let schema =
-            std::fs::read_to_string(root.join("editors/vscode/schema/settings.schema.json"))
-                .unwrap();
-        check_settings(&root, &schema).unwrap();
-    }
-
-    /// A copy of what the checks read, with `file` rewritten by `edit`.
-    fn edited(file: &str, edit: impl Fn(&str) -> String) -> tempfile::TempDir {
-        let root = repository_root();
-        let copy = tempfile::tempdir().unwrap();
-        for path in [
-            "Cargo.toml",
-            "grammars/tree-sitter/pins.toml",
-            "editors/neovim/lua/vlie/pins.lua",
-            "editors/neovim/lua/vlie/version.lua",
-            "editors/neovim/lua/vlie/settings.lua",
-            "editors/neovim/lua/vlie/highlights.lua",
-            "editors/neovim/doc/vlie.txt",
-            "editors/vscode/package.json",
-            "editors/vscode/schema/settings.schema.json",
-            "crates/ide/vlie-ide-semantic-tokens/src/lib.rs",
-        ] {
-            let target = copy.path().join(path);
-            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-            let text = std::fs::read_to_string(root.join(path)).unwrap();
-            std::fs::write(target, if path == file { edit(&text) } else { text }).unwrap();
-        }
-        copy
-    }
-
-    #[test]
-    fn a_moved_pin_or_version_fails() {
-        let pins =
-            std::fs::read_to_string(repository_root().join("grammars/tree-sitter/pins.toml"))
-                .unwrap();
-        let commit = pins
-            .lines()
-            .find_map(|line| line.strip_prefix("commit = \""))
-            .expect("a pinned commit")
-            .trim_end_matches('"')
-            .to_owned();
-        let moved = edited("grammars/tree-sitter/pins.toml", |text| {
-            text.replace(&commit, &"0".repeat(40))
-        });
-        assert!(check_grammar_pins(moved.path()).is_err());
-        let version = edited("editors/neovim/lua/vlie/version.lua", |text| {
-            pattern(r"return '[^']+'")
-                .replace(text, "return '0.0.0-other'")
-                .into_owned()
-        });
-        assert!(check_version(version.path()).is_err());
-    }
-
-    #[test]
-    fn a_changed_setting_kind_fails() {
-        let changed = edited("editors/neovim/lua/vlie/settings.lua", |text| {
-            text.replacen("'boolean'", "'string'", 1)
-        });
-        let schema = std::fs::read_to_string(
-            changed
-                .path()
-                .join("editors/vscode/schema/settings.schema.json"),
-        )
-        .unwrap();
-        assert!(check_settings(changed.path(), &schema).is_err());
-    }
-
-    #[test]
-    fn a_legend_entry_without_a_link_fails() {
-        let unlinked = edited("editors/neovim/lua/vlie/highlights.lua", |text| {
-            pattern(r"\['@lsp\.(type|mod)\.[A-Za-z]+'\]")
-                .replace_all(text, "['@lsp.gone']")
-                .into_owned()
-        });
-        assert!(check_semantic_legend(unlinked.path()).is_err());
-    }
-
-    #[test]
-    fn lua_tables_read_as_json_schema_kinds() {
-        let lua =
-            "M.schema = {\n  ['a.b'] = 'boolean',\n  ['c'] = 'table',\n  ['d'] = {'x', 'y'},\n}\n";
-        let table = lua_table(lua, "schema").unwrap();
-        assert_eq!(table["a.b"], ("boolean".to_owned(), None));
-        assert_eq!(table["c"], ("object".to_owned(), None));
-        assert_eq!(
-            table["d"],
-            (
-                "string".to_owned(),
-                Some(vec!["x".to_owned(), "y".to_owned()])
-            )
-        );
-    }
 }

@@ -21,7 +21,8 @@ pub(super) fn run_tests(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> 
 }
 
 /// The server and the languages `languages.toml` configures.
-fn check_configuration(root: &Path) -> Result<()> {
+/// Validates the checked-in client configuration without launching the editor.
+pub fn check_configuration(root: &Path) -> Result<()> {
     let path = root.join("editors/helix/languages.toml");
     let config: Value =
         toml::from_str(&read(&path)?).with_context(|| format!("parsing {}", path.display()))?;
@@ -65,62 +66,4 @@ fn check_configuration(root: &Path) -> Result<()> {
         .context("java is configured")?;
     ensure!(java.get("formatter").is_some(), "java has no formatter");
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn repository_root() -> std::path::PathBuf {
-        vlie_xtask_core::workspace::find_workspace_root(Path::new(env!("CARGO_MANIFEST_DIR")))
-            .expect("the crate is inside the workspace")
-    }
-
-    fn with_languages(text: &str) -> tempfile::TempDir {
-        let directory = tempfile::tempdir().unwrap();
-        let helix = directory.path().join("editors/helix");
-        std::fs::create_dir_all(&helix).unwrap();
-        std::fs::write(helix.join("languages.toml"), text).unwrap();
-        directory
-    }
-
-    #[test]
-    fn the_repository_configuration_passes() {
-        check_configuration(&repository_root()).unwrap();
-    }
-
-    #[test]
-    fn a_changed_server_command_fails() {
-        let text = std::fs::read_to_string(repository_root().join("editors/helix/languages.toml"))
-            .unwrap()
-            .replace("args = [\"lsp\"]", "args = [\"serve\"]");
-        let directory = with_languages(&text);
-        assert!(check_configuration(directory.path()).is_err());
-    }
-
-    #[test]
-    fn a_language_with_another_server_fails() {
-        let text = std::fs::read_to_string(repository_root().join("editors/helix/languages.toml"))
-            .unwrap()
-            .replacen(
-                "language-servers = [\"vlie\"]",
-                "language-servers = [\"other\"]",
-                1,
-            );
-        let directory = with_languages(&text);
-        assert!(check_configuration(directory.path()).is_err());
-    }
-
-    #[test]
-    fn a_missing_java_formatter_fails() {
-        let text = std::fs::read_to_string(repository_root().join("editors/helix/languages.toml"))
-            .unwrap()
-            .lines()
-            .filter(|line| !line.starts_with("formatter"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let directory = with_languages(&text);
-        let error = check_configuration(directory.path()).unwrap_err();
-        assert!(error.to_string().contains("no formatter"));
-    }
 }

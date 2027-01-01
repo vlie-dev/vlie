@@ -67,7 +67,8 @@ pub(super) fn run_tests(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> 
 }
 
 /// What `vlie.el` has to name, and balanced parentheses.
-fn check_configuration(root: &Path) -> Result<()> {
+/// Validates the checked-in client configuration without launching the editor.
+pub fn check_configuration(root: &Path) -> Result<()> {
     let elisp = read(&root.join("editors/emacs/vlie.el"))?;
     for item in CONFIGURED {
         ensure!(elisp.contains(item), "vlie.el doesn't contain {item}");
@@ -154,38 +155,4 @@ fn make_executable(path: &Path) -> Result<()> {
 #[cfg(not(unix))]
 fn make_executable(_path: &Path) -> Result<()> {
     bail!("the Emacs tests run `vlie` as a shell script")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn repository_root() -> PathBuf {
-        vlie_xtask_core::workspace::find_workspace_root(Path::new(env!("CARGO_MANIFEST_DIR")))
-            .expect("the crate is inside the workspace")
-    }
-
-    #[test]
-    fn the_repository_configuration_passes() {
-        check_configuration(&repository_root()).unwrap();
-    }
-
-    #[test]
-    fn a_missing_item_or_unbalanced_parenthesis_fails() {
-        let elisp =
-            std::fs::read_to_string(repository_root().join("editors/emacs/vlie.el")).unwrap();
-        for (broken, expected) in [
-            (
-                elisp.replace("vlie-eglot-server", "other"),
-                "vlie-eglot-server",
-            ),
-            (format!("{elisp}("), "`(`"),
-        ] {
-            let directory = tempfile::tempdir().unwrap();
-            std::fs::create_dir_all(directory.path().join("editors/emacs")).unwrap();
-            std::fs::write(directory.path().join("editors/emacs/vlie.el"), broken).unwrap();
-            let error = check_configuration(directory.path()).unwrap_err();
-            assert!(error.to_string().contains(expected), "{error}");
-        }
-    }
 }

@@ -3,7 +3,4 @@
 
 //! Editor client verification and input protocol test server.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod editor_test;
