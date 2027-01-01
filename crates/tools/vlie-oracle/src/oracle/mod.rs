@@ -12,17 +12,17 @@
 //! modes compare whole projects, javac's examples and Kotlin's compiler tests.
 
 mod check;
-mod examples;
-mod files;
-mod javac;
-mod keymap;
-mod kotlin_testdata;
-mod parse;
-mod project;
-mod report;
-mod staged;
-mod test_dependencies;
-mod type_records;
+pub mod examples;
+pub mod files;
+pub mod javac;
+pub mod keymap;
+pub mod kotlin_testdata;
+pub mod parse;
+pub mod project;
+pub mod report;
+pub mod staged;
+pub mod test_dependencies;
+pub mod type_records;
 
 use std::fmt::Write;
 use std::fs;
@@ -33,8 +33,8 @@ use clap::Args;
 
 use crate::kotlinc::reference_kotlinc;
 
-pub(crate) use keymap::KeyMap;
-pub(crate) use parse::{Level, parse_kotlinc_line};
+pub use keymap::KeyMap;
+pub use parse::{Level, parse_kotlinc_line};
 
 /// The `-Xdiags:` option that gives a javac run of the oracle the form of
 /// method resolution errors javac gives under `args`, the compilation's own
@@ -45,7 +45,7 @@ pub(crate) use parse::{Level, parse_kotlinc_line};
 /// the form explicitly, read by the rule the analysis reads it by
 /// (`vlie_salsa::JavacOptions`), and javac and Vlie compare the same form
 /// (SPC-0815, ADR-0586).
-pub(crate) fn diagnostics_form(args: &[String]) -> &'static str {
+pub fn diagnostics_form(args: &[String]) -> &'static str {
     if vlie_salsa::JavacOptions::parse(args).compact_method_diags() {
         "-Xdiags:compact"
     } else {
@@ -73,7 +73,7 @@ fn all_lints_toml() -> String {
 /// reports it under that option or the option with a value,
 /// `-Xdoclint:all/private`. A category is the one the javac of version
 /// `compiler` gives the diagnostic.
-fn lints_toml(disabled: &[String], options: &[String], compiler: vlie_core::JavaVersion) -> String {
+pub fn lints_toml(disabled: &[String], options: &[String], compiler: vlie_core::JavaVersion) -> String {
     let mut toml = String::from("[lint]\nenabled = true\n\n[lint.rules]\n");
     for kind in vlie_diagnostics::DiagnosticKind::ALL {
         let Some(category) = kind.javac_lint_at(compiler) else {
@@ -158,7 +158,7 @@ pub struct OracleArgs {
 impl OracleArgs {
     /// Where the chosen mode writes: `--out`, or else the mode's default,
     /// under `root` when relative.
-    fn report_path(&self, root: &Path) -> PathBuf {
+    pub fn report_path(&self, root: &Path) -> PathBuf {
         let default = if self.project {
             "target/oracle/project"
         } else if self.javac_examples {
@@ -206,7 +206,7 @@ pub fn run(args: &OracleArgs) -> Result<()> {
     files::run(args, &root, &vlie, &out)
 }
 
-pub(crate) fn workspace_root() -> Result<PathBuf> {
+pub fn workspace_root() -> Result<PathBuf> {
     Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(Path::parent)
@@ -218,7 +218,7 @@ pub(crate) fn workspace_root() -> Result<PathBuf> {
 /// Empties the staging directory `work` and holds it until the returned lock
 /// is dropped: another comparison of the same mode waits, because clearing the
 /// directory under a run would take the files its tools are reading.
-fn clear_work(work: &Path) -> Result<fs::File> {
+pub fn clear_work(work: &Path) -> Result<fs::File> {
     let context = || format!("clearing {}", work.display());
     if let Some(parent) = work.parent() {
         fs::create_dir_all(parent).with_context(context)?;
@@ -257,15 +257,15 @@ fn find_vlie(root: &Path, given: Option<&Path>) -> Result<PathBuf> {
 }
 
 /// The Kotlin standard library of the `kotlinc` the oracle runs.
-struct KotlinStdlib {
+pub struct KotlinStdlib {
     /// The launcher of the compiler the library belongs to.
-    kotlinc: PathBuf,
-    jar: PathBuf,
-    version: String,
+    pub kotlinc: PathBuf,
+    pub jar: PathBuf,
+    pub version: String,
     /// The `annotations-13.0.jar` the install ships beside the standard
     /// library, when present: the `org.jetbrains.annotations` definitions
     /// that Kotlin compiler tests' Java sources import.
-    annotations: Option<PathBuf>,
+    pub annotations: Option<PathBuf>,
 }
 
 /// The standard library in the `lib` directory of the kotlinc installed at
@@ -287,7 +287,7 @@ fn kotlin_stdlib(home: &Path) -> Result<KotlinStdlib> {
 }
 
 /// The report's text for the kotlincs of `versions`, each version once.
-fn kotlinc_versions<'a>(versions: impl IntoIterator<Item = &'a str>) -> String {
+pub fn kotlinc_versions<'a>(versions: impl IntoIterator<Item = &'a str>) -> String {
     let versions: Vec<&str> = versions.into_iter().collect();
     if versions.is_empty() {
         "not run".to_string()
@@ -296,87 +296,3 @@ fn kotlinc_versions<'a>(versions: impl IntoIterator<Item = &'a str>) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The lock sits beside the whole name of the directory it guards, so two
-    /// directories whose names differ after a dot don't share one.
-    #[test]
-    fn a_staging_directory_is_locked_beside_its_whole_name() {
-        let root = tempfile::tempdir().unwrap();
-        let work = root.path().join("oracle.v1");
-        fs::create_dir(&work).unwrap();
-        fs::write(work.join("old"), "").unwrap();
-
-        let _lock = clear_work(&work).unwrap();
-
-        assert!(root.path().join("oracle.v1.lock").is_file());
-        assert_eq!(fs::read_dir(&work).unwrap().count(), 0);
-    }
-
-    /// REQ-9704: the report names every kotlinc that gave a verdict.
-    #[test]
-    fn the_report_names_every_kotlinc_that_ran() {
-        assert_eq!(kotlinc_versions([]), "not run");
-        assert_eq!(kotlinc_versions(["2.4.20"]), "kotlinc-jvm 2.4.20");
-        assert_eq!(
-            kotlinc_versions(["2.1.0", "2.4.20"]),
-            "kotlinc-jvm 2.1.0, 2.4.20"
-        );
-    }
-
-    #[derive(clap::Parser)]
-    struct Cli {
-        #[command(flatten)]
-        args: OracleArgs,
-    }
-
-    /// An example's `-Xlint:-classfile` turns off what the pinned javac has in
-    /// that category: the notes on a missing enum constant from 27 on.
-    #[test]
-    fn a_disabled_lint_turns_off_what_its_javac_has_in_the_category() {
-        use vlie_core::JavaVersion;
-        use vlie_diagnostics::DiagnosticKind;
-        let missing_constant = DiagnosticKind::UnknownEnumConstantReason.code();
-        let future_attribute = DiagnosticKind::ClassFileFutureAttribute.code();
-        for (compiler, disabled, level) in [
-            (JavaVersion::V25, &["classfile".to_owned()][..], "warning"),
-            (JavaVersion::V27, &["classfile".to_owned()], "off"),
-            (JavaVersion::V27, &[], "warning"),
-        ] {
-            let toml = lints_toml(disabled, &[], compiler);
-            let line = format!("{missing_constant} = \"{level}\"\n");
-            assert!(toml.contains(&line), "{compiler:?} {disabled:?}");
-            let off = toml.contains(&format!("{future_attribute} = \"off\"\n"));
-            assert_eq!(off, !disabled.is_empty(), "{compiler:?} {disabled:?}");
-        }
-    }
-
-    /// Without `--out` each mode has its own default; a given path is read
-    /// against the workspace root, and an absolute one stands.
-    #[test]
-    fn the_report_path_is_out_or_the_modes_default() {
-        let path = |args: &[&str]| {
-            let line = ["oracle", "input"].iter().chain(args);
-            <Cli as clap::Parser>::try_parse_from(line)
-                .unwrap()
-                .args
-                .report_path(Path::new("/root"))
-        };
-        for (args, expected) in [
-            (&[][..], "/root/target/oracle/report.json"),
-            (&["--kotlin-testdata"], "/root/target/oracle/report.json"),
-            (&["--project"], "/root/target/oracle/project"),
-            (
-                &["--javac-examples"],
-                "/root/target/oracle/examples/report.json",
-            ),
-            (&["--out", "r.json"], "/root/r.json"),
-            (&["--project", "--out", "reports"], "/root/reports"),
-            (&["--javac-examples", "--out", "/tmp/r.json"], "/tmp/r.json"),
-        ] {
-            assert_eq!(path(args), Path::new(expected), "{args:?}");
-        }
-    }
-}

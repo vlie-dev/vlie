@@ -37,7 +37,7 @@ fn exports() -> impl Iterator<Item = String> {
 }
 
 /// One JDK's javac behind [`FULL_PATH_JAVAC`].
-pub(super) struct FullPathJavac {
+pub struct FullPathJavac {
     java: PathBuf,
     classes: PathBuf,
 }
@@ -46,7 +46,7 @@ impl FullPathJavac {
     /// Compiles the launcher with `javac` into `classes`. Each JDK needs its
     /// own, because a toolchain's older `java` can't load the launcher a
     /// newer javac compiled (REQ-7063).
-    pub(super) fn build(javac: &Path, classes: PathBuf) -> Result<Self> {
+    pub fn build(javac: &Path, classes: PathBuf) -> Result<Self> {
         fs::create_dir_all(&classes).with_context(|| format!("creating {}", classes.display()))?;
         let source = classes.join("FullPathJavac.java");
         fs::write(&source, FULL_PATH_JAVAC)
@@ -71,7 +71,7 @@ impl FullPathJavac {
 
     /// The command that takes javac's arguments. Its output is UTF-8 in any
     /// locale, so a path prints as it is.
-    pub(super) fn command(&self) -> Command {
+    pub fn command(&self) -> Command {
         let mut command = Command::new(&self.java);
         command
             .args(["-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"])
@@ -84,7 +84,7 @@ impl FullPathJavac {
 }
 
 /// Writes `sources` as a javac argument file at `path`.
-pub(super) fn write_argfile(path: &Path, sources: &[PathBuf]) -> Result<()> {
+pub fn write_argfile(path: &Path, sources: &[PathBuf]) -> Result<()> {
     let write = || -> std::io::Result<()> {
         let mut file = BufWriter::new(fs::File::create(path)?);
         for source in sources {
@@ -111,7 +111,7 @@ fn is_error(line: &str) -> bool {
 /// diagnostic parser reads, and exits with `SYSERR` or `ABNORMAL` after an
 /// exception of its own. A JVM that can't start javac exits with `1` as well,
 /// so an error exit that names no error is no rejection.
-pub(super) fn failure(code: Option<i32>, text: &str) -> Option<Vec<String>> {
+pub fn failure(code: Option<i32>, text: &str) -> Option<Vec<String>> {
     match code {
         Some(0) => return None,
         Some(1) if text.lines().any(is_error) => return None,
@@ -140,20 +140,20 @@ pub(super) fn failure(code: Option<i32>, text: &str) -> Option<Vec<String>> {
 
 /// The errors and warnings one javac run printed, by what each names.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Printed {
+pub struct Printed {
     /// Those at a line of a file, which the diagnostic names by the path
     /// javac read it from.
-    pub(super) placed: Vec<ToolDiagnostic>,
+    pub placed: Vec<ToolDiagnostic>,
     /// Those that name nothing, `- compiler.err.module.not.found: x` among
     /// them, without the dash.
-    pub(super) unattributed: Vec<String>,
+    pub unattributed: Vec<String>,
     /// The level and key of each that names a class file.
-    pub(super) of_class_files: Vec<(Level, String)>,
+    pub of_class_files: Vec<(Level, String)>,
 }
 
 impl Printed {
     /// Reads a run's whole output.
-    pub(super) fn read(text: &str) -> Self {
+    pub fn read(text: &str) -> Self {
         let mut printed = Self::default();
         for line in text.lines() {
             if let Some(diagnostic) = parse_javac_line(line) {
@@ -173,12 +173,12 @@ impl Printed {
 }
 
 /// The key a raw diagnostic `text` starts with.
-pub(super) fn key_of(text: &str) -> String {
+pub fn key_of(text: &str) -> String {
     text.split(':').next().unwrap_or(text).trim().to_string()
 }
 
 /// The level of a raw diagnostic `text`, or `None` for a note.
-pub(super) fn level_of(text: &str) -> Option<Level> {
+pub fn level_of(text: &str) -> Option<Level> {
     if text.starts_with("compiler.err.") {
         Some(Level::Error)
     } else if text.starts_with("compiler.warn.") {
@@ -188,95 +188,3 @@ pub(super) fn level_of(text: &str) -> Option<Level> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-9809: a run that ended before it compiled, or as nothing javac
-    /// does, holds no verdict.
-    #[test]
-    fn only_an_exit_with_its_verdict_is_no_failure() {
-        let rejected = "/p/A.java:1:1: compiler.err.cant.resolve: x\n1 error\n";
-        assert_eq!(failure(Some(0), ""), None);
-        assert_eq!(failure(Some(1), rejected), None);
-        assert_eq!(
-            failure(Some(1), "- compiler.err.warnings.and.werror\n"),
-            None
-        );
-        let missing = "Error: Could not find or load main class FullPathJavac\n";
-        assert_eq!(
-            failure(Some(1), missing),
-            Some(vec![
-                "javac exited with 1 and printed no error: Error: Could not find or load main \
-                 class FullPathJavac"
-                    .to_string()
-            ])
-        );
-        let warned = "/p/A.java:1:1: compiler.warn.raw.class.use: x\n";
-        assert!(failure(Some(1), warned).is_some());
-    }
-
-    /// REQ-9809: a run javac exits from before compiling reports its
-    /// `error:` lines; one that compiled, with or without errors, reports none.
-    #[test]
-    fn a_run_javac_did_not_start_is_a_failure() {
-        let usage = "error: release version 26 not supported\nUsage: javac <options> <source files>\nuse --help for a list of possible options\n";
-        assert_eq!(
-            failure(Some(2), usage),
-            Some(vec!["error: release version 26 not supported".to_string()])
-        );
-        let removed = "- compiler.warn.source.no.bootclasspath: 7\n- compiler.err.option.removed.source: 7, 8\n";
-        assert_eq!(
-            failure(Some(2), removed),
-            Some(vec![
-                "- compiler.err.option.removed.source: 7, 8".to_string()
-            ])
-        );
-        assert_eq!(
-            failure(Some(4), ""),
-            Some(vec!["javac exited with 4".to_string()])
-        );
-        assert_eq!(
-            failure(
-                Some(3),
-                "\nAn exception has occurred in the compiler\n  at x\n"
-            ),
-            Some(vec![
-                "javac exited with 3: An exception has occurred in the compiler".to_string()
-            ])
-        );
-        assert_eq!(
-            failure(None, "Terminated\n"),
-            Some(vec!["javac was killed by a signal: Terminated".to_string()])
-        );
-        assert_eq!(
-            failure(Some(1), "A.java:1:1: compiler.err.x\n1 error\n"),
-            None
-        );
-        assert_eq!(failure(Some(0), ""), None);
-    }
-
-    /// REQ-9791: a diagnostic that names no line of a file is kept by its key.
-    #[test]
-    fn a_diagnostic_is_read_by_what_it_names() {
-        let printed = Printed::read(
-            "/p/A.java:1:2: compiler.err.cant.resolve: x\n\
-             - compiler.warn.option.obsolete.source: 8\n\
-             X.class:-:-: compiler.warn.annotation.method.not.found: a, b\n\
-             - compiler.note.unchecked.filename: A.java\n\
-             1 error\n",
-        );
-        assert_eq!(printed.placed.len(), 1);
-        assert_eq!(
-            printed.unattributed,
-            ["compiler.warn.option.obsolete.source: 8"]
-        );
-        assert_eq!(
-            printed.of_class_files,
-            [(
-                Level::Warning,
-                "compiler.warn.annotation.method.not.found".to_string()
-            )]
-        );
-    }
-}

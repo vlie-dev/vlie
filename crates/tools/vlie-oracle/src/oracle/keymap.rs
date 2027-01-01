@@ -4,7 +4,7 @@
 //! The oracle's view of the shared compiler key map: it looks up a parsed
 //! compiler diagnostic by its key, fragment and symbol kind.
 
-pub(crate) use vlie_diagnostics::CompilerKeyMap as KeyMap;
+pub use vlie_diagnostics::CompilerKeyMap as KeyMap;
 
 use super::parse::ToolDiagnostic;
 

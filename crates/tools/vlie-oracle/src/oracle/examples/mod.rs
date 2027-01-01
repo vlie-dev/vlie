@@ -28,6 +28,7 @@
 //! each skipped example with its reason, apart from the figures. A hidden
 //! `-XD` option reaches both javac and Vlie's project, as a build passes it.
 
+use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::fs;
@@ -44,7 +45,7 @@ use vlie_sync_dispatch::sync::{
 };
 use walkdir::WalkDir;
 
-mod pair;
+pub mod pair;
 
 use super::KeyMap;
 use super::check::{abnormal_exit, check_command, check_diagnostics, first_line};
@@ -75,26 +76,26 @@ const MODULE_OPTIONS: &[&str] = &[
 
 /// What an example's `// options:` line asks of each tool.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Options {
+pub struct Options {
     /// javac's arguments, as the driver passes them.
-    javac: Vec<String>,
+    pub javac: Vec<String>,
     /// The `--release` the example compiles at.
-    release: Option<u8>,
+    pub release: Option<u8>,
     /// The `-source` the example compiles at.
-    source: Option<u8>,
-    preview: bool,
+    pub source: Option<u8>,
+    pub preview: bool,
     /// The javac lint categories the example turns off, `-Xlint:-removal`.
-    disabled_lints: Vec<String>,
+    pub disabled_lints: Vec<String>,
     /// The javac options it passes that turn diagnostics on, `-Xdoclint`,
     /// which turn on the Vlie codes whose lint category names the option.
-    option_lints: Vec<String>,
+    pub option_lints: Vec<String>,
     /// The pinned javac, whose version decides each warning's lint category.
-    compiler: vlie_core::JavaVersion,
+    pub compiler: vlie_core::JavaVersion,
 }
 
 /// Parses an example's `// options:` words, with `${jdk.version}` replaced
 /// by the pinned release, as the driver replaces it with its own.
-fn parse_options(words: &[&str], jdk_major: &str) -> Options {
+pub fn parse_options(words: &[&str], jdk_major: &str) -> Options {
     let mut options = Options {
         compiler: parse_level(jdk_major).map_or(vlie_core::JavaVersion::LATEST, |level| {
             vlie_core::JavaVersion(level)
@@ -190,24 +191,24 @@ fn parse_level(value: &str) -> Option<u8> {
 }
 
 /// One example: its name, its files by role and what its comments declare.
-struct Example {
-    name: String,
+pub struct Example {
+    pub name: String,
     /// The example's directory, or the directory holding a one-file example.
-    root: PathBuf,
+    pub root: PathBuf,
     /// The Java files outside every role directory, relative to `root`.
-    sources: Vec<PathBuf>,
+    pub sources: Vec<PathBuf>,
     /// The ones among `sources` that hold a declaration, which the driver
     /// compiles beside a module source path or a patch.
-    declaring: Vec<PathBuf>,
+    pub declaring: Vec<PathBuf>,
     /// Each role directory, relative to `root`, with its Java files.
-    roles: BTreeMap<&'static str, (PathBuf, Vec<PathBuf>)>,
+    pub roles: BTreeMap<&'static str, (PathBuf, Vec<PathBuf>)>,
     /// The error and warning keys its comments name, bare, as
     /// `cant.resolve.location`.
-    keys: BTreeSet<String>,
+    pub keys: BTreeSet<String>,
     /// The words of its last `// options:` line.
-    options: Vec<String>,
+    pub options: Vec<String>,
     /// The words of its `// run:` line.
-    run: Vec<String>,
+    pub run: Vec<String>,
 }
 
 impl Example {
@@ -216,7 +217,7 @@ impl Example {
     /// failure, which no source tree reproduces. An example with a hidden
     /// `-XD` option runs, with the option passed to javac and to Vlie's
     /// project as a compiler argument (REQ-6808).
-    fn skip_reason(&self) -> Option<String> {
+    pub fn skip_reason(&self) -> Option<String> {
         let mode = self.run.first().map(String::as_str);
         (mode == Some("jsr199") && self.run.iter().any(|w| w == "-filemanager"))
             .then(|| format!("// run: {}", self.run.join(" ")))
@@ -307,7 +308,7 @@ fn read_examples(dir: &Path) -> Result<Vec<Example>> {
 }
 
 /// The role directory `file` lies in, if any, and that directory's path.
-fn role_of(file: &Path) -> Option<(&'static str, PathBuf)> {
+pub fn role_of(file: &Path) -> Option<(&'static str, PathBuf)> {
     let mut dir = PathBuf::new();
     for component in file.parent()?.components() {
         let name = component.as_os_str().to_string_lossy();
@@ -320,7 +321,7 @@ fn role_of(file: &Path) -> Option<(&'static str, PathBuf)> {
 }
 
 /// Records the keys, options and driver mode `text`'s comments declare.
-fn read_header(text: &str, example: &mut Example) {
+pub fn read_header(text: &str, example: &mut Example) {
     // The driver's patterns, ` *// *key: *`, allow no space after `//`, as
     // `//options:` in `NotDefAccessDoesNotReadUnnamed` writes it.
     let value = |line: &str, name: &str| -> Option<String> {
@@ -353,7 +354,7 @@ fn read_header(text: &str, example: &mut Example) {
 
 /// Whether `text` holds a declaration: a line that starts with a letter or an
 /// annotation, as the driver tells a source file from a file of comments.
-fn declares(text: &str) -> bool {
+pub fn declares(text: &str) -> bool {
     text.lines().any(|line| {
         let line = line.trim_start();
         line.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -364,27 +365,27 @@ fn declares(text: &str) -> bool {
 }
 
 /// The tools and inputs every example's run shares.
-struct Tools<'a> {
-    jdk: &'a Path,
-    javac: PathBuf,
-    jar: PathBuf,
-    vlie: &'a Path,
-    key_map: KeyMap,
-    jdk_major: String,
+pub struct Tools<'a> {
+    pub jdk: &'a Path,
+    pub javac: PathBuf,
+    pub jar: PathBuf,
+    pub vlie: &'a Path,
+    pub key_map: KeyMap,
+    pub jdk_major: String,
     /// The `java` launcher that runs the verdict helper.
-    java: PathBuf,
+    pub java: PathBuf,
     /// The verdict helper, which compiles through javac's compiler interface
     /// as the driver does and prints each diagnostic with its file's full path.
-    helper: &'a Path,
+    pub helper: &'a Path,
     /// The capture plugin an example with processors compiles with once
     /// more, as `vlie sync` compiles a build (ADR-0592), or why the JDK
     /// couldn't build it, which fails each such example.
-    capture: Result<CaptureKit, String>,
+    pub capture: Result<CaptureKit, String>,
 }
 
 /// Runs the comparison over the examples in `dir` and writes the report to
 /// `out`.
-pub(crate) fn run(
+pub fn run(
     dir: &Path,
     jdk: &Path,
     version: &str,
@@ -456,14 +457,16 @@ pub(crate) fn run(
         .iter()
         .filter(|r| r.setup_failure.is_some())
         .count();
-    println!(
+    writeln!(
+        std::io::stdout(),
         "oracle: {} example(s), {} compared, {} skipped, {} with a failed setup step; javac {}; kotlinc not run",
         report.examples,
         report.results.len(),
         report.skipped.len(),
         setup_failures,
         report.javac
-    );
+    )
+    .expect("writing oracle output");
     super::report::print_failed_runs(&report.failed_runs);
     for verdict in [
         Verdict::Match,
@@ -472,33 +475,43 @@ pub(crate) fn run(
         Verdict::Missed,
         Verdict::NoCode,
     ] {
-        println!(
+        writeln!(
+            std::io::stdout(),
             "{verdict:?}: {} javac diagnostic(s) over {} key(s)",
             totals.get(&verdict).copied().unwrap_or(0),
             keys_with(verdict)
-        );
+        )
+        .expect("writing oracle output");
     }
-    println!(
+    writeln!(
+        std::io::stdout(),
         "level: {} agree, {} false positive (javac warns, Vlie errs), {} false negative (javac errs, Vlie warns); {} warning-only line(s) with a Vlie error",
         report.level_agree,
         report.level_false_positive,
         report.level_false_negative,
         report.warning_only_lines_with_vlie_error
-    );
-    println!(
+    )
+    .expect("writing oracle output");
+    writeln!(
+        std::io::stdout(),
         "vlie-only: {} diagnostic(s) on lines javac reports nothing on",
         report.vlie_only.values().sum::<usize>()
-    );
-    println!(
+    )
+    .expect("writing oracle output");
+    writeln!(
+        std::io::stdout(),
         "unjudged: {} diagnostic(s) on files javac stopped before reading",
         report.unjudged.values().sum::<usize>()
-    );
-    println!(
+    )
+    .expect("writing oracle output");
+    writeln!(
+        std::io::stdout(),
         "outside every figure: {} Vlie diagnostic(s) with no compiler counterpart, {} naming a file outside the example, {} javac diagnostic(s) with a key outside the comparison",
         report.no_counterpart.values().sum::<usize>(),
         report.unplaced.values().sum::<usize>(),
         report.outside_comparison.values().sum::<usize>()
-    );
+    )
+    .expect("writing oracle output");
     let type_results = report
         .results
         .iter()
@@ -515,13 +528,15 @@ pub(crate) fn run(
         .iter()
         .filter(|result| result.type_capture_error.is_some())
         .count();
-    println!(
+    writeln!(
+        std::io::stdout(),
         "types: {compared} compared, {equal} equal, {differing} differing; {type_failures} failed capture(s)"
-    );
+    )
+    .expect("writing oracle output");
     for (name, reason) in &report.skipped {
-        println!("skipped: {name} ({reason})");
+        writeln!(std::io::stdout(), "skipped: {name} ({reason})").expect("writing oracle output");
     }
-    println!("report: {}", out.display());
+    writeln!(std::io::stdout(), "report: {}", out.display()).expect("writing oracle output");
     if report.results.is_empty() && !report.failed_runs.is_empty() {
         bail!("no example's runs gave a verdict, so nothing was compared");
     }
@@ -544,28 +559,28 @@ fn javac_command(javac: &Path, dir: &Path) -> Command {
 
 /// The javac and Vlie inputs one example's driver layout produces.
 #[derive(Default)]
-struct Build {
+pub struct Build {
     /// Class path entries for the main compilation.
-    class_path: Vec<PathBuf>,
+    pub class_path: Vec<PathBuf>,
     /// Module path entries for the main compilation.
-    module_path: Vec<PathBuf>,
+    pub module_path: Vec<PathBuf>,
     /// The arguments the layout adds to the main compilation.
-    javac_args: Vec<String>,
+    pub javac_args: Vec<String>,
     /// The files the main compilation compiles, staged.
-    files: Vec<PathBuf>,
+    pub files: Vec<PathBuf>,
     /// Class directories and jars the generated project puts on the example
     /// module's classpath.
-    dependencies: Vec<PathBuf>,
+    pub dependencies: Vec<PathBuf>,
     /// Source modules beside the example's own: one module per directory of
     /// a module source path, each with its module. A source path is no
     /// module: its `-sourcepath` argument reaches the generated project's
     /// compiler arguments with the layout's other arguments (ADR-0570).
-    source_modules: Vec<(String, PathBuf, Option<JavaModulePlacement>)>,
+    pub source_modules: Vec<(String, PathBuf, Option<JavaModulePlacement>)>,
     /// Each patched module's directory, a source root of the example's own
     /// module, because javac compiles it with the example's files.
-    patch_roots: Vec<PathBuf>,
+    pub patch_roots: Vec<PathBuf>,
     /// A step before the main compilation that javac failed.
-    failure: Option<String>,
+    pub failure: Option<String>,
 }
 
 /// Compiles `files` with javac into `out`, from `dir`, with `args` first,
@@ -803,7 +818,7 @@ fn prepare(
 
 /// Compiles one example with javac and Vlie and pairs their lines, or gives
 /// each run that left no verdict (REQ-9701).
-fn compare_example(
+pub fn compare_example(
     example: &Example,
     tools: &Tools<'_>,
     work: &Path,
@@ -1049,7 +1064,7 @@ fn read_verdict(
 /// at its options (ADR-0590). One that names no file, such as an option's
 /// warning, has no position, so it gets an empty file name and line 0, which a
 /// compilation-level Vlie diagnostic pairs with (REQ-9998).
-fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> Result<(Vec<ToolDiagnostic>, bool)> {
+pub fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> Result<(Vec<ToolDiagnostic>, bool)> {
     let mut files: FxHashMap<PathBuf, usize> = FxHashMap::default();
     for (index, (_, path)) in staged.iter().enumerate() {
         if let Ok(canonical) = path.canonicalize() {
@@ -1128,7 +1143,7 @@ fn join_paths(paths: &[PathBuf]) -> Result<std::ffi::OsString> {
 /// Every module shares the arguments, because javac compiles them in one
 /// run: the example's own files compile in the multi-module mode a module
 /// source path selects, as javac compiles them.
-fn write_project(
+pub fn write_project(
     project: &Path,
     stage: &Path,
     options: &Options,
@@ -1290,311 +1305,3 @@ fn capture(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// An example's model states that its module edges are all recorded.
-    #[test]
-    fn an_examples_model_states_edge_completeness() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join(".vlie")).unwrap();
-        let options = parse_options(&[], "25");
-
-        let config = write_project(dir.path(), dir.path(), &options, &Build::default()).unwrap();
-
-        assert_eq!(config.module_edges_complete, Some(true));
-    }
-
-    #[test]
-    fn options_keep_the_level_preview_and_lints() {
-        let options = parse_options(
-            &[
-                "-source",
-                "1.8",
-                "-Xlint:-options",
-                "--enable-preview",
-                "-Xdoclint:all",
-                "-Xmaxwarns",
-                "1",
-            ],
-            "25",
-        );
-        assert_eq!(options.source, Some(8));
-        assert!(options.preview);
-        assert_eq!(options.disabled_lints, ["options"]);
-        assert_eq!(options.option_lints, ["-Xdoclint:all"]);
-        assert_eq!(
-            options.javac,
-            [
-                "-source",
-                "1.8",
-                "-Xlint:-options",
-                "--enable-preview",
-                "-Xdoclint:all"
-            ]
-        );
-    }
-
-    fn example(name: &str, keys: &[&str], options: &[&str], run: &[&str]) -> Example {
-        Example {
-            name: name.into(),
-            root: PathBuf::new(),
-            sources: Vec::new(),
-            declaring: Vec::new(),
-            roles: BTreeMap::new(),
-            keys: keys.iter().map(|k| k.to_string()).collect(),
-            options: options.iter().map(|o| o.to_string()).collect(),
-            run: run.iter().map(|r| r.to_string()).collect(),
-        }
-    }
-
-    /// An example with a hidden `-XD` option runs, and passes the option on
-    /// as a compiler argument and an option lint; only a file manager's
-    /// simulated failure is skipped.
-    #[test]
-    fn an_example_with_a_hidden_option_runs() {
-        let forced = example(
-            "PreviewFilename",
-            &[],
-            &["-XDforcePreview", "--enable-preview"],
-            &[],
-        );
-        assert_eq!(forced.skip_reason(), None);
-        let options = parse_options(
-            &["-XDfind=diamond", "-XDprocess.packages", "Unknown.Package"],
-            "25",
-        );
-        assert_eq!(
-            options.javac,
-            ["-XDfind=diamond", "-XDprocess.packages", "Unknown.Package"]
-        );
-        assert_eq!(
-            options.option_lints,
-            ["-XDfind=diamond", "-XDprocess.packages"]
-        );
-        let file_manager = example("A", &[], &[], &["jsr199", "-filemanager", "X"]);
-        assert_eq!(
-            file_manager.skip_reason().as_deref(),
-            Some("// run: jsr199 -filemanager X")
-        );
-        let plain = example("B", &[], &["-Xlint:all", "-source", "8"], &[]);
-        assert_eq!(plain.skip_reason(), None);
-    }
-
-    #[cfg(unix)]
-    fn scripted_example(
-        source: &str,
-        java: &str,
-        vlie: &str,
-    ) -> Result<ExampleReport, Vec<FailedRun>> {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        let tool = |name: &str, body: &str| {
-            let path = root.join(name);
-            vlie_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            path
-        };
-        fs::write(root.join("A.java"), source).unwrap();
-        let mut example = example("Example", &["already.defined"], &[], &[]);
-        example.root = root.clone();
-        example.sources.push("A.java".into());
-        let vlie = tool("vlie", vlie);
-        let tools = Tools {
-            jdk: &root,
-            javac: root.join("javac"),
-            jar: root.join("jar"),
-            vlie: &vlie,
-            key_map: KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]),
-            jdk_major: "25".into(),
-            java: tool("java", java),
-            helper: &root.join("JavacVerdict.java"),
-            capture: Err("no capture plugin".to_string()),
-        };
-        compare_example(&example, &tools, &root.join("work")).unwrap()
-    }
-
-    /// Each run without a verdict fails the example under its own tool's name.
-    #[cfg(unix)]
-    #[test]
-    fn a_failed_run_is_named_by_its_own_tool() {
-        let judged = "printf '%s\\t0\\t0\\tNOTE\\tvlie.verdict.parsed\\t1\\t-\\n' -";
-        let crash = "echo 'startup failed' >&2; exit 1";
-        for (java, vlie, tools) in [
-            (crash, "exit 0", &["javac"][..]),
-            (judged, crash, &["vlie"]),
-            (crash, crash, &["javac", "vlie"]),
-        ] {
-            let failed = scripted_example("class A {}\n", java, vlie).unwrap_err();
-            let named: Vec<&str> = failed.iter().map(|run| run.tool).collect();
-            assert_eq!(named, tools);
-            for run in failed {
-                assert!(run.reason.contains("startup failed"), "{}", run.reason);
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn javac_examples_compare_and_retain_inferred_types() {
-        let report = scripted_example(
-            "class A { int n = 1; }\n",
-            r#"for option in "$@"; do
-    if [ "$option" = --vlie-types-only ]; then
-        printf 'VLIE_TYPE\t{"path":"%s/A.java","start":18,"end":19,"role":"expression","type":{"kind":"primitive","name":"int","nullability":"not_null"}}\n' "$PWD"
-        printf 'VLIE_TYPES_COMPLETE\n'
-        exit 0
-    fi
-done
-printf '%s\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n' -"#,
-            r#"printf '%s\n' '[{"range":{"file":"src/A.java","start":{"line":1,"column":19},"end":{"line":1,"column":20}},"role":"expression","type":{"kind":"primitive","name":"int","nullability":"not_null"}}]' > "$VLIE_ORACLE_TYPE_RECORDS""#,
-        )
-        .unwrap();
-        assert!(
-            report.type_capture_error.is_none(),
-            "{:?}",
-            report.type_capture_error
-        );
-        assert_eq!(report.inferred_types.len(), 1);
-        let types = &report.inferred_types[0];
-        assert_eq!(types.file, "src/A.java");
-        assert_eq!(types.comparison.equal, 1);
-        assert_eq!(types.compiler_records, types.vlie_records);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn javac_columns_pair_after_tabs_and_multibyte_characters() {
-        let report = scripted_example(
-            "class A {\n\tint x, x;\n\tint é, é;\n}\n",
-            r#"printf '%s\t2\t16\tERROR\tcompiler.err.already.defined\t-\t-\n' "$PWD/A.java"
-printf '%s\t3\t16\tERROR\tcompiler.err.already.defined\t-\t-\n' "$PWD/A.java"
-printf '%s\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n' -"#,
-            r#"printf '%s\n' '{"file":"src/A.java","severity":"error","code":"J05014","range":{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}}' '{"file":"src/A.java","severity":"error","code":"J05014","range":{"start":{"line":2,"character":8},"end":{"line":2,"character":9}}}'
-exit 1"#,
-        )
-        .unwrap();
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|line| line.verdict).collect();
-        assert_eq!(verdicts, [Verdict::Match, Verdict::Match]);
-    }
-
-    #[test]
-    fn supplementary_characters_pair_using_utf16_columns() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("A.java");
-        fs::write(&path, "/*😀*/\tint y;\nf(\"😀😀\", y\n\tf(\"😀😀\", y\n").unwrap();
-        let staged = [("A.java".to_string(), path.clone())];
-        let text = format!(
-            "{0}\t1\t13\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t2\t11\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t3\t19\tERROR\tcompiler.err.already.defined\t-\t-\n-\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n",
-            path.display()
-        );
-        let (compiler, _) = parse_helper(&text, &staged).unwrap();
-        let columns: Vec<u32> = compiler.iter().map(|d| d.column).collect();
-        assert_eq!(columns, [12, 11, 12]);
-        let report = pair(
-            &example("A", &["already.defined"], &[], &[]),
-            &compiler,
-            &[
-                diagnostic(1, 12, "J05014", Some((1, 13))),
-                diagnostic(2, 11, "J05014", Some((2, 12))),
-                diagnostic(3, 12, "J05014", Some((3, 13))),
-            ],
-            &KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]),
-            true,
-        );
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|line| line.verdict).collect();
-        assert_eq!(verdicts, [Verdict::Match, Verdict::Match, Verdict::Match]);
-    }
-
-    fn diagnostic(line: u32, column: u32, key: &str, end: Option<(u32, u32)>) -> ToolDiagnostic {
-        let mut d = ToolDiagnostic::new("A.java".into(), line, column, key.into(), Level::Error);
-        d.span = end.map(|end| super::super::parse::Span {
-            end,
-            reported: None,
-        });
-        d
-    }
-
-    #[test]
-    fn the_release_property_and_module_options_reach_both_tools() {
-        let options = parse_options(
-            &[
-                "--source",
-                "${jdk.version}",
-                "--add-exports",
-                "java.base/jdk.internal.misc=ALL-UNNAMED",
-                "-processor",
-                "DocCommentProcessor",
-                "-proc:only",
-            ],
-            "25",
-        );
-        assert_eq!(options.source, Some(25));
-        assert!(
-            options
-                .javac
-                .windows(2)
-                .any(|w| w == ["--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED"])
-        );
-        // The driver's comment processor gives way to javac's own doclint.
-        assert!(
-            !options
-                .javac
-                .iter()
-                .any(|o| o == "-processor" || o == "-proc:only")
-        );
-        assert_eq!(options.option_lints, ["-Xdoclint:all/private"]);
-    }
-
-    #[test]
-    fn a_helper_line_names_its_staged_file_or_has_no_position() {
-        let staged = vec![("src/A.java".to_string(), PathBuf::from("/s/src/A.java"))];
-        let text = "/s/src/A.java\t3\t5\tERROR\tcompiler.err.dc.bad.entity\t-\t-\n\
-                    -\t-1\t-1\tWARNING\tcompiler.warn.option.obsolete.source\t-\t-\n\
-                    /s/src/A.java\t4\t1\tNOTE\tcompiler.note.unchecked.filename\t-\t-\n\
-                    -\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n";
-        let (diagnostics, judged) = parse_helper(text, &staged).unwrap();
-        assert!(judged);
-        assert_eq!(diagnostics.len(), 2);
-        assert_eq!(diagnostics[0].file, "src/A.java");
-        assert_eq!(diagnostics[0].key, "compiler.err.dc.bad.entity");
-        assert_eq!((diagnostics[1].file.as_str(), diagnostics[1].line), ("", 0));
-    }
-
-    #[test]
-    fn a_role_directory_is_found_at_any_depth() {
-        assert_eq!(
-            role_of(Path::new("modulesourcepath/m/module-info.java")),
-            Some(("modulesourcepath", PathBuf::from("modulesourcepath")))
-        );
-        assert_eq!(role_of(Path::new("p/A.java")), None);
-    }
-
-    #[test]
-    fn a_file_of_comments_declares_nothing() {
-        assert!(!declares("// key: compiler.err.x\n/* note */\n"));
-        assert!(declares("// key: compiler.err.x\n@Deprecated class A {}\n"));
-    }
-
-    /// The driver reads `//key:` and `//options:` with no space after `//`.
-    #[test]
-    fn a_header_line_needs_no_space_after_the_slashes() {
-        let mut example = Example {
-            name: "E".into(),
-            root: PathBuf::new(),
-            sources: Vec::new(),
-            declaring: Vec::new(),
-            roles: BTreeMap::new(),
-            keys: BTreeSet::new(),
-            options: Vec::new(),
-            run: Vec::new(),
-        };
-        read_header(
-            "//key: compiler.err.x.y\n//options:--add-reads=a=ALL-UNNAMED\n  // run: simple\n",
-            &mut example,
-        );
-        assert_eq!(example.keys, ["x.y".to_string()].into());
-        assert_eq!(example.options, ["--add-reads=a=ALL-UNNAMED"]);
-        assert_eq!(example.run, ["simple"]);
-    }
-}

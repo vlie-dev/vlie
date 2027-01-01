@@ -9,6 +9,7 @@
 //! `~/.cache/vlie/kotlinc/<version>`, checked against the SHA-256 published
 //! beside it, and reused from there.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -20,7 +21,7 @@ use crate::jdk::{fetch, hex, staging_of, unpack};
 /// The home of a kotlinc whose version is `version`: `KOTLIN_HOME`, the
 /// compiler on `PATH`, or the cached download, whichever is first to match,
 /// and a fresh download into the cache when none does.
-pub(crate) fn reference_kotlinc(version: &str) -> Result<PathBuf> {
+pub fn reference_kotlinc(version: &str) -> Result<PathBuf> {
     let candidates = [
         env::var_os("KOTLIN_HOME").map(PathBuf::from),
         home_on_path(),
@@ -35,7 +36,7 @@ pub(crate) fn reference_kotlinc(version: &str) -> Result<PathBuf> {
 }
 
 /// `home`'s compiler launcher, `home/bin/kotlinc`.
-pub(crate) fn launcher(home: &Path) -> PathBuf {
+pub fn launcher(home: &Path) -> PathBuf {
     home.join("bin").join(if cfg!(windows) {
         "kotlinc.bat"
     } else {
@@ -45,14 +46,14 @@ pub(crate) fn launcher(home: &Path) -> PathBuf {
 
 /// The version of the installation at `home`, from its `build.txt`, such as
 /// `2.4.21`.
-pub(crate) fn installed_version(home: &Path) -> Option<String> {
+pub fn installed_version(home: &Path) -> Option<String> {
     let text = fs::read_to_string(home.join("build.txt")).ok()?;
     Some(parse_build(&text).to_string())
 }
 
 /// The version in a `build.txt`, which may carry a build number, as
 /// `2.4.21-release-301`.
-fn parse_build(text: &str) -> &str {
+pub fn parse_build(text: &str) -> &str {
     let text = text.trim();
     text.split_once("-release")
         .map_or(text, |(version, _)| version)
@@ -71,7 +72,7 @@ fn home_on_path() -> Option<PathBuf> {
 }
 
 /// Where the download of `version` lives.
-fn cached_home(version: &str) -> PathBuf {
+pub fn cached_home(version: &str) -> PathBuf {
     vlie_core::user_cache_dir().join("kotlinc").join(version)
 }
 
@@ -79,7 +80,7 @@ fn cached_home(version: &str) -> PathBuf {
 fn download(version: &str) -> Result<PathBuf> {
     let name = format!("kotlin-compiler-{version}.zip");
     let url = format!("https://github.com/JetBrains/kotlin/releases/download/v{version}/{name}");
-    eprintln!("No kotlinc {version} installed; downloading it into the cache");
+    writeln!(std::io::stderr(), "No kotlinc {version} installed; downloading it into the cache").expect("writing oracle output");
     let published = fetch(&format!("{url}.sha256"))?;
     let published = String::from_utf8_lossy(&published);
     let published = published.split_whitespace().next().unwrap_or_default();
@@ -113,26 +114,3 @@ fn download(version: &str) -> Result<PathBuf> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_patch_release_stages_beside_its_own_home() {
-        let staging = |version| staging_of(&cached_home(version), version);
-        assert_eq!(
-            staging("2.4.21"),
-            cached_home("2.4.21").with_file_name("2.4.21.partial")
-        );
-        assert_ne!(staging("2.4.21"), staging("2.4.20"));
-        let jdk = |version| staging_of(&Path::new("/jdk").join(version), version);
-        assert_eq!(jdk("27.0.1.1"), Path::new("/jdk/27.0.1.1.partial"));
-    }
-
-    #[test]
-    fn the_version_comes_from_build_txt() {
-        assert_eq!(parse_build("2.4.21\n"), "2.4.21");
-        assert_eq!(parse_build("2.5.0-release-301\n"), "2.5.0");
-        assert_eq!(parse_build("2.5.0-RC2\n"), "2.5.0-RC2");
-    }
-}

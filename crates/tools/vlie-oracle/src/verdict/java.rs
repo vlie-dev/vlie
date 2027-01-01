@@ -18,7 +18,7 @@ use super::{EXPORTS, helper_failure};
 /// Bound the lifetime of a JVM so compiler caches cannot grow indefinitely.
 const MAX_REQUESTS: usize = 128;
 
-pub(super) struct Compilers<'a> {
+pub struct Compilers<'a> {
     java: &'a Path,
     helper: &'a Path,
     scratch: &'a Path,
@@ -26,7 +26,7 @@ pub(super) struct Compilers<'a> {
 }
 
 impl<'a> Compilers<'a> {
-    pub(super) fn new(java: &'a Path, helper: &'a Path, scratch: &'a Path) -> Self {
+    pub fn new(java: &'a Path, helper: &'a Path, scratch: &'a Path) -> Self {
         Self {
             java,
             helper,
@@ -62,7 +62,7 @@ impl<'a> Compilers<'a> {
 
     /// Run diagnostics and type attribution in independent tasks on the same
     /// worker. A failed worker is dropped and never returned to the pool.
-    pub(super) fn capture(
+    pub fn capture(
         &self,
         options: &[OsString],
         sources: &[PathBuf],

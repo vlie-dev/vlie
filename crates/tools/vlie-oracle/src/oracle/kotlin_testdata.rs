@@ -14,6 +14,7 @@
 //! by [`KotlinSuite`] (`all`, `kotlin`, or `mixed`), staged into isolated
 //! generated projects, and checked in parallel against `kotlinc` and `vlie`.
 
+use std::io::Write as _;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,7 +31,7 @@ use vlie_sync_dispatch::sync::{
 };
 use walkdir::WalkDir;
 
-mod runs;
+pub mod runs;
 
 use runs::{ToolRun, ValidRuns, collect_runs, run_kotlinc_test, run_vlie_test};
 
@@ -40,7 +41,7 @@ use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, kotlinc_versions, repor
 
 /// Which subset of Kotlin compiler `testData` tests `--kotlin-testdata` runs.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, ValueEnum)]
-pub(crate) enum KotlinSuite {
+pub enum KotlinSuite {
     /// Both pure-Kotlin and mixed Java+Kotlin compiler tests.
     #[default]
     All,
@@ -66,18 +67,18 @@ impl KotlinSuite {
 /// separate machines because one runner can't fit the pure-Kotlin suite's
 /// one compiler run per test in a job's time limit.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Shard {
+pub struct Shard {
     /// Zero-based: shard `K` of the command line is `index` `K - 1`.
-    index: usize,
-    count: usize,
+    pub index: usize,
+    pub count: usize,
 }
 
 impl Shard {
     /// The one shard that takes every test.
-    pub(crate) const ALL: Shard = Shard { index: 0, count: 1 };
+    pub const ALL: Shard = Shard { index: 0, count: 1 };
 
     /// Whether the test at `ordinal` among the matching tests is this shard's.
-    fn takes(self, ordinal: usize) -> bool {
+    pub fn takes(self, ordinal: usize) -> bool {
         ordinal % self.count == self.index
     }
 }
@@ -108,37 +109,37 @@ impl std::fmt::Display for Shard {
 
 /// One staged Kotlin compiler test ready to compile with `kotlinc` and check
 /// with `vlie`.
-struct StagedTest {
+pub struct StagedTest {
     /// The test's path under the scanned directory, naming it in the report.
-    name: String,
-    project_dir: PathBuf,
-    bundle: KotlinTestBundle,
+    pub name: String,
+    pub project_dir: PathBuf,
+    pub bundle: KotlinTestBundle,
     /// Modules in declaration order, paired with their staged source root and
     /// staged files `(report_name, disk_path, language)`.
-    modules: Vec<StagedModule>,
+    pub modules: Vec<StagedModule>,
     /// The annotation definitions both tools see on every module's classpath.
-    annotations: Option<PathBuf>,
+    pub annotations: Option<PathBuf>,
 }
 
 /// What [`stage_tests`] made of the tests it found.
-struct StagedTests {
+pub struct StagedTests {
     /// The tests of the shard that both tools run.
-    tests: Vec<StagedTest>,
+    pub tests: Vec<StagedTest>,
     /// How many tests no shard runs, by the reason.
-    skipped: BTreeMap<&'static str, usize>,
+    pub skipped: BTreeMap<&'static str, usize>,
     /// The names of the shard's tests that need annotation definitions the
     /// `kotlinc` install doesn't ship. Neither tool runs one, so it takes part
     /// in no figure.
-    invalid: Vec<String>,
+    pub invalid: Vec<String>,
 }
 
-struct StagedModule {
-    name: String,
-    deps: Vec<String>,
-    friends: Vec<String>,
-    refines: Vec<String>,
-    root: PathBuf,
-    files: Vec<(String, PathBuf, Language)>,
+pub struct StagedModule {
+    pub name: String,
+    pub deps: Vec<String>,
+    pub friends: Vec<String>,
+    pub refines: Vec<String>,
+    pub root: PathBuf,
+    pub files: Vec<(String, PathBuf, Language)>,
 }
 
 /// Runs `kotlinc` and `vlie check` on every matching Kotlin compiler test
@@ -151,7 +152,7 @@ struct StagedModule {
 ///
 /// A run whose tests all ended without a verdict measured nothing, which is
 /// an error once the report names each.
-pub(super) fn run(
+pub fn run(
     paths: &[PathBuf],
     suite: KotlinSuite,
     shard: Shard,
@@ -167,7 +168,7 @@ pub(super) fn run(
 }
 
 /// [`run`] against the given Kotlin installation.
-fn run_with(
+pub fn run_with(
     stdlib: &KotlinStdlib,
     paths: &[PathBuf],
     suite: KotlinSuite,
@@ -254,22 +255,24 @@ fn run_with(
     report.skipped = skipped;
     report::write_json_report(out, &report)?;
 
-    println!(
+    writeln!(
+        std::io::stdout(),
         "oracle (--kotlin-testdata, suite {suite:?}, shard {shard}): {} test(s) ({} Kotlin file(s), {} skipped, {} invalid); kotlinc {}",
         tests.len(),
         file_names.len(),
         report.skipped.values().sum::<usize>(),
         report.invalid_comparisons.len(),
         report.versions["kotlinc"]
-    );
+    )
+    .expect("writing oracle output");
     for (reason, tests) in &report.skipped {
-        println!("skipped: {tests} test(s) {reason}");
+        writeln!(std::io::stdout(), "skipped: {tests} test(s) {reason}").expect("writing oracle output");
     }
     report::print_summary(&report);
     for name in &report.invalid_comparisons {
-        println!("invalid comparison (annotation definitions unavailable): {name}");
+        writeln!(std::io::stdout(), "invalid comparison (annotation definitions unavailable): {name}").expect("writing oracle output");
     }
-    println!("report: {}", out.display());
+    writeln!(std::io::stdout(), "report: {}", out.display()).expect("writing oracle output");
     if !tests.is_empty() && file_names.is_empty() {
         bail!("no test's runs gave a verdict, so nothing was compared");
     }
@@ -279,7 +282,7 @@ fn run_with(
 /// Discovers, parses, filters, and stages every `.kt` compiler test under
 /// `paths` that `shard` takes, writing each test's `.vlie/project.json` and
 /// `.vlie.toml`. A test another shard takes is neither staged nor counted.
-fn stage_tests(
+pub fn stage_tests(
     paths: &[PathBuf],
     suite: KotlinSuite,
     shard: Shard,
@@ -344,7 +347,7 @@ fn stage_tests(
 }
 
 /// Why neither tool runs `bundle` in a run of `suite`, or `None` when both do.
-fn skip_reason(bundle: &KotlinTestBundle, suite: KotlinSuite) -> Option<&'static str> {
+pub fn skip_reason(bundle: &KotlinTestBundle, suite: KotlinSuite) -> Option<&'static str> {
     if !bundle.directives.is_jvm_compatible() || bundle.has_non_jvm_platform_fragment() {
         Some("for another platform than the JVM")
     } else if !bundle.has_kotlin() {
@@ -388,7 +391,7 @@ fn input_prefixes(paths: &[PathBuf]) -> Vec<String> {
 
 /// Writes one test's sources, project model and `toml` configuration under
 /// `project_dir`.
-fn stage_one_bundle(
+pub fn stage_one_bundle(
     project_dir: &Path,
     test_rel: &str,
     bundle: KotlinTestBundle,
@@ -654,8 +657,4 @@ fn build_compiler_config(
     })
 }
 
-#[cfg(test)]
-mod tests;
 
-#[cfg(test)]
-mod annotation_tests;

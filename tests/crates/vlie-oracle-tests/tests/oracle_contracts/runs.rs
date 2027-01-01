@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit tests for `kotlinc` and `vlie check` execution on staged Kotlin
@@ -8,10 +8,13 @@ use std::collections::BTreeMap;
 
 use vlie_fixtures::parse_kotlin_testdata;
 
-use super::super::super::keymap::KeyMap;
-use super::super::super::report;
-use super::super::StagedModule;
-use super::*;
+use vlie_oracle::oracle::keymap::KeyMap;
+use vlie_oracle::oracle::report;
+use vlie_oracle::oracle::kotlin_testdata::StagedModule;
+use vlie_oracle::oracle::kotlin_testdata::runs::*;
+use std::{fs, path::{Path, PathBuf}};
+use vlie_core::Language;
+use vlie_oracle::oracle::kotlin_testdata::StagedTest;
 
 /// A diagnostic cut from `vlie check`'s list would read as compiler-only,
 /// so the run asks for the whole list: the stand-in `vlie` reports its

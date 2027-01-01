@@ -25,16 +25,16 @@ use super::{StagedModule, StagedTest};
 /// What one tool run on one staged test yields: the diagnostics it printed
 /// and, when the run can't stand as that tool's verdict, why.
 #[derive(Default)]
-pub(super) struct ToolRun {
-    pub(super) diagnostics: Vec<ToolDiagnostic>,
-    pub(super) types: Vec<TypeRecord>,
+pub struct ToolRun {
+    pub diagnostics: Vec<ToolDiagnostic>,
+    pub types: Vec<TypeRecord>,
     /// The keys of its diagnostics that name no Kotlin file of the test.
-    pub(super) unplaced: KeyCounts,
-    pub(super) failure: Option<String>,
+    pub unplaced: KeyCounts,
+    pub failure: Option<String>,
 }
 
 impl ToolRun {
-    pub(super) fn failed(reason: String) -> Self {
+    pub fn failed(reason: String) -> Self {
         Self {
             failure: Some(reason),
             ..Self::default()
@@ -44,9 +44,9 @@ impl ToolRun {
 
 /// One `kotlinc` invocation unit: either a single non-multiplatform module or
 /// a connected component of modules linked by `refines` edges.
-pub(super) struct CompilationUnit<'a> {
-    pub(super) modules: Vec<&'a StagedModule>,
-    pub(super) is_multiplatform: bool,
+pub struct CompilationUnit<'a> {
+    pub modules: Vec<&'a StagedModule>,
+    pub is_multiplatform: bool,
 }
 
 /// Partitions `modules` into `kotlinc` compilation units.
@@ -55,7 +55,7 @@ pub(super) struct CompilationUnit<'a> {
 /// compiled in a single `kotlinc -Xmulti-platform` invocation; modules without
 /// `refines` edges each form a single-module unit. Units are ordered by their
 /// highest declaration index so earlier `deps` and `friends` compile first.
-pub(super) fn compilation_units(modules: &[StagedModule]) -> Vec<CompilationUnit<'_>> {
+pub fn compilation_units(modules: &[StagedModule]) -> Vec<CompilationUnit<'_>> {
     let by_name: FxHashMap<&str, usize> = modules
         .iter()
         .enumerate()
@@ -112,15 +112,15 @@ pub(super) fn compilation_units(modules: &[StagedModule]) -> Vec<CompilationUnit
 
 /// Outputs and Java-only source roots produced by earlier compilation units.
 #[derive(Default)]
-pub(super) struct PriorOutputs<'a> {
+pub struct PriorOutputs<'a> {
     /// Compiled class output directory per earlier module name.
-    pub(super) classes: FxHashMap<&'a str, PathBuf>,
+    pub classes: FxHashMap<&'a str, PathBuf>,
     /// Source root directory per earlier Java-only module name.
-    pub(super) java_roots: FxHashMap<&'a str, PathBuf>,
+    pub java_roots: FxHashMap<&'a str, PathBuf>,
 }
 
 /// Builds the `kotlinc` argument list for one [`CompilationUnit`].
-pub(super) fn kotlinc_args_for_unit(
+pub fn kotlinc_args_for_unit(
     test: &StagedTest,
     unit: &CompilationUnit<'_>,
     prior: &PriorOutputs<'_>,
@@ -279,7 +279,7 @@ fn capture_java_unit(
 /// printing an error on a staged source file. Any other exit, such as `2` for
 /// an internal error, or an error exit with no source diagnostic, is a failed
 /// run that holds no verdict.
-pub(super) fn run_kotlinc_test(
+pub fn run_kotlinc_test(
     kotlinc: &Path,
     test: &StagedTest,
     plugin: Option<&Path>,
@@ -396,7 +396,7 @@ fn staged_paths<'a>(
 
 /// Checks `test` with `vlie check`. A run without a verdict
 /// ([`check_diagnostics`]) is a failed run.
-pub(super) fn run_vlie_test(
+pub fn run_vlie_test(
     vlie: &Path,
     test: &StagedTest,
     stdlib_jar: &Path,
@@ -458,17 +458,17 @@ pub(super) fn run_vlie_test(
 
 /// The comparisons both tools completed, and the runs that left none.
 #[derive(Default)]
-pub(super) struct ValidRuns {
+pub struct ValidRuns {
     /// The Kotlin files of the valid comparisons: the acceptance denominator.
-    pub(super) file_names: Vec<String>,
-    pub(super) type_file_names: Vec<String>,
-    pub(super) compiler: Vec<ToolDiagnostic>,
-    pub(super) vlie: Vec<ToolDiagnostic>,
-    pub(super) compiler_types: Vec<TypeRecord>,
-    pub(super) vlie_type_model: Vec<TypeRecord>,
-    pub(super) failed: Vec<FailedRun>,
+    pub file_names: Vec<String>,
+    pub type_file_names: Vec<String>,
+    pub compiler: Vec<ToolDiagnostic>,
+    pub vlie: Vec<ToolDiagnostic>,
+    pub compiler_types: Vec<TypeRecord>,
+    pub vlie_type_model: Vec<TypeRecord>,
+    pub failed: Vec<FailedRun>,
     /// The keys of the diagnostics that name no compared file.
-    pub(super) unplaced: Unplaced,
+    pub unplaced: Unplaced,
 }
 
 /// Pairs each test's `kotlinc` and `vlie` runs. A run that couldn't start or
@@ -476,7 +476,7 @@ pub(super) struct ValidRuns {
 /// loses the comparisons the other bundles completed. A test whose either run
 /// failed is no comparison: neither tool's output, nor its files, enter a
 /// figure, and every failed run is named with its bundle and reason.
-pub(super) fn collect_runs(
+pub fn collect_runs(
     tests: &[StagedTest],
     compiler_runs: Vec<Result<ToolRun>>,
     vlie_runs: Vec<Result<ToolRun>>,
@@ -526,6 +526,3 @@ pub(super) fn collect_runs(
     valid
 }
 
-#[cfg(test)]
-#[path = "runs_tests.rs"]
-mod tests;

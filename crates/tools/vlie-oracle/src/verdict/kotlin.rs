@@ -27,11 +27,11 @@ use super::{Tool, module_dir};
 use crate::oracle::{Level, parse_kotlinc_line};
 
 /// The helper's path under the workspace root.
-pub(crate) const HELPER: &str = "tools/kotlinc-verdict/KotlinVerdict.java";
+pub const HELPER: &str = "tools/kotlinc-verdict/KotlinVerdict.java";
 
 /// The FIR plugin is compiled with the same compiler that loads it. Its
 /// internal APIs are deliberately never linked into the Vlie process.
-pub(crate) fn type_plugin(
+pub fn type_plugin(
     java: &Path,
     home: &Path,
     helper: &Path,
@@ -135,7 +135,7 @@ pub(crate) fn type_plugin(
 
 /// The CLI arguments for requesting resolved FIR type records. The output is
 /// distinct for each invocation, including compilations in parallel workers.
-pub(crate) fn type_args(plugin: &Path, records: &Path) -> [String; 3] {
+pub fn type_args(plugin: &Path, records: &Path) -> [String; 3] {
     [
         format!("-Xplugin={}", plugin.display()),
         "-P".into(),
@@ -145,7 +145,7 @@ pub(crate) fn type_args(plugin: &Path, records: &Path) -> [String; 3] {
 
 /// Decode every compiler row, rejecting a malformed output instead of
 /// interpreting the missing attribution as an empty result.
-pub(crate) fn read_type_rows(path: &Path) -> Result<Vec<CompilerTypeRow>> {
+pub fn read_type_rows(path: &Path) -> Result<Vec<CompilerTypeRow>> {
     let text = fs::read_to_string(path)
         .with_context(|| format!("reading FIR type records {}", path.display()))?;
     text.lines()
@@ -161,7 +161,7 @@ pub(crate) fn read_type_rows(path: &Path) -> Result<Vec<CompilerTypeRow>> {
 
 /// The `-jvm-target` the helper replaces with the release of the JDK it runs
 /// on, or the newest one before it that the compiler knows.
-pub(super) const NEWEST_TARGET: &str = "newest";
+pub const NEWEST_TARGET: &str = "newest";
 
 /// The errors of the compiler's own arguments, which say nothing about the
 /// fixture.
@@ -199,16 +199,16 @@ impl Drop for Worker {
 }
 
 /// What one compilation printed.
-pub(super) struct Output {
-    pub(super) succeeded: bool,
-    pub(super) text: String,
-    pub(super) types: Vec<CompilerTypeRow>,
+pub struct Output {
+    pub succeeded: bool,
+    pub text: String,
+    pub types: Vec<CompilerTypeRow>,
     /// A compiler failure after attribution may leave genuine partial rows.
-    pub(super) capture_note: Option<String>,
+    pub capture_note: Option<String>,
 }
 
 /// The pinned compilers a run uses, and their idle JVMs.
-pub(super) struct Compilers<'a> {
+pub struct Compilers<'a> {
     java: &'a Path,
     helper: &'a Path,
     scratch: &'a Path,
@@ -219,7 +219,12 @@ pub(super) struct Compilers<'a> {
 }
 
 impl<'a> Compilers<'a> {
-    pub(super) fn new(java: &'a Path, helper: &'a Path, scratch: &'a Path) -> Self {
+    /// The number of compiler processes for `version` available for reuse.
+    pub fn idle_workers(&self, version: &str) -> usize {
+        self.idle.lock().get(version).map_or(0, Vec::len)
+    }
+
+    pub fn new(java: &'a Path, helper: &'a Path, scratch: &'a Path) -> Self {
         Self {
             java,
             helper,
@@ -233,7 +238,7 @@ impl<'a> Compilers<'a> {
 
     /// The installation of kotlinc `version`. The lock is held while it is
     /// obtained, so a missing compiler is downloaded once.
-    pub(super) fn home(&self, version: &str) -> Result<PathBuf> {
+    pub fn home(&self, version: &str) -> Result<PathBuf> {
         let mut homes = self.homes.lock();
         if let Some(home) = homes.get(version) {
             return Ok(home.clone());
@@ -246,7 +251,7 @@ impl<'a> Compilers<'a> {
     /// Kotlin's compiler finds top-level declarations in a binary library
     /// through its module's package-part index. A loose class-file fixture
     /// can carry the actual Metadata annotations without that index.
-    pub(super) fn materialize_package_parts(&self, version: &str, classes: &Path) -> Result<()> {
+    pub fn materialize_package_parts(&self, version: &str, classes: &Path) -> Result<()> {
         let home = self.home(version)?;
         let helper = self.helper.with_file_name("KotlinPackageParts.java");
         let output = Command::new(self.java)
@@ -286,7 +291,7 @@ impl<'a> Compilers<'a> {
     }
 
     /// Runs kotlinc `version` with `args`, naming each diagnostic.
-    pub(super) fn compile(&self, version: &str, args: &[String]) -> Result<Output> {
+    pub fn compile(&self, version: &str, args: &[String]) -> Result<Output> {
         let home = self.home(version)?;
         let idle = self.idle.lock().get_mut(version).and_then(Vec::pop);
         let mut worker = match idle {
@@ -350,7 +355,7 @@ impl<'a> Compilers<'a> {
 
     /// Run the pinned K2 compilation and read its resolved FIR types in the
     /// same pass as diagnostics, including a rejected source file.
-    pub(super) fn compile_with_types(&self, version: &str, args: &[String]) -> Result<Output> {
+    pub fn compile_with_types(&self, version: &str, args: &[String]) -> Result<Output> {
         let plugin = {
             let mut plugins = self.plugins.lock();
             if let Some(plugin) = plugins.get(version) {
@@ -380,35 +385,35 @@ impl<'a> Compilers<'a> {
 }
 
 /// One fixture's Kotlin compilation.
-pub(super) struct Compilation<'a> {
+pub struct Compilation<'a> {
     /// The kotlinc version that judges the fixture.
-    pub(super) version: &'a str,
+    pub version: &'a str,
     /// The arguments every module of the fixture compiles with.
-    pub(super) args: &'a [String],
+    pub args: &'a [String],
     /// The JARs and class directories the fixture's archives give.
-    pub(super) class_path: &'a [PathBuf],
+    pub class_path: &'a [PathBuf],
     /// The JARs of `class_path` that are named modules. kotlinc reads what a
     /// `module-info.class` declares, as its annotations, from the module path
     /// alone.
-    pub(super) module_path: &'a [PathBuf],
+    pub module_path: &'a [PathBuf],
     /// The fixture's source files.
-    pub(super) files: &'a [FixtureFile],
+    pub files: &'a [FixtureFile],
     /// Where each of `files` was written, with the fixture line it starts on.
-    pub(super) written: &'a [(PathBuf, usize)],
-    pub(super) out: &'a Path,
+    pub written: &'a [(PathBuf, usize)],
+    pub out: &'a Path,
 }
 
 /// A fixture's compiler acceptance, source-positioned diagnostics, and
 /// attributed types, including notes about partial attribution.
-pub(super) struct CompilationResult {
+pub struct CompilationResult {
     /// Whether all compilation units succeeded.
-    pub(super) accepts: bool,
+    pub accepts: bool,
     /// Diagnostics at positions in the whole fixture.
-    pub(super) diagnostics: Vec<VerdictDiagnostic>,
+    pub diagnostics: Vec<VerdictDiagnostic>,
     /// Attributed types from the Kotlin and Java sources.
-    pub(super) types: Vec<CompilerTypeRow>,
+    pub types: Vec<CompilerTypeRow>,
     /// Partial attribution failures grouped by compiler.
-    pub(super) capture_notes: BTreeMap<String, Vec<String>>,
+    pub capture_notes: BTreeMap<String, Vec<String>>,
 }
 
 impl Compilation<'_> {
@@ -622,7 +627,7 @@ fn holds_no_code(text: &str) -> bool {
 /// The arguments that load the compiler plugins the options in `args`
 /// configure. A build tool loads a plugin beside its options, which a
 /// fixture's header states alone.
-fn plugin_args(home: &Path, args: &[String]) -> Vec<String> {
+pub fn plugin_args(home: &Path, args: &[String]) -> Vec<String> {
     BUNDLED_PLUGINS
         .iter()
         .filter(|(id, _)| {
@@ -638,7 +643,7 @@ fn plugin_args(home: &Path, args: &[String]) -> Vec<String> {
 /// What names the Java source at `path` to kotlinc: its directory for a
 /// `module-info.java`, whose annotations kotlinc reads from a source root
 /// alone, and `path` for any other.
-fn java_source_root(path: &str) -> String {
+pub fn java_source_root(path: &str) -> String {
     path.strip_suffix("/module-info.java")
         .unwrap_or(path)
         .to_string()
@@ -652,31 +657,31 @@ fn joined(paths: &[PathBuf]) -> Result<String> {
 /// The modules one kotlinc run compiles: a build module, or the fragments of
 /// a multiplatform compilation, which `refines:` edges join.
 #[derive(Debug, PartialEq, Eq)]
-struct Unit {
+pub struct Unit {
     /// The unit's output directory below the fixture's.
-    out: String,
+    pub out: String,
     /// The output directories of the units it depends on.
-    deps: Vec<String>,
+    pub deps: Vec<String>,
     /// The output directories of the units whose internals it sees.
-    friends: Vec<String>,
+    pub friends: Vec<String>,
     /// The fragments of a multiplatform compilation; empty otherwise.
-    fragments: Vec<Fragment>,
+    pub fragments: Vec<Fragment>,
     /// The indices of the unit's files in the fixture.
-    files: Vec<usize>,
+    pub files: Vec<usize>,
 }
 
 /// One fragment of a multiplatform compilation.
 #[derive(Debug, PartialEq, Eq)]
-struct Fragment {
-    name: String,
-    refines: Vec<String>,
+pub struct Fragment {
+    pub name: String,
+    pub refines: Vec<String>,
 }
 
 /// The fixture's compilation units in dependency order, when every file with
 /// code names its module and there are several. A module that states no edges
 /// depends on nothing, as a library of the others does. `None` compiles every
 /// file together, as a fixture with no module graph reads.
-fn units(files: &[FixtureFile]) -> Option<Vec<Unit>> {
+pub fn units(files: &[FixtureFile]) -> Option<Vec<Unit>> {
     let mut edges: BTreeMap<&str, &[String]> = BTreeMap::new();
     for file in files {
         let Some(module) = file.module_id.as_deref() else {
@@ -771,320 +776,3 @@ fn units(files: &[FixtureFile]) -> Option<Vec<Unit>> {
     Some(ordered)
 }
 
-#[cfg(test)]
-mod tests {
-    use vlie_fixtures::split_multi_file_fixture;
-
-    use super::*;
-
-    #[test]
-    fn missing_package_part_index_is_materialized_from_embedded_metadata() {
-        let root = crate::oracle::workspace_root().unwrap();
-        let pins = crate::jdk::pins(&root).unwrap();
-        let java = super::super::find_java(None).unwrap();
-        let helper = root.join(HELPER);
-        let scratch = tempfile::tempdir().unwrap();
-        let compilers = Compilers::new(&java, &helper, scratch.path());
-        let version = &pins.kotlinc.version;
-        let sources = [
-            ("Single.kt", "package embedded\nfun answer() = \"text\"\n"),
-            (
-                "First.kt",
-                "@file:JvmName(\"Api\")\n@file:JvmMultifileClass\npackage embedded\nfun one() = 1\n",
-            ),
-            (
-                "Second.kt",
-                "@file:JvmName(\"Api\")\n@file:JvmMultifileClass\npackage embedded\nfun two() = 2\n",
-            ),
-        ];
-        let classes = scratch.path().join("classes");
-        let mut args = vec!["-d".into(), classes.to_string_lossy().into_owned()];
-        for (name, source) in sources {
-            let path = scratch.path().join(name);
-            fs::write(&path, source).unwrap();
-            args.push(path.to_string_lossy().into_owned());
-        }
-        assert!(compilers.compile(version, &args).unwrap().succeeded);
-        let metadata = classes.join("META-INF");
-        for entry in fs::read_dir(&metadata).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext == "kotlin_module") {
-                fs::remove_file(path).unwrap();
-            }
-        }
-        let single = classes.join("embedded/SingleKt.class");
-        let original = fs::read(&single).unwrap();
-        let consumer = scratch.path().join("Consumer.kt");
-        fs::write(
-            &consumer,
-            "import embedded.answer\nimport embedded.one\nimport embedded.two\nfun use() = answer().length + one() + two()\n",
-        )
-        .unwrap();
-        let args = vec![
-            "-d".into(),
-            scratch.path().join("out").to_string_lossy().into_owned(),
-            "-classpath".into(),
-            classes.to_string_lossy().into_owned(),
-            consumer.to_string_lossy().into_owned(),
-        ];
-        assert!(!compilers.compile(version, &args).unwrap().succeeded);
-        compilers
-            .materialize_package_parts(version, &classes)
-            .unwrap();
-        assert_eq!(fs::read(single).unwrap(), original);
-        let output = compilers.compile(version, &args).unwrap();
-        assert!(output.succeeded, "{}", output.text);
-    }
-
-    #[test]
-    fn compiler_crash_preserves_partial_capture_and_retires_worker() {
-        let root = crate::oracle::workspace_root().unwrap();
-        let pins = crate::jdk::pins(&root).unwrap();
-        let java = super::super::find_java(None).unwrap();
-        let helper = root.join(HELPER);
-        let scratch = tempfile::tempdir().unwrap();
-        let compilers = Compilers::new(&java, &helper, scratch.path());
-        let version = &pins.kotlinc.version;
-        let malformed = scratch.path().join("Broken.kt");
-        fs::write(&malformed, "fun f() { when (val y: Any) { else -> 1 } }\n").unwrap();
-        let args = vec![
-            "-d".into(),
-            scratch
-                .path()
-                .join("broken-out")
-                .to_string_lossy()
-                .into_owned(),
-            malformed.to_string_lossy().into_owned(),
-        ];
-        let rejected = compilers.compile_with_types(version, &args).unwrap();
-        assert!(!rejected.succeeded);
-        if version == "2.5.0" {
-            assert!(
-                rejected
-                    .capture_note
-                    .as_deref()
-                    .is_some_and(|note| note.contains("FirJavaWhenExhaustivenessWarningChecker"))
-            );
-            assert!(compilers.idle.lock().get(version).is_none_or(Vec::is_empty));
-        }
-        let healthy = scratch.path().join("Healthy.kt");
-        fs::write(&healthy, "fun f() = 1\n").unwrap();
-        let args = vec![
-            "-d".into(),
-            scratch
-                .path()
-                .join("healthy-out")
-                .to_string_lossy()
-                .into_owned(),
-            healthy.to_string_lossy().into_owned(),
-        ];
-        let accepted = compilers.compile_with_types(version, &args).unwrap();
-        assert!(accepted.succeeded && accepted.capture_note.is_none());
-        assert!(!accepted.types.is_empty());
-    }
-
-    #[test]
-    fn fir_type_plugin_reads_attributed_rejected_file() {
-        use vlie_fixtures::inferred_types::{SemanticShape, TypeNullability, TypeRole};
-
-        let root = crate::oracle::workspace_root().expect("workspace root");
-        let pins = crate::jdk::pins(&root).expect("reference pins");
-        let java = super::super::find_java(None).expect("reference java");
-        let helper = root.join(HELPER);
-        let scratch = tempfile::tempdir().expect("compiler probe directory");
-        let compilers = Compilers::new(&java, &helper, scratch.path());
-        let source = r#"fun <T> id(t: T): T = t
-fun example(x: Any?): String {
-    println("😀")
-    val a = id("text")
-    if (x is String) return id(x).substring(1)
-    return a
-}
-val getterText: String get() = "getter"
-fun runBlock(block: () -> Unit) {}
-fun commentRange() { runBlock { println("body") // trailing comment
-} }
-fun assignments() { var value: String = "initial"; value = "rhs" }
-fun rejected() { val mismatch: Int = "text" }
-"#;
-        let input = scratch.path().join("Types.kt");
-        fs::write(&input, source).expect("write source");
-        let version = &pins.kotlinc.version;
-        let home = compilers.home(version).expect("reference kotlinc");
-        let plugin = type_plugin(&java, &home, &helper, &scratch.path().join("plugin"))
-            .expect("compile reference FIR plugin");
-        let records = scratch.path().join("records");
-        fs::write(&records, []).expect("prepare records");
-        let mut args = vec![
-            "-d".to_string(),
-            scratch.path().join("out").to_string_lossy().into_owned(),
-            input.to_string_lossy().into_owned(),
-        ];
-        args.extend(type_args(&plugin, &records));
-        let output = compilers
-            .compile(version, &args)
-            .expect("compile rejected source");
-        assert!(
-            !output.succeeded,
-            "the fixture deliberately has a type mismatch"
-        );
-        let rows = read_type_rows(&records).expect("read attributed types");
-        let offset = |byte: usize| source[..byte].encode_utf16().count();
-        let string = |row: &CompilerTypeRow| {
-            matches!(&row.ty.shape, SemanticShape::Nominal { name, .. } if name == "kotlin.String")
-                && row.ty.nullability == TypeNullability::NotNull
-        };
-        let id_call = source.find("id(\"text\")").expect("generic call");
-        let local = source.find("val a").expect("inferred local") + 4;
-        let getter = source.find("\"getter\"").expect("property getter result");
-        let rhs = source.find("\"rhs\"").expect("assignment right-hand side");
-        assert!(
-            rows.iter().any(|row| row.role == TypeRole::Expected
-                && row.start == offset(rhs)
-                && row.end == offset(rhs + "\"rhs\"".len())
-                && string(row)),
-            "assignment inherits expected type from attributed left-hand side"
-        );
-        assert!(
-            rows.iter().any(|row| row.role == TypeRole::Expected
-                && row.start == offset(getter)
-                && row.end == offset(getter + "\"getter\"".len())
-                && string(row)),
-            "getter inherits its property's expected type"
-        );
-        let body = source.find("println(\"body\")").expect("lambda body");
-        let body_end = body + "println(\"body\")".len();
-        assert!(rows.iter().any(|row| row.role == TypeRole::Expression
-            && row.start == offset(body)
-            && row.end == offset(body_end)));
-        assert!(
-            !rows.iter().any(|row| row.role == TypeRole::Expression
-                && row.start == offset(body)
-                && row.end > offset(body_end)),
-            "a lambda body range excludes its trailing comment"
-        );
-        assert!(
-            rows.iter().any(|row| row.role == TypeRole::Declaration
-                && row.start == offset(local)
-                && row.end == offset(local + 1)
-                && string(row)),
-            "inferred declaration: {rows:?}"
-        );
-        assert!(
-            rows.iter().any(|row| row.role == TypeRole::Expression
-                && row.start == offset(id_call)
-                && string(row)),
-            "generic call return"
-        );
-        assert!(
-            rows.iter().any(|row| row.role == TypeRole::TypeArguments
-                && row.start == offset(id_call)
-                && matches!(&row.ty.shape, SemanticShape::Tuple { types } if types.len() == 1)),
-            "inferred type arguments"
-        );
-        assert!(rows.iter().any(|row| row.role == TypeRole::Signature
-            && row.start == offset(id_call) && matches!(&row.ty.shape, SemanticShape::Function { result, .. }
-                if matches!(&result.shape, SemanticShape::Nominal { name, .. } if name == "kotlin.String"))), "substituted signature");
-        let smart = source.find("id(x)").expect("smart cast use") + 3;
-        assert!(
-            rows.iter().any(|row| row.role == TypeRole::Expression
-                && row.start == offset(smart)
-                && row.end == offset(smart + 1)
-                && string(row)),
-            "post-smart-cast expression"
-        );
-        let mismatch = source.rfind("\"text\"").expect("mismatched expression");
-        assert!(rows.iter().any(|row| row.role == TypeRole::Expected
-            && row.start == offset(mismatch) && matches!(&row.ty.shape, SemanticShape::Nominal { name, .. } if name == "kotlin.Int")), "expected type on rejected expression");
-    }
-
-    fn units_of(source: &str) -> Vec<Unit> {
-        units(&split_multi_file_fixture(source, Language::Kotlin)).unwrap()
-    }
-
-    #[test]
-    fn a_dependency_compiles_before_the_module_that_reads_it() {
-        let units = units_of(
-            "// ===== file: app/A.kt =====\n// MODULE: app -> lib\nclass A\n\
-             // ===== file: lib/B.kt =====\n// MODULE: lib ->\nclass B\n\
-             // ===== file: test/T.kt =====\n// MODULE: test -> friend:app\nclass T\n",
-        );
-        let order: Vec<&str> = units.iter().map(|u| u.out.as_str()).collect();
-        assert_eq!(order, ["module_lib", "module_app", "module_test"]);
-        assert_eq!(units[1].deps, ["module_lib"]);
-        assert_eq!(units[2].friends, ["module_app"]);
-        assert!(units.iter().all(|u| u.fragments.is_empty()));
-    }
-
-    #[test]
-    fn comments_before_the_first_marker_leave_the_module_graph_whole() {
-        let units = units_of(
-            "// A header comment.\n\
-             // ===== file: app/A.kt =====\n// MODULE: app -> lib\nclass A\n\
-             // ===== file: lib/B.kt =====\n// MODULE: lib\nclass B\n",
-        );
-        let order: Vec<&str> = units.iter().map(|u| u.out.as_str()).collect();
-        assert_eq!(order, ["module_lib", "module_app"]);
-    }
-
-    #[test]
-    fn modules_without_edges_compile_apart() {
-        let units = units_of(
-            "// ===== file: A.kt =====\n// MODULE: :a\nclass A\n\
-             // ===== file: B.kt =====\n// MODULE: :b\nclass A\n",
-        );
-        assert_eq!(units.len(), 2);
-        assert!(units.iter().all(|u| u.deps.is_empty()));
-    }
-
-    #[test]
-    fn the_files_of_one_module_compile_together() {
-        let files = split_multi_file_fixture(
-            "// ===== file: A.kt =====\n// MODULE: a ->\nclass A\n\
-             // ===== file: B.kt =====\n// MODULE: a\nclass B\n",
-            Language::Kotlin,
-        );
-        assert_eq!(units(&files), None);
-    }
-
-    #[test]
-    fn a_module_declaration_names_its_source_root() {
-        assert_eq!(java_source_root("/src/module-info.java"), "/src");
-        assert_eq!(java_source_root("/src/a/A.java"), "/src/a/A.java");
-    }
-
-    #[test]
-    fn an_option_of_a_bundled_plugin_loads_it() {
-        let home = Path::new("kotlinc");
-        let args = [
-            "-P".to_string(),
-            "plugin:org.jetbrains.kotlin.assignment:annotation=a.Marker".to_string(),
-        ];
-        assert_eq!(
-            plugin_args(home, &args),
-            ["-Xplugin=kotlinc/lib/assignment-compiler-plugin.jar"]
-        );
-        let joined = "-P=plugin:org.jetbrains.kotlin.samWithReceiver:annotation=a.Marker";
-        assert_eq!(
-            plugin_args(home, &[joined.to_string()]),
-            ["-Xplugin=kotlinc/lib/sam-with-receiver-compiler-plugin.jar"]
-        );
-        assert!(plugin_args(home, &["-nowarn".to_string()]).is_empty());
-    }
-
-    #[test]
-    fn modules_a_refines_edge_joins_are_fragments_of_one_compilation() {
-        let units = units_of(
-            "// ===== file: c/C.kt =====\n// MODULE: common ->\nexpect class C\n\
-             // ===== file: j/J.kt =====\n// MODULE: jvm -> refines:common\nactual class C\n",
-        );
-        assert_eq!(units.len(), 1);
-        assert_eq!(units[0].files, [0, 1]);
-        let refines: Vec<_> = units[0]
-            .fragments
-            .iter()
-            .map(|f| (f.name.as_str(), f.refines.len()))
-            .collect();
-        assert_eq!(refines, [("common", 0), ("jvm", 1)]);
-    }
-}

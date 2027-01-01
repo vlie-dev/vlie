@@ -319,7 +319,7 @@ build, `cant.apply.symbol` at the call against `J11003` at the argument.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 The javac run of `cargo xtask oracle --project` at javac's default lints
 MUST pass the build's own `-Xlint` options from the compilation's
@@ -758,7 +758,7 @@ classpath with holes.
 - verification: behavioural
 - tests:
   [crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
-  crates/tools/vlie-oracle/src/oracle/project.rs]
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 When a compilation's model names a toolchain Java Development Kit (JDK)
 of another feature version than the reference javac's,
@@ -781,7 +781,7 @@ and it rejects `--system` below target 9 with
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 `cargo xtask oracle --project` MUST put on a run's class path the class
 directories its model names for compilers other than javac, the run's
@@ -798,7 +798,7 @@ comparison's javac reads only its own.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 Where a compilation's model records its classpath order,
 `cargo xtask oracle --project` MUST give javac that classpath in that
@@ -839,7 +839,7 @@ the run has a warning and no error.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs,
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/nested_builds.rs,
@@ -863,7 +863,7 @@ explains why its files use the outer model during measurement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 `cargo xtask oracle --project` MUST compile a compilation whose recorded
 javac arguments give a processor path holding an archive that declares

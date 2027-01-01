@@ -1,9 +1,12 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! Unit tests for Kotlin `testData` discovery, sharding, and staging (REQ-9707).
 
-use super::*;
+use vlie_oracle::oracle::kotlin_testdata::*;
+use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
+use vlie_fixtures::parse_kotlin_testdata;
+use vlie_oracle::oracle::KotlinStdlib;
 
 fn fake_stdlib(dir: &Path) -> KotlinStdlib {
     KotlinStdlib {

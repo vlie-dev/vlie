@@ -154,7 +154,7 @@ breaking resolution of unrelated classes in the same archive.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
-  crates/tools/vlie-oracle/src/oracle/kotlin_testdata/tests.rs]
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/testdata.rs]
 
 `vlie-oracle oracle --kotlin-testdata` MUST parse Kotlin compiler
 diagnostic tests — including multi-file `// FILE:`, multi-module
@@ -174,7 +174,7 @@ Java-plus-Kotlin interoperability tests from `kotlinc`'s test suite.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/kotlin_testdata/tests.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/testdata.rs]
 
 `vlie-oracle oracle --kotlin-testdata` MUST support filtering between
 pure-Kotlin compiler tests and mixed Kotlin-and-Java compiler tests.
@@ -190,7 +190,7 @@ diagnostics.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/tools/vlie-oracle/src/oracle/examples/mod.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/examples.rs]
 
 When a javac example's options carry a hidden `-XD` option, the
 conformance oracle MUST run the example, passing the option to javac and
@@ -223,7 +223,7 @@ through `Analyzer.AnalyzerMode.getAnalyzerModes`, `Attr.checkInit`, and
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/tools/vlie-oracle/src/oracle/examples/mod.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/examples.rs]
 
 When javac's run of an example fails with no diagnostic that names a
 file, because an option error stopped it before it read one, the oracle
@@ -241,7 +241,7 @@ command line reports as `compiler.err.illegal.argument.for.option`.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/report.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 Every conformance figure Vlie reports MUST name the property it
 measures: whether a file is accepted, where an error sits, which code it
@@ -257,10 +257,10 @@ hides which one moved.
 - revised: 2026-12-30
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
-  crates/tools/vlie-oracle/src/oracle/examples/mod.rs,
-  crates/tools/vlie-oracle/src/oracle/javac.rs,
-  crates/tools/vlie-oracle/src/oracle/report.rs,
+  [tests/crates/vlie-oracle-tests/tests/oracle_contracts/runs.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/examples.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/javac.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs,
   tests/crates/vlie-oracle-tests/tests/it/out_flag.rs,
   tests/crates/vlie-oracle-tests/tests/it/verdicts.rs,
   tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs,
@@ -288,7 +288,7 @@ the nightly workflow.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/report.rs,
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs,
   tests/crates/vlie-oracle-tests/tests/it/verdicts.rs]
 
 The conformance oracle MUST list, in one report, each compiler error and
@@ -301,7 +301,7 @@ and line and marked as unpaired where only one does.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/report.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 The conformance oracle MUST compare a compiler diagnostic with a Vlie
 code only through a recorded mapping from compiler keys to Vlie codes,
@@ -316,8 +316,8 @@ comparison of the two is undefined for some codes.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/mod.rs,
-  crates/tools/vlie-oracle/src/oracle/report.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/oracle.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 Every conformance oracle report MUST name the `javac` and `kotlinc`
 versions that produced it.
@@ -331,8 +331,8 @@ can't be compared with a later one.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/report.rs,
-  crates/tools/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/runs.rs]
 
 A conformance figure computed only from code that compiles MUST be
 reported as a false-positive measure.
@@ -363,10 +363,10 @@ agrees with Vlie by construction.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
-  crates/tools/vlie-oracle/src/oracle/kotlin_testdata/tests.rs,
-  crates/tools/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
-  crates/tools/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
-  crates/tools/vlie-oracle/src/oracle/test_dependencies.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/testdata.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/runs.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/annotation.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/test_dependencies.rs,
   tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs]
 
 The false-negative measure MUST draw its inputs from compiler test
@@ -1136,8 +1136,8 @@ version is Kotlin 2.0.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/parse.rs,
-  crates/tools/vlie-oracle/src/oracle/report.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/parse.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 The conformance oracle MUST compare, line by line, the warnings javac
 reports with every lint category enabled and the warnings kotlinc
@@ -1150,7 +1150,7 @@ reports with the warnings Vlie reports.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
+  [tests/crates/vlie-oracle-tests/tests/oracle_contracts/annotation.rs,
   tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs]
 
 The conformance oracle MUST analyze each Kotlin input in Vlie against
@@ -1169,7 +1169,7 @@ a Vlie false positive that is really a difference in setup.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/keymap.rs,
-  crates/tools/vlie-oracle/src/oracle/report.rs]
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 The conformance oracle's mapping from compiler diagnostics to Vlie codes
 MUST be able to map one compiler key to several Vlie codes,
@@ -1474,8 +1474,8 @@ gives it for the file's language version and features.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/examples/pair.rs,
-  crates/tools/vlie-oracle/src/oracle/report.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/pair.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 The conformance oracle MUST report a Vlie diagnostic that has no
 compiler counterpart apart from the compiler-parity figures, because the
@@ -1503,7 +1503,7 @@ disappear when each example runs alone.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/report.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 The conformance oracle MUST count a line where the compiler reports only
 a warning and Vlie reports an error as a false positive.
@@ -2220,7 +2220,7 @@ reports the `;` missing before the `)` beside the error at the `)`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 The project comparison with javac MUST compile each module of a synced
 project the way its build compiles it: the module's main and test
@@ -2238,7 +2238,7 @@ missing-environment failures to masquerade as missed Vlie diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 The project comparison with javac MUST pair each javac diagnostic with
 Vlie's by file, line, and the compiler key named in the diagnostic's
@@ -2257,7 +2257,7 @@ run cannot accurately measure diagnostic parity.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 The project comparison with javac MUST classify and report any javac
 diagnostic caused by the comparison harness's own setup—such as an
@@ -2274,7 +2274,7 @@ as Vlie false negatives.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 The project comparison with javac MUST compare each project twice: once
 at javac's default lint set against Vlie's defaults, and once at
@@ -2290,7 +2290,7 @@ a default-only comparison run never exercises.
 - revised: 2026-12-19
 - verification: static
 - imposed: the owner's instruction of 2026-11-15
-- tests: [crates/tools/vlie-oracle/src/jdk.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/jdk.rs]
 
 The repository MUST NOT hold the sources or the binaries of another
 project that the project comparison with javac needs, such as a JDK, a
@@ -2306,7 +2306,7 @@ borrows.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/jdk.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/jdk.rs]
 
 The project comparison with javac MUST run the javac version
 `tests/oracle/reference.toml` pins and no other, obtaining that version
@@ -2323,7 +2323,7 @@ verdicts are recorded with the same pinned version.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-11-15
-- tests: [crates/tools/vlie-oracle/src/jdk.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/jdk.rs]
 
 The project comparison with javac MUST fetch each external dependency it
 needs—such as a JDK or a corpus project—on demand into an untracked
@@ -2365,7 +2365,7 @@ their tests lost Pax Exam, JUnit and OSGi: 606 setup lines.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/tools/vlie-oracle/src/oracle/examples/pair.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/pair.rs]
 
 When javac reports two diagnostics of different keys on one line and one
 Vlie code names both keys in its descriptor, the conformance oracle MUST
@@ -2382,8 +2382,8 @@ stays missed, because it may be an independent error.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/tools/vlie-oracle/src/oracle/examples/pair.rs,
-  crates/tools/vlie-oracle/src/oracle/report.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/pair.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/report.rs]
 
 When javac reports a location a warning follows as a diagnostic of a key
 of its own and Vlie gives that location as a related location of one
@@ -2401,7 +2401,7 @@ diagnostic answers, which needs a Vlie diagnostic of its own.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 When a compilation's model names a Java level the pinned javac doesn't
 accept, above its own feature version or below 8,
@@ -2417,9 +2417,9 @@ with nothing.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/javac.rs,
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/javac.rs,
   tests/crates/vlie-oracle-tests/tests/it/verdicts.rs,
-  crates/tools/vlie-oracle/src/oracle/project.rs]
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 When javac exits from a run of `cargo xtask oracle --project` without
 compiling, with `CMDERR`, `SYSERR` or `ABNORMAL`, the comparison MUST
@@ -2468,7 +2468,7 @@ of its own.
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
-  crates/tools/vlie-oracle/src/oracle/project.rs]
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 A file under a source root that the build's Java compiler skips, by
 Maven's `excludes` or `testExcludes` or by Gradle's source set filter or
@@ -2495,8 +2495,8 @@ and the model failed to load.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/parse.rs,
-  crates/tools/vlie-oracle/src/oracle/project.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/parse.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs]
 
 The project comparison with javac MUST attribute each javac diagnostic
 to the one source file javac reported it in, by the source's full path,
@@ -2515,7 +2515,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
-  crates/tools/vlie-oracle/src/oracle/project.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   crates/workspace/vlie-sync-maven/src/toolchain.rs,
   crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
@@ -2667,8 +2667,8 @@ jar's and reported 16 setup lines.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/tools/vlie-oracle/src/oracle/examples/pair.rs,
-  crates/tools/vlie-oracle/src/oracle/parse.rs]
+- tests: [tests/crates/vlie-oracle-tests/tests/oracle_contracts/pair.rs,
+  tests/crates/vlie-oracle-tests/tests/oracle_contracts/parse.rs]
 
 The javac examples comparison MUST count a javac diagnostic that has no
 source position, printed with no file or at line 0 of a file, as a line

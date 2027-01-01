@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 /// them: absolute, relative to the directory it ran in, or relative to a
 /// project root the oracle doesn't know, which only a path's last components
 /// tell.
-pub(super) struct StagedPaths<T> {
+pub struct StagedPaths<T> {
     ran_in: PathBuf,
     exact: FxHashMap<PathBuf, T>,
     /// Each file's whole path, by its file name.
@@ -20,7 +20,7 @@ pub(super) struct StagedPaths<T> {
 
 impl<T: Copy> StagedPaths<T> {
     /// The paths of `files`, as a tool that ran in `ran_in` prints them.
-    pub(super) fn new<'a>(ran_in: PathBuf, files: impl IntoIterator<Item = (&'a Path, T)>) -> Self {
+    pub fn new<'a>(ran_in: PathBuf, files: impl IntoIterator<Item = (&'a Path, T)>) -> Self {
         let mut exact = FxHashMap::default();
         let mut by_name: FxHashMap<String, Vec<(Vec<String>, T)>> = FxHashMap::default();
         for (path, file) in files {
@@ -41,7 +41,7 @@ impl<T: Copy> StagedPaths<T> {
     /// or more than one. A path that isn't a file's own matches by whole
     /// components, so `a.kt` never names `ba.kt`, and a path two files share
     /// establishes no source identity.
-    pub(super) fn find(&self, printed: &str) -> Option<T> {
+    pub fn find(&self, printed: &str) -> Option<T> {
         if let Some(&file) = self.exact.get(&self.ran_in.join(printed)) {
             return Some(file);
         }
@@ -67,33 +67,3 @@ fn components(path: &str) -> Vec<String> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_printed_path_names_a_staged_file_by_whole_components_only() {
-        let one = StagedPaths::new(
-            PathBuf::from("/elsewhere"),
-            [
-                (Path::new("/w/src/m0/a.kt"), "a"),
-                (Path::new("/w/src/m0/ba.kt"), "ba"),
-            ],
-        );
-        assert_eq!(one.find("/w/src/m0/a.kt"), Some("a"));
-        assert_eq!(one.find("src/m0/ba.kt"), Some("ba"));
-        assert_eq!(one.find("./a.kt"), Some("a"));
-        assert_eq!(one.find("a.kt"), Some("a"));
-        assert_eq!(one.find("c.kt"), None);
-        assert_eq!(one.find("m0"), None);
-        assert_eq!(one.find(""), None);
-
-        let twins = [(Path::new("/w/a.kt"), "w"), (Path::new("/w/x/w/a.kt"), "x")];
-        let elsewhere = StagedPaths::new(PathBuf::from("/elsewhere"), twins);
-        assert_eq!(elsewhere.find("a.kt"), None);
-        assert_eq!(elsewhere.find("x/w/a.kt"), Some("x"));
-        // The directory the tool ran in settles what the names leave open.
-        let root = StagedPaths::new(PathBuf::from("/"), twins);
-        assert_eq!(root.find("w/a.kt"), Some("w"));
-    }
-}

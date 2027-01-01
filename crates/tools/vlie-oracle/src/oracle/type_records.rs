@@ -19,7 +19,7 @@ use vlie_fixtures::inferred_types::{
 const VLIE_TYPES: &str = "VLIE_ORACLE_TYPE_RECORDS";
 
 /// Add type output to a Vlie process without changing its diagnostic format.
-pub(super) fn configure_vlie(command: &mut Command, path: &Path) -> Result<()> {
+pub fn configure_vlie(command: &mut Command, path: &Path) -> Result<()> {
     // A previous comparison may have used this scratch path. Until the
     // new check writes valid JSON, no type capture exists for this run.
     fs::File::create(path)
@@ -30,7 +30,7 @@ pub(super) fn configure_vlie(command: &mut Command, path: &Path) -> Result<()> {
 
 /// Read the types of a completed local check. A missing file is a failed
 /// capture, rather than a successful compilation with no inferred types.
-pub(super) fn read_vlie(path: &Path) -> Result<Vec<TypeRecord>> {
+pub fn read_vlie(path: &Path) -> Result<Vec<TypeRecord>> {
     let input =
         fs::read(path).with_context(|| format!("reading Vlie type records {}", path.display()))?;
     decode_type_json(&input).context("decoding Vlie's type records")
@@ -38,7 +38,7 @@ pub(super) fn read_vlie(path: &Path) -> Result<Vec<TypeRecord>> {
 
 /// Convert compiler UTF-16 offsets to source ranges and assign file names
 /// from the same staged input map used for diagnostic comparison.
-pub(super) fn compiler_records(
+pub fn compiler_records(
     rows: Vec<CompilerTypeRow>,
     files: &[(PathBuf, String)],
 ) -> Result<Vec<TypeRecord>> {
@@ -70,7 +70,7 @@ pub(super) fn compiler_records(
 }
 
 /// Attribute Java sources using their pinned compiler and compilation options.
-pub(super) fn java(
+pub fn java(
     javac: &Path,
     options: &[OsString],
     files: &[(PathBuf, String)],
@@ -89,7 +89,7 @@ pub(super) fn java(
 
 /// Build the compiler plugin once per pinned Kotlin installation, before
 /// parallel compilation units use it.
-pub(super) fn kotlin_plugin(home: &Path, scratch: &Path) -> Result<PathBuf> {
+pub fn kotlin_plugin(home: &Path, scratch: &Path) -> Result<PathBuf> {
     let root = super::workspace_root()?;
     let java = std::env::var_os("JAVA_HOME")
         .map(PathBuf::from)
@@ -107,29 +107,14 @@ pub(super) fn kotlin_plugin(home: &Path, scratch: &Path) -> Result<PathBuf> {
 }
 
 /// Add resolved FIR capture to a kotlinc invocation.
-pub(super) fn configure_kotlin(command: &mut Command, plugin: &Path, output: &Path) -> Result<()> {
+pub fn configure_kotlin(command: &mut Command, plugin: &Path, output: &Path) -> Result<()> {
     fs::File::create(output)?;
     command.args(crate::verdict::kotlin::type_args(plugin, output));
     Ok(())
 }
 
 /// Read the FIR records attributed during the compilation.
-pub(super) fn read_kotlin(path: &Path, files: &[(PathBuf, String)]) -> Result<Vec<TypeRecord>> {
+pub fn read_kotlin(path: &Path, files: &[(PathBuf, String)]) -> Result<Vec<TypeRecord>> {
     compiler_records(crate::verdict::kotlin::read_type_rows(path)?, files)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reused_capture_requires_new_output() {
-        let scratch = tempfile::tempdir().expect("capture directory");
-        let path = scratch.path().join("vlie-type-model.json");
-        fs::write(&path, "[]").expect("previous capture");
-        assert!(read_vlie(&path).unwrap().is_empty());
-
-        configure_vlie(&mut Command::new("vlie"), &path).expect("new capture path");
-        assert!(read_vlie(&path).is_err());
-    }
-}

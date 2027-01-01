@@ -129,12 +129,14 @@ pub(super) fn run(
                 .with_context(|| format!("writing {}", path.display()))?;
         }
     }
-    println!(
+    writeln!(
+        std::io::stdout(),
         "{} type snapshots, {} {}, {before} bytes -> {after} bytes, largest {largest} bytes",
         records.len(),
         updates.len(),
         if dry_run { "would change" } else { "converted" }
-    );
+    )
+    .expect("writing oracle output");
     Ok(())
 }
 

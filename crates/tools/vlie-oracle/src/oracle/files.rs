@@ -10,6 +10,7 @@
 //! (REQ-9746): kotlinc compiles a module's Kotlin files beside its Java
 //! files, and javac its Java files against the classes kotlinc wrote.
 
+use std::io::Write as _;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -40,37 +41,37 @@ use super::{
 use crate::kotlinc::reference_kotlinc;
 
 /// One input file copied into the scratch directory.
-struct Staged {
+pub struct Staged {
     /// The name the report uses, relative to the scratch source root.
-    name: String,
+    pub name: String,
     /// The copy's absolute path.
-    path: PathBuf,
+    pub path: PathBuf,
     /// The generated project the copy belongs to.
-    project: PathBuf,
+    pub project: PathBuf,
     /// The source root of the copy's module: one module per input, so an
     /// input sees no other input's types (ADR-0387).
-    root: PathBuf,
-    java: bool,
+    pub root: PathBuf,
+    pub java: bool,
     /// The Kotlin language version the file's `//! language-version:` header
     /// states, which selects its compiler and its module's version.
-    language_version: Option<KotlinVersion>,
+    pub language_version: Option<KotlinVersion>,
 }
 
 /// The files of one input at one language version, which each tool analyzes
 /// together and apart from every other module.
-struct Module<'a> {
-    root: &'a Path,
-    language_version: Option<KotlinVersion>,
+pub struct Module<'a> {
+    pub root: &'a Path,
+    pub language_version: Option<KotlinVersion>,
     /// The standard library of the kotlinc that compiles the module's Kotlin
     /// files; `None` for a module without one.
-    stdlib: Option<&'a KotlinStdlib>,
-    files: Vec<&'a Staged>,
+    pub stdlib: Option<&'a KotlinStdlib>,
+    pub files: Vec<&'a Staged>,
 }
 
 /// One generated project and its modules, in staging order.
-struct Project<'a> {
-    dir: &'a Path,
-    modules: Vec<Module<'a>>,
+pub struct Project<'a> {
+    pub dir: &'a Path,
+    pub modules: Vec<Module<'a>>,
 }
 
 impl<'a> Project<'a> {
@@ -285,15 +286,17 @@ pub(super) fn run(args: &OracleArgs, root: &Path, vlie: &Path, out: &Path) -> Re
     };
     report::write_json_report(out, &report)?;
 
-    println!(
+    writeln!(
+        std::io::stdout(),
         "oracle: {} file(s), {} compared; javac {}; kotlinc {}",
         staged.len(),
         names.len(),
         report.versions["javac"],
         report.versions["kotlinc"],
-    );
+    )
+    .expect("writing oracle output");
     report::print_summary(&report);
-    println!("report: {}", out.display());
+    writeln!(std::io::stdout(), "report: {}", out.display()).expect("writing oracle output");
     if names.is_empty() {
         bail!("no tool run gave a verdict, so nothing was compared");
     }
@@ -306,7 +309,7 @@ pub(super) fn run(args: &OracleArgs, root: &Path, vlie: &Path, out: &Path) -> Re
 /// it, each file gets a project of its own, because a module in a shared
 /// project still sees its sibling modules, and an input written to compile
 /// alone would then resolve names from another input.
-fn stage_inputs(paths: &[PathBuf], work: &Path, isolate: bool) -> Result<Vec<Staged>> {
+pub fn stage_inputs(paths: &[PathBuf], work: &Path, isolate: bool) -> Result<Vec<Staged>> {
     let mut staged = Vec::new();
     for (index, input) in paths.iter().enumerate() {
         let base = if input.is_file() {
@@ -424,7 +427,7 @@ fn group_projects<'a>(staged: &'a [Staged], compilers: &'a Compilers) -> Result<
 /// (ADR-0387), with the standard library of the module's kotlinc on the
 /// classpath of each module that holds Kotlin files (REQ-9723), and `toml`,
 /// which turns every lint on, as its `.vlie.toml`.
-fn write_project(project: &Project<'_>, toml: &str) -> Result<()> {
+pub fn write_project(project: &Project<'_>, toml: &str) -> Result<()> {
     let source_root = |root: &Path, language: &str| SourceRootConfig {
         path: root.to_string_lossy().into_owned(),
         kind: "source".to_string(),
@@ -761,77 +764,3 @@ fn run_vlie(
     Ok(found)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn staged_roots(paths: &[PathBuf], work: &Path) -> Vec<(String, PathBuf)> {
-        let staged = stage_inputs(paths, work, false).unwrap();
-        staged.into_iter().map(|s| (s.name, s.root)).collect()
-    }
-
-    /// REQ-9746: files of one language version in two inputs are two
-    /// modules, as files without a version are.
-    #[test]
-    fn a_language_version_keeps_the_module_of_each_input() {
-        let dir = tempfile::tempdir().unwrap();
-        let inputs = ["a", "b"].map(|input| {
-            let input = dir.path().join(input);
-            fs::create_dir(&input).unwrap();
-            fs::write(input.join("K.kt"), "//! language-version: 2.1\nclass K\n").unwrap();
-            input
-        });
-
-        let roots = staged_roots(&inputs, &dir.path().join("work"));
-
-        assert_eq!(roots.len(), 2);
-        assert_ne!(roots[0].1, roots[1].1);
-    }
-
-    /// javac reads a source by its own `-encoding`, so bytes that are no
-    /// UTF-8 are its to judge, and a directory named like a source is none.
-    #[test]
-    fn a_source_is_staged_as_its_bytes_and_a_directory_is_no_source() {
-        let dir = tempfile::tempdir().unwrap();
-        let input = dir.path().join("in");
-        fs::create_dir_all(input.join("Pack.java")).unwrap();
-        fs::write(input.join("A.java"), b"class A { char c = '\xe9'; }\n").unwrap();
-        let work = dir.path().join("work");
-
-        let staged = stage_inputs(&[input], &work, false).unwrap();
-
-        assert_eq!(staged.len(), 1);
-        let copy = fs::read(&staged[0].path).unwrap();
-        assert_eq!(copy, b"class A { char c = '\xe9'; }\n");
-    }
-
-    /// The generated model states the current version and its module edge
-    /// completeness, so no fallback for an older model has to fill them in.
-    #[test]
-    fn the_generated_model_states_the_current_version_and_edge_completeness() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("src");
-        let project = Project {
-            dir: dir.path(),
-            modules: vec![Module {
-                root: &root,
-                language_version: None,
-                stdlib: None,
-                files: Vec::new(),
-            }],
-        };
-
-        write_project(&project, "").unwrap();
-
-        // The file as written: the loader brings an older version up to date.
-        let text = fs::read_to_string(dir.path().join(".vlie/project.json")).unwrap();
-        let config: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(
-            (&config["version"], &config["module_edges_complete"]),
-            (
-                &serde_json::json!(PROJECT_CONFIG_VERSION),
-                &serde_json::json!(true)
-            )
-        );
-    }
-}

@@ -1,10 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! Tests of the annotation jar a Kotlin compiler test is staged with
 //! (REQ-9707, REQ-9723).
 
-use super::*;
+use vlie_oracle::oracle::kotlin_testdata::*;
+use std::{fs, path::{Path, PathBuf}};
+use vlie_fixtures::parse_kotlin_testdata;
+use vlie_oracle::oracle::KotlinStdlib;
 
 fn fake_stdlib(dir: &Path) -> KotlinStdlib {
     KotlinStdlib {
