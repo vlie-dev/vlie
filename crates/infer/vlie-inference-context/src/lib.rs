@@ -29,7 +29,7 @@ pub mod walk_query_hooks;
 pub mod when_case;
 
 pub use context::{InferenceContext, is_subtype_in_scope};
-pub use drive::{ExprWalk, PostStep, Step};
+pub use expression_walk::{ExprWalk, PostStep, Step};
 pub use state::{
     BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, ChangedMethod,
     ChangedSignatures, Coercion, CoercionKind, InferenceStage, LoweringInvocation,
