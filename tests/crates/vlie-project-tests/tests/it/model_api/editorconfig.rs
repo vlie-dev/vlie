@@ -227,3 +227,178 @@ fn ancestor_and_section_order_preserve_formatter_overrides() {
         assert_eq!(overrides.trim_trailing_whitespace, Some(false));
     }
 }
+
+/// Exercise the production lookup's glob and property path with an isolated
+/// configuration. Source files need not exist, including long names.
+struct Matcher {
+    root: tempfile::TempDir,
+}
+
+impl Matcher {
+    fn new(name: &str) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join(".editorconfig"), format!("root=true\n[{name}]\nmatched=yes\n")).unwrap();
+        Self { root }
+    }
+
+    fn matches(&self, relative: &str) -> bool {
+        editorconfig_properties(&self.root.path().join(relative)).get("matched") == Some("yes")
+    }
+}
+
+fn matches(name: &str, relative: &str) -> bool {
+    Matcher::new(name).matches(relative)
+}
+
+#[test]
+fn only_the_preamble_sets_root() {
+    let outer = tempfile::tempdir().unwrap();
+    std::fs::write(outer.path().join(".editorconfig"), "root=true\n[*]\nfrom_outer=yes\n").unwrap();
+    let inner = outer.path().join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    let file = inner.join("A.kt");
+    std::fs::write(inner.join(".editorconfig"), "root = false\nROOT = True\n[*]\n").unwrap();
+    assert_eq!(editorconfig_properties(&file).get("from_outer"), None);
+    std::fs::write(inner.join(".editorconfig"), "[*]\nroot = true\n").unwrap();
+    assert_eq!(editorconfig_properties(&file).get("from_outer"), Some("yes"));
+}
+
+/// EditorConfig's `**` matches any string, `/` included, wherever it sits.
+#[test]
+fn glob_translation_follows_editorconfig_semantics() {
+    assert!(matches("src/**.java", "src/D.java"));
+    assert!(matches("src/**.java", "src/a/b/C.java"));
+    assert!(!matches("src/**.java", "lib/C.java"));
+    assert!(matches("**/a/**.java", "src/a/b/C.java"));
+    assert!(matches("*.java", "src/a/C.java"));
+    assert!(matches("*", "x/y.kt"));
+    assert!(matches("src/*.java", "src/C.java"));
+    assert!(!matches("src/*.java", "src/a/C.java"));
+    assert!(matches("/src/*.java", "src/C.java"));
+    assert!(!matches("/A.java", "src/A.java"));
+    assert!(matches("*.{java,kt}", "a/B.kt"));
+    assert!(!matches("*.{java,kt}", "a/B.kts"));
+    assert!(matches("{one}.kt", "{one}.kt"));
+    assert!(matches("[ab].kt", "a.kt"));
+    assert!(!matches("[!ab].kt", "a.kt"));
+    assert!(matches("?.kt", "z.kt"));
+    assert!(!matches("?.kt", "zz.kt"));
+}
+
+#[test]
+fn a_double_star_between_slashes_may_match_no_directory() {
+    for path in ["src/A.kt", "src/a/A.kt", "src/a/b/A.kt"] {
+        assert!(matches("src/**/*.kt", path), "{path}");
+    }
+    assert!(matches("**/A.kt", "A.kt"));
+    assert!(!matches("src/**/A.kt", "srcA.kt"));
+}
+
+#[test]
+fn brackets_hold_literals_and_ranges() {
+    assert!(matches(r"[\]ab].kt", "].kt"));
+    assert!(matches("[-ab].kt", "-.kt"));
+    assert!(matches("[!-a].kt", "b.kt"));
+    assert!(!matches("[!-a].kt", "-.kt"));
+    assert!(matches("[d-g].kt", "e.kt"));
+    assert!(matches("[{,}].kt", ",.kt"));
+    assert!(matches("{[,],b}.kt", ",.kt"));
+    // A bracket holding a `/` is literal text.
+    assert!(matches("ab[e/]cd", "ab[e/]cd"));
+    assert!(!matches("ab[e/]cd", "abecd"));
+    assert!(matches("a<b>.kt", "a<b>.kt"));
+}
+
+#[test]
+fn an_integer_range_matches_exactly_its_integers() {
+    for (lo, hi) in [(1, 3), (3, 120), (-12, -3), (-5, 105), (0, 1000), (98, 201)] {
+        let glob = Matcher::new(&format!("f{{{lo}..{hi}}}"));
+        for n in -130..=1100 {
+            assert_eq!(
+                glob.matches(&format!("f{n}")),
+                (lo..=hi).contains(&n),
+                "{n} in {lo}..{hi}"
+            );
+        }
+    }
+    let widest = format!("{{{}..{}}}", i64::MIN, i64::MAX);
+    for n in [i64::MIN, -1, 0, i64::MAX] {
+        assert!(matches(&widest, &n.to_string()), "{n}");
+    }
+    assert!(!matches("{3..120}", "060"));
+    // A range must ascend; otherwise the braces are literal.
+    assert!(matches("{3..1}", "{3..1}"));
+    assert!(!matches("{3..1}", "2"));
+}
+
+#[test]
+fn an_integer_range_has_no_size_limit() {
+    // Around the largest signed and unsigned 64-bit integers, and far past.
+    for (lo, inside, hi, outside) in [
+        (
+            "9223372036854775808",
+            "9223372036854775809",
+            "9223372036854775810",
+            "9223372036854775811",
+        ),
+        (
+            "-18446744073709551618",
+            "-18446744073709551617",
+            "-18446744073709551616",
+            "-18446744073709551619",
+        ),
+    ] {
+        let name = format!("{{{lo}..{hi}}}");
+        assert!(matches(&name, inside), "{inside} in {name}");
+        assert!(!matches(&name, outside), "{outside} in {name}");
+    }
+    let huge = "9".repeat(500);
+    assert!(matches(&format!("{{1..{huge}}}"), &huge));
+}
+
+#[test]
+fn an_escaped_slash_anchors_like_a_slash() {
+    for name in [r"src\/A.kt", r"\/src/A.kt"] {
+        assert!(matches(name, "src/A.kt"), "{name}");
+        assert!(!matches(name, "nested/src/A.kt"), "{name}");
+    }
+    assert!(matches(r"src\/**\/A.kt", "src/A.kt"));
+}
+
+#[test]
+fn adjacent_recursive_directories_may_each_match_nothing() {
+    for name in ["src/**/**/A.kt", "src/**/**/**/A.kt", "**/**/A.kt"] {
+        for path in ["src/A.kt", "src/a/A.kt", "src/a/b/c/A.kt"] {
+            assert!(matches(name, path), "{name} {path}");
+        }
+        assert!(!matches(name, "src/B.kt"), "{name}");
+    }
+}
+
+#[test]
+fn braces_nest_as_deeply_as_a_name_allows() {
+    let name = format!("{}a{}", "{x,".repeat(250), "}".repeat(250));
+    assert!(matches(&name, "a"));
+    assert!(matches(&name, "x"));
+    assert!(!matches(&name, "y"));
+}
+
+#[test]
+fn an_escape_inside_braces_makes_them_no_range() {
+    for name in [
+        r"{1\..3}",
+        r"{1\.\.3}",
+        r"{\1..3}",
+        r"{1..\3}",
+        r"{1..3\}",
+        r"\{1..3}",
+    ] {
+        assert!(matches(name, "{1..3}"), "{name}");
+        assert!(!matches(name, "2"), "{name}");
+    }
+    assert!(matches(r"{\-1..3}", "{-1..3}"));
+    assert!(!matches(r"{\-1..3}", "2"));
+    // A range beside an escape, or as an alternative, is still one.
+    assert!(matches(r"\{{1..3}", "{2"));
+    assert!(matches("{a,{1..3}}", "2"));
+}
