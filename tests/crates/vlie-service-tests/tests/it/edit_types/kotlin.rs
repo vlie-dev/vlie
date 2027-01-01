@@ -4,7 +4,7 @@
 //! Kotlin type nodes, and each language's view of the other's types.
 
 use super::{Case, imported, kotlin_case, written};
-use crate::refactor::types::{Slot, Unrepresentable};
+use vlie_ide_edit::types::{Slot, Unrepresentable};
 
 #[test]
 fn kotlin_writes_nullability_projections_and_function_types() {

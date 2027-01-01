@@ -8,8 +8,8 @@ use vlie_salsa::{SourceFile, TestDb};
 mod identity;
 mod kotlin;
 
-use super::{Scope, Slot, TypeWriter, Unrepresentable, import_edit, type_node};
-use crate::formatting::FormatOptions;
+use vlie_ide_edit::types::{Scope, Slot, TypeWriter, Unrepresentable, import_edit, type_node};
+use vlie_ide_edit::formatting::FormatOptions;
 
 /// The classes every case can name.
 const JAVA_STUBS: &[&str] = &[

@@ -6,7 +6,12 @@
 use vlie_core::{AliasImports, StaticImports};
 use vlie_salsa::TestDb;
 
-use super::*;
+use rowan::{TextRange, TextSize};
+use vlie_core::Language;
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
+use vlie_ide_edit::imports::*;
+use vlie_ide_edit::transaction::TransactionError;
+use vlie_salsa::SourceFile;
 
 fn java(text: &str) -> (TestDb, SourceFile) {
     let mut db = TestDb::new();
@@ -398,29 +403,29 @@ fn an_added_import_keeps_a_trailing_comment_with_its_import() {
 fn the_import_transaction_follows_the_layout_of_the_options() {
     let text = "import static a.A.a;\nclass X {}";
     let (db, file) = java(text);
-    let options = crate::formatting::FormatOptions::default().with_imports(statics_first());
+    let options = vlie_ide_edit::formatting::FormatOptions::default().with_imports(statics_first());
     let tx = import_transaction(db.db(), file, "b.B", &options).unwrap();
     assert_eq!(
-        crate::transaction::apply(text, &tx.file_edits[0].edits),
+        vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
         "import static a.A.a;\n\nimport b.B;\nclass X {}"
     );
     let tx = import_transaction(
         db.db(),
         file,
         "b.B",
-        &crate::formatting::FormatOptions::default(),
+        &vlie_ide_edit::formatting::FormatOptions::default(),
     )
     .unwrap();
     assert_eq!(
-        crate::transaction::apply(text, &tx.file_edits[0].edits),
+        vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
         "import b.B;\n\nimport static a.A.a;\nclass X {}"
     );
     let text = "import c.C as Cc\n\nclass K";
     let (db, file) = kotlin(text);
-    let options = crate::formatting::FormatOptions::default().with_imports(aliases_last());
+    let options = vlie_ide_edit::formatting::FormatOptions::default().with_imports(aliases_last());
     let tx = import_transaction(db.db(), file, "d.D", &options).unwrap();
     assert_eq!(
-        crate::transaction::apply(text, &tx.file_edits[0].edits),
+        vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
         "import d.D\n\nimport c.C as Cc\n\nclass K"
     );
 }
@@ -646,12 +651,12 @@ fn an_import_edit_keeps_the_files_line_endings() {
     let (range, inserted) = block
         .edit(text, &[], &["c.C".into()], ImportLayout::default())
         .unwrap();
-    let (range, normalized) = crate::formatting::normalize_generated_edit(
+    let (range, normalized) = vlie_ide_edit::formatting::normalize_generated_edit(
         text,
         range,
         inserted,
         Language::Kotlin,
-        &crate::formatting::FormatOptions::default(),
+        &vlie_ide_edit::formatting::FormatOptions::default(),
     );
     assert_eq!(
         applied(text, Some((range, normalized))),

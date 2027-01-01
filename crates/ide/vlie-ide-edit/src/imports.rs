@@ -782,8 +782,3 @@ fn read_import(node: &SyntaxNode, text: &str) -> Option<Import> {
 fn names(path: &str) -> impl DoubleEndedIterator<Item = &str> {
     path.split('.').map(vlie_parse_queries::identifier_name)
 }
-
-#[cfg(test)]
-mod comment_tests;
-#[cfg(test)]
-mod tests;

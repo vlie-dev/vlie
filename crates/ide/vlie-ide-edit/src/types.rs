@@ -11,8 +11,6 @@
 mod java;
 mod kotlin;
 pub mod scope;
-#[cfg(test)]
-mod tests;
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;

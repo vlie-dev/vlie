@@ -8,8 +8,8 @@ use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 use vlie_type_model::{IntegerConstant, Nullability, Type, TypeArg, TypeKind};
 
 use super::{Case, java_case, kotlin_case, source, written};
-use crate::formatting::FormatOptions;
-use crate::refactor::types::{Scope, Slot, TypeWriter, Unrepresentable, import_edit, type_node};
+use vlie_ide_edit::formatting::FormatOptions;
+use vlie_ide_edit::types::{Scope, Slot, TypeWriter, Unrepresentable, import_edit, type_node};
 
 /// Two classes `A` and `B` of package `p` that each declare a member `N`.
 const TWO_MEMBERS: &[&str] = &[
@@ -94,7 +94,7 @@ fn an_import_never_takes_over_the_package_of_a_qualified_name() {
         vlie_ide_core::expression_types::expression_type(db, case.file, range)
             .expect("an expression type")
     };
-    let text = |node: crate::refactor::types::TypeSyntax| node.syntax().text().to_string();
+    let text = |node: vlie_ide_edit::types::TypeSyntax| node.syntax().text().to_string();
 
     let mut writer = TypeWriter::new(db, case.file, case.at());
     let first = writer.write(ty(list), Slot::Other).map(text);
