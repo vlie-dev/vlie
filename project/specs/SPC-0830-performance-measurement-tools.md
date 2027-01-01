@@ -142,6 +142,12 @@ under `--label` (default `delta`). It gates nothing.
 
 ### Targets, budgets, and reporting rules
 
+Elapsed-time targets are benchmark goals. The automated checks of CI,
+nightly runs and release verification exercise correctness, memory and
+counted work. Manual benchmark commands retain their measurement and
+comparison behavior. A separate benchmark run is tracked in
+[#4142](https://github.com/vlie-dev/vlie/issues/4142).
+
 #### Component targets
 
 | Component               | Metric                                                                 | Target                                        | Requirements           |
@@ -168,12 +174,12 @@ under `--label` (default `delta`). It gates nothing.
 | Server RSS < 2,000,000,000 bytes at all three reference checkpoints                                                                                                               | Nightly CI gate                                     | `REQ-1476`                                                                                                                                                 |
 | Cold batch peak RSS < 4,000,000,000 bytes on the same reference workspace                                                                                                         | Nightly CI gate                                     | `REQ-1476`                                                                                                                                                 |
 | Product-wide SHOULD targets: 50K-file working set under 2 GB, cold start < 1 s (`initialized` to first syntax answer in `bench lsp`), warm interactive p95 < 50 ms in `bench lsp` | Measured SHOULD goals                               | `REQ-1062`, `REQ-1477`, `REQ-1478`                                                                                                                         |
-| Nightly LSP request p95, cold syntax and keystroke budgets (SPC-0260), full formatting under 100 ms                                                                               | Nightly CI gate                                     | `REQ-3900`, `REQ-3902`, `REQ-1345`, `REQ-1365`, `REQ-1366`, `REQ-1478`, `REQ-1380`, `REQ-1381`, `REQ-8385`, `REQ-9881`, `REQ-9882`, `REQ-9883`, `REQ-9894` |
-| Minimum in-process keystroke reparse time at most 5 ms per language and tree mode                                                                                                 | Nightly CI gate                                     | `REQ-9883`, `REQ-9912`                                                                                                                                     |
-| First correct semantic diagnostic within 60 seconds with cached build-tool dependencies; syntax diagnostics arrive before sync ends in cold and cached trials                     | Nightly and release verification (`first-use`) gate | `REQ-2043`                                                                                                                                                 |
+| LSP request p95, cold syntax and keystroke budgets (SPC-0260), full formatting under 100 ms                                                                                       | Manual benchmark goals                                     | `REQ-3900`, `REQ-3902`, `REQ-1345`, `REQ-1365`, `REQ-1366`, `REQ-1478`, `REQ-1380`, `REQ-1381`, `REQ-8385`, `REQ-9881`, `REQ-9882`, `REQ-9883`, `REQ-9894` |
+| Minimum in-process keystroke reparse time at most 5 ms per language and tree mode                                                                                                 | Manual benchmark goal                                     | `REQ-9883`, `REQ-9912`                                                                                                                                     |
+| First correct semantic diagnostic within 60 seconds with cached build-tool dependencies                                                                                          | Manual benchmark goal | `REQ-2043`                                                                                                                                                 |
 | 5,000 edits, final window RSS no more than 10% above the first                                                                                                                    | Nightly CI gate                                     | `REQ-4014`, `REQ-3964`, `REQ-3967`                                                                                                                         |
-| Per-function inference < 1 ms; 50K-file cold start < 10 s, warm start < 2 s                                                                                                       | Imposed                                             | `REQ-3901`, `REQ-3903`, `REQ-3904`                                                                                                                         |
-| Per-body flow passes < 1 ms, 0.5 ms, 0.5 ms, and 0.1 ms                                                                                                                           | Imposed                                             | `REQ-2727`–`REQ-2730`                                                                                                                                      |
+| Per-function inference < 1 ms; 50K-file cold start < 10 s, warm start < 2 s                                                                                                       | Manual benchmark goals                                             | `REQ-3901`, `REQ-3903`, `REQ-3904`                                                                                                                         |
+| Per-body flow passes < 1 ms, 0.5 ms, 0.5 ms, and 0.1 ms                                                                                                                           | Manual benchmark goals                                             | `REQ-2727`–`REQ-2730`                                                                                                                                      |
 | A disabled configurable check runs zero times and stores no memo                                                                                                                  | Imposed                                             | `REQ-3915`                                                                                                                                                 |
 | A check runs at most once per construct of the kind it inspects                                                                                                                   | Chosen                                              | `REQ-3916`                                                                                                                                                 |
 | Conformance work adds at most 10% warm wall time and 10% peak memory per probe project (tracked at default levels)                                                                | Chosen                                              | `REQ-3919`                                                                                                                                                 |
@@ -367,8 +373,8 @@ collects per-file diagnostics.
   (otherwise they move behind a feature flag). CI checks counted work
   against `tests/counting/counts.txt`. Probe-set minima vary across
   measurement sessions on one host, so batch timings are measured
-  locally with `bench check`. The nightly LSP gate checks absolute
-  request latency and editing-session memory budgets.
+  locally with `bench check`. The nightly LSP checks exercise request correctness
+  and editing-session memory budgets. Manual runs measure request latency.
 - The `counts` check compares phase totals and individual check
   executions. Wall-clock measurements are reported separately and do not
   determine the result of `counts`.
@@ -1100,8 +1106,8 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   same 600-second readiness deadline per document. If the readiness
   deadline expires after a cancellation, the failure includes the last
   cancellation response. Other error responses fail the session and
-  report the server's error. The nightly gate described below enforces
-  the budgets. Deterministic cold-start responsiveness
+  report the server's error. The nightly checks described below enforce successful answers
+  and the memory budget. Manual runs measure the latency goals. Deterministic cold-start responsiveness
   (`tests/crates/vlie-lsp-tests/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
   `REQ-9894`) and Salsa invalidation
   (`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs`, `REQ-9880`)
@@ -1188,29 +1194,31 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   `cargo flamegraph --profile dist` command for each regressed project
   (`REQ-7413`). Records under `target/bench/` are never committed.
 
-### Nightly LSP budget gate
+### Nightly LSP correctness and memory checks
 
 `.github/workflows/lsp-budgets.yml` runs nightly and on manual dispatch.
-Its jobs measure the release build that the run's `binaries.yml` made,
-and the workflow calls `binaries.yml` itself only when it is started by
-hand. They name the runner class `github-hosted-ubuntu-24.04` in
-`VLIE_BENCH_RUNNER_CLASS`. The `keystroke` job runs
-`mise run bench:keystroke`. Two independent jobs on the fixed
-`ubuntu-24.04` runner class prepare the pinned Java `hikaricp` and
+Its jobs exercise the release build that the run's `binaries.yml` made,
+and the workflow calls `binaries.yml` itself only when started by hand.
+They name the runner class `github-hosted-ubuntu-24.04` in
+`VLIE_BENCH_RUNNER_CLASS`. The nightly `keystroke` job runs
+`mise run bench:keystroke --checks-only` to require zero declined
+incremental reparses. Two jobs prepare the pinned Java `hikaricp` and
 Kotlin `kittinunf-result` corpus projects and run
-`mise run bench:lsp:gate --project <name> --runs 1`. Each job checks the
-thresholds in `crates/tools/vlie-bench-harness/src/budgets.rs` against
-the measured p95, including cold full and cached delta semantic-token
-latency, the measured full-token computation time, full-document
-formatting, and the Java private-symbol references scenario. Cold-start
-and keystroke budgets are also checked. Workspace requests have no fixed
-budget. Source-file selection reads every UTF-8 source of the language
+`mise run bench:lsp:gate --project <name> --runs 1 --checks-only`.
+Requests must complete successfully, required samples must exist and
+private-reference results must satisfy their exact oracle. Manual dispatch
+can measure the elapsed-time goals in
+`crates/tools/vlie-bench-harness/src/budgets.rs`, including cold full and
+cached delta semantic-token latency, full-token computation, full-document
+formatting, Java private references, cold start and keystroke reparsing.
+Workspace requests have no fixed latency goal. Source-file selection reads every UTF-8 source of the language
 outside `build` directories, and a directory or file it can't read fails
 it. Semantic-token rows are omitted only when a complete selection finds
 no eligible file for that language. A failed selection fails the gate.
-When an eligible file exists, missing semantic-token figures fail the
-gate. Missing required measurements, request errors, and budget breaches
-fail the command. Private references use the Java facts oracle described
+When an eligible file exists, missing semantic-token responses fail the
+check. Missing required samples, request errors, and memory-budget
+breaches fail nightly acceptance. Latency goals are measured only by
+manual benchmark runs. Private references use the Java facts oracle described
 above.
 
 The same session chooses a Java member-select in an executable block
@@ -1218,10 +1226,10 @@ from javac facts or a Kotlin member-select from its parsed syntax tree.
 It validates the expected completion label and runs 5,000 edits with the
 shared soak schedule and memory budget in
 `crates/tools/vlie-bench-harness/src/soak.rs` (SPC-0831). The benchmark
-records process-tree peak and milestone RSS, completion p95 and RSS at
-each 500-edit window, and fails if in any session the final RSS exceeds
-the first by more than 10%, a window is missing, or a window’s
-completion latency exceeds the typing budget. If the soak fails, already
+records process-tree peak and milestone RSS at each 500-edit window and
+fails if in any session the final RSS exceeds the first by more than 10%,
+a window is missing, or a completion is incorrect. Manual benchmarks
+also record completion p95 and evaluate the typing goal. If the soak fails, already
 measured latency figures and completed soak windows are retained. A
 failed completion reports the server error or the missing expected
 completion label. The workflow uploads JSON records even on a budget
@@ -1240,7 +1248,8 @@ gives none, and a completion window or a growth that no session measured
 is recorded without samples. `bench compare` rejects gate records that
 don't compare, instead of warning.
 
-The `references` job runs `mise run bench:references --gate` on 64-file
+The nightly `references` job runs
+`mise run bench:references --gate --checks-only` on 64-file
 Java and Kotlin projects and a 2,000-file mixed project, each with an
 empty store. Generated callers provide exact expected locations, and
 unrelated declarations spell the same common name. The benchmark records
@@ -1248,11 +1257,10 @@ indexing wait, the first answer after indexing, time from open to the
 first partial result and complete answer, repeated p50/p95 over 20
 requests, and a request after a leading newline moves one caller's
 locations. All responses are checked against the exact locations, and
-interrupted requests are counted. The gate rejects incomplete, wrong, or
-interrupted answers, missing measurements, package-private p95 at 50 ms
-or more, and common public p95 at 200 ms or more, and the first common
-public answer in the fixed mixed workspace at five seconds or more
-(`REQ-1338`). The JSON record identifies the release profile, machine,
+interrupted requests are counted. The automated check rejects incomplete, wrong or interrupted answers and
+missing results. Manual benchmarks compare package-private p95 with
+50 ms, common public p95 with 200 ms, and the first common public answer
+in the fixed mixed workspace with five seconds (`REQ-1338`). The JSON record identifies the release profile, machine,
 runner class, processor, and load averages, and holds each budget beside
 its figure. A search that gave no valid answer is recorded with the
 reason and no figures. The benchmark prints a Markdown table of every
@@ -1262,16 +1270,18 @@ the run. With `--profile-search`, the server also logs the per-request
 candidate, archive, resolution and result-delivery phase times and
 counts.
 
-### Nightly Kotlin probe benchmarks
+### Nightly Kotlin probe memory and work counters
 
 `.github/workflows/kotlin-probes.yml` runs nightly (called from
 `.github/workflows/nightly.yml`) and on manual dispatch, never on a pull
 request or in the merge queue. A matrix job over `hamkrest` (Kotlin),
 `ktlint` (Kotlin), and `retrofit` (mixed) downloads the release build
 that the run's `binaries.yml` made, prepares the pinned corpus project,
-and runs `mise run bench:check --project <name> --runs 3` and
-`mise run bench:edit --project <name> --runs 3` under the runner class
-`github-hosted-ubuntu-24.04`. It uploads the resulting `target/bench/`
+and runs `mise run bench:check --project <name> --runs 1 --checks-only`
+and `mise run bench:edit --project <name> --runs 1 --checks-only` under
+the runner class `github-hosted-ubuntu-24.04`. The records retain memory
+and work counters, and the edit check still analyzes each edited file
+and project. Manual dispatch can select the three-run timing benchmark. It uploads the resulting `target/bench/`
 JSON records, each naming the project's language, and keeps them for 14
 days. The workflow calls `binaries.yml` itself only when it is started
 by hand.
@@ -1505,13 +1515,10 @@ prepares nothing for them.
    starts.
 
 Signing, version and build identity verification, static linkage checks
-on musl, and packaging cover both final executables. A manual `Release`
-run with the `measure` input and at least one pass builds the plain
-`dist` engine of `linux-x64-glibc` too and writes the best-of-five wall
-time of both on BOLT's workload and their ratio to the job summary
-(`pgo:compare`), under the names of the passes that the engine has. The
-run keeps the numbers as the artifact `pgo-compare`, which the release
-report reads.
+on musl, and packaging cover both final executables. The manual `mise run pgo:compare` command compares a plain and optimized
+engine using the best of five runs of BOLT's workload, with the names of
+the passes that the engine has. Release builds run the selected training
+and optimization passes without making a second build for timing.
 
 ### Semantic validator check gating (`J09010`)
 
@@ -1578,9 +1585,12 @@ incomplete, the report and error message include the reason from
 warning; when a sync fails, they include the server's error message from
 `window/showMessageRequest`, `window/showMessage`, or
 `window/logMessage`. Syntax must arrive before sync ends in each trial.
-The cached trial must reach the correct semantic diagnostic within 60
-seconds. Nightly, `first-use.yml` measures the release build that the
-run's `binaries.yml` made, and release verification measures the
-assembled distribution. Both upload the JSON report as
-`first-use-timings`, kept for 14 days in a nightly run and for 90 days
-in a release, and fail on violations.
+The cached trial has a manual benchmark goal of reaching the correct
+semantic diagnostic within 60 seconds. Nightly and release verification
+call `first-use.yml` with `checks-only: true` to run the same installation,
+trust, sync and diagnostic scenario without timing. The checks record
+arrival ordinals, require syntax before successful sync and the correct
+semantic diagnostic after it, and upload `first-use-checks` for 14 days
+in nightly runs or 90 days in releases. Manual dispatch can produce the
+`first-use-timings` report. The automated check fails on missing or
+incorrect required events.

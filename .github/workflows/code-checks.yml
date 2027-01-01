@@ -142,13 +142,14 @@ jobs:
             echo "::error::Cargo.toml [workspace.package] does not declare rust-version"
             exit 1
           fi
-          tools/attempt.sh "Rust $msrv" rustup toolchain install "$msrv" --profile minimal
           pinned=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
           echo "version=$msrv" >> "$GITHUB_OUTPUT"
           echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
           if [ "$msrv" = "$pinned" ] && [ "$REQUIRED_DEBUG_BUILD" = true ]; then
             echo "reuse=true" >> "$GITHUB_OUTPUT"
             echo "The required debug build uses the declared minimum Rust $msrv."
+          else
+            tools/attempt.sh "Rust $msrv" rustup toolchain install "$msrv" --profile minimal
           fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.msrv.outputs.reuse != 'true'

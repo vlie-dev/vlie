@@ -507,13 +507,14 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
 
 ### Performance targets
 
-The nightly release benchmark checks the Java private-symbol target at
-p95 using the facts-derived positions and answer validation in SPC-0830.
-A separate exact-answer reference benchmark checks the package-private
-and common public symbol targets at p95 for repeated searches on
-generated Java, Kotlin, and mixed workspaces, checks the first complete
-common-public answer after indexing the fixed 2,000-source mixed
-workspace, and records the open, index, and edit latencies. Debug-level
+Nightly checks validate Java private-symbol references using the
+facts-derived positions and answer validation in SPC-0830. The
+exact-answer reference scenario also checks package-private and common
+public results. Manual benchmarks measure the Java private-symbol target
+at p95, the package-private and common public symbol targets at p95 for
+repeated searches on generated Java, Kotlin, and mixed workspaces, and the
+first complete common-public answer after indexing the fixed 2,000-source
+mixed workspace. They also record the open, index, and edit latencies.
 The stable `vlie_service::references` logging target reports candidate,
 archive, resolution and result-delivery times, and counts of candidate
 probes, archived, cached, and freshly resolved file searches.

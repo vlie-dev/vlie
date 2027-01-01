@@ -186,6 +186,18 @@ fn macos_and_windows_run_the_same_file_operation_tests() -> Result<()> {
     let jobs = jobs(&platforms)?;
     assert_eq!(jobs["macos-lsp"]["runs-on"], "macos-15");
     assert_eq!(jobs["macos-lsp"]["steps"], jobs["windows-lsp"]["steps"]);
+    let commands = steps(jobs["macos-lsp"]).filter_map(|step| step["run"].as_str()).collect::<Vec<_>>().join("\n");
+    for (package, case) in [
+        ("vlie-runtime-tests", "filesystem_handle_contract::"),
+        ("vlie-analysis-tests", "configuration_diagnostics::"),
+        ("vlied-tests", "output_path_spellings::"),
+        ("vlie-ide-tests", "transaction_target_spellings::"),
+        ("vlie-lsp-tests", "handler_file_ops::"),
+    ] {
+        assert!(commands.lines().any(|line| line.contains(package) && line.contains(case)), "{package} {case}");
+    }
+    assert!(!commands.contains("--lib"));
+    assert_eq!(jobs["linux-ipc"]["if"], "github.workflow == 'Test: Platforms'");
     assert!(steps(jobs["macos-lsp"]).any(|step| {
         step["run"]
             .as_str()

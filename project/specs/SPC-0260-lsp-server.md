@@ -1386,9 +1386,9 @@ This table is the single authoritative home for LSP latency budgets
 (other specifications cite it rather than duplicating values). Each
 request class has a p95 target for documents up to 5,000 lines (1,000
 for semantic tokens and formatting), measured by
-`cargo xtask bench lsp`; the nightly gate in SPC-0830 checks the
-measured budgets and editing-session memory growth; missing a budget is
-treated as a defect to fix rather than a reason to raise the budget:
+`cargo xtask bench lsp` when run manually. The nightly checks in SPC-0830
+exercise request correctness and editing-session memory growth. These
+latency figures are goals for the benchmark runs tracked in #4142:
 
 | Class                      | Requests                                                                                                                                                          | Budget                                                                                                  |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |

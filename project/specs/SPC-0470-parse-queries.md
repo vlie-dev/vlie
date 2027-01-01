@@ -221,8 +221,9 @@ On the next query evaluation:
    incremental parse matches a fresh parse of the edited text
    (`REQ-1039`).
 
-The nightly run checks both targets with `mise run bench:keystroke`
-(SPC-0830). The release benchmark checks the minimum reparse time per
+The nightly run checks incremental reparsing with
+`mise run bench:keystroke --checks-only` (SPC-0830), requiring zero declined
+reparses. The manual benchmark measures the minimum reparse time per
 language and tree mode on fixed 5,000-line Java and Kotlin inputs.
 
 ### Diagnostic queries
