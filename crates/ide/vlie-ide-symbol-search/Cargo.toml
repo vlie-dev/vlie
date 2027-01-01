@@ -34,4 +34,3 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 tempfile = "3"
-vlie-runtime = { path = "../../base/vlie-runtime" }
