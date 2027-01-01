@@ -175,7 +175,6 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `PathProbe`           | `vlie-compiler-options` | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
 | `CostLedger`          | `vlie-analysis`         | `StoreCosts` (`vlied-engine`)                                                                        | `MemoryCostLedger`          |
 | `LibrarySourceReader` | `vlie-ide-view`         | `ZipLibrarySourceReader` (`vlie-ide-view`, via `SourceArchive`)                                      | `MemoryLibrarySourceReader` |
-| `vlie-ide-signature` | Signature help, overload presentation, argument mapping, and active parameter selection. |
 | `EvalHost`            | `vlie-mcp`              | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
 
 `tests/crates/vlie-test-mocks/tests/ports.rs` carries paired contract
@@ -437,6 +436,7 @@ together (`default-members`).
 | `vlie-ide-symbol-search` | Per-file declaration indexes, per-module FSTs, symbol match ranking, and library symbol search. |
 | `vlie-ide-text-search` | Trigram indexes, regular expression filtering, and attached library source search. |
 | `vlie-ide-view` | Read-only IDE views: library documents (`LibrarySourceReader`), hover, inlay hints, lenses, colors, and navigation targets. |
+| `vlie-ide-signature` | Signature help, overload presentation, argument mapping, and active parameter selection. |
 | `vlie-service` | Protocol-agnostic IDE service facade and semantic tokens (`SPC-0220`, `SPC-0320`). |
 
 #### `crates/ext/`
