@@ -26,7 +26,9 @@ workspace = true
 parking_lot = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"
+toml = "1"
 vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }

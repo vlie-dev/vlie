@@ -57,3 +57,4 @@ fn a_directory_with_only_an_ant_build_gets_no_model() {
     assert!(matches!(synced, Err(SyncError::NoBuild)), "{synced:?}");
     assert!(!root.join(".vlie/project.json").exists());
 }
+mod model_api;
