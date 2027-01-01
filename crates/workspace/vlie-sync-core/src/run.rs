@@ -347,19 +347,19 @@ pub fn ended_while_waiting(
     if !ended_since_arrival || last.request != *request {
         return None;
     }
-    let current = super::hashes::collect_build_file_states(root, published);
+    let current = vlie_sync_inputs::hashes::collect_build_file_states(root, published);
     match &last.state {
         RunState::Running => None,
         RunState::Published => published
             .filter(|model| {
-                super::freshness::compare(root, model, &current) == super::Freshness::Current
+                vlie_sync_inputs::freshness::compare(root, model, &current) == vlie_sync_inputs::Freshness::Current
             })
             .cloned()
             .map(Ok),
         RunState::Failed { error } => last
             .ran_on(
-                &super::hashes::digests(&current),
-                super::hashes::holds_unreadable(&current),
+                &vlie_sync_inputs::hashes::digests(&current),
+                vlie_sync_inputs::hashes::holds_unreadable(&current),
             )
             .then(|| Err(SyncError::Repeated(error.clone()))),
     }
@@ -409,7 +409,7 @@ mod tests {
         let root = dir.path();
         let options = SyncOptions::new(root.to_path_buf());
         let request = SyncRequest::of(vlie_project_model::wrapper::BuildSystem::Maven, &options);
-        let hashes = super::super::collect_build_file_hashes(root, None);
+        let hashes = vlie_sync_inputs::collect_build_file_hashes(root, None);
         let mut model: ProjectConfig = serde_json::from_value(serde_json::json!({
             "version": super::super::PROJECT_CONFIG_VERSION,
             "modules": [],
@@ -435,7 +435,7 @@ mod tests {
         fs::write(root.join("pom.xml"), "<project/>").unwrap();
         let options = SyncOptions::new(root.to_path_buf());
         let request = SyncRequest::of(vlie_project_model::wrapper::BuildSystem::Maven, &options);
-        let hashes = super::super::collect_build_file_hashes(root, None);
+        let hashes = vlie_sync_inputs::collect_build_file_hashes(root, None);
         let mut record = RunRecord::starting(request.clone(), hashes).in_state(RunState::Failed {
             error: "broken".to_owned(),
         });

@@ -115,12 +115,12 @@ fn configured_maven_local_repo(
         if path.to_string_lossy().contains("${") {
             return ConfiguredRepo::Dynamic;
         }
-        let named = super::hashes::read_text(path).and_then(|xml| {
-            super::hashes::parse_xml(&xml)?
+        let named = vlie_sync_inputs::hashes::read_text(path).and_then(|xml| {
+            vlie_sync_inputs::hashes::parse_xml(&xml)?
                 .root_element()
                 .children()
                 .find(|node| node.has_tag_name("localRepository"))
-                .and_then(super::hashes::element_text)
+                .and_then(vlie_sync_inputs::hashes::element_text)
         });
         let Some(raw) = named else { continue };
         let expanded = match home {

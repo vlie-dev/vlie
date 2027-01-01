@@ -374,7 +374,7 @@ fn a_compilation_left_without_roots_is_replaced_by_the_outer_one() {
 #[test]
 fn a_script_naming_an_outer_build_directory_asks_for_its_jar() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let root = crate::build_inputs::resolved(tmp.path());
+    let root = vlie_sync_inputs::build_inputs::resolved(tmp.path());
     let nested_dir = root.join("tools/plugin");
     std::fs::create_dir_all(nested_dir.join("sub")).unwrap();
     std::fs::write(
@@ -851,7 +851,7 @@ fn an_absolute_source_root_outside_the_project_is_dropped() {
 #[test]
 fn a_gradle_module_inside_a_nested_maven_build_supplies_its_dependency() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let root = crate::build_inputs::resolved(tmp.path());
+    let root = vlie_sync_inputs::build_inputs::resolved(tmp.path());
     let libraries = root.join("libraries");
     std::fs::create_dir_all(&libraries).unwrap();
     std::fs::write(

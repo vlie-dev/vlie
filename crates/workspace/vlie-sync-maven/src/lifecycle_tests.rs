@@ -1008,7 +1008,7 @@ fn windows_maven_sync_retains_modules_and_relativizes_missing_roots_with_verbati
 #[test]
 fn reactor_member_matches_aliased_and_verbatim_sibling_outputs() {
     let dir = tempfile::TempDir::new().unwrap();
-    let canonical = vlie_sync_core::build_inputs::resolved(dir.path());
+    let canonical = vlie_sync_inputs::build_inputs::resolved(dir.path());
     let mut reactor = parse_reactor(&effective_pom(std::slice::from_ref(&canonical)));
     assert_eq!(reactor.len(), 1);
 
@@ -1030,8 +1030,8 @@ fn reactor_member_matches_aliased_and_verbatim_sibling_outputs() {
         ReactorIndex::new(&reactor).lookup(&reactor, &entry, None),
         Some((0, None))
     );
-    reactor[0].dir = vlie_sync_core::build_inputs::resolved(&reactor[0].dir);
-    reactor[0].build_dir = vlie_sync_core::build_inputs::resolved(&reactor[0].build_dir);
+    reactor[0].dir = vlie_sync_inputs::build_inputs::resolved(&reactor[0].dir);
+    reactor[0].build_dir = vlie_sync_inputs::build_inputs::resolved(&reactor[0].build_dir);
     reactor[0].paths_resolved = true;
     let index = ReactorIndex::new(&reactor);
     assert_eq!(index.lookup(&reactor, &entry, None), Some((0, None)));

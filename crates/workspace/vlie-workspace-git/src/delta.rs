@@ -209,7 +209,7 @@ fn compute_delta(
 
 /// Whether `relative` names a build file or build input tracked by the delta.
 pub(crate) fn is_build_delta_path(relative: &Path) -> bool {
-    ExclusionSet::names_build_config(relative) || vlie_sync_core::is_build_input(relative)
+    ExclusionSet::names_build_config(relative) || vlie_sync_inputs::is_build_input(relative)
 }
 
 /// Whether the blob ids of the two indexes can stand for the files' bytes.
@@ -262,7 +262,7 @@ fn is_delta_file(relative: &Path) -> bool {
         FileLanguage::from_path(relative),
         FileLanguage::Java | FileLanguage::Kotlin | FileLanguage::KotlinScript
     ) || ExclusionSet::names_build_config(relative)
-        || vlie_sync_core::is_build_input(relative)
+        || vlie_sync_inputs::is_build_input(relative)
 }
 
 /// Whether `paths`, in [`sort_unique`] order, holds `path`.
@@ -279,8 +279,8 @@ fn referenced_paths<'a>(
     paths: impl Iterator<Item = &'a PathBuf> + Clone,
 ) -> Vec<PathBuf> {
     let mut named =
-        vlie_sync_core::referenced_build_inputs(&old.root, paths.clone().map(PathBuf::as_path));
-    named.extend(vlie_sync_core::referenced_build_inputs(
+        vlie_sync_inputs::referenced_build_inputs(&old.root, paths.clone().map(PathBuf::as_path));
+    named.extend(vlie_sync_inputs::referenced_build_inputs(
         &new.root,
         paths.map(PathBuf::as_path),
     ));

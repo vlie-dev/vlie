@@ -26,6 +26,7 @@ vlie-project-model = { path = "../vlie-project-model" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-sync-core = { path = "../vlie-sync-core" }
+vlie-sync-inputs = { path = "../vlie-sync-inputs" }
 vlie-vfs = { path = "../vlie-vfs" }
 vlie-workspace = { path = "../vlie-workspace" }
 vlie-workspace-extensions = { path = "../vlie-workspace-extensions" }

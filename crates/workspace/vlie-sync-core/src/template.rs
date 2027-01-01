@@ -504,7 +504,7 @@ fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
         *path = roots.absolute(path);
     }
     // The build files the model names, beyond those the fingerprint covers.
-    if super::model_freshness(root, &config) != super::Freshness::Current
+    if vlie_sync_inputs::model_freshness(root, &config) != vlie_sync_inputs::Freshness::Current
         || source_layout(root, &config) != template.layout
         || !roots.contains_writes(&config)
     {

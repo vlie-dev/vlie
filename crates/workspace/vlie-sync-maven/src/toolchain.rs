@@ -378,8 +378,8 @@ pub(super) fn derive_gav_from_repository_path(
     let components: Vec<&str> = if let Some(repository) = repository {
         relative = match path.strip_prefix(repository) {
             Ok(path) => path.to_path_buf(),
-            Err(_) => vlie_sync_core::build_inputs::resolved(path)
-                .strip_prefix(vlie_sync_core::build_inputs::resolved(repository))
+            Err(_) => vlie_sync_inputs::build_inputs::resolved(path)
+                .strip_prefix(vlie_sync_inputs::build_inputs::resolved(repository))
                 .ok()?
                 .to_path_buf(),
         };

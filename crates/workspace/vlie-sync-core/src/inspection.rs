@@ -10,7 +10,7 @@ use serde::Deserialize;
 use vlie_project_model::BuildSystem;
 
 use super::config::ProjectConfig;
-use super::freshness::{Freshness, model_freshness};
+use vlie_sync_inputs::freshness::{Freshness, model_freshness};
 use super::model_file::{
     PROJECT_CONFIG_PATH, ProjectConfigError, load_project_config_with, read_model_at,
 };
@@ -159,7 +159,7 @@ mod tests {
         assert!(needs_automatic_sync(root));
         let mut model = crate::load_project_config(root).unwrap().unwrap();
         model.model_features = crate::MODEL_FEATURES;
-        model.build_files = Some(crate::collect_build_file_hashes(root, Some(&model)));
+        model.build_files = Some(vlie_sync_inputs::collect_build_file_hashes(root, Some(&model)));
         write_project_config(root, &model).unwrap();
         assert!(!needs_automatic_sync(root));
     }

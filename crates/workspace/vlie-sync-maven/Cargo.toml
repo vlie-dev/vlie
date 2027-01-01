@@ -26,6 +26,7 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-project-model = { path = "../vlie-project-model" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-sync-core = { path = "../vlie-sync-core" }
+vlie-sync-inputs = { path = "../vlie-sync-inputs" }
 walkdir = "2"
 which = "8"
 xxhash-rust = { workspace = true }

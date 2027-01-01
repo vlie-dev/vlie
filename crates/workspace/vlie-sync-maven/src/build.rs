@@ -373,13 +373,13 @@ fn built_since_last_change(
     other_inputs: &[PathBuf],
     shared_newest: Option<std::time::SystemTime>,
 ) -> bool {
-    let resolved_build_dir = vlie_sync_core::build_inputs::resolved(build_dir);
+    let resolved_build_dir = vlie_sync_inputs::build_inputs::resolved(build_dir);
     let mut inputs: Vec<PathBuf> = roots
         .iter()
         .map(|r| PathBuf::from(&r.path))
         .filter(|p| {
             !p.starts_with(build_dir)
-                && !vlie_sync_core::build_inputs::resolved(p).starts_with(&resolved_build_dir)
+                && !vlie_sync_inputs::build_inputs::resolved(p).starts_with(&resolved_build_dir)
                 && !other_inputs.iter().any(|other| p.starts_with(other))
         })
         .collect();

@@ -17,20 +17,23 @@ use vlie_sync_core::driver::{Extracted, SyncBackend};
 
 pub use vlie_sync_core::capture;
 pub use vlie_sync_core::{
-    BuildInput, BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem,
-    CompilationConfig, CompilationReference, CompilerConfig, CompilerOutput, DEFAULT_BUILD_TIMEOUT,
+    BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
+    CompilationReference, CompilerConfig, CompilerOutput, DEFAULT_BUILD_TIMEOUT,
     DependencyConfig, DependencyRef, DownloadFailure, DownloadFailureKind, EnvironmentError,
-    EnvironmentImport, FailedBuild, Freshness, InputChange, JavaModulePlacement, Launcher,
-    LauncherInspection, LauncherJvm, MODEL_FEATURES, ModelInspection, ModelSyncOutcome,
-    ModelViolation, ModuleConfig, ModuleCoordinates, ModuleDepConfig, PROJECT_CONFIG_VERSION,
-    ProjectConfig, ProjectConfigError, Proxy, SourceFilter, SourceRootConfig, StaleInput,
-    SyncCheckMode, SyncEnvironment, SyncError, SyncOptions, SyncStart, build_file_for,
-    build_input_path, check_model, collect_build_file_hashes, excluded_by, folder_holding,
-    hash_build_input, inspect_launcher, inspect_launcher_jvm, inspect_launcher_jvm_in,
-    inspect_model, is_build_input, last_capture_mode, load_project_config, model_freshness,
-    needs_automatic_sync, needs_first_sync, referenced_build_inputs, selected_jdk_in,
-    settings_file, stale_anchors, tool_proxy, trust_grant_remedy, try_reuse_template,
-    untrusted_refusal, variable_proxy, write_project_config,
+    EnvironmentImport, FailedBuild, JavaModulePlacement, Launcher, LauncherInspection,
+    LauncherJvm, MODEL_FEATURES, ModelInspection, ModelSyncOutcome, ModelViolation,
+    ModuleConfig, ModuleCoordinates, ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig,
+    ProjectConfigError, Proxy, SourceFilter, SourceRootConfig, SyncCheckMode, SyncEnvironment,
+    SyncError, SyncOptions, SyncStart, excluded_by, inspect_launcher, inspect_launcher_jvm,
+    inspect_launcher_jvm_in, inspect_model, last_capture_mode, load_project_config,
+    needs_automatic_sync, needs_first_sync, selected_jdk_in, settings_file, tool_proxy,
+    trust_grant_remedy, try_reuse_template, untrusted_refusal, variable_proxy,
+    write_project_config,
+};
+pub use vlie_sync_inputs::{
+    BuildInput, BuildInputs, Freshness, InputChange, StaleInput, build_file_for,
+    build_input_path, check_model, collect_build_file_hashes, folder_holding, hash_build_input,
+    is_build_input, model_freshness, referenced_build_inputs, stale_anchors,
 };
 #[cfg(test)]
 use vlie_sync_core::{jdk, options};

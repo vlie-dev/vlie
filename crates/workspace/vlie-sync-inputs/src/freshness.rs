@@ -8,10 +8,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::build_inputs::BuildInputs;
-use super::config::{MODEL_FEATURES, ProjectConfig};
+use vlie_project_model::model::{MODEL_FEATURES, ProjectConfig};
 use super::hashes::{BuildStates, build_files_and_inputs};
 use super::input_hash::{BuildInput, InputChange, hash_build_input};
-use super::model_file::PROJECT_CONFIG_PATH;
+use vlie_project_model::model_file::PROJECT_CONFIG_PATH;
 
 /// The build files a sync reads at the root of a build, in the order one of
 /// them stands in for a changed file that no longer exists.
@@ -81,7 +81,7 @@ pub fn check_model(root: &Path, model: Option<&ProjectConfig>) -> (Freshness, Bu
 }
 
 /// [`model_freshness`] over the inputs `current`, already read.
-pub(super) fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates) -> Freshness {
+pub fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates) -> Freshness {
     let changed: Vec<StaleInput> = if let Some(recorded) = &model.build_files {
         let keys: BTreeSet<&String> = recorded.keys().chain(current.keys()).collect();
         keys.into_iter()

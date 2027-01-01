@@ -16,7 +16,7 @@ use super::{BUNDLED_ASPECT_BODY, aspect_source, bep, extract_with_bazel, model};
 use crate::sync_bazel_full as sync;
 use vlie_project_model::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
 use vlie_sync_core::config::{ClasspathItem, CompilationConfig, ProjectConfig};
-use vlie_sync_core::hashes::collect_build_file_hashes;
+use vlie_sync_inputs::hashes::collect_build_file_hashes;
 use vlie_sync_core::model_file::load_project_config;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use vlie_sync_core::{needs_first_sync, sync_alone, untrusted_refusal};
@@ -1477,7 +1477,7 @@ esac
 fn bazel_target_scope_affects_request_fingerprint_and_published_model_freshness() {
     use vlie_project_model::wrapper::BuildSystem;
     use vlie_sync_core::fingerprint::Inputs;
-    use vlie_sync_core::freshness::{Freshness, model_freshness};
+    use vlie_sync_inputs::freshness::{Freshness, model_freshness};
     use vlie_sync_core::model_file::write_project_config;
     use vlie_sync_core::run::SyncRequest;
 

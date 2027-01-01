@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::hashes::element_text;
+use vlie_sync_inputs::hashes::element_text;
 
 /// One `<dependency>` as a POM declares it.
 #[derive(Clone, Debug)]

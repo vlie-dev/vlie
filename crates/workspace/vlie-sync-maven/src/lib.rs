@@ -197,8 +197,8 @@ pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncErro
         });
     }
     for project in &mut reactor {
-        project.dir = vlie_sync_core::build_inputs::resolved(&project.dir);
-        project.build_dir = vlie_sync_core::build_inputs::resolved(&project.build_dir);
+        project.dir = vlie_sync_inputs::build_inputs::resolved(&project.dir);
+        project.build_dir = vlie_sync_inputs::build_inputs::resolved(&project.build_dir);
         project.paths_resolved = true;
     }
     reactor.retain(|project| project.dir.starts_with(root));

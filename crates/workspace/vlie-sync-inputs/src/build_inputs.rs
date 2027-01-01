@@ -85,7 +85,7 @@ impl BuildInputs {
     pub fn admits_root_file(root: &Path, path: &Path) -> bool {
         let root = resolved(root);
         let bazel = vlie_project_model::detector::has_bazel_workspace_marker(&root)
-            || crate::load_project_config(&root)
+            || vlie_project_model::model_file::load_project_config(&root)
                 .ok()
                 .flatten()
                 .is_some_and(|model| model.build_system.as_deref() == Some("bazel"));

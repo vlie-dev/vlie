@@ -127,6 +127,7 @@ members = [
     "crates/workspace/vlie-project-model",
     "crates/workspace/vlie-sync-bazel",
     "crates/workspace/vlie-sync-core",
+    "crates/workspace/vlie-sync-inputs",
     "crates/workspace/vlie-sync-gradle",
     "crates/workspace/vlie-sync-maven",
     "crates/workspace/vlie-vfs",

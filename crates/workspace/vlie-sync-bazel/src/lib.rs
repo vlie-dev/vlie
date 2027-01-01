@@ -144,7 +144,7 @@ fn extract_with_bazel(
     root: &Path,
     options: &SyncOptions,
 ) -> Result<Extracted, SyncError> {
-    let hashes = vlie_sync_core::hashes::collect_build_file_hashes(root, None);
+    let hashes = vlie_sync_inputs::hashes::collect_build_file_hashes(root, None);
     extract_snapshot(bazel, root, options, &hashes)
 }
 

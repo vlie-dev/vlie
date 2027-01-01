@@ -124,8 +124,8 @@ pub(super) fn gradle_release(gradle: &Path) -> Option<GradleRelease> {
 /// `build-tools-internal` has no wrapper, and the `PATH` Gradle, newer
 /// than the 9.7.1 the repository pins, failed its dependency verification.
 pub(super) fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
-    let project = vlie_sync_core::build_inputs::resolved(&options.project_dir);
-    let root = vlie_sync_core::build_inputs::resolved(root);
+    let project = vlie_sync_inputs::build_inputs::resolved(&options.project_dir);
+    let root = vlie_sync_inputs::build_inputs::resolved(root);
     if let Some(wrapper) = wrapper_in(&root)? {
         return Ok(wrapper);
     }

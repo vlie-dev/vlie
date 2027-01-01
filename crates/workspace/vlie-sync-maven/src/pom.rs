@@ -793,13 +793,13 @@ impl<'a> ReactorIndex<'a> {
             .iter()
             .position(|p| entry.starts_with(&p.build_dir))
             .or_else(|| {
-                let resolved_entry = vlie_sync_core::build_inputs::resolved(entry);
+                let resolved_entry = vlie_sync_inputs::build_inputs::resolved(entry);
                 reactor.iter().position(|p| {
                     if p.paths_resolved {
                         resolved_entry.starts_with(&p.build_dir)
                     } else {
                         resolved_entry
-                            .starts_with(vlie_sync_core::build_inputs::resolved(&p.build_dir))
+                            .starts_with(vlie_sync_inputs::build_inputs::resolved(&p.build_dir))
                     }
                 })
             })?;

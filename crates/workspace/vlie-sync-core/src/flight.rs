@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::config::ProjectConfig;
-use super::inputs::BuildFiles;
+use vlie_sync_inputs::inputs::BuildFiles;
 use super::options::SyncError;
 use super::run::{self, RunRecord, RunState, SyncLockGuard};
 

@@ -34,6 +34,7 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-project-model = { path = "../vlie-project-model" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-sync-inputs = { path = "../vlie-sync-inputs" }
 walkdir = "2"
 which = "8"
 xxhash-rust = { workspace = true }
@@ -46,7 +47,3 @@ tempfile = "3"
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 zip = { workspace = true }
-
-# The tests make a named pipe.
-[target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes"] }

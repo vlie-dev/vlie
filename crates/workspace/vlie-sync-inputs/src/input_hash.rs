@@ -99,8 +99,10 @@ mod tests {
 
     use super::*;
     #[cfg(unix)]
+    use vlie_project_model::model::ProjectConfig;
+    #[cfg(unix)]
     use crate::{
-        Freshness, ProjectConfig, StaleInput, check_model, collect_build_file_hashes,
+        Freshness, StaleInput, check_model, collect_build_file_hashes,
         model_freshness, referenced_build_inputs, stale_anchors,
     };
 
@@ -232,7 +234,7 @@ mod tests {
     fn model_with(build_files: &BTreeMap<String, String>) -> ProjectConfig {
         serde_json::from_value(serde_json::json!({
             "version": 1,
-            "model_features": crate::config::MODEL_FEATURES,
+            "model_features": vlie_project_model::model::MODEL_FEATURES,
             "modules": [],
             "build_files": build_files,
         }))

@@ -53,7 +53,7 @@ pub(super) fn reactor_poms(root: &Path) -> Vec<PomModule> {
     let mut seen = FxHashSet::default();
     let mut modules = Vec::new();
     while let Some(pom) = pending.pop() {
-        let pom = vlie_sync_core::build_inputs::resolved(&pom);
+        let pom = vlie_sync_inputs::build_inputs::resolved(&pom);
         if !seen.insert(pom.clone()) {
             continue;
         }

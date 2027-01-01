@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use rustc_hash::FxHashSet;
 
-use super::config::ProjectConfig;
+use vlie_project_model::model::ProjectConfig;
 use super::hashes;
 
 /// The build files of one build root as they were at one moment: what a

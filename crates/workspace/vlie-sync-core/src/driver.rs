@@ -17,9 +17,9 @@ use vlie_project_model::wrapper::BuildSystem;
 
 use crate::capture_policy;
 use crate::flight::{BuildInFlight, BuildOutcome, InFlight};
-use crate::freshness::{self, Freshness, StaleInput, model_freshness};
-use crate::hashes;
-use crate::inputs::BuildFiles;
+use vlie_sync_inputs::freshness::{self, Freshness, StaleInput, model_freshness};
+use vlie_sync_inputs::hashes;
+use vlie_sync_inputs::inputs::BuildFiles;
 use crate::model_file::{self, load_project_config};
 use crate::nested;
 use crate::options::{SyncError, SyncOptions, SyncStart};

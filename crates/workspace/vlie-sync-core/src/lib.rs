@@ -7,7 +7,6 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-pub mod build_inputs;
 pub mod capture;
 pub mod capture_policy;
 pub use vlie_project_model::completeness;
@@ -17,10 +16,6 @@ pub mod environment;
 pub mod fingerprint;
 pub mod first;
 pub mod flight;
-pub mod freshness;
-pub mod hashes;
-pub mod input_hash;
-pub mod inputs;
 pub mod inspection;
 pub mod jdk;
 #[cfg(all(test, unix))]
@@ -42,7 +37,6 @@ pub mod tool;
 pub use vlie_project_model::model as config;
 pub use vlie_project_model::refinement;
 
-pub use build_inputs::{BuildInputs, build_file_for, folder_holding, resolved as build_input_path};
 pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilationReference, CompilerConfig, CompilerOutput,
@@ -59,9 +53,6 @@ pub use driver::{
 pub use environment::{EnvironmentError, EnvironmentImport, SyncEnvironment};
 pub use first::needs_first_sync;
 pub use flight::InFlight;
-pub use freshness::{Freshness, StaleInput, check_model, model_freshness, stale_anchors};
-pub use hashes::{collect_build_file_hashes, is_build_input, referenced_build_inputs};
-pub use input_hash::{BuildInput, InputChange, hash_build_input};
 pub use inspection::{
     Launcher, LauncherInspection, ModelInspection, inspect_launcher, inspect_model,
     needs_automatic_sync,

@@ -260,7 +260,7 @@ impl GitScope {
                 }
             }
         }
-        Ok(vlie_sync_core::referenced_build_inputs(
+        Ok(vlie_sync_inputs::referenced_build_inputs(
             &self.root,
             build_files.iter().map(PathBuf::as_path),
         )
@@ -648,7 +648,7 @@ impl GitScope {
                 }
             }
         }
-        let referenced_build: FxHashSet<PathBuf> = vlie_sync_core::referenced_build_inputs(
+        let referenced_build: FxHashSet<PathBuf> = vlie_sync_inputs::referenced_build_inputs(
             &self.root,
             build_files.iter().map(PathBuf::as_path),
         )

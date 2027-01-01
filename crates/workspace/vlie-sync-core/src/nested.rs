@@ -93,7 +93,7 @@ pub fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<PathBuf> {
 
 /// The builds nested in `outer`, the model of the build at `root`, each once.
 fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
-    let canonical = super::build_inputs::resolved(root);
+    let canonical = vlie_sync_inputs::build_inputs::resolved(root);
     let root = canonical.as_path();
     let build_root = BuildRoot::of(root);
     let outer_tool = tool_of(outer);
@@ -108,7 +108,7 @@ fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
         .iter()
         .map(|p| build_root.directory(p))
         .filter(|dir| !dir.ends_with("buildSrc") && dir.is_dir())
-        .filter(|dir| super::build_inputs::resolved(dir) != root);
+        .filter(|dir| vlie_sync_inputs::build_inputs::resolved(dir) != root);
     let mut found: Vec<NestedBuild> = Vec::new();
     for dir in included {
         if !found.iter().any(|build| build.dir == dir) {
@@ -199,7 +199,7 @@ pub fn merge_nested_builds(
     flight: &mut super::InFlight,
     backend: &dyn SyncBackend,
 ) -> Result<(), SyncError> {
-    let canonical = super::build_inputs::resolved(root);
+    let canonical = vlie_sync_inputs::build_inputs::resolved(root);
     let root = canonical.as_path();
     let outer_tool = tool_of(outer);
     for NestedBuild { dir, tool } in nested_builds(root, outer) {
@@ -333,8 +333,8 @@ fn referenced_unpackaged_modules(
         return Vec::new();
     }
     let scripts_slash = scripts.replace('\\', "/");
-    let root_resolved = super::build_inputs::resolved(root);
-    let nested_resolved = super::build_inputs::resolved(nested_dir);
+    let root_resolved = vlie_sync_inputs::build_inputs::resolved(root);
+    let nested_resolved = vlie_sync_inputs::build_inputs::resolved(nested_dir);
     let depth = nested_resolved
         .strip_prefix(&root_resolved)
         .map_or(0, |rel| rel.components().count());
@@ -355,7 +355,7 @@ fn referenced_unpackaged_modules(
             .and_then(|c| c.java_output.as_deref())
             .and_then(|out| Path::new(out).parent().map(Path::to_path_buf))
             .unwrap_or_else(|| root_resolved.join(mod_path).join("target"));
-        let build_dir = super::build_inputs::resolved(&build_dir);
+        let build_dir = vlie_sync_inputs::build_inputs::resolved(&build_dir);
         let Ok(build_rel) = build_dir.strip_prefix(&root_resolved) else {
             continue;
         };
@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn nested_builds_are_the_ones_the_requirements_name() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let canonical = super::super::build_inputs::resolved(tmp.path());
+        let canonical = vlie_sync_inputs::build_inputs::resolved(tmp.path());
         let r = canonical.as_path();
         let touch = |p: &str| {
             let path = r.join(p);
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn a_module_gradle_builds_is_no_nested_maven_build() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let root = super::super::build_inputs::resolved(tmp.path());
+        let root = vlie_sync_inputs::build_inputs::resolved(tmp.path());
         for file in [
             "core/pom.xml",
             "lib/pom.xml",
@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn an_included_directory_is_a_gradle_build_without_a_settings_file() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let root = super::super::build_inputs::resolved(tmp.path());
+        let root = vlie_sync_inputs::build_inputs::resolved(tmp.path());
         std::fs::create_dir_all(root.join("logic")).unwrap();
         std::fs::write(root.join("logic/build.gradle"), "").unwrap();
         std::fs::write(root.join("logic/pom.xml"), "<project/>").unwrap();
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn an_included_build_is_found_once_by_any_path() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let root = super::super::build_inputs::resolved(tmp.path());
+        let root = vlie_sync_inputs::build_inputs::resolved(tmp.path());
         std::fs::create_dir_all(root.join("a")).unwrap();
         std::fs::create_dir_all(root.join("logic")).unwrap();
         std::fs::write(root.join("logic/pom.xml"), "<project/>").unwrap();
@@ -553,7 +553,7 @@ mod tests {
     #[test]
     fn a_sibling_maven_reactor_is_a_nested_build() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let canonical = super::super::build_inputs::resolved(tmp.path());
+        let canonical = vlie_sync_inputs::build_inputs::resolved(tmp.path());
         let r = canonical.as_path();
         let write = |p: &str, text: &str| {
             let path = r.join(p);
@@ -594,7 +594,7 @@ mod tests {
     #[test]
     fn the_script_walk_skips_package_directories_and_finds_unpackaged_outer_jars() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let root = super::super::build_inputs::resolved(tmp.path());
+        let root = vlie_sync_inputs::build_inputs::resolved(tmp.path());
         let nested_dir = root.join("tools/plugin");
         std::fs::create_dir_all(nested_dir.join("node_modules/pkg")).unwrap();
         std::fs::write(

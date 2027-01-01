@@ -25,6 +25,7 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-project-model = { path = "../vlie-project-model" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-sync-core = { path = "../vlie-sync-core" }
+vlie-sync-inputs = { path = "../vlie-sync-inputs" }
 which = "8"
 zip = { workspace = true }
 

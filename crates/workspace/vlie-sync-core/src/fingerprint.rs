@@ -10,7 +10,7 @@ use std::path::Path;
 use vlie_core::KotlinVersion;
 
 use super::config::ProjectConfig;
-use super::hashes::collect_build_file_hashes;
+use vlie_sync_inputs::hashes::collect_build_file_hashes;
 use super::jdk;
 use super::options::{BuildTool, SyncError, SyncOptions};
 
