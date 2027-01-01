@@ -25,6 +25,7 @@
 //! `vlie sync` is not measured: it shells out to Maven or Gradle, takes
 //! minutes and runs once per project, and the corpus projects are synced.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,41 +40,41 @@ use super::probe::{self, Selected};
 use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 
 #[derive(Args)]
-pub(crate) struct EditArgs {
+pub struct EditArgs {
     /// Measure one corpus project, by name, instead of the probe set.
     #[arg(long)]
-    project: Option<String>,
+    pub project: Option<String>,
     /// Runs of each measurement; the minimum is reported.
     #[arg(long, default_value_t = 3)]
-    runs: usize,
+    pub runs: usize,
     /// Clear the stub cache before every open, measuring cold start.
     #[arg(long)]
-    cold: bool,
+    pub cold: bool,
     /// Analysis workers for the loaded project; the default lets `vlie`
     /// choose.
     #[arg(long)]
-    jobs: Option<usize>,
+    pub jobs: Option<usize>,
     /// Enable every diagnostic before the project is analyzed, so the edit is
     /// measured with the whole advisory catalog (REQ-7112).
     #[arg(long)]
-    all_diagnostics: bool,
+    pub all_diagnostics: bool,
     /// Exit non-zero when a project's body edit takes longer than the 50 ms
     /// budget.
     #[arg(long)]
-    check: bool,
+    pub check: bool,
     /// The name the results are saved under in `target/bench/`, after the
     /// revision.
     #[arg(long)]
-    label: Option<String>,
+    pub label: Option<String>,
 }
 
 /// The time a body edit may take to its file's current diagnostics
 /// (REQ-7112).
-const EDIT_BUDGET: Bound = Bound::at_most(0.050);
+pub const EDIT_BUDGET: Bound = Bound::at_most(0.050);
 
 /// The two edits an editor sees most.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum EditKind {
+pub enum EditKind {
     /// A statement added inside a method body.
     Body,
     /// A method renamed, which changes the file's declarations.
@@ -89,7 +90,7 @@ impl EditKind {
     }
 }
 
-pub(crate) fn run(args: EditArgs) -> Result<()> {
+pub fn run(args: EditArgs) -> Result<()> {
     ensure!(args.runs > 0, "--runs must be at least 1");
     let root = probe::workspace_root()?;
     // Opening runs the `vlie` binary and editing runs the analyzer linked into
@@ -114,21 +115,21 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
         let Some((edited_file, record)) = measure_project(
             project,
             |file| {
-                eprintln!(
+                writeln!(std::io::stderr(), 
                     "editing {} ({} runs, {})...",
                     project.name,
                     args.runs,
                     file.strip_prefix(&project.dir).unwrap_or(file).display()
-                );
+                ).expect("failed printing to stderr");
                 open_figures(&binary, project, file, &args)
             },
             |file| edit_figures(project, file, &args),
         )?
         else {
-            eprintln!(
+            writeln!(std::io::stderr(), 
                 "skipping {} — no Java or Kotlin source with a block body",
                 project.name
-            );
+            ).expect("failed printing to stderr");
             continue;
         };
         edited_files.push((project.name.clone(), edited_file));
@@ -150,8 +151,8 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     };
     report(&record, args.all_diagnostics);
     let path = record.save(&root)?;
-    println!();
-    println!("saved {}", path.display());
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     if args.check {
         let over = over_budget(&record, &edited_files);
         if !over.is_empty() {
@@ -167,7 +168,7 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
 /// The name a run is saved under when `--label` gives none. It names the
 /// diagnostic mode, so a run with every diagnostic on never overwrites one
 /// with the project's configuration.
-fn default_label(cache: &str, all_diagnostics: bool) -> String {
+pub fn default_label(cache: &str, all_diagnostics: bool) -> String {
     let mode = if all_diagnostics {
         "-all-diagnostics"
     } else {
@@ -178,7 +179,7 @@ fn default_label(cache: &str, all_diagnostics: bool) -> String {
 
 /// One line per project whose `body:file` minimum exceeds [`EDIT_BUDGET`] or
 /// wasn't measured, naming the project, the edited file and the figure.
-fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
+pub fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
     record
         .projects
         .iter()
@@ -205,7 +206,7 @@ fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
 /// Select one project's representative file via workspace source discovery,
 /// measure fresh-process opens before loading the in-process analysis session,
 /// and return the edited relative path alongside its [`ProjectRecord`].
-fn measure_project(
+pub fn measure_project(
     project: &Selected,
     measure_open: impl FnOnce(&Path) -> Result<Vec<Figure>>,
     measure_edit: impl FnOnce(&Path) -> Result<Vec<Figure>>,
@@ -241,7 +242,7 @@ fn measure_project(
 ///
 /// Returns `Err` when a source can't be read, because a choice from the others
 /// edits another file, and its figures don't compare with an earlier run's.
-fn representative_file(project: &Path) -> Result<Option<PathBuf>> {
+pub fn representative_file(project: &Path) -> Result<Option<PathBuf>> {
     let vfs = vlie_vfs::Vfs::new();
     let root = vlie_vfs::Vfs::canonical_path(project);
     let discovered = vlie_workspace::discover_workspace(&root, &vfs.disk_reader());
@@ -254,7 +255,7 @@ fn representative_file(project: &Path) -> Result<Option<PathBuf>> {
 
 /// The one of `paths` nearest the median size that has a block body to edit.
 /// A file that isn't UTF-8 has none, as a session can't edit it.
-fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<Option<PathBuf>> {
+pub fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<Option<PathBuf>> {
     let mut sources = paths
         .map(|path| {
             let size = std::fs::metadata(path)
@@ -292,7 +293,7 @@ fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<Optio
 /// `text` with one edit of `kind` applied to its first method: a local
 /// declaration after the body's opening brace, or a suffix on the method's
 /// name. `None` when the file has no method with a body.
-fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
+pub fn edit(path: &Path, text: &str, kind: EditKind) -> Option<String> {
     let kotlin = path.extension().is_some_and(|extension| extension == "kt");
     let (root, declaration, block, name) = if kotlin {
         let parse = vlie_parse_queries::parse_kotlin(text, vlie_parse_queries::ParseMode::Full);
@@ -393,7 +394,7 @@ fn open_figures(
 }
 
 /// The whole run and its analysis phase, from `vlie check`'s `Cold run` line.
-fn parse_open(stderr: &str) -> Option<(Duration, Duration)> {
+pub fn parse_open(stderr: &str) -> Option<(Duration, Duration)> {
     stderr.lines().find_map(|line| {
         let rest = line.trim().strip_prefix("Cold run ")?;
         let total = probe::parse_secs(rest)?;
@@ -406,7 +407,7 @@ fn parse_open(stderr: &str) -> Option<(Duration, Duration)> {
 /// the work each phase re-ran.
 fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<Figure>> {
     let mut session = vlied::Session::open(&project.dir, None, args.jobs, |warning| {
-        eprintln!("warning: {warning}");
+        writeln!(std::io::stderr(), "warning: {warning}").expect("failed printing to stderr");
     })
     .with_context(|| format!("loading {}", project.dir.display()))?;
     if args.all_diagnostics {
@@ -478,7 +479,7 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
 
 /// The work each phase re-ran for one edit phase (`file` or `project`), as
 /// `<edit>:<scope>:rerun:<phase>:<counter>`.
-fn rerun_figures(edit: &str, scope: &str, work: &[WorkCount]) -> Vec<Figure> {
+pub fn rerun_figures(edit: &str, scope: &str, work: &[WorkCount]) -> Vec<Figure> {
     work.iter()
         .map(|count| {
             Figure::new(
@@ -491,29 +492,29 @@ fn rerun_figures(edit: &str, scope: &str, work: &[WorkCount]) -> Vec<Figure> {
 }
 
 fn report(record: &Record, all_diagnostics: bool) {
-    println!();
-    println!("Editor path — minimum of runs");
-    println!("{}", record.conditions.describe());
-    println!(
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "Editor path — minimum of runs").expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), 
         "diagnostics: {}",
         if all_diagnostics {
             "every one enabled"
         } else {
             "as the project configures them"
         }
-    );
-    println!();
-    println!(
+    ).expect("failed printing to stdout");
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), 
         "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
         "project", "open", "fixed", "analysis", "body file", "body proj", "sig file", "sig proj"
-    );
+    ).expect("failed printing to stdout");
     let min = |p: &ProjectRecord, name: &str| {
         p.figure(name)
             .and_then(Figure::stats)
             .map_or_else(|| "-".to_string(), |s| format!("{:.4}s", s.min))
     };
     for p in &record.projects {
-        println!(
+        writeln!(std::io::stdout(), 
             "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
             p.name,
             min(p, "open:total"),
@@ -523,16 +524,16 @@ fn report(record: &Record, all_diagnostics: bool) {
             min(p, "body:project"),
             min(p, "signature:file"),
             min(p, "signature:project"),
-        );
+        ).expect("failed printing to stdout");
     }
-    println!();
-    println!(
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), 
         "Body edit to the file's diagnostics against the {:.0} ms budget:",
         EDIT_BUDGET.limit * 1000.0
-    );
+    ).expect("failed printing to stdout");
     for p in &record.projects {
         let Some(stats) = p.figure("body:file").and_then(Figure::stats) else {
-            println!("  {:<18} missing", p.name);
+            writeln!(std::io::stdout(), "  {:<18} missing", p.name).expect("failed printing to stdout");
             continue;
         };
         let verdict = if EDIT_BUDGET.admits(stats.min) {
@@ -540,10 +541,10 @@ fn report(record: &Record, all_diagnostics: bool) {
         } else {
             "OVER"
         };
-        println!("  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0);
+        writeln!(std::io::stdout(), "  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0).expect("failed printing to stdout");
     }
-    println!();
-    println!("Work re-run per phase after each edit:");
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "Work re-run per phase after each edit:").expect("failed printing to stdout");
     for p in &record.projects {
         for edit in [EditKind::Body, EditKind::Signature] {
             for scope in ["file", "project"] {
@@ -571,17 +572,15 @@ fn report(record: &Record, all_diagnostics: bool) {
                     .map(|(phase, cells)| format!("{phase}: {}", cells.join(" ")))
                     .collect();
                 let label = format!("{}:{scope}", edit.name());
-                println!("  {:<18} {:<17} {}", p.name, label, line.join("; "));
+                writeln!(std::io::stdout(), "  {:<18} {:<17} {}", p.name, label, line.join("; ")).expect("failed printing to stdout");
             }
         }
     }
-    println!();
-    println!(
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), 
         "`fixed` is everything before the opened file can be analyzed, which an editor \
          pays once per session; `file` is the time to the edited file's diagnostics and \
          `proj` to every file's."
-    );
+    ).expect("failed printing to stdout");
 }
 
-#[cfg(test)]
-mod tests;

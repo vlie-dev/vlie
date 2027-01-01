@@ -70,7 +70,7 @@ requests, cancellation, and internal failures.
   crates/app/vlied-format/src/organize.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
-  crates/app/vlied-engine/src/watch/session.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   crates/app/vlie-lsp/src/pull_diagnostics.rs]
 
 When one diagnostic category panics, the service layer MUST return the

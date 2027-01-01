@@ -98,9 +98,10 @@ only the already-materialized `SyntaxNode`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   crates/app/vlie-lsp-session/src/usages/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/frontend/vlie-source-index/src/subtype_edges.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs]
 
 Background indexing of files that are not open MUST NOT trigger a full
@@ -201,7 +202,7 @@ engine hosted by `vlied`.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/memory.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
@@ -395,7 +396,7 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
-  crates/app/vlied-transport/src/path_stream.rs,
+  tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
   crates/app/vlied-output/src/output/path_translation.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
   tests/crates/vlied-tests/tests/it/editor_script.rs,
@@ -436,7 +437,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/tools/vlie-bench/src/bench/edit/tests.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,

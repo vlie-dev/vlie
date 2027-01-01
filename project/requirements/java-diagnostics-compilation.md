@@ -83,7 +83,7 @@ read.
   tests/diagnostics/java/33-compilation/WarningsWithWerror_default_warning.java,
   tests/diagnostics/java/33-compilation/WarningsWithWerror_no_warning_negative.java,
   tests/diagnostics/java/33-compilation/WarningsWithWerror_error_in_another_file_negative.java,
-  crates/app/vlied-engine/src/watch/session.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   crates/analysis/vlie-analysis-compilation/src/class_files.rs,
   tests/crates/vlie-analysis-tests/tests/it/compiled_class_diagnostics.rs]
 

@@ -3,7 +3,4 @@
 
 //! Multi-server comparison scenarios and drivers.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod servers;

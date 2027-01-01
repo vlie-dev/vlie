@@ -8,11 +8,11 @@
 //! document that sends each edit in the sync kind the server advertises, a
 //! set of requests kept in flight, and the waits for a passing answer.
 
-mod broken;
-mod concurrency;
+pub mod broken;
+pub mod concurrency;
 
-mod files;
-mod soak;
+pub mod files;
+pub mod soak;
 
 pub(crate) use concurrency::before_indexed;
 pub(crate) use files::unwatched_discovery;
@@ -74,7 +74,7 @@ fn at_position(uri: &str, at: Pos) -> Value {
 
 /// The byte offset of the LSP position `at`, UTF-16 columns, in `text`,
 /// clamped to the end of its line and of the text.
-fn offset(text: &str, at: Pos) -> usize {
+pub fn offset(text: &str, at: Pos) -> usize {
     let mut start = 0;
     for _ in 0..at.0 {
         match text[start..].find('\n') {
@@ -93,7 +93,7 @@ fn offset(text: &str, at: Pos) -> usize {
 }
 
 /// The LSP position, UTF-16 columns, of byte offset `at` in `text`.
-fn position_of(text: &str, at: usize) -> Pos {
+pub fn position_of(text: &str, at: usize) -> Pos {
     let before = &text[..at];
     let line = before.matches('\n').count() as u32;
     let line_start = before.rfind('\n').map_or(0, |n| n + 1);
@@ -102,7 +102,7 @@ fn position_of(text: &str, at: usize) -> Pos {
 }
 
 /// Whether the server takes only whole-document changes.
-fn full_sync(capabilities: &Value) -> bool {
+pub fn full_sync(capabilities: &Value) -> bool {
     let sync = &capabilities["textDocumentSync"];
     sync.as_u64().or_else(|| sync["change"].as_u64()) == Some(1)
 }
@@ -173,7 +173,7 @@ impl Doc {
     }
 }
 
-/// Send `method` every [`POLL`] from now until an answer passes `check`, and
+/// Send `method` every `POLL` from now until an answer passes `check`, and
 /// return that answer's first-byte instant; `timeout` once `limit` has
 /// passed since `since`.
 fn poll_until(
@@ -201,7 +201,7 @@ fn poll_until(
 
 /// The first diagnostics for `uri` reported after `since` that `ready`
 /// accepts, with the instant their first byte arrived: pulled every
-/// [`POLL`] where the server offers pull, else pushed; `timeout` once
+/// `POLL` where the server offers pull, else pushed; `timeout` once
 /// `limit` has passed since `since`.
 fn diagnostics_after(
     session: &mut Session<'_>,
@@ -246,27 +246,5 @@ fn diagnostics_after(
             Ok(_) => {}
             Err(e) => return Err(judge::failure(&e)),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_offset_counts_utf16_columns_and_clamps_to_the_line() {
-        let text = "ab\nx\u{1F600}y\nz";
-        assert_eq!(offset(text, Pos(0, 1)), 1);
-        assert_eq!(offset(text, Pos(1, 3)), 3 + 1 + 4);
-        assert_eq!(offset(text, Pos(0, 9)), 2);
-        assert_eq!(offset(text, Pos(9, 0)), text.len());
-        assert_eq!(position_of(text, 3 + 1 + 4), Pos(1, 3));
-    }
-
-    #[test]
-    fn whole_document_sync_is_told_from_either_form() {
-        assert!(full_sync(&json!({"textDocumentSync": 1})));
-        assert!(full_sync(&json!({"textDocumentSync": {"change": 1}})));
-        assert!(!full_sync(&json!({"textDocumentSync": {"change": 2}})));
     }
 }

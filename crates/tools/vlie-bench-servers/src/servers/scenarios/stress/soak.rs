@@ -10,8 +10,6 @@ use crate::servers::catalog::Spec;
 use crate::servers::session::{REQUEST_TIMEOUT, Session};
 use vlie_bench_harness::facts::check;
 use vlie_bench_harness::facts::positions::{Category, Expected, Site};
-#[cfg(test)]
-use vlie_bench_harness::facts::schema::Pos;
 use vlie_bench_harness::judge::{self, failed};
 use vlie_bench_harness::outcome::Outcome;
 use vlie_bench_harness::record::Unit;
@@ -58,7 +56,7 @@ const FLAT_MEMORY_FIGURE: &str = "resident memory, last window within 10% of the
 /// passed when the last window's stays within 10% of the first window's.
 /// `None` when the session read neither the first nor the last window, so
 /// there is nothing to judge.
-fn flat_memory_outcome(resident: &[(usize, u64)]) -> Option<Outcome> {
+pub fn flat_memory_outcome(resident: &[(usize, u64)]) -> Option<Outcome> {
     let last_window = window_of(EDITS - 1);
     let first = resident.iter().find(|(w, _)| *w == 0)?.1;
     let last = resident.iter().find(|(w, _)| *w == last_window)?.1;
@@ -87,12 +85,12 @@ fn soak_site(session: &Session<'_>) -> Option<(Site, String)> {
 }
 
 /// `window N`, 1-based.
-fn window_figure(window: usize) -> String {
+pub fn window_figure(window: usize) -> String {
     format!("window {}", window + 1)
 }
 
 /// The 0-based window edit `n` falls in.
-fn window_of(n: usize) -> usize {
+pub fn window_of(n: usize) -> usize {
     n / WINDOW
 }
 
@@ -153,47 +151,5 @@ fn record_answers(
     for (window, answer) in answered {
         let sample = judge::judge(answer, false, |a| check::completion_has(a, label));
         session.record(spec, &window_figure(window), ONCE, sample);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Applies one edit to `text`, as the server would.
-    fn apply(text: &str, (start, end, insert): (Pos, Pos, &str)) -> String {
-        let mut text = text.to_string();
-        let range = super::super::offset(&text, start)..super::super::offset(&text, end);
-        text.replace_range(range, insert);
-        text
-    }
-
-    #[test]
-    fn the_space_edits_return_the_text_to_its_original_every_second_edit() {
-        let original = "class A {\n    void f() { a.size(); }\n}\n";
-        let mut text = original.to_string();
-        for n in 0..COMPLETION_EVERY {
-            text = apply(&text, space_edit(n, 1));
-            assert_eq!(text == original, n % 2 == 1, "after edit {n}");
-        }
-        assert_eq!(text, original);
-    }
-
-    #[test]
-    fn edits_fall_in_ten_windows_of_five_hundred() {
-        assert_eq!(window_of(0), 0);
-        assert_eq!(window_of(499), 0);
-        assert_eq!(window_of(500), 1);
-        assert_eq!(window_of(EDITS - 1), 9);
-        assert_eq!(window_figure(window_of(EDITS - 1)), "window 10");
-    }
-
-    #[test]
-    fn memory_within_ten_percent_of_the_first_window_passes_req_4014() {
-        let session = |last| [(0, 1_000), (5, 2_000), (9, last)];
-        assert_eq!(flat_memory_outcome(&session(1_100)), Some(Outcome::Passed));
-        assert_eq!(flat_memory_outcome(&session(900)), Some(Outcome::Passed));
-        assert_eq!(flat_memory_outcome(&session(1_101)), Some(Outcome::Failed));
-        assert_eq!(flat_memory_outcome(&[(0, 1_000)]), None);
     }
 }

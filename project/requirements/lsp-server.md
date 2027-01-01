@@ -50,7 +50,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/jobs.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
-  crates/app/vlie-lsp-protocol/src/transport/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/priority_tests.rs]
 
 When the client sends `$/cancelRequest` for an in-flight request, the
@@ -457,6 +457,7 @@ LSP 3.18 sections:
   tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/document_sync.rs]
 
 When a document is closed, the server MUST revert its content to disk
@@ -475,6 +476,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs]
 
@@ -590,7 +592,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/server/indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-session/src/server/tests.rs]
+  crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs]
 
 The server SHOULD report indexing progress through `$/progress` as
 "Indexing: N/M files" with a percentage, ending when full semantic
@@ -634,7 +637,7 @@ LSP 3.18 sections:
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
   src/client/relay/lsp/tests.rs,
-  crates/app/vlied-transport/src/path_stream.rs,
+  tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -676,8 +679,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/wire/bridge_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/poison_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/router_tests.rs,
-  crates/app/vlie-lsp-protocol/src/transport/link.rs,
-  crates/app/vlie-lsp-protocol/src/transport/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
   src/client/relay/lsp/tests.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
@@ -709,7 +711,8 @@ LSP 3.18 sections:
   [tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
   crates/app/vlie-lsp-session/src/workspace/settings.rs,
-  crates/app/vlie-lsp-session/src/server/tests.rs]
+  crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs]
 
 The LSP server MUST NOT advertise a capability, in its `initialize`
 result or by registration, whose requests it doesn't answer as the 3.18
@@ -802,9 +805,10 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/reference_retries.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp/src/navigation.rs,
-  crates/tools/vlie-bench/src/bench/references.rs]
+  tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 When an internal state change, such as a project model reload,
 invalidates a running request that the server may not cancel, the LSP
@@ -1179,6 +1183,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/delivery/documents.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs]
@@ -1221,7 +1226,8 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/delivery/documents.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
-  crates/app/vlie-lsp-session/src/server/tests.rs]
+  crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs]
 
 When the client sends `textDocument/willSave` for a document, the LSP
 server MUST start computing the diagnostics of the document about to be
@@ -1776,6 +1782,7 @@ LSP 3.18 sections:
 - tests: [crates/app/vlie-lsp-session/src/executor/jobs.rs,
   crates/app/vlie-lsp-session/src/server/membership.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-sync-inputs-tests/tests/build_inputs.rs,
   crates/app/vlie-lsp-session/src/watch/registration.rs,
@@ -2215,7 +2222,7 @@ that goal on its own.
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   crates/app/vlie-lsp-session/src/refresh.rs,
   .github/workflows/lsp-budgets.yml,
-  crates/tools/vlie-bench/src/bench/keystroke.rs]
+  tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 After a one-character edit inside a method or function body of an open
 5,000-line document, the edited document's syntax tree MUST be current
@@ -2250,7 +2257,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/tools/vlie-bench/src/bench/check.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
   crates/app/vlied/src/bench/tests.rs,
   crates/app/vlied/src/allocator.rs]
 
@@ -2266,7 +2273,7 @@ No figure for these queries exists, and one of them alone can exceed the
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/tools/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 `vlie bench` MUST measure a workspace of at least 100,000 source files
 and report peak memory after indexing, time to full parse availability
@@ -2382,7 +2389,7 @@ LSP 3.18 sections:
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/working_set.rs,
   crates/app/vlied-engine/src/scope.rs,
   tests/crates/vlied-tests/tests/it/scope_engine.rs,
-  crates/app/vlied-engine/src/watch/session.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   crates/workspace/vlie-workspace-git/src/attach.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/sibling_attach.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_working_set_tests.rs,
@@ -2458,7 +2465,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/keystroke.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 After a one-character edit inside a method or function body of an open
@@ -3105,6 +3112,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-testsuite/tests/folder_diagnostics.rs,
   tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs]
 
@@ -3151,6 +3159,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/server/project_config.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   crates/app/vlie-lsp-session/src/watch.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
@@ -3292,7 +3301,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-protocol/src/transport/tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs]
 
@@ -3383,7 +3392,7 @@ renaming the setter leaves the Kotlin code broken.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/tools/vlie-bench-servers/src/servers/scenarios/requests/formatting.rs,
+  tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
 The server MUST advertise only newline and `}` as on-type formatting

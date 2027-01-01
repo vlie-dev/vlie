@@ -96,7 +96,7 @@ also invalidate the affected graph facts.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs,
-  crates/frontend/vlie-declaration-visibility/src/module_imports.rs,
+  tests/crates/vlie-declaration-tests/tests/it/module_import_invalidation.rs,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_type_of_test_descriptor_export.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_test_source_of_module_negative.java,
   tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_exported_by_a_test_descriptor.java,

@@ -32,7 +32,7 @@ use super::{
 /// The lines on each side of a local's use that L5 asks inline values for.
 const INLINE_VALUE_LINES: u32 = 5;
 
-pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
+pub fn run(session: &mut Session<'_>, plan: &Plan) {
     let hints = Listing {
         list: "L1",
         resolve: "L2",
@@ -322,7 +322,7 @@ fn inline_values(session: &mut Session<'_>, plan: &Plan) {
 
 /// The lines L5 asks about around `at`: from five before it to five after,
 /// the end exclusive.
-fn inline_value_lines(at: Pos) -> (u32, u32) {
+pub fn inline_value_lines(at: Pos) -> (u32, u32) {
     (
         at.line().saturating_sub(INLINE_VALUE_LINES),
         at.line() + INLINE_VALUE_LINES,
@@ -339,50 +339,10 @@ fn line_length(text: &str, line: u32) -> u32 {
 
 /// The request for the lines around `at`, stopped on `at`'s line, which is
 /// `stop_end` UTF-16 units long.
-fn inline_value_params(uri: &str, at: Pos, stop_end: u32) -> Value {
+pub fn inline_value_params(uri: &str, at: Pos, stop_end: u32) -> Value {
     let (first, end) = inline_value_lines(at);
     let range = lsp_range(Pos(first, 0), Pos(end, 0));
     let stopped = lsp_range(Pos(at.line(), 0), Pos(at.line(), stop_end));
     json!({"textDocument": {"uri": uri}, "range": range,
         "context": {"frameId": 0, "stoppedLocation": stopped}})
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::servers::session::tests::Fixture;
-
-    /// REQ-3944: a server that crashed gave no item to resolve because it
-    /// crashed, not because it offers none.
-    #[test]
-    fn a_dead_server_s_resolves_are_crashes() {
-        let fixture = Fixture::new(&[("A.java", "class A {}\n")], &[]);
-        let resolves = json!({"resolveProvider": true});
-        let mut session = fixture
-            .dead_session(json!({"inlayHintProvider": resolves, "codeLensProvider": resolves}));
-        let plan = Plan {
-            rounds: 1,
-            positions: 1,
-            ..Plan::default()
-        };
-        run(&mut session, &plan);
-        for id in ["L1", "L2", "L3", "L4"] {
-            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
-        }
-    }
-
-    /// REQ-4006: the request asks about five lines on each side, stopped on
-    /// the site's line alone, as a debugger stopped there sends it.
-    #[test]
-    fn inline_values_ask_about_five_lines_on_each_side_stopped_on_one() {
-        assert_eq!(inline_value_lines(Pos(12, 4)), (7, 17));
-        assert_eq!(inline_value_lines(Pos(2, 0)), (0, 7));
-        let params = inline_value_params("file:///a", Pos(12, 4), 30);
-        assert_eq!(params["range"]["start"]["line"], 7);
-        assert_eq!(params["range"]["end"]["line"], 17);
-        assert_eq!(
-            params["context"]["stoppedLocation"],
-            lsp_range(Pos(12, 0), Pos(12, 30))
-        );
-    }
 }

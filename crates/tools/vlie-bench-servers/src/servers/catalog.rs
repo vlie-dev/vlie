@@ -12,7 +12,7 @@ use super::record::Kind;
 
 /// One scenario of the catalog.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Spec {
+pub struct Spec {
     /// The catalog identifier, such as `E2`.
     pub id: &'static str,
     /// What the scenario measures.
@@ -29,13 +29,13 @@ pub(crate) struct Spec {
 
 impl Spec {
     /// The group letter, `A` to `Q`.
-    pub(crate) fn group(&self) -> char {
+    pub fn group(&self) -> char {
         self.id.chars().next().unwrap_or('?')
     }
 }
 
 /// The scenario with identifier `id`.
-pub(crate) fn find(id: &str) -> Option<&'static Spec> {
+pub fn find(id: &str) -> Option<&'static Spec> {
     CATALOG.iter().find(|s| s.id == id)
 }
 
@@ -90,7 +90,7 @@ const fn listing(id: &'static str, title: &'static str, capability: &'static str
 use Kind::{PerRequest, PerRun};
 
 /// Every scenario, in catalog order.
-pub(crate) const CATALOG: &[Spec] = &[
+pub const CATALOG: &[Spec] = &[
     // A. Lifecycle and startup.
     spec(
         "A1",
@@ -632,67 +632,3 @@ pub(crate) const CATALOG: &[Spec] = &[
         PerRequest,
     ),
 ];
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use super::*;
-
-    /// The identifiers SPC-0831's catalog table lists, read from the
-    /// specification itself.
-    fn specified() -> BTreeSet<String> {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../project/specs/SPC-0831-server-comparison.md"
-        );
-        let text = std::fs::read_to_string(path).unwrap();
-        let table = text
-            .split("### Scenarios")
-            .nth(1)
-            .unwrap()
-            .split("### Resources")
-            .next()
-            .unwrap();
-        let mut ids = BTreeSet::new();
-        for line in table
-            .lines()
-            .filter(|l| l.starts_with("| ") && !l.starts_with("| Group"))
-        {
-            for word in line.split(|c: char| !c.is_ascii_alphanumeric()) {
-                let mut chars = word.chars();
-                let is_id = chars.next().is_some_and(|c| ('A'..='Q').contains(&c))
-                    && word.len() <= 3
-                    && chars.clone().count() > 0
-                    && chars.all(|c| c.is_ascii_digit());
-                if is_id {
-                    ids.insert(word.to_string());
-                }
-            }
-        }
-        ids
-    }
-
-    #[test]
-    fn the_catalog_matches_the_specification() {
-        let catalog: BTreeSet<String> = CATALOG.iter().map(|s| s.id.to_string()).collect();
-        let specified = specified();
-        let missing: Vec<_> = specified.difference(&catalog).collect();
-        let extra: Vec<_> = catalog.difference(&specified).collect();
-        assert!(
-            missing.is_empty() && extra.is_empty(),
-            "in SPC-0831 only: {missing:?}; in the catalog only: {extra:?}"
-        );
-        assert_eq!(CATALOG.len(), catalog.len(), "an identifier repeats");
-    }
-
-    #[test]
-    fn the_catalog_has_every_group_a_to_q_in_order() {
-        let groups: Vec<char> = CATALOG.iter().map(Spec::group).collect();
-        let mut sorted = groups.clone();
-        sorted.sort();
-        assert_eq!(groups, sorted);
-        let distinct: BTreeSet<char> = groups.into_iter().collect();
-        assert_eq!(distinct, ('A'..='Q').collect());
-    }
-}

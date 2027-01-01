@@ -26,7 +26,7 @@ use anyhow::{Context, Result, bail};
 /// concurrency-limits and testcontainers-java 11, junit-framework 17,
 /// elasticsearch 21, junit-pioneer 24, nullaway 27) and Gradle daemon JVMs
 /// (caffeine and rxjava 26).
-pub(crate) const JDK_MAJORS: &[u32] = &[8, 11, 17, 21, 24, 25, 26, 27];
+pub const JDK_MAJORS: &[u32] = &[8, 11, 17, 21, 24, 25, 26, 27];
 
 /// The distributions mise installs a JDK from, in order: Temurin, the vendor
 /// guava's toolchain names, then Zulu for a major Temurin builds none of for
@@ -39,10 +39,10 @@ pub(crate) const GRADLE_8_TOOLS: &[&str] = &["gradle@8.14.2", "gradle@8"];
 
 /// A JDK installed for a toolchain entry.
 #[derive(Clone, Debug)]
-struct Jdk {
-    major: u32,
-    vendor: &'static str,
-    home: PathBuf,
+pub struct Jdk {
+    pub major: u32,
+    pub vendor: &'static str,
+    pub home: PathBuf,
 }
 
 /// Install [`JDK_MAJORS`] and Gradle 8, then merge the JDKs into `~/.m2/toolchains.xml`.
@@ -146,7 +146,7 @@ pub(crate) fn run() -> Result<()> {
 
 /// The first of [`VENDORS`] whose JDK `major` `install` installs, given the
 /// mise tool name, or `None` when none does.
-fn first_installed(major: u32, mut install: impl FnMut(&str) -> bool) -> Option<&'static str> {
+pub fn first_installed(major: u32, mut install: impl FnMut(&str) -> bool) -> Option<&'static str> {
     VENDORS
         .iter()
         .copied()
@@ -155,7 +155,7 @@ fn first_installed(major: u32, mut install: impl FnMut(&str) -> bool) -> Option<
 
 /// The first of [`GRADLE_8_TOOLS`] that `install` installs, or `None` when none
 /// succeeds.
-fn first_installed_gradle(mut install: impl FnMut(&str) -> bool) -> Option<&'static str> {
+pub fn first_installed_gradle(mut install: impl FnMut(&str) -> bool) -> Option<&'static str> {
     GRADLE_8_TOOLS.iter().copied().find(|tool| install(tool))
 }
 
@@ -178,21 +178,21 @@ fn mise_where(tool: &str) -> Result<PathBuf> {
 
 /// The outcome of merging JDK entries into a `toolchains.xml`.
 #[derive(Debug)]
-struct Merged {
+pub struct Merged {
     /// The file's new text.
-    text: String,
+    pub text: String,
     /// The JDKs given an entry.
-    added: Vec<Jdk>,
+    pub added: Vec<Jdk>,
     /// Existing entries naming a JDK home that doesn't exist, by version and
     /// home. They're kept, because the file is the user's.
-    stale: Vec<(String, String)>,
+    pub stale: Vec<(String, String)>,
 }
 
 /// `existing` with an entry for each of `jdks` whose version no existing
 /// `jdk` toolchain provides with a home that `exists`. New entries go first,
 /// so Maven, which takes the first entry that matches, picks one over a stale
 /// entry of the same version; every byte of `existing` is kept.
-fn merge(existing: Option<&str>, jdks: &[Jdk], exists: impl Fn(&Path) -> bool) -> Result<Merged> {
+pub fn merge(existing: Option<&str>, jdks: &[Jdk], exists: impl Fn(&Path) -> bool) -> Result<Merged> {
     let mut provided: Vec<String> = Vec::new();
     let mut stale = Vec::new();
     if let Some(text) = existing {
@@ -309,187 +309,4 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn jdks() -> Vec<Jdk> {
-        vec![
-            Jdk {
-                major: 17,
-                vendor: "temurin",
-                home: PathBuf::from("/m/17"),
-            },
-            Jdk {
-                major: 21,
-                vendor: "temurin",
-                home: PathBuf::from("/m/21"),
-            },
-        ]
-    }
-
-    /// REQ-7053, BUG-0988: a major the first vendor can't install comes from
-    /// the next, as JDK 8 comes from Zulu on macOS on Apple silicon, where
-    /// Temurin builds none.
-    #[test]
-    fn a_major_the_first_vendor_lacks_comes_from_the_next() {
-        let mut tried = Vec::new();
-        let vendor = first_installed(8, |tool| {
-            tried.push(tool.to_string());
-            tool != "java@temurin-8"
-        });
-        assert_eq!(vendor, Some("zulu"));
-        assert_eq!(tried, ["java@temurin-8", "java@zulu-8"]);
-        assert_eq!(first_installed(17, |_| true), Some("temurin"));
-        assert_eq!(first_installed(9, |_| false), None);
-    }
-
-    /// REQ-7053, BUG-0988: each entry names the vendor its JDK came from, so
-    /// a build that asks for a vendor matches only the JDK that has it.
-    #[test]
-    fn an_entry_names_its_jdks_vendor() {
-        let zulu = [Jdk {
-            major: 8,
-            vendor: "zulu",
-            home: PathBuf::from("/m/8"),
-        }];
-        let merged = merge(None, &zulu, |_| true).unwrap();
-        assert!(
-            merged
-                .text
-                .contains("<provides><version>8</version><vendor>zulu</vendor></provides>"),
-            "{}",
-            merged.text
-        );
-    }
-
-    /// REQ-7053, BUG-0988: the versions installed cover every version a
-    /// corpus build's toolchain asks for, as measured on the corpus at the
-    /// commits `projects.rs` pins: 8 (httpcomponents-client,
-    /// httpcomponents-core, reactor-core), 11 (pcap4j's `[9,12)`,
-    /// concurrency-limits, testcontainers-java), 24 (error-prone's compiler,
-    /// junit-pioneer) and the rest.
-    #[test]
-    fn every_version_a_corpus_build_asks_for_is_installed() {
-        for major in [8, 11, 17, 21, 24, 25, 26, 27] {
-            assert!(JDK_MAJORS.contains(&major), "{major} is missing");
-        }
-    }
-
-    fn versions(merged: &Merged) -> Vec<u32> {
-        merged.added.iter().map(|j| j.major).collect()
-    }
-
-    #[test]
-    fn a_missing_file_is_written_with_every_jdk() {
-        let merged = merge(None, &jdks(), |_| true).unwrap();
-        assert_eq!(versions(&merged), [17, 21]);
-        let doc = roxmltree::Document::parse(&merged.text).unwrap();
-        let homes: Vec<&str> = doc
-            .descendants()
-            .filter(|n| n.has_tag_name("jdkHome"))
-            .filter_map(|n| n.text())
-            .collect();
-        assert_eq!(homes, ["/m/17", "/m/21"]);
-    }
-
-    /// A version the user already names with a JDK that exists keeps the
-    /// user's entry alone, and the user's other content stays byte for byte.
-    #[test]
-    fn a_users_entry_for_a_version_is_kept_and_not_duplicated() {
-        let user = "<?xml version=\"1.0\"?>\n<!-- mine -->\n<toolchains xmlns=\"http://maven.apache.org/TOOLCHAINS/1.1.0\">\n  <toolchain>\n    <type>jdk</type>\n    <provides><version>17</version><vendor>zulu</vendor></provides>\n    <configuration><jdkHome>/opt/zulu17</jdkHome></configuration>\n  </toolchain>\n  <toolchain><type>netbeans</type></toolchain>\n</toolchains>\n";
-        let merged = merge(Some(user), &jdks(), |_| true).unwrap();
-        assert_eq!(versions(&merged), [21]);
-        assert!(!merged.text.contains("/m/17"));
-        let added = "\n  <toolchain>\n    <type>jdk</type>\n    <provides><version>21</version><vendor>temurin</vendor></provides>\n    <configuration><jdkHome>/m/21</jdkHome></configuration>\n  </toolchain>\n";
-        assert_eq!(merged.text.replacen(added, "", 1), user);
-    }
-
-    /// An entry whose JDK is gone is kept, reported, and shadowed by a new
-    /// entry placed before it, because Maven takes the first match.
-    #[test]
-    fn a_stale_entry_is_reported_and_shadowed() {
-        let user = "<toolchains><toolchain><type>jdk</type><provides><version>21</version></provides><configuration><jdkHome>/gone/21</jdkHome></configuration></toolchain></toolchains>";
-        let merged = merge(Some(user), &jdks(), |p| !p.starts_with("/gone")).unwrap();
-        assert_eq!(versions(&merged), [17, 21]);
-        assert_eq!(merged.stale, [("21".to_string(), "/gone/21".to_string())]);
-        assert!(merged.text.contains("/gone/21"));
-        assert!(merged.text.find("/m/21").unwrap() < merged.text.find("/gone/21").unwrap());
-    }
-
-    #[test]
-    fn a_file_naming_every_version_is_left_unchanged() {
-        let user = "<toolchains>\n<toolchain><type>jdk</type><provides><version>17</version></provides><configuration><jdkHome>/a</jdkHome></configuration></toolchain>\n<toolchain><type>jdk</type><provides><version>21</version></provides><configuration><jdkHome>/b</jdkHome></configuration></toolchain>\n</toolchains>\n";
-        let merged = merge(Some(user), &jdks(), |_| true).unwrap();
-        assert!(merged.added.is_empty());
-        assert_eq!(merged.text, user);
-    }
-
-    #[test]
-    fn an_empty_element_gets_children() {
-        let merged = merge(Some("<toolchains/>\n"), &jdks(), |_| true).unwrap();
-        let doc = roxmltree::Document::parse(&merged.text).unwrap();
-        assert_eq!(
-            doc.root_element()
-                .children()
-                .filter(|n| n.has_tag_name("toolchain"))
-                .count(),
-            2
-        );
-    }
-
-    /// The start tag ends at its own `>`, not at one inside an attribute, and
-    /// an empty element closes with the name it opened with.
-    #[test]
-    fn entries_go_after_the_whole_start_tag() {
-        for user in [
-            "<toolchains note=\"a>b\">\r\n</toolchains>\r\n",
-            "<toolchains note='a>b'/>",
-            "<t:toolchains xmlns:t=\"urn:t\"/>",
-            "<!-- <toolchains> -->\n<toolchains\n  a=\"/\" ></toolchains>",
-        ] {
-            let merged = merge(Some(user), &jdks(), |_| true).unwrap();
-            let doc = roxmltree::Document::parse(&merged.text)
-                .unwrap_or_else(|e| panic!("{user}: {e}\n{}", merged.text));
-            let root = doc.root_element();
-            let added = root.children().filter(|n| n.has_tag_name("toolchain"));
-            assert_eq!(added.count(), 2, "{}", merged.text);
-            let before = roxmltree::Document::parse(user).unwrap();
-            let attributes = |node: roxmltree::Node<'_, '_>| -> Vec<String> {
-                node.attributes().map(|a| a.value().to_string()).collect()
-            };
-            assert_eq!(attributes(root), attributes(before.root_element()));
-        }
-    }
-
-    /// A comment inside a value doesn't hide the entry that holds it.
-    #[test]
-    fn a_commented_entry_still_provides_its_version() {
-        let user = "<toolchains><toolchain><type><!-- t -->jdk</type><provides><version><!-- LTS --> 17 </version></provides><configuration><jdkHome><!-- h -->/opt/17</jdkHome></configuration></toolchain></toolchains>";
-        let merged = merge(Some(user), &jdks(), |_| true).unwrap();
-        assert_eq!(versions(&merged), [21]);
-    }
-
-    #[test]
-    fn a_file_that_is_no_toolchains_file_is_refused() {
-        assert!(merge(Some("<settings/>"), &jdks(), |_| true).is_err());
-        assert!(merge(Some("<toolchains>"), &jdks(), |_| true).is_err());
-    }
-
-    /// REQ-7053: Gradle 8.14.2 is tried first through mise and falls back to
-    /// `gradle@8` when the pinned patch cannot be installed.
-    #[test]
-    fn gradle_8_toolchain_tries_pinned_version_then_major_fallback() {
-        let mut tried = Vec::new();
-        let chosen = first_installed_gradle(|tool| {
-            tried.push(tool.to_string());
-            tool != "gradle@8.14.2"
-        });
-        assert_eq!(chosen, Some("gradle@8"));
-        assert_eq!(tried, ["gradle@8.14.2", "gradle@8"]);
-        assert_eq!(first_installed_gradle(|_| true), Some("gradle@8.14.2"));
-        assert_eq!(first_installed_gradle(|_| false), None);
-    }
 }

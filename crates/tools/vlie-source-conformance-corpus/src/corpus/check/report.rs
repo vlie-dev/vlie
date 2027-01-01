@@ -35,7 +35,7 @@ enum AllowMatch {
 
 impl AllowMatch {
     /// The `match` value as an entry key for messages: the exact path, or `prefix:<prefix>`.
-    fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         match self {
             Self::Exact(path) => path.clone(),
             Self::Prefix(AllowPrefix { prefix }) => format!("prefix:{prefix}"),
@@ -70,7 +70,7 @@ impl AllowMatch {
 /// One unified allowlist entry.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct AllowEntry {
+pub struct AllowEntry {
     #[serde(rename = "match")]
     match_: AllowMatch,
     unit: Option<String>,
@@ -89,7 +89,7 @@ struct AllowlistFile {
 impl AllowEntry {
     /// Whether the entry withholds a diagnostic of `code`, or, without a code,
     /// every diagnostic.
-    pub(crate) fn suppresses(&self, code: Option<&str>) -> bool {
+    pub fn suppresses(&self, code: Option<&str>) -> bool {
         self.suppress.iter().any(|suppression| {
             suppression == "diagnostics"
                 || code.is_some_and(|code| suppression.strip_prefix("diagnostics:") == Some(code))
@@ -97,7 +97,7 @@ impl AllowEntry {
     }
 
     /// The entry's `match`, as an exact path or `prefix:<prefix>`.
-    pub(crate) fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         self.match_.describe()
     }
 }
@@ -120,7 +120,7 @@ fn is_valid_suppression(s: &str) -> bool {
 /// Exact-path entries beat prefix entries regardless of definition order.
 /// Among same-type entries, first in definition order wins.
 #[derive(Debug, Default)]
-pub(crate) struct Allowlist {
+pub struct Allowlist {
     exact: Vec<AllowEntry>,
     prefix: Vec<AllowEntry>,
 }
@@ -131,13 +131,13 @@ impl Allowlist {
     /// Fails when the file is unreadable, is not valid allowlist JSON, or holds an
     /// entry whose `reason` is missing or blank, so a broken allowlist never
     /// degrades into an empty one.
-    pub(crate) fn load(path: &Path) -> Result<Self> {
+    pub fn load(path: &Path) -> Result<Self> {
         let raw = fs::read_to_string(path)
             .with_context(|| format!("failed to read allowlist {}", path.display()))?;
         Self::parse(&raw).with_context(|| format!("invalid allowlist {}", path.display()))
     }
 
-    fn parse(raw: &str) -> Result<Self> {
+    pub fn parse(raw: &str) -> Result<Self> {
         let file: AllowlistFile = serde_json::from_str(raw).context("malformed allowlist JSON")?;
         if file.schema_version != 1 {
             anyhow::bail!(
@@ -198,7 +198,7 @@ impl Allowlist {
     /// `scope` is the scanned path relative to the cache root: empty for the
     /// whole cache, `<dir>/` for a directory, or a file's own path. An entry outside
     /// it is never stale, because a scoped scan doesn't look at its paths.
-    fn stale_entries(&self, seen_paths: &FxHashSet<String>, scope: &str) -> Vec<String> {
+    pub fn stale_entries(&self, seen_paths: &FxHashSet<String>, scope: &str) -> Vec<String> {
         let is_dir_scope = scope.is_empty() || scope.ends_with('/');
         self.exact
             .iter()
@@ -233,7 +233,7 @@ impl Allowlist {
 
     /// The entry that applies to this project and unit. An exact entry takes
     /// precedence over a prefix entry.
-    pub(crate) fn find_entry(
+    pub fn find_entry(
         &self,
         project_path: &str,
         unit_name: Option<&str>,
@@ -267,102 +267,102 @@ pub(crate) const READ_ERROR: &str = "read error:";
 // ── Report types (schema v4) ──────────────────────────────────────────────────
 
 #[derive(Debug, Serialize)]
-pub(crate) struct CorpusReport {
-    pub(crate) schema_version: u32,
-    pub(crate) totals: ReportTotals,
-    pub(crate) projects: Vec<ProjectReport>,
+pub struct CorpusReport {
+    pub schema_version: u32,
+    pub totals: ReportTotals,
+    pub projects: Vec<ProjectReport>,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct ProjectReport {
-    pub(crate) path: String,
-    pub(crate) language: &'static str,
-    pub(crate) units: Vec<UnitReport>,
+pub struct ProjectReport {
+    pub path: String,
+    pub language: &'static str,
+    pub units: Vec<UnitReport>,
     /// Units whose checks panicked; such a unit has no entry in `units`.
-    pub(crate) unit_panics: Vec<FilePanic>,
-    pub(crate) hir_panics: Vec<FilePanic>,
-    pub(crate) hir_functions: usize,
-    pub(crate) hir_unexpected_missing: u32,
-    pub(crate) hir_arena_violations: u32,
+    pub unit_panics: Vec<FilePanic>,
+    pub hir_panics: Vec<FilePanic>,
+    pub hir_functions: usize,
+    pub hir_unexpected_missing: u32,
+    pub hir_arena_violations: u32,
     /// Vlie's parse verdict against `javac`'s, for a Java file the manifest judges.
-    pub(crate) javac: Option<JavacComparison>,
-    pub(crate) skipped_reason: Option<String>,
+    pub javac: Option<JavacComparison>,
+    pub skipped_reason: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct UnitReport {
-    pub(crate) name: String,
-    pub(crate) language: &'static str,
-    pub(crate) diagnostics: Vec<DiagnosticRecord>,
+pub struct UnitReport {
+    pub name: String,
+    pub language: &'static str,
+    pub diagnostics: Vec<DiagnosticRecord>,
     /// Diagnostics found but withheld from `diagnostics` by an allowlist entry.
-    pub(crate) diagnostics_suppressed: usize,
+    pub diagnostics_suppressed: usize,
     /// Offset of the earliest lexer or parser error, before any allowlist
     /// suppression.
-    pub(crate) first_parse_error: Option<u32>,
+    pub first_parse_error: Option<u32>,
     /// Every lexer and parser error is withheld by an allowlist entry.
-    pub(crate) parse_errors_allowlisted: bool,
+    pub parse_errors_allowlisted: bool,
     /// `ERROR` nodes in the unit's tree.
-    pub(crate) error_nodes: usize,
-    pub(crate) roundtrip_failure: Option<String>,
-    pub(crate) structural_failures: Vec<String>,
-    pub(crate) skipped_reason: Option<String>,
+    pub error_nodes: usize,
+    pub roundtrip_failure: Option<String>,
+    pub structural_failures: Vec<String>,
+    pub skipped_reason: Option<String>,
 }
 
 #[derive(Default, Debug, Serialize)]
-pub(crate) struct ReportTotals {
-    pub(crate) projects: usize,
-    pub(crate) projects_skipped: usize,
-    pub(crate) units: usize,
-    pub(crate) units_skipped: usize,
-    pub(crate) read_errors: usize,
-    pub(crate) panics: usize,
-    pub(crate) failed_units: usize,
+pub struct ReportTotals {
+    pub projects: usize,
+    pub projects_skipped: usize,
+    pub units: usize,
+    pub units_skipped: usize,
+    pub read_errors: usize,
+    pub panics: usize,
+    pub failed_units: usize,
     /// Unsuppressed diagnostics that a default compiler run reports.
-    pub(crate) diagnostics: usize,
-    pub(crate) diagnostics_suppressed: usize,
+    pub diagnostics: usize,
+    pub diagnostics_suppressed: usize,
     /// Files (projects) holding at least one unsuppressed diagnostic that a default
     /// compiler run reports.
-    pub(crate) diagnostic_files: usize,
+    pub diagnostic_files: usize,
     /// Files (projects) holding at least one unsuppressed error-level diagnostic that a
     /// default compiler run reports.
-    pub(crate) diagnostic_error_files: usize,
+    pub diagnostic_error_files: usize,
     /// Unsuppressed diagnostics that a default compiler run does not report.
-    pub(crate) opt_in_diagnostics: usize,
+    pub opt_in_diagnostics: usize,
     /// Files (projects) holding at least one unsuppressed opt-in diagnostic.
-    pub(crate) opt_in_diagnostic_files: usize,
-    pub(crate) hir_functions: usize,
-    pub(crate) hir_panics: usize,
-    pub(crate) hir_unexpected_missing: usize,
-    pub(crate) hir_arena_violations: usize,
+    pub opt_in_diagnostic_files: usize,
+    pub hir_functions: usize,
+    pub hir_panics: usize,
+    pub hir_unexpected_missing: usize,
+    pub hir_arena_violations: usize,
     /// Java files compared with the `javac` parse-only manifest.
-    pub(crate) javac_compared: usize,
+    pub javac_compared: usize,
     /// Parse errors on a file `javac` accepts, excluding allowlisted files.
-    pub(crate) javac_false_positives: usize,
+    pub javac_false_positives: usize,
     /// Parse errors on a file `javac` accepts that the allowlist lists as invalid.
-    pub(crate) javac_allowlisted: usize,
+    pub javac_allowlisted: usize,
     /// Files `javac` rejects that Vlie parses without error.
-    pub(crate) javac_false_negatives: usize,
+    pub javac_false_negatives: usize,
     /// Files both reject, with first error positions beyond the tolerance.
-    pub(crate) javac_position_mismatches: usize,
+    pub javac_position_mismatches: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct DiagnosticRecord {
-    pub(crate) stage: DiagnosticStage,
-    pub(crate) code: String,
-    pub(crate) message: String,
-    pub(crate) start: u32,
-    pub(crate) end: u32,
+pub struct DiagnosticRecord {
+    pub stage: DiagnosticStage,
+    pub code: String,
+    pub message: String,
+    pub start: u32,
+    pub end: u32,
     #[serde(skip)]
-    pub(crate) is_error: bool,
+    pub is_error: bool,
     /// Whether a default compiler run reports this diagnostic.
     #[serde(skip)]
-    pub(crate) enabled_by_default: bool,
+    pub enabled_by_default: bool,
 }
 
 #[derive(Copy, Clone, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum DiagnosticStage {
+pub enum DiagnosticStage {
     Lexer,
     Parser,
     SyntaxAnalysis,
@@ -370,17 +370,17 @@ pub(crate) enum DiagnosticStage {
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct FilePanic {
-    pub(crate) path: String,
-    pub(crate) unit: String,
-    pub(crate) stage: &'static str,
-    pub(crate) reason: String,
+pub struct FilePanic {
+    pub path: String,
+    pub unit: String,
+    pub stage: &'static str,
+    pub reason: String,
 }
 
 // ── Report builders ────────────────────────────────────────────────────────────
 
 /// Records `diagnostics` that all came from one pass, tagged with that pass's `stage`.
-pub(crate) fn diagnostic_records(
+pub fn diagnostic_records(
     diagnostics: &[Diagnostic],
     stage: DiagnosticStage,
 ) -> Vec<DiagnosticRecord> {
@@ -391,7 +391,7 @@ pub(crate) fn diagnostic_records(
 }
 
 impl DiagnosticRecord {
-    pub(crate) fn from_diagnostic(diagnostic: &Diagnostic, stage: DiagnosticStage) -> Self {
+    pub fn from_diagnostic(diagnostic: &Diagnostic, stage: DiagnosticStage) -> Self {
         Self {
             stage,
             code: diagnostic.code().to_string(),
@@ -413,7 +413,7 @@ pub(crate) fn language_label(language: Language) -> &'static str {
     }
 }
 
-pub(crate) fn write_json_report(path: &Path, report: &CorpusReport) -> Result<()> {
+pub fn write_json_report(path: &Path, report: &CorpusReport) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
@@ -435,7 +435,7 @@ const LISTED: usize = 25;
 
 /// The text report `corpus check` prints. A list it cuts short ends with the
 /// number of entries it leaves out; the JSON report holds them all.
-pub(crate) fn render_report(report: &CorpusReport) -> Result<String, fmt::Error> {
+pub fn render_report(report: &CorpusReport) -> Result<String, fmt::Error> {
     let mut out = String::new();
     writeln!(out, "\n=== Corpus Check Results ===\n")?;
     render_totals(&mut out, &report.totals)?;
@@ -621,257 +621,4 @@ fn render_list<T>(
         writeln!(out, "  ... and {} more", items.len() - limit)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn project(path: &str, units: Vec<UnitReport>, skipped: Option<&str>) -> ProjectReport {
-        ProjectReport {
-            path: path.to_string(),
-            language: "java",
-            units,
-            unit_panics: Vec::new(),
-            hir_panics: Vec::new(),
-            hir_functions: 0,
-            hir_unexpected_missing: 0,
-            hir_arena_violations: 0,
-            javac: None,
-            skipped_reason: skipped.map(str::to_string),
-        }
-    }
-
-    fn failing_unit(name: &str) -> UnitReport {
-        UnitReport {
-            name: name.to_string(),
-            language: "java",
-            diagnostics: Vec::new(),
-            diagnostics_suppressed: 0,
-            first_parse_error: None,
-            parse_errors_allowlisted: false,
-            error_nodes: 0,
-            roundtrip_failure: Some("first diff at byte 3".to_string()),
-            structural_failures: vec!["gap".to_string()],
-            skipped_reason: None,
-        }
-    }
-
-    fn rendered(projects: Vec<ProjectReport>) -> String {
-        render_report(&CorpusReport {
-            schema_version: 4,
-            totals: ReportTotals::default(),
-            projects,
-        })
-        .unwrap()
-    }
-
-    #[test]
-    fn a_shortened_failure_list_says_how_many_it_leaves_out() {
-        let failures = |count: usize| {
-            let projects = (0..count)
-                .map(|i| project(&format!("java/{i}.java"), vec![failing_unit("u")], None))
-                .collect();
-            rendered(projects)
-        };
-        // Two failures a unit: 20 units hold 40, of which 25 are listed.
-        let text = failures(20);
-        assert_eq!(text.lines().filter(|l| l.contains("java/")).count(), 25);
-        assert!(text.contains("... and 15 more"), "{text}");
-        assert!(!failures(12).contains("more"));
-    }
-
-    #[test]
-    fn a_file_that_cannot_be_read_is_named() {
-        let text = rendered(vec![
-            project("java/A.java", Vec::new(), Some("read error: denied")),
-            project("java/B.java", Vec::new(), Some("kts-only-bundle")),
-        ]);
-        assert!(text.contains("java/A.java: read error: denied"), "{text}");
-        assert!(!text.contains("java/B.java"), "{text}");
-    }
-
-    fn suppresses(
-        allowlist: &Allowlist,
-        path: &str,
-        unit: Option<&str>,
-        code: Option<&str>,
-    ) -> bool {
-        let entry = allowlist.find_entry(path, unit);
-        entry.is_some_and(|entry| entry.suppresses(code))
-    }
-
-    fn allowlist_from_json(json: &str) -> Allowlist {
-        Allowlist::parse(json).unwrap()
-    }
-
-    #[test]
-    fn exact_match_suppresses_diagnostics() {
-        let al = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [{"match": "kotlin/foo.kt", "suppress": ["diagnostics"], "reason": "test"}]
-        }"#,
-        );
-        assert!(suppresses(&al, "kotlin/foo.kt", None, None));
-        assert!(!suppresses(&al, "kotlin/bar.kt", None, None));
-    }
-
-    #[test]
-    fn prefix_match_suppresses_diagnostics() {
-        let al = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [{"match": {"prefix": "kotlin/compiler/testData/"}, "suppress": ["diagnostics"], "reason": "test"}]
-        }"#,
-        );
-        assert!(suppresses(
-            &al,
-            "kotlin/compiler/testData/foo.kt",
-            None,
-            None
-        ));
-        assert!(!suppresses(&al, "kotlin/other/foo.kt", None, None));
-    }
-
-    #[test]
-    fn exact_beats_prefix_regardless_of_order() {
-        let al = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [
-                {"match": {"prefix": "kotlin/"}, "suppress": ["diagnostics"], "reason": "prefix"},
-                {"match": "kotlin/foo.kt", "suppress": ["diagnostics:K00001"], "reason": "exact"}
-            ]
-        }"#,
-        );
-        // The exact match narrows suppression to one diagnostic code.
-        assert!(suppresses(&al, "kotlin/foo.kt", None, Some("K00001")));
-        assert!(!suppresses(&al, "kotlin/foo.kt", None, None));
-    }
-
-    #[test]
-    fn unit_filter_limits_suppression() {
-        let al = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [{"match": "kotlin/foo.kt", "unit": "bar.kt", "suppress": ["diagnostics"], "reason": "test"}]
-        }"#,
-        );
-        assert!(suppresses(&al, "kotlin/foo.kt", Some("bar.kt"), None));
-        assert!(!suppresses(&al, "kotlin/foo.kt", Some("other.kt"), None));
-        assert!(!suppresses(&al, "kotlin/foo.kt", None, None));
-    }
-
-    #[test]
-    fn code_specific_suppression() {
-        let al = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [{"match": "kotlin/foo.kt", "suppress": ["diagnostics:K01020"], "reason": "test"}]
-        }"#,
-        );
-        assert!(suppresses(&al, "kotlin/foo.kt", None, Some("K01020")));
-        assert!(!suppresses(&al, "kotlin/foo.kt", None, Some("K01021")));
-        assert!(!suppresses(&al, "kotlin/foo.kt", None, None));
-    }
-
-    #[test]
-    fn warn_stale_identifies_unused_entries() {
-        let al = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [
-                {"match": "kotlin/exists.kt", "suppress": ["diagnostics"], "reason": "test"},
-                {"match": "kotlin/gone.kt", "suppress": ["diagnostics"], "reason": "test"}
-            ]
-        }"#,
-        );
-        let mut seen = FxHashSet::default();
-        seen.insert("kotlin/exists.kt".to_string());
-        assert_eq!(al.stale_entries(&seen, ""), ["kotlin/gone.kt"]);
-    }
-
-    #[test]
-    fn stale_entries_ignore_paths_outside_a_scoped_scan() {
-        let al = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [
-                {"match": "java/a/Gone.java", "suppress": ["diagnostics"], "reason": "test"},
-                {"match": "kotlin/b/gone.kt", "suppress": ["diagnostics"], "reason": "test"},
-                {"match": "kotlin/bx/gone.kt", "suppress": ["diagnostics"], "reason": "test"},
-                {"match": {"prefix": "java/"}, "suppress": ["diagnostics"], "reason": "test"},
-                {"match": {"prefix": "kotlin/b/"}, "suppress": ["diagnostics"], "reason": "test"},
-                {"match": {"prefix": "kotlin/c/"}, "suppress": ["diagnostics"], "reason": "test"}
-            ]
-        }"#,
-        );
-        let seen = FxHashSet::from_iter(["kotlin/c/here.kt".to_string()]);
-
-        // A directory scan reports only the entries under it.
-        assert_eq!(
-            al.stale_entries(&seen, "kotlin/b/"),
-            ["kotlin/b/gone.kt", "prefix:kotlin/b/"]
-        );
-        assert_eq!(
-            al.stale_entries(&seen, "kotlin/"),
-            ["kotlin/b/gone.kt", "kotlin/bx/gone.kt", "prefix:kotlin/b/"]
-        );
-        // A prefix that covers the scanned directory is in scope too.
-        assert_eq!(
-            al.stale_entries(&FxHashSet::default(), "java/a/"),
-            ["java/a/Gone.java", "prefix:java/"]
-        );
-        // A single-file scan reports only that file's own entries, never a
-        // sibling file whose path merely shares a string prefix.
-        let al_shared = allowlist_from_json(
-            r#"{
-            "schema_version": 1,
-            "entries": [
-                {"match": "java/A.java", "suppress": ["diagnostics"], "reason": "test"},
-                {"match": "java/A.java.java", "suppress": ["diagnostics"], "reason": "test"}
-            ]
-        }"#,
-        );
-        assert_eq!(
-            al_shared.stale_entries(&FxHashSet::default(), "java/A.java"),
-            ["java/A.java"]
-        );
-        assert_eq!(
-            al.stale_entries(&FxHashSet::default(), "kotlin/b/gone.kt"),
-            ["kotlin/b/gone.kt", "prefix:kotlin/b/"]
-        );
-        // The whole cache puts every entry in scope.
-        assert_eq!(al.stale_entries(&seen, "").len(), 5);
-    }
-
-    /// REQ-3708: `Allowlist::load` returns an error (rather than calling
-    /// `std::process::exit`) when an entry's `reason` is empty, whitespace-only,
-    /// or omitted.
-    #[test]
-    fn load_rejects_missing_or_empty_reason_without_exiting() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("corpus-allowlist.json");
-
-        assert!(Allowlist::load(&path).is_err());
-
-        for bad in [
-            r#"{"schema_version": 1, "entries": [{"match": "java/A.java", "suppress": ["diagnostics:K00001"], "reason": ""}]}"#,
-            r#"{"schema_version": 1, "entries": [{"match": "java/A.java", "suppress": ["diagnostics:K00001"], "reason": "   "}]}"#,
-            r#"{"schema_version": 1, "entries": [{"match": "java/A.java", "suppress": ["diagnostics:K00001"]}]}"#,
-        ] {
-            fs::write(&path, bad).unwrap();
-            let err = Allowlist::load(&path).expect_err("empty or missing reason must error");
-            assert!(format!("{err:#}").contains("reason"), "{bad}: {err:#}");
-        }
-
-        fs::write(
-            &path,
-            r#"{"schema_version": 1, "entries": [{"match": "java/A.java", "suppress": ["diagnostics:K00001"], "reason": "known grammar divergence"}]}"#,
-        )
-        .unwrap();
-        let loaded = Allowlist::load(&path).expect("valid allowlist must load");
-        assert!(suppresses(&loaded, "java/A.java", None, Some("K00001")));
-    }
 }

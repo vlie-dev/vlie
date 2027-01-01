@@ -817,7 +817,7 @@ with the highest-priority layer winning for a repeated name.
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_name_in_member_delegate.kt,
   tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
-  crates/frontend/vlie-hir-model/src/scope_index.rs,
+  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Name resolution MUST read a scope index against the same function body
@@ -1154,7 +1154,7 @@ name to a different declaration than kotlinc does.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/kotlin_typealias_recovery.rs,
-  crates/frontend/vlie-declarations-kotlin/src/type_aliases/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/type_aliases.rs,

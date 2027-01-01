@@ -6,10 +6,10 @@
 //! group N is the resource sampler, whose processor time per group is
 //! recorded here (REQ-3969).
 
-mod completion;
-mod edits;
-mod requests;
-mod stress;
+pub mod completion;
+pub mod edits;
+pub mod requests;
+pub mod stress;
 
 pub(crate) use stress::{before_indexed, unwatched_discovery};
 

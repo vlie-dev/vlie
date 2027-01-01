@@ -81,7 +81,7 @@ fn install_with_retries(cache: &Path, source: &UpstreamSource) -> Result<usize> 
 /// Fails unless the cache of `lang` at `cache` holds every one of `sources` at
 /// its pin, so a run never takes files of another revision, or of a partial
 /// download, for the pinned corpus.
-pub(crate) fn ensure_at_pins(cache: &Path, lang: &str, sources: &[UpstreamSource]) -> Result<()> {
+pub fn ensure_at_pins(cache: &Path, lang: &str, sources: &[UpstreamSource]) -> Result<()> {
     for source in sources {
         if !is_current(cache, source) {
             let record = fs::read_to_string(record_path(cache, source)).unwrap_or_default();
@@ -101,7 +101,7 @@ pub(crate) fn ensure_at_pins(cache: &Path, lang: &str, sources: &[UpstreamSource
 
 /// Whether `cache` holds the pinned files of `source`: the record says so, and
 /// no path the record names was deleted since.
-fn is_current(cache: &Path, source: &UpstreamSource) -> bool {
+pub fn is_current(cache: &Path, source: &UpstreamSource) -> bool {
     let root = cache.join(source.name);
     fs::read_to_string(record_path(cache, source)).is_ok_and(|held| held == record(source))
         && source.paths.iter().all(|path| root.join(path).is_dir())
@@ -150,7 +150,7 @@ fn roots(source: &UpstreamSource) -> Vec<&'static str> {
 /// the Git repository at `repository`, and returns their number. A failure
 /// before the swap leaves the cache as it was; the record is removed before the
 /// first replacement, so an interrupted swap is fetched again.
-fn install(cache: &Path, source: &UpstreamSource, repository: &str) -> Result<usize> {
+pub fn install(cache: &Path, source: &UpstreamSource, repository: &str) -> Result<usize> {
     fs::create_dir_all(cache).with_context(|| format!("failed to create {}", cache.display()))?;
     let staging = staging_dir(cache, source);
     remove_dir(&staging)?;
@@ -240,210 +240,5 @@ fn remove_dir(dir: &Path) -> Result<()> {
             Err(error).with_context(|| format!("failed to remove {}", dir.display()))
         }
         _ => Ok(()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-
-    use super::*;
-
-    /// A Git repository that stands for the upstream one.
-    struct Upstream(tempfile::TempDir);
-
-    impl Upstream {
-        fn new() -> Self {
-            let upstream = Self(tempfile::tempdir().unwrap());
-            upstream.git(&["init", "--quiet"]);
-            upstream
-        }
-
-        fn git(&self, args: &[&str]) -> String {
-            let output = Command::new("git")
-                .args([
-                    "-c",
-                    "user.name=corpus",
-                    "-c",
-                    "user.email=corpus@example.org",
-                ])
-                .args(["-c", "commit.gpgsign=false"])
-                .args(args)
-                .current_dir(self.0.path())
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "git {args:?}: {output:?}");
-            String::from_utf8(output.stdout).unwrap().trim().to_string()
-        }
-
-        /// Commits a tree of exactly `files` and returns the commit's hash.
-        fn commit(&self, files: &[(&str, &str)]) -> &'static str {
-            self.git(&["rm", "-r", "--quiet", "--ignore-unmatch", "."]);
-            for (path, text) in files {
-                let path = self.0.path().join(path);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, text).unwrap();
-            }
-            self.git(&["add", "--all"]);
-            self.git(&["commit", "--quiet", "-m", "pinned"]);
-            self.git(&["rev-parse", "HEAD"]).leak()
-        }
-
-        fn url(&self) -> String {
-            format!("file://{}", self.0.path().display())
-        }
-    }
-
-    fn source(name: &'static str, commit: &'static str) -> UpstreamSource {
-        UpstreamSource {
-            repo: "owner/repo",
-            name,
-            git_ref: "v1",
-            commit,
-            paths: &["tests/data"],
-            extension: "kt",
-        }
-    }
-
-    /// The files under `dir`, relative to it, sorted.
-    fn files(dir: &Path) -> Vec<String> {
-        let mut files: Vec<String> = walkdir::WalkDir::new(dir)
-            .into_iter()
-            .map(|entry| entry.unwrap())
-            .filter(|entry| entry.file_type().is_file())
-            .map(|entry| {
-                let relative = entry.path().strip_prefix(dir).unwrap();
-                relative.to_string_lossy().replace('\\', "/")
-            })
-            .collect();
-        files.sort();
-        files
-    }
-
-    /// A cache directory in a directory of its own, for the staging beside it.
-    fn cache() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = dir.path().join("kotlin");
-        (dir, cache)
-    }
-
-    const RECORD: &str = ".vlie-corpus-ref-owner-repo";
-
-    /// REQ-8120: a new pin replaces every file of the old one.
-    #[test]
-    fn a_new_pin_drops_the_files_it_no_longer_has() {
-        for name in ["", "named"] {
-            let upstream = Upstream::new();
-            let first = upstream.commit(&[("tests/data/a.kt", "a"), ("tests/data/b.kt", "b")]);
-            let second = upstream.commit(&[("tests/data/b.kt", "b2"), ("tests/data/d/c.kt", "c")]);
-            let (dir, cache) = cache();
-            for commit in [first, second] {
-                let source = source(name, commit);
-                assert_eq!(install(&cache, &source, &upstream.url()).unwrap(), 2);
-                assert!(is_current(&cache, &source));
-            }
-
-            assert!(!is_current(&cache, &source(name, first)));
-            let root = cache.join(name).join("tests/data");
-            assert_eq!(files(&root), ["b.kt", "d/c.kt"]);
-            assert_eq!(fs::read_to_string(root.join("b.kt")).unwrap(), "b2");
-            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-        }
-    }
-
-    /// Only files of the declared extension under the declared paths come in,
-    /// not those of a sibling whose name starts like a path.
-    #[test]
-    fn only_the_declared_paths_are_installed() {
-        let upstream = Upstream::new();
-        let commit = upstream.commit(&[
-            ("tests/data/a.kt", "a"),
-            ("tests/data/a.txt", ""),
-            ("tests/data2/b.kt", "b"),
-            ("other/tests/data/c.kt", "c"),
-        ]);
-        let (_dir, cache) = cache();
-        assert_eq!(
-            install(&cache, &source("", commit), &upstream.url()).unwrap(),
-            1
-        );
-        assert_eq!(files(&cache), [RECORD, "tests/data/a.kt"]);
-    }
-
-    /// A commit the repository can't prove, a path the commit lacks and a
-    /// damaged object each fail and leave the cache as it was.
-    #[test]
-    fn a_failed_download_leaves_the_cache_as_it_was() {
-        let upstream = Upstream::new();
-        let good = upstream.commit(&[("tests/data/a.kt", "a")]);
-        let (dir, cache) = cache();
-        install(&cache, &source("", good), &upstream.url()).unwrap();
-
-        let moved = upstream.commit(&[("tests/moved/a.kt", "a")]);
-        let damaged = upstream.commit(&[("tests/data/a.kt", "damaged")]);
-        let blob = upstream.git(&["rev-parse", "HEAD:tests/data/a.kt"]);
-        let object = upstream.0.path().join(".git/objects");
-        let object = object.join(&blob[..2]).join(&blob[2..]);
-        fs::remove_file(&object).unwrap();
-        fs::write(&object, "not an object").unwrap();
-
-        let absent = "0123456789012345678901234567890123456789";
-        for commit in [absent, moved, damaged] {
-            assert!(
-                install(&cache, &source("", commit), &upstream.url()).is_err(),
-                "{commit}"
-            );
-            assert!(is_current(&cache, &source("", good)));
-            assert_eq!(files(&cache), [RECORD, "tests/data/a.kt"]);
-            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-        }
-    }
-
-    #[test]
-    fn replacing_one_source_keeps_its_neighbors() {
-        let upstream = Upstream::new();
-        let commit = upstream.commit(&[("tests/data/a.kt", "a")]);
-        let (_dir, cache) = cache();
-        fs::create_dir_all(cache.join("other")).unwrap();
-        fs::write(cache.join("other/keep.kt"), "x").unwrap();
-        install(&cache, &source("", commit), &upstream.url()).unwrap();
-        install(&cache, &source("named", commit), &upstream.url()).unwrap();
-        assert_eq!(
-            files(&cache),
-            [
-                RECORD,
-                "named/tests/data/a.kt",
-                "other/keep.kt",
-                "tests/data/a.kt"
-            ]
-        );
-    }
-
-    #[test]
-    fn a_cache_without_the_pinned_files_is_refused() {
-        let upstream = Upstream::new();
-        let commit = upstream.commit(&[("tests/data/a.kt", "a")]);
-        let (_dir, cache) = cache();
-        let refusal = |source: UpstreamSource| {
-            ensure_at_pins(&cache, "kotlin", &[source])
-                .unwrap_err()
-                .to_string()
-        };
-        let missing = refusal(source("", commit));
-        assert!(missing.contains("names no revision"), "{missing}");
-        assert!(missing.contains("corpus download kotlin"), "{missing}");
-
-        install(&cache, &source("", commit), &upstream.url()).unwrap();
-        ensure_at_pins(&cache, "kotlin", &[source("", commit)]).unwrap();
-        let other = "0123456789012345678901234567890123456789";
-        assert!(refusal(source("", other)).contains(&format!("names {commit}")));
-        let paths = UpstreamSource {
-            paths: &["tests/data", "tests/more"],
-            ..source("", commit)
-        };
-        refusal(paths);
-
-        fs::remove_dir_all(cache.join("tests/data")).unwrap();
-        refusal(source("", commit));
     }
 }

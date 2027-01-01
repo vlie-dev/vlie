@@ -124,7 +124,7 @@ impl BuildSettings {
 /// Reads into each of `units` the settings the make files of the tree at
 /// `tree` give its module in a build for `os`. A tree without them would be
 /// modeled as compiling what its build doesn't, so it is an error.
-pub(super) fn read_build_settings(
+pub fn read_build_settings(
     units: &mut [Unit],
     tree: &Path,
     feature: u8,
@@ -189,5 +189,3 @@ fn holds_module_file(modules: &Path) -> Result<bool> {
     Ok(false)
 }
 
-#[cfg(test)]
-mod tests;

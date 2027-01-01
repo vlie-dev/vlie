@@ -234,6 +234,7 @@ cache corrupt rather than crash.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/app/vlie-lsp-session/src/watch/registration.rs,
   crates/app/vlie-lsp-session/src/watch.rs]

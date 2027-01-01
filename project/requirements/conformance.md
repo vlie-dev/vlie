@@ -384,8 +384,7 @@ enters the repository.
 - revised: 2026-11-02
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When a `check-corpus` run reports an error whose file, line and code its
 project's baseline doesn't record, the run MUST fail.
@@ -401,7 +400,7 @@ same code went away. The owner set the false-positive tolerance to 0 on
 - revised: 2026-11-02
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 Every `check-corpus` project MUST be fetched at a recorded upstream
@@ -1559,7 +1558,7 @@ declared `import module java.base;`, as JLS 7.3 specifies.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/typed_java_ast.rs,
-  crates/frontend/vlie-declaration-visibility/src/module_imports.rs,
+  tests/crates/vlie-declaration-tests/tests/it/module_import_invalidation.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
 
@@ -1613,7 +1612,7 @@ the Java 25 preview of primitive types in patterns specifies.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/frontend/vlie-hir-lower-java/src/lower/java_field_init.rs,
+  tests/crates/vlie-hir-tests/tests/it/java_field_init_context.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_second_top_level_class.java]
 
 When a Java blank final instance field isn't definitely assigned at the
@@ -1737,7 +1736,7 @@ show it.
   crates/workspace/vlie-workspace/src/bootstrap/layout.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
-  crates/app/vlied-engine/src/watch/session.rs]
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 `vlie check` MUST NOT report an Error-severity diagnostic on a file that
 no module of the project's default build compiles, such as a module only

@@ -11,13 +11,13 @@
 //! sample measures a computation, and one sent again with no edit since is
 //! recorded `cached` (REQ-3952).
 
-mod formatting;
-mod hints;
-mod navigation;
-mod refactoring;
-mod symbols;
+pub mod formatting;
+pub mod hints;
+pub mod navigation;
+pub mod refactoring;
+pub mod symbols;
 mod syntax;
-pub(super) mod text;
+pub mod text;
 
 use std::path::Path;
 use std::time::Instant;
@@ -35,7 +35,7 @@ use vlie_bench_harness::lsp_client::Response;
 use vlie_bench_harness::outcome::Outcome;
 
 /// Run group `group`'s scenarios.
-pub(super) fn run(group: char, session: &mut Session<'_>, plan: &Plan) {
+pub fn run(group: char, session: &mut Session<'_>, plan: &Plan) {
     match group {
         'G' => navigation::run(session, plan),
         'H' => symbols::run(session, plan),
@@ -277,7 +277,7 @@ impl Doc {
 
 /// Up to `count` of `items`, the first, the last and evenly spaced ones
 /// between, as the position rule takes sites (REQ-3951).
-fn evenly<T: Clone>(items: &[T], count: usize) -> Vec<T> {
+pub fn evenly<T: Clone>(items: &[T], count: usize) -> Vec<T> {
     let n = items.len();
     match (n, count) {
         (0, _) | (_, 0) => Vec::new(),
@@ -292,47 +292,4 @@ fn evenly<T: Clone>(items: &[T], count: usize) -> Vec<T> {
 /// The text of `site`'s file on disk, from the scratch clone.
 fn file_text(site: &Site) -> Option<String> {
     std::fs::read_to_string(&site.file).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::servers::session::tests::Fixture;
-
-    fn plan() -> Plan {
-        Plan {
-            rounds: 1,
-            positions: 2,
-            ..Plan::default()
-        }
-    }
-
-    /// A server that is gone crashed, whatever the scenario did first: no
-    /// file drops out and no sample counts as the server's error (REQ-3944).
-    #[test]
-    fn every_scenario_of_a_dead_server_records_a_crash() {
-        let decl = json!({"k": "decl", "file": "A.java", "kind": "class", "name": "A",
-            "owner": "p", "sym": "p.A", "name_range": [0, 6, 0, 7], "range": [0, 0, 2, 1],
-            "access": "public", "static": false, "top": true});
-        let fixture = Fixture::new(&[("A.java", "class A {\n\n}\n")], &[decl]);
-        let capabilities = json!({"documentSymbolProvider": true, "workspaceSymbolProvider": true,
-            "documentFormattingProvider": true, "foldingRangeProvider": true,
-            "inlayHintProvider": true});
-        let mut session = fixture.dead_session(capabilities);
-        for group in ['H', 'J', 'K', 'L'] {
-            run(group, &mut session, &plan());
-        }
-        for id in ["H1", "H2", "H3", "H6", "J1", "J4", "K1", "L1"] {
-            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
-        }
-    }
-
-    #[test]
-    fn evenly_takes_the_first_the_last_and_spaced_items() {
-        let items: Vec<u32> = (0..10).collect();
-        assert_eq!(evenly(&items, 4), vec![0, 3, 6, 9]);
-        assert_eq!(evenly(&items, 1), vec![0]);
-        assert_eq!(evenly(&items[..2], 5), vec![0, 1]);
-        assert!(evenly(&items, 0).is_empty());
-    }
 }

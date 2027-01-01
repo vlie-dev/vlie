@@ -11,24 +11,24 @@ use super::structural::panic_to_string;
 use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
 /// A function to lower: its label, its item and its index among the members.
-type FunctionSpec = (String, vlie_hir_queries::ItemLoc, u32);
+pub type FunctionSpec = (String, vlie_hir_queries::ItemLoc, u32);
 
-pub(crate) struct HirCheckResult {
-    pub(crate) panics: Vec<FilePanic>,
+pub struct HirCheckResult {
+    pub panics: Vec<FilePanic>,
     /// Per-unit HIR lowering diagnostics: `(unit_name, records)`.
-    pub(crate) diagnostics: Vec<(String, Vec<DiagnosticRecord>)>,
-    pub(crate) function_count: usize,
-    pub(crate) unexpected_missing: usize,
-    pub(crate) arena_violations: usize,
+    pub diagnostics: Vec<(String, Vec<DiagnosticRecord>)>,
+    pub function_count: usize,
+    pub unexpected_missing: usize,
+    pub arena_violations: usize,
     /// `(unit_name, message)` pairs for HIR unexpected-missing failures.
-    pub(crate) hir_unexpected_missing_failures: Vec<(String, String)>,
+    pub hir_unexpected_missing_failures: Vec<(String, String)>,
     /// `(unit_name, message)` pairs for HIR arena violations.
-    pub(crate) hir_arena_violation_failures: Vec<(String, String)>,
+    pub hir_arena_violation_failures: Vec<(String, String)>,
 }
 
 /// Register the source units of a project in document order on an empty
 /// production database, with one synthetic source root and unique paths.
-fn project_database(units: &[SourceUnit]) -> (VlieDatabase, Vec<(&SourceUnit, SourceFile)>) {
+pub fn project_database(units: &[SourceUnit]) -> (VlieDatabase, Vec<(&SourceUnit, SourceFile)>) {
     let mut db = VlieDatabase::new();
     let mut source_files = Vec::new();
     for unit in units {
@@ -67,7 +67,7 @@ fn project_database(units: &[SourceUnit]) -> (VlieDatabase, Vec<(&SourceUnit, So
 /// Every Java and Kotlin unit is registered first, in document order.
 /// This allows cross-unit name resolution and type inference to work for
 /// multi-file bundles.
-pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
+pub fn check_hir(project: &CorpusProject) -> HirCheckResult {
     let (db, source_files) = project_database(&project.units);
 
     let mut all_diagnostics: Vec<(String, Vec<DiagnosticRecord>)> = Vec::new();
@@ -164,7 +164,7 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
 /// The database is owned exclusively by this project check and is read-only
 /// after creating the workspace, so `AssertUnwindSafe` observes no partially
 /// mutated shared state if a single unit unwinds.
-fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+pub fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(value) => Ok(value),
         Err(payload) => {
@@ -180,7 +180,7 @@ fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 
 /// Every method and constructor of every class of the file, nested ones
 /// included, and every top-level Kotlin function, in document order.
-fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Vec<FunctionSpec> {
+pub fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Vec<FunctionSpec> {
     let mut specs = Vec::new();
     for (index, item) in vlie_item_tree::queries::item_tree(db, sf)
         .items
@@ -236,246 +236,10 @@ fn count_unwrapped_hir_missing(
         .count()
 }
 
-pub(crate) fn is_unwrapped_missing(
+pub fn is_unwrapped_missing(
     expr: &vlie_hir_queries::Expr<'_>,
     ptr: Option<&vlie_hir_queries::CstPtr>,
 ) -> bool {
     matches!(expr, vlie_hir_queries::Expr::Missing)
         && !matches!(ptr, Some(ptr) if ptr.kind() == SyntaxKind::ERROR)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{catch_salsa_panic, check_hir, is_unwrapped_missing, project_database};
-    use crate::corpus::check_common::{CorpusProject, SourceUnit};
-    use vlie_core::Language;
-    use vlie_salsa::Db as _;
-    use vlie_syntax_kind::SyntaxKind;
-
-    fn ptr(kind: SyntaxKind) -> vlie_hir_queries::CstPtr {
-        vlie_hir_queries::CstPtr::from_file_range(
-            text_size::TextRange::new(0.into(), 1.into()),
-            kind,
-            0.into(),
-        )
-    }
-
-    #[test]
-    fn missing_mapped_to_error_is_tolerated() {
-        let error = ptr(SyntaxKind::ERROR);
-        assert!(!is_unwrapped_missing(
-            &vlie_hir_queries::Expr::Missing,
-            Some(&error)
-        ));
-    }
-
-    #[test]
-    fn missing_without_source_is_a_failure() {
-        assert!(is_unwrapped_missing(&vlie_hir_queries::Expr::Missing, None));
-    }
-
-    #[test]
-    fn missing_mapped_to_non_error_is_a_failure() {
-        let expression = ptr(SyntaxKind::KT_NAME_EXPR);
-        assert!(is_unwrapped_missing(
-            &vlie_hir_queries::Expr::Missing,
-            Some(&expression)
-        ));
-    }
-
-    #[test]
-    fn catch_salsa_panic_isolates_unit_panic_and_propagates_cancellation() {
-        let mut panics = Vec::new();
-        let mut completed = Vec::new();
-        for (idx, name) in ["First.java", "Second.java"].into_iter().enumerate() {
-            match catch_salsa_panic(|| {
-                if idx == 0 {
-                    panic!("parse boom");
-                }
-                name
-            }) {
-                Ok(done) => completed.push(done),
-                Err(reason) => panics.push((name, reason)),
-            }
-        }
-        assert_eq!(panics, [("First.java", "parse boom".to_string())]);
-        assert_eq!(completed, ["Second.java"]);
-
-        let cancelled = std::panic::catch_unwind(|| {
-            let _ = catch_salsa_panic(|| -> () {
-                std::panic::resume_unwind(Box::new(vlie_salsa::Cancelled::PendingWrite));
-            });
-        });
-        assert!(cancelled.unwrap_err().is::<vlie_salsa::Cancelled>());
-    }
-
-    #[test]
-    fn primitive_in_value_position_maps_missing_to_cst_error() {
-        let units = [SourceUnit {
-            name: "C.java".into(),
-            source: "class C { void m() { Object c = int; } }".into(),
-            language: Language::Java,
-        }];
-        let (db, files) = project_database(&units);
-        let sf = files[0].1;
-        let file_id = sf.file_id(&db);
-        let specs = super::collect_function_specs(&db, sf, Language::Java);
-        assert_eq!(specs.len(), 1);
-        let (_, item_loc, member_idx) = specs[0].clone();
-        let func = vlie_hir_queries::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
-        let result = vlie_hir_queries::function_body(&db, func);
-        let missing_ptrs: Vec<_> = result
-            .body
-            .exprs
-            .iter()
-            .filter(|(_, expr)| matches!(expr, vlie_hir_queries::Expr::Missing))
-            .map(|(id, _)| result.source_map.expr_source(id).and_then(Option::as_ref))
-            .collect();
-        assert_eq!(missing_ptrs.len(), 1);
-        assert_eq!(missing_ptrs[0].map(|p| p.kind()), Some(SyntaxKind::ERROR));
-    }
-
-    #[test]
-    fn members_of_nested_classes_are_lowered() {
-        for (language, source) in [
-            (
-                Language::Java,
-                "class A { void a() {} class B { B() {} void b() {} interface C { default void c() {} } } }",
-            ),
-            (
-                Language::Kotlin,
-                "class A { fun a() {} class B { fun b() {} companion object { fun c() {} } } }\nfun d() {}",
-            ),
-        ] {
-            let project = CorpusProject {
-                path: "java/A.java".to_string(),
-                language,
-                units: vec![SourceUnit {
-                    name: "A.java".to_string(),
-                    source: source.to_string(),
-                    language,
-                }],
-                skipped_reason: None,
-            };
-            let result = check_hir(&project);
-            assert_eq!(result.function_count, 4, "{language:?}");
-            assert!(result.panics.is_empty(), "{:?}", result.panics);
-        }
-
-        let project = CorpusProject {
-            path: "kotlin/bundle.kt".into(),
-            language: Language::Kotlin,
-            units: vec![
-                SourceUnit {
-                    name: "A.java".into(),
-                    source: "class A { B b() { return new B(); } }".into(),
-                    language: Language::Java,
-                },
-                SourceUnit {
-                    name: "ignored.kts".into(),
-                    source: "fun skipped() {}".into(),
-                    language: Language::KotlinScript,
-                },
-                SourceUnit {
-                    name: "B.kt".into(),
-                    source: "class B { fun a() = A() }".into(),
-                    language: Language::Kotlin,
-                },
-            ],
-            skipped_reason: None,
-        };
-        let (db, files) = project_database(&project.units);
-        let members = db.workspace().unwrap().files(&db);
-        assert_eq!(
-            db.availability(),
-            vlie_salsa::AvailabilityLevel::FullSemantic
-        );
-        assert_eq!(
-            members.as_ref(),
-            [vlie_core::FileId::new(0), vlie_core::FileId::new(1)]
-        );
-        assert_eq!(files.len(), 2);
-        for ((unit, file), (index, path)) in files
-            .iter()
-            .zip([(0, "src/File0.java"), (2, "src/File1.kt")])
-        {
-            assert_eq!(unit.name, project.units[index].name);
-            assert_eq!(file.path(&db).as_str(), path);
-            assert_eq!(file.language(&db), unit.language);
-            assert_eq!(file.content(&db).as_ref(), unit.source);
-            assert_eq!(
-                file.content_hash(&db),
-                vlie_core::ContentHash::of(&unit.source)
-            );
-            assert!(db.lookup_file(file.file_id(&db)) == Some(*file));
-        }
-        let result = check_hir(&project);
-        assert_eq!(result.function_count, 2);
-        assert!(result.panics.is_empty(), "{:?}", result.panics);
-        assert_eq!(result.unexpected_missing, 0);
-        assert_eq!(result.arena_violations, 0);
-    }
-
-    #[test]
-    fn java_recovery_forms_produce_no_unexpected_hir_missing() {
-        let cases = [
-            (
-                "AnnotatedClassExpr.java",
-                "class C { static void m() { Object o = @A int.class; o = @A int[].class; o = int @A [].class; o = int[] @A [].class; o = C @A [].class; o = @A C.class; } }",
-                1,
-            ),
-            (
-                "StaticFields.java",
-                "class C { static int f; static int f() { return @A C.f; } public static void m() { int a = @A C.f; } }",
-                2,
-            ),
-            (
-                "MethodRefIntNew.java",
-                "class C { void m() { Object s = consume(int::new); } }",
-                1,
-            ),
-            (
-                "UnnamedErrors.java",
-                "class C { void m(Object o) { if (o instanceof _) {} if (o instanceof _(int x)) {} switch (o) { case _: default: } for (String s : _) {} } }",
-                1,
-            ),
-            (
-                "ParserRecovery.java",
-                "class C { void t1(int e) { int i = switch (e) { case any; }; } void t2(int e) { switch (e) { case any; } } }",
-                2,
-            ),
-        ];
-        for (name, src, expected_functions) in cases {
-            let project = CorpusProject {
-                path: format!("java/{name}"),
-                language: Language::Java,
-                units: vec![SourceUnit {
-                    name: name.to_string(),
-                    source: src.to_string(),
-                    language: Language::Java,
-                }],
-                skipped_reason: None,
-            };
-            let result = check_hir(&project);
-            assert_eq!(
-                result.function_count, expected_functions,
-                "{name}: expected {expected_functions} lowered functions"
-            );
-            assert!(
-                result.panics.is_empty(),
-                "{name}: panics {:?}",
-                result.panics
-            );
-            assert_eq!(
-                result.unexpected_missing, 0,
-                "{name}: {:?}",
-                result.hir_unexpected_missing_failures
-            );
-            assert_eq!(
-                result.arena_violations, 0,
-                "{name}: {:?}",
-                result.hir_arena_violation_failures
-            );
-        }
-    }
 }

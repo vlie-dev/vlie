@@ -29,7 +29,7 @@ const REPORT_LIMIT: Duration = Duration::from_secs(15);
 
 /// The two syntax errors each file is copied with.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Break {
+pub enum Break {
     /// The first method's closing brace removed.
     Brace,
     /// A statement's semicolon removed, before the member select.
@@ -47,11 +47,15 @@ impl Break {
 
 /// A file whose copies P1 opens: its text, the names it declares and a
 /// member select after both syntax errors.
-struct Case {
-    file: PathBuf,
-    text: String,
-    symbols: Expected,
-    member: Site,
+pub struct Case {
+    /// Source file to open.
+    pub file: PathBuf,
+    /// Original text before planting the error.
+    pub text: String,
+    /// Expected source symbols.
+    pub symbols: Expected,
+    /// Member-selection request site after the planted error.
+    pub member: Site,
 }
 
 pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
@@ -182,7 +186,7 @@ fn literal_end(bytes: &[u8], quote: &[u8]) -> usize {
 /// Whether the code of a class body between two members, before a `{`,
 /// declares a method or constructor rather than a type, an initializer or
 /// a field.
-fn is_method_header(header: &str) -> bool {
+pub fn is_method_header(header: &str) -> bool {
     let words = header.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'));
     header.contains('(')
         && !header.contains('=')
@@ -192,7 +196,7 @@ fn is_method_header(header: &str) -> bool {
 }
 
 /// The offset of the closing brace of the top-level type's first method.
-fn first_method_close(text: &str) -> Option<usize> {
+pub fn first_method_close(text: &str) -> Option<usize> {
     let code = code(text);
     let mut header = String::new();
     for (i, c) in code.iter().enumerate() {
@@ -226,7 +230,7 @@ fn semicolon_before(text: &str, limit: usize) -> Option<usize> {
 /// `member`, and the 0-based line an error for it may start from: the line
 /// the byte was on, except for a brace, whose error a parser reports where it
 /// expected the brace, at the end of the token before it.
-fn broken(text: &str, kind: Break, member: usize) -> Option<(String, u32)> {
+pub fn broken(text: &str, kind: Break, member: usize) -> Option<(String, u32)> {
     let at = match kind {
         Break::Brace => first_method_close(text)?,
         Break::Semicolon => semicolon_before(text, member)?,
@@ -251,7 +255,7 @@ fn broken(text: &str, kind: Break, member: usize) -> Option<(String, u32)> {
 /// Whether an error (severity 1) in a diagnostic answer ends on `line` or
 /// after it: a missing brace is reported where the parser expected it or
 /// wherever it runs out of text to close it with.
-fn error_at_or_after(answer: &Value, line: u32) -> bool {
+pub fn error_at_or_after(answer: &Value, line: u32) -> bool {
     let list = answer
         .as_array()
         .or_else(|| answer.get("items").and_then(Value::as_array))
@@ -274,7 +278,7 @@ fn copy_path(file: &Path, kind: Break) -> PathBuf {
     file.with_file_name(format!("{stem}VlieBench{suffix}.java"))
 }
 
-fn broken_copy(session: &mut Session<'_>, spec: &Spec, case: &Case, kind: Break, round: usize) {
+pub fn broken_copy(session: &mut Session<'_>, spec: &Spec, case: &Case, kind: Break, round: usize) {
     let figures = ["symbols", "completion", "diagnostics"].map(|f| format!("{f}, {}", kind.name()));
     let all = |session: &mut Session<'_>, sample: (Outcome, Option<f64>)| {
         for figure in &figures {
@@ -330,97 +334,4 @@ fn broken_copy(session: &mut Session<'_>, spec: &Spec, case: &Case, kind: Break,
     session.record(spec, symbols_figure, round, symbols);
     session.record(spec, completion_figure, round, completion);
     session.record(spec, diagnostics_figure, round, diagnostics);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SOURCE: &str = "package p;\n\
-        // a { brace in a comment\n\
-        class A {\n\
-        \x20   String s = \"{\";\n\
-        \x20   int f(int x) {\n\
-        \x20       if (x > 0) { return 1; }\n\
-        \x20       return x;\n\
-        \x20   }\n\
-        \x20   void g() {\n\
-        \x20       int y = 2;\n\
-        \x20       s.length();\n\
-        \x20   }\n\
-        }\n";
-
-    /// REQ-3945: each figure is read from a request the server offers.
-    #[test]
-    fn a_request_a_server_does_not_offer_is_not_sent_for_a_broken_copy() {
-        use crate::servers::session::tests::Fixture;
-        let fixture = Fixture::new(&[("A.java", SOURCE)], &[]);
-        let offered = json!({"diagnosticProvider": {}});
-        let mut session = fixture.session(offered, |request| {
-            let asked = request["method"] == "textDocument/diagnostic";
-            let error = |line: u32| {
-                json!({"severity": 1, "range": {
-                "start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}}})
-            };
-            asked.then(|| Ok(json!({"items": [error(6), error(9)]})))
-        });
-        let case = Case {
-            file: fixture.dir.path().join("A.java"),
-            text: SOURCE.to_string(),
-            symbols: Expected::Symbols(vec!["A".to_string()]),
-            member: Site {
-                file: fixture.dir.path().join("A.java"),
-                position: position_of(SOURCE, member()),
-                expected: Expected::Label("length".to_string()),
-            },
-        };
-        let spec = catalog::find("P1").unwrap();
-        broken_copy(&mut session, spec, &case, Break::Semicolon, 0);
-        let mut outcomes = session.outcomes("P1");
-        outcomes.sort();
-        assert_eq!(outcomes, [Outcome::Passed, Outcome::NotOffered]);
-    }
-
-    fn member() -> usize {
-        SOURCE.find("length").unwrap()
-    }
-
-    #[test]
-    fn the_brace_copy_drops_the_first_methods_closing_brace() {
-        let (copy, line) = broken(SOURCE, Break::Brace, member()).unwrap();
-        // The brace is on line 7; the token before it ends line 6, where a
-        // parser expecting the brace reports.
-        assert_eq!(line, 6);
-        assert_eq!(copy.lines().nth(7), Some("    "));
-        assert_eq!(copy.len(), SOURCE.len() - 1);
-        assert_eq!(copy.matches('}').count() + 1, SOURCE.matches('}').count());
-    }
-
-    #[test]
-    fn the_semicolon_copy_drops_the_last_statements_semicolon_before_the_member() {
-        let (copy, line) = broken(SOURCE, Break::Semicolon, member()).unwrap();
-        assert_eq!(line, 9);
-        assert_eq!(copy.lines().nth(9), Some("        int y = 2"));
-    }
-
-    #[test]
-    fn a_field_with_a_brace_in_its_string_is_no_method() {
-        assert_eq!(
-            first_method_close(SOURCE).map(|at| position_of(SOURCE, at)),
-            Some(vlie_bench_harness::facts::schema::Pos(7, 4))
-        );
-        assert!(!is_method_header(" class B "));
-        assert!(!is_method_header(" Runnable r = () -> "));
-        assert!(is_method_header(" @Override public void run() throws X "));
-    }
-
-    #[test]
-    fn a_missing_brace_passes_on_an_error_at_or_after_its_line() {
-        let error = |line: u32| {
-            json!([{"severity": 1, "range": {"start": {"line": line, "character": 0},
-                "end": {"line": line, "character": 1}}}])
-        };
-        assert!(error_at_or_after(&error(12), 7));
-        assert!(!error_at_or_after(&error(3), 7));
-    }
 }

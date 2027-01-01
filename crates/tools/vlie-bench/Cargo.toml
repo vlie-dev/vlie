@@ -29,8 +29,6 @@ vlie-cfg-queries = { path = "../../analysis/vlie-cfg-queries" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-real-project-corpus = { path = "../vlie-real-project-corpus" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
-vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
-vlie-fixtures = { path = "../vlie-fixtures" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
@@ -49,13 +47,7 @@ vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-parking_lot = { workspace = true }
 rowan = "0.17"
 serde_json = { workspace = true }
 tempfile = "3"
 walkdir = "2"
-
-[dev-dependencies]
-vlie-bench-harness = { path = "../vlie-bench-harness", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-salsa = "0.28"

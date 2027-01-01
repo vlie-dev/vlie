@@ -29,7 +29,3 @@ xxhash-rust = { workspace = true }
 
 [build-dependencies]
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
-
-[dev-dependencies]
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

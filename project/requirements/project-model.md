@@ -39,7 +39,7 @@ workspace-trust refusal from diagnostic findings and other errors.
   tests/crates/vlie-project-tests/tests/it/snapshot.rs,
   crates/app/vlied/src/daemon/host.rs,
   tests/crates/vlie-project-tests/tests/it/concurrency.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs,
+  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   crates/workspace/vlie-sync-core/src/flight.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   crates/workspace/vlie-sync-inputs/src/hashes/references.rs,
@@ -498,7 +498,7 @@ name.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/tools/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 Published binaries and benchmark measurements MUST be built with the
 `dist` profile, which carries fat LTO and one codegen unit.
@@ -725,7 +725,7 @@ reported `J11002` that javac doesn't.
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/app/vlie-lsp-session/src/sync.rs,
   tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs,
+  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync that failed partway MUST NOT be reported as synced or cached as
@@ -1031,7 +1031,7 @@ reaches only Gradle.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs]
+  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 `vlie sync` MUST state in its output each Maven run it starts, with the
 goals and phases it ran and how long it took, and whether it compiled

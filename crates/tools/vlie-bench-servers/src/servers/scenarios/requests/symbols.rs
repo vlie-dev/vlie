@@ -18,7 +18,7 @@ use vlie_bench_harness::record::Unit;
 use super::text::{abbreviation, count};
 use super::{document, offered, per_document, to_last_byte};
 
-pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
+pub fn run(session: &mut Session<'_>, plan: &Plan) {
     let largest = session.facts.largest_file(u32::MAX);
     let smallest = session.facts.smallest_class_file();
     document_symbols(session, plan, "H1", largest);
@@ -121,7 +121,7 @@ fn workspace_symbol(
 /// H6: the empty query and the one-letter query most type names start
 /// with, passing on an answer that holds a symbol, with each answer's count
 /// recorded beside the time.
-fn broad_queries(session: &mut Session<'_>, plan: &Plan, types: &[Site]) {
+pub fn broad_queries(session: &mut Session<'_>, plan: &Plan, types: &[Site]) {
     let Some(spec) = offered(session, "H6") else {
         return;
     };
@@ -167,58 +167,4 @@ fn most_common_initial(types: &[Site]) -> String {
         .into_iter()
         .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
         .map_or_else(|| "a".to_string(), |(c, _)| c.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::Value;
-
-    use super::*;
-    use crate::servers::session::tests::Fixture;
-
-    /// REQ-3943: the empty query asks for every symbol and the letter for
-    /// those most types start with, so no symbol answers neither.
-    #[test]
-    fn a_broad_query_passes_only_with_a_symbol() {
-        let decl = json!({"k": "decl", "file": "A.java", "kind": "class", "name": "A",
-            "owner": "p", "sym": "p.A", "name_range": [0, 6, 0, 7], "range": [0, 0, 0, 10],
-            "access": "public", "static": false, "top": true});
-        let fixture = Fixture::new(&[("A.java", "class A {}")], &[decl]);
-        let types = fixture.facts.positions(Category::TopLevelType, usize::MAX);
-        let plan = Plan {
-            rounds: 1,
-            ..Plan::default()
-        };
-        let outcomes = |answer: Value| {
-            let offered = json!({"workspaceSymbolProvider": true});
-            let mut session = fixture.session(offered, move |_| Some(Ok(answer.clone())));
-            broad_queries(&mut session, &plan, &types);
-            session.outcomes("H6")
-        };
-        // The number of symbols is a row of its own, which always passes.
-        assert!(outcomes(json!([])).contains(&Outcome::Failed));
-        assert!(outcomes(Value::Null).contains(&Outcome::Failed));
-        let symbol = json!([{"name": "A", "kind": 5, "location": {"uri": "file:///p/A.java"}}]);
-        assert_eq!(outcomes(symbol), [Outcome::Passed]);
-    }
-
-    /// REQ-4012: a name of three letters is its own prefix, so its site is
-    /// recorded as one with nothing to ask.
-    #[test]
-    fn a_name_too_short_for_a_prefix_has_no_site() {
-        let decl = json!({"k": "decl", "file": "A.java", "kind": "class", "name": "App",
-            "owner": "p", "sym": "p.App", "name_range": [0, 6, 0, 9], "range": [0, 0, 0, 12],
-            "access": "public", "static": false, "top": true});
-        let fixture = Fixture::new(&[("A.java", "class App {}")], &[decl]);
-        let offered = json!({"workspaceSymbolProvider": true});
-        let mut session = fixture.session(offered, |_| Some(Ok(json!([{"name": "App"}]))));
-        let plan = Plan {
-            rounds: 1,
-            positions: 1,
-            ..Plan::default()
-        };
-        run(&mut session, &plan);
-        assert_eq!(session.outcomes("H4"), [Outcome::NoSite]);
-        assert_eq!(session.outcomes("H3"), [Outcome::Passed]);
-    }
 }

@@ -9,8 +9,9 @@
 //! downloaded. The build compiles main and test sources three times: before,
 //! after the transaction, and after the text edits.
 
-mod text;
+pub mod text;
 
+use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -40,7 +41,7 @@ pub(super) struct ApiChangeArgs {
 /// A project, the API change made in it, and how its build compiles it. Each
 /// one has other uses of its method: calls in both languages, overrides in
 /// both, or overrides in both with method references.
-struct Scenario {
+pub struct Scenario {
     project: &'static str,
     /// The method, as `tx.change_signature` selects it.
     target: &'static str,
@@ -53,7 +54,7 @@ struct Scenario {
     maven: &'static [&'static str],
 }
 
-const SCENARIOS: &[Scenario] = &[
+pub const SCENARIOS: &[Scenario] = &[
     Scenario {
         project: "awaitility",
         target: "org.awaitility.core.ConditionFactory#timeoutMessage",
@@ -99,7 +100,7 @@ const SCENARIOS: &[Scenario] = &[
 
 impl Scenario {
     /// The whole script one `vlie_eval` call runs.
-    fn script(&self) -> String {
+    pub fn script(&self) -> String {
         let mut script = format!(
             "tx.change_signature('{}', name='{}'",
             self.target, self.change.new_name
@@ -135,7 +136,7 @@ pub(super) fn run(args: &ApiChangeArgs) -> Result<()> {
         .collect();
     ensure!(!selected.is_empty(), "no scenario for that project");
     let conditions = Conditions::current(profile, None, true);
-    println!("{}\n", conditions.describe());
+    writeln!(std::io::stdout(), "{}\n", conditions.describe()).expect("failed printing to stdout");
     let mut projects = Vec::new();
     for scenario in selected {
         projects.push(measure(&root, &vlie, scenario)?);
@@ -147,7 +148,7 @@ pub(super) fn run(args: &ApiChangeArgs) -> Result<()> {
         conditions,
         projects,
     };
-    println!("saved {}", record.save(&root)?.display());
+    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display()).expect("failed printing to stdout");
     Ok(())
 }
 
@@ -176,7 +177,7 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
     copy(&checkout, &project.root)?;
     let original = project.sources()?;
 
-    eprintln!("{}: compiling before the change", scenario.project);
+    writeln!(std::io::stderr(), "{}: compiling before the change", scenario.project).expect("failed printing to stderr");
     let before = project.compile()?;
     ensure!(
         before.is_empty(),
@@ -184,17 +185,17 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
         scenario.project,
         listed(&before)
     );
-    eprintln!("{}: syncing the build model", scenario.project);
+    writeln!(std::io::stderr(), "{}: syncing the build model", scenario.project).expect("failed printing to stderr");
     project.vlie(["trust", "--grant"])?;
     project.vlie(["sync"])?;
 
-    eprintln!("{}: one transaction", scenario.project);
+    writeln!(std::io::stderr(), "{}: one transaction", scenario.project).expect("failed printing to stderr");
     let mut transaction = project.transaction(&original)?;
     let verified = project.sources()?;
     transaction.errors = project.compile()?;
 
     project.write(&original, &verified)?;
-    eprintln!("{}: text edits", scenario.project);
+    writeln!(std::io::stderr(), "{}: text edits", scenario.project).expect("failed printing to stderr");
     let mut text = project.text_edits(&original)?;
     let edited = project.sources()?;
     text.errors = project.compile()?;
@@ -207,15 +208,15 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
         transaction.changed.difference(&text.changed).count(),
         text.changed.difference(&transaction.changed).count(),
     );
-    println!("{}: `{}`", scenario.project, scenario.script());
-    println!("| Measure | Transaction | Text edits |\n| :--- | ---: | ---: |");
+    writeln!(std::io::stdout(), "{}: `{}`", scenario.project, scenario.script()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "| Measure | Transaction | Text edits |\n| :--- | ---: | ---: |").expect("failed printing to stdout");
     let mut figures = Vec::new();
     let mut row = |name: &str, unit: Unit, values: [f64; 2]| {
         let digits = usize::from(unit == Unit::Seconds) * 2;
-        println!(
+        writeln!(std::io::stdout(), 
             "| {name} | {:.digits$} | {:.digits$} |",
             values[0], values[1]
-        );
+        ).expect("failed printing to stdout");
         for (side, value) in ["transaction", "text"].into_iter().zip(values) {
             figures.push(Figure::new(format!("{side}: {name}"), unit, vec![value]));
         }
@@ -240,10 +241,10 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
     );
     for (side, outcome) in [("transaction", &transaction), ("text edits", &text)] {
         if !outcome.errors.is_empty() {
-            println!("\nafter the {side}:\n{}", listed(&outcome.errors));
+            writeln!(std::io::stdout(), "\nafter the {side}:\n{}", listed(&outcome.errors)).expect("failed printing to stdout");
         }
     }
-    println!();
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
     ensure!(
         transaction.errors.is_empty(),
         "javac or kotlinc rejects the committed transaction in {}",
@@ -435,7 +436,7 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// The error lines that name a Java or Kotlin file, once each.
-fn compiler_errors(log: &str, root: &Path) -> BTreeSet<String> {
+pub fn compiler_errors(log: &str, root: &Path) -> BTreeSet<String> {
     let root = format!("{}/", root.display());
     log.lines()
         .filter_map(|line| line.strip_prefix("[ERROR] "))
@@ -474,45 +475,4 @@ fn succeed(command: &mut Command) -> Result<Output> {
         stderr(&output)
     );
     Ok(output)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_script_keeps_the_parameters_and_adds_one() {
-        assert_eq!(
-            SCENARIOS[0].script(),
-            "tx.change_signature('org.awaitility.core.ConditionFactory#timeoutMessage', \
-             name='describeTimeout', parameters=['#0', 'boolean always = false'])"
-        );
-        assert_eq!(
-            SCENARIOS[1].script(),
-            "tx.change_signature('org.zalando.logbook.HttpRequest#withBody', \
-             name='withBuffering', parameters=['int limit = 0'])"
-        );
-        assert_eq!(
-            SCENARIOS[2].script(),
-            "tx.change_signature('org.jdbi.v3.core.spi.JdbiPlugin#customizeJdbi', \
-             name='setUpJdbi')"
-        );
-    }
-
-    #[test]
-    fn a_compiler_error_counts_once_however_often_the_build_prints_it() {
-        let log = "[INFO] x\n[ERROR] /w/a/A.java:[3,4] cannot find symbol\n\
-                   [ERROR] file:///w/b/B.kt:5:6 Unresolved reference 'c'.\n\
-                   [ERROR] /w/a/A.java:[3,4] cannot find symbol\n\
-                   [ERROR] Failed to execute goal\n";
-        let errors = compiler_errors(log, Path::new("/w"));
-        let errors: Vec<&str> = errors.iter().map(String::as_str).collect();
-        assert_eq!(
-            errors,
-            [
-                "a/A.java:[3,4] cannot find symbol",
-                "b/B.kt:5:6 Unresolved reference 'c'."
-            ]
-        );
-    }
 }

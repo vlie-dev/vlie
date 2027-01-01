@@ -4,7 +4,7 @@
 //! Building the `vlie` binary, checking one project with it, and turning the
 //! result into that project's buffered report and artifact.
 
-mod run;
+pub mod run;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use super::{CheckCorpusArgs, ProjectReport, artifact, cache, projects, stats};
 use run::{CheckRun, crash_excerpt, run_vlie_check};
 
 /// The workspace build command and the binary it produces.
-fn vlie_build(root: &Path, profile: &str) -> (Command, PathBuf) {
+pub fn vlie_build(root: &Path, profile: &str) -> (Command, PathBuf) {
     let mut command = Command::new("cargo");
     command
         .current_dir(root)
@@ -41,16 +41,16 @@ pub(super) fn build_vlie_binary(root: &Path, profile: &str) -> Result<PathBuf> {
 
 /// What the serial preparation and the run settled before a project is
 /// checked.
-pub(super) struct Preparation<'a> {
+pub struct Preparation<'a> {
     /// Why the project's sync failed, when it did.
-    pub(super) sync_error: Option<&'a str>,
+    pub sync_error: Option<&'a str>,
     /// The environment measuring, or `None` when it has no identity.
-    pub(super) environment: Option<&'a Environment>,
+    pub environment: Option<&'a Environment>,
     /// The project's baseline file, which may not exist.
-    pub(super) baseline: &'a Path,
+    pub baseline: &'a Path,
     /// The digest of the binaries checking, or `None` for a run that neither
     /// reads nor fills the result cache.
-    pub(super) binaries: Option<&'a str>,
+    pub binaries: Option<&'a str>,
 }
 
 /// A project's model as the check and its report see it.
@@ -101,7 +101,7 @@ impl ProjectModel {
 /// [`check_one`], with a failure to measure as the project's own report: it
 /// ends that project and not the run, whose other projects keep theirs, and it
 /// counts as a crash, so it never reads as a project without findings.
-pub(super) fn check_project(
+pub fn check_project(
     binary: &Path,
     project: &projects::Project,
     dir: &Path,
@@ -122,7 +122,7 @@ pub(super) fn check_project(
 }
 
 /// The report of a project that `error` kept from being measured.
-pub(super) fn unmeasured_report(
+pub fn unmeasured_report(
     project: &projects::Project,
     dir: &Path,
     sync_error: Option<&str>,
@@ -144,7 +144,7 @@ pub(super) fn unmeasured_report(
 
 /// Checks one project against its baseline and buffers everything it prints,
 /// or returns why the project couldn't be measured.
-fn check_one(
+pub fn check_one(
     binary: &Path,
     project: &projects::Project,
     dir: &Path,
@@ -462,7 +462,7 @@ fn check_one(
 
 /// Why `baseline` is stale in `current`, or `None` when both measured in the
 /// same environment (`REQ-3761`).
-fn staleness(baseline: &Baseline, current: Option<&Environment>) -> Option<String> {
+pub fn staleness(baseline: &Baseline, current: Option<&Environment>) -> Option<String> {
     Environment::compare(baseline.environment.as_ref(), current)
         .staleness()
         .map(str::to_owned)
@@ -470,14 +470,14 @@ fn staleness(baseline: &Baseline, current: Option<&Environment>) -> Option<Strin
 
 /// The builds a model is incomplete in, each as `path: error`.
 #[derive(Default)]
-struct IncompleteBuilds {
-    model_incomplete: bool,
-    failed: Vec<String>,
-    unresolved: Vec<String>,
+pub struct IncompleteBuilds {
+    pub model_incomplete: bool,
+    pub failed: Vec<String>,
+    pub unresolved: Vec<String>,
 }
 
 impl IncompleteBuilds {
-    fn of(model: Option<&vlie_sync_dispatch::ProjectConfig>) -> Self {
+    pub fn of(model: Option<&vlie_sync_dispatch::ProjectConfig>) -> Self {
         let mut builds = Self {
             model_incomplete: model.is_some_and(|config| !config.is_complete()),
             ..Self::default()
@@ -619,5 +619,3 @@ fn apply_stats(
     into.added = added;
 }
 
-#[cfg(test)]
-mod tests;

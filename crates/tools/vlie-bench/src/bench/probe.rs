@@ -4,17 +4,18 @@
 //! The multilingual probe set, the binary that measures it and the stub
 //! cache a cold run clears.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-pub(crate) use vlie_bench_harness::record::{
+pub use vlie_bench_harness::record::{
     ProbeLanguage, benchmark_binary, release_binary, workspace_root,
 };
 
 /// The corpus catalog owns project language classification.
-pub(crate) fn language_for(name: &str) -> Option<ProbeLanguage> {
+pub fn language_for(name: &str) -> Option<ProbeLanguage> {
     vlie_real_project_corpus::projects::all()
         .find(|project| project.name == name)
         .map(|project| match project.language {
@@ -25,7 +26,7 @@ pub(crate) fn language_for(name: &str) -> Option<ProbeLanguage> {
 }
 
 /// A probe project and the question it exists to answer.
-pub(crate) struct Probe {
+pub struct Probe {
     pub name: &'static str,
     pub question: &'static str,
     /// Whether a change is expected to move this project. `false` marks a
@@ -36,7 +37,7 @@ pub(crate) struct Probe {
 /// The probe set every performance change is measured on. Each project
 /// answers a different question; two of them are expected not to move, so a
 /// change that improves every project is evidence the measurement is wrong.
-pub(crate) const PROBES: &[Probe] = &[
+pub const PROBES: &[Probe] = &[
     Probe {
         name: "disruptor",
         question: "overhead floor — so little work a thread pool may not pay for itself",
@@ -80,7 +81,7 @@ pub(crate) const PROBES: &[Probe] = &[
 ];
 
 /// A project chosen for a run.
-pub(crate) struct Selected {
+pub struct Selected {
     pub name: String,
     pub language: Option<ProbeLanguage>,
     pub dir: PathBuf,
@@ -91,7 +92,7 @@ pub(crate) struct Selected {
 /// The projects a run measures: the probe set, or the one corpus project
 /// `only` names. A project not downloaded is skipped with a note, since a
 /// partial set is still worth measuring.
-pub(crate) fn select(root: &Path, only: Option<&str>) -> Result<Vec<Selected>> {
+pub fn select(root: &Path, only: Option<&str>) -> Result<Vec<Selected>> {
     select_from(root, only, PROBES.iter())
 }
 
@@ -127,11 +128,11 @@ pub(crate) fn select_from<'a>(
         .filter(|s| {
             let found = s.dir.is_dir();
             if !found {
-                eprintln!(
+                writeln!(std::io::stderr(), 
                     "skipping {} — not downloaded ({}). Run `mise run corpus-prepare`.",
                     s.name,
                     s.dir.display()
-                );
+                ).expect("failed printing to stderr");
             }
             found
         })
@@ -170,7 +171,7 @@ pub(crate) fn clear_stub_cache() -> Result<()> {
     clear_dir(&stub_cache_dir())
 }
 
-fn clear_dir(dir: &Path) -> Result<()> {
+pub fn clear_dir(dir: &Path) -> Result<()> {
     match std::fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -184,7 +185,7 @@ pub(crate) fn stub_cache_bytes() -> Result<u64> {
 }
 
 /// The size of the files under `dir`, zero when it's absent.
-fn dir_bytes(dir: &Path) -> Result<u64> {
+pub fn dir_bytes(dir: &Path) -> Result<u64> {
     let mut bytes = 0;
     for entry in walkdir::WalkDir::new(dir) {
         let measured = entry.and_then(|entry| {
@@ -215,7 +216,7 @@ pub(crate) fn after<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
 }
 
 /// The leading decimal number of `rest`, as seconds.
-pub(crate) fn parse_secs(rest: &str) -> Option<Duration> {
+pub fn parse_secs(rest: &str) -> Option<Duration> {
     let num: String = rest
         .chars()
         .take_while(|c| c.is_ascii_digit() || *c == '.')
@@ -229,7 +230,7 @@ pub(crate) fn parse_secs(rest: &str) -> Option<Duration> {
 /// BSD `time -l` prints "maximum resident set size" in bytes; GNU `time -v`
 /// prints "Maximum resident set size (kbytes)". `None` when neither appears,
 /// so a platform without either reports no memory figure rather than failing.
-pub(crate) fn parse_peak_rss(stderr: &str) -> Option<u64> {
+pub fn parse_peak_rss(stderr: &str) -> Option<u64> {
     for line in stderr.lines() {
         let lower = line.to_ascii_lowercase();
         if !lower.contains("maximum resident set size") {
@@ -249,130 +250,3 @@ pub(crate) fn parse_peak_rss(stderr: &str) -> Option<u64> {
 }
 
 pub(crate) use vlie_bench_harness::compare::format_mb;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn selection_includes_kotlin_and_mixed_probes_with_languages() {
-        let root = tempfile::tempdir().unwrap();
-        for probe in PROBES {
-            std::fs::create_dir_all(
-                root.path()
-                    .join("tests/.cache/check-corpus")
-                    .join(probe.name),
-            )
-            .unwrap();
-        }
-        let selected = select(root.path(), None).unwrap();
-        assert_eq!(selected.len(), PROBES.len());
-        for (project, probe) in selected.iter().zip(PROBES) {
-            assert!(
-                vlie_real_project_corpus::projects::all().any(|entry| entry.name == probe.name),
-                "{} is missing from the corpus catalog",
-                probe.name
-            );
-            assert_eq!(project.name, probe.name);
-            assert_eq!(project.language, language_for(probe.name), "{}", probe.name);
-        }
-        for (name, language) in [
-            ("pmd", ProbeLanguage::Mixed),
-            ("hamkrest", ProbeLanguage::Kotlin),
-            ("disruptor", ProbeLanguage::Java),
-        ] {
-            let single = select(root.path(), Some(name)).unwrap();
-            assert_eq!(single[0].language, Some(language), "{name}");
-        }
-    }
-
-    #[test]
-    fn cache_removal_handles_missing_and_invalid_directories() {
-        let temp = tempfile::tempdir().unwrap();
-        let cache = temp.path().join("stubs");
-        assert!(clear_dir(&cache).is_ok());
-        std::fs::write(&cache, "not a directory").unwrap();
-        assert!(clear_dir(&cache).is_err());
-        std::fs::remove_file(&cache).unwrap();
-        std::fs::create_dir(&cache).unwrap();
-        assert!(clear_dir(&cache).is_ok());
-        assert!(!cache.exists());
-    }
-
-    /// A cache that can't be read isn't an empty one.
-    #[test]
-    fn a_directory_s_size_is_its_files_and_an_unreadable_one_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        let cache = temp.path().join("stubs");
-        assert_eq!(dir_bytes(&cache).unwrap(), 0);
-        std::fs::create_dir_all(cache.join("nested")).unwrap();
-        std::fs::write(cache.join("a"), "12345").unwrap();
-        std::fs::write(cache.join("nested/b"), "678").unwrap();
-        assert_eq!(dir_bytes(&cache).unwrap(), 8);
-        // Windows reports a path through a file as one that doesn't exist.
-        #[cfg(unix)]
-        assert!(dir_bytes(&cache.join("a/nested")).is_err());
-    }
-
-    #[test]
-    fn peak_rss_reads_bsd_bytes_and_gnu_kbytes() {
-        assert_eq!(
-            parse_peak_rss("  104857600  maximum resident set size\n"),
-            Some(104_857_600)
-        );
-        assert_eq!(
-            parse_peak_rss("\tMaximum resident set size (kbytes): 2048\n"),
-            Some(2048 * 1024)
-        );
-        assert_eq!(parse_peak_rss("nothing here"), None);
-        assert_eq!(
-            parse_peak_rss(&format!(
-                "\tMaximum resident set size (kbytes): {}\n",
-                u64::MAX
-            )),
-            None
-        );
-    }
-
-    #[test]
-    fn parse_secs_rejects_overflowing_durations() {
-        assert_eq!(parse_secs("1.250s"), Some(Duration::from_millis(1250)));
-        assert_eq!(parse_secs(&"9".repeat(400)), None);
-        assert_eq!(parse_secs("abc"), None);
-    }
-
-    #[test]
-    fn clear_dir_ignores_missing_and_removes_existing() {
-        let tmp = tempfile::tempdir().unwrap();
-        let cache = tmp.path().join("stubs");
-        assert!(clear_dir(&cache).is_ok());
-        std::fs::create_dir(&cache).unwrap();
-        std::fs::write(cache.join("entry"), "data").unwrap();
-        assert!(clear_dir(&cache).is_ok());
-        assert!(!cache.exists());
-
-        // A regular file is not a directory, so remove_dir_all returns a
-        // non-NotFound IO error that must be propagated.
-        let file = tmp.path().join("not-a-dir");
-        std::fs::write(&file, "data").unwrap();
-        let error = clear_dir(&file).unwrap_err();
-        assert!(
-            format!("{error:#}").contains("clearing stub cache"),
-            "{error:#}"
-        );
-    }
-
-    #[test]
-    fn select_fails_on_missing_input_and_allows_partial_default_probe_set() {
-        let tmp = tempfile::tempdir().unwrap();
-        assert!(select(tmp.path(), None).is_err());
-        assert!(select(tmp.path(), Some("disruptor")).is_err());
-
-        let disruptor = tmp.path().join("tests/.cache/check-corpus/disruptor");
-        std::fs::create_dir_all(&disruptor).unwrap();
-        let partial = select(tmp.path(), None).unwrap();
-        assert_eq!(partial.len(), 1);
-        assert_eq!(partial[0].name, "disruptor");
-        assert!(select(tmp.path(), Some("hikaricp")).is_err());
-    }
-}

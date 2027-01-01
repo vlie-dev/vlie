@@ -90,9 +90,12 @@ const REGISTERED_AS: &[(&str, &str)] = &[
 ];
 
 /// A running server and what the scenarios measured on it.
-pub(crate) struct Session<'a> {
+pub struct Session<'a> {
+    /// Session protocol client.
     pub client: Client,
+    /// Configuration of the measured server.
     pub desc: &'a Description,
+    /// Expected answers derived from the project.
     pub facts: &'a Facts,
     /// The scratch clone the server works on.
     pub project: PathBuf,
@@ -116,7 +119,7 @@ pub(crate) struct Session<'a> {
 /// JSON object a line, appended when a session starts and ends and for each
 /// sample it records, so a watcher sees the run before its record is written
 /// (REQ-3985).
-struct Progress {
+pub struct Progress {
     file: std::fs::File,
     server: String,
     project: String,
@@ -129,7 +132,7 @@ impl Progress {
     /// `<server>-<project>/logs/`, opened to append. `None` where the
     /// directory doesn't name the server and its project, or can't be
     /// written: the run goes on without it.
-    fn open(log: &Path, server: &str) -> Option<Self> {
+    pub fn open(log: &Path, server: &str) -> Option<Self> {
         let dir = log.parent()?;
         let session = log.file_stem()?.to_string_lossy().into_owned();
         let run = dir.parent()?.file_name()?.to_string_lossy().into_owned();
@@ -149,7 +152,7 @@ impl Progress {
 
     /// Append `line` with the time, in milliseconds since the Unix epoch,
     /// and the server, project and session it belongs to.
-    fn write(&mut self, mut line: Value) {
+    pub fn write(&mut self, mut line: Value) {
         use std::io::Write;
         let t = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -269,7 +272,7 @@ impl<'a> Session<'a> {
 
     /// A session on the server `client` talks to, before any handshake, with
     /// its process tree sampled where the client started it.
-    fn over(
+    pub fn over(
         client: Client,
         desc: &'a Description,
         facts: &'a Facts,
@@ -332,12 +335,12 @@ impl<'a> Session<'a> {
 
     /// The options the server gave provider `capability`, such as
     /// `completionProvider`; `Value::Null` when it offers none (REQ-3990).
-    pub(crate) fn provider_options(&mut self, capability: &str) -> Value {
+    pub fn provider_options(&mut self, capability: &str) -> Value {
         provider_options(&self.capabilities, self.client.notifications(), capability)
     }
 
     /// Open `path` and return its URI.
-    pub(crate) fn open(&mut self, path: &Path) -> Result<String> {
+    pub fn open(&mut self, path: &Path) -> Result<String> {
         let uri = file_uri(path);
         if self.client.version(&uri).is_none() {
             let text = std::fs::read_to_string(path)
@@ -348,7 +351,7 @@ impl<'a> Session<'a> {
     }
 
     /// Send `method` and wait for its answer.
-    pub(crate) fn request(&mut self, method: &str, params: Value) -> Result<Response> {
+    pub fn request(&mut self, method: &str, params: Value) -> Result<Response> {
         self.client.request(method, params, REQUEST_TIMEOUT)
     }
 
@@ -444,7 +447,7 @@ impl<'a> Session<'a> {
 
     /// Record a resident-memory figure: `read`, or why there is no reading.
     /// A server that still runs and was never read is `failed`.
-    fn record_memory(&mut self, id: &str, figure: &str, read: Option<u64>) {
+    pub fn record_memory(&mut self, id: &str, figure: &str, read: Option<u64>) {
         match read {
             Some(bytes) => self.record_once_in(id, figure, Unit::Bytes, bytes as f64),
             None => {
@@ -488,7 +491,7 @@ impl<'a> Session<'a> {
 
     /// Close every open document and wait for resident memory to settle,
     /// recording it (REQ-3968).
-    pub(crate) fn close_all_and_settle(&mut self) {
+    pub fn close_all_and_settle(&mut self) {
         for uri in self.client.open_documents() {
             let _ = self.client.close(&uri);
         }
@@ -513,7 +516,7 @@ impl<'a> Session<'a> {
     /// Shut the server down, timing `shutdown` to the process's exit (A6),
     /// and return what the session recorded. A server that ignores the
     /// request is ended with everything it started.
-    pub(crate) fn finish(mut self) -> Vec<ScenarioResult> {
+    pub fn finish(mut self) -> Vec<ScenarioResult> {
         let samples = self.sampler.take().map(Sampler::stop).unwrap_or_default();
         let peak = sampler::peak(&samples);
         self.record_memory("N1", "process-tree resident memory, peak", peak);
@@ -551,8 +554,13 @@ impl<'a> Session<'a> {
     }
 
     /// Whether scenario `id` has recorded anything in this session.
+    /// Recorded scenario results so far.
+    pub fn results(&self) -> &[ScenarioResult] {
+        &self.results
+    }
+
     pub(crate) fn has_result(&self, id: &str) -> bool {
-        self.results.iter().any(|r| r.id == id)
+        self.results().iter().any(|r| r.id == id)
     }
 
     /// The resident memory of the server's tree at `at`.
@@ -595,7 +603,7 @@ fn workspace_folders(project: &Path) -> Value {
 /// `watched_file_registration` is set: a client that takes the server's
 /// watcher owes it the file events, so a session measuring discovery
 /// without them declares none (REQ-3996).
-pub(crate) fn client_capabilities(watched_file_registration: bool) -> Result<Value> {
+pub fn client_capabilities(watched_file_registration: bool) -> Result<Value> {
     let mut capabilities: Value =
         serde_json::from_str(CLIENT_CAPABILITIES).context("client-capabilities.json")?;
     if let Some(watched) = capabilities.pointer_mut("/workspace/didChangeWatchedFiles") {
@@ -609,7 +617,7 @@ pub(crate) fn client_capabilities(watched_file_registration: bool) -> Result<Val
 /// request among `messages` laid over them in order. A provider offered
 /// without options, as `true` or by a registration with none, has an empty
 /// object; one offered neither way has `Value::Null`.
-pub(crate) fn provider_options(
+pub fn provider_options(
     capabilities: &Value,
     messages: &[Message],
     capability: &str,
@@ -652,292 +660,3 @@ fn registrations<'m>(messages: &'m [Message], capability: &str) -> impl Iterator
 
 pub(crate) use vlie_bench_harness::judge::seconds;
 pub(crate) use vlie_bench_harness::lsp_client::file_uri;
-
-/// A `client/registerCapability` request registering `method` with
-/// `options`, as a server sends one.
-#[cfg(test)]
-pub(crate) fn registration(method: &str, options: Value) -> Message {
-    let now = Instant::now();
-    let mut value = json!({
-        "method": "client/registerCapability",
-        "params": {"registrations": [{"id": "1", "method": method}]},
-    });
-    value["params"]["registrations"][0]["registerOptions"] = options;
-    Message {
-        value,
-        first: now,
-        last: now,
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use std::io::{BufReader, Write as _};
-
-    use super::*;
-    use vlie_bench_harness::lsp_client::test_support::{connected, frame, read_frame};
-
-    /// The project a session of a fake server works on: its files, the facts
-    /// about them and a description that waits for no notification.
-    pub(crate) struct Fixture {
-        pub dir: tempfile::TempDir,
-        pub desc: Description,
-        pub facts: Facts,
-    }
-
-    impl Fixture {
-        /// A project of `files`, each a name and its text, with the facts
-        /// lines `facts` beside a line for each file.
-        pub(crate) fn new(files: &[(&str, &str)], facts: &[Value]) -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let mut lines = Vec::new();
-            for (name, text) in files {
-                std::fs::write(dir.path().join(name), text).unwrap();
-                let file = json!({"k": "file", "file": name, "module": ":app",
-                    "compilation": "main", "lines": text.lines().count(), "chars": text.len()});
-                lines.push(file.to_string());
-            }
-            lines.extend(facts.iter().map(Value::to_string));
-            let summary = json!({"k": "summary", "project": "p", "jdk": "25",
-                "files": files.len(), "errors": 0, "unresolved": 0, "max_unresolved": 0});
-            lines.push(summary.to_string());
-            let facts = Facts::parse(dir.path(), &lines.join("\n")).unwrap();
-            let mut desc = vlie_bench_harness::servers::minimal_description();
-            desc.readiness.clear();
-            Self { dir, desc, facts }
-        }
-
-        /// A session with a server that advertises `capabilities` and gives
-        /// each request the result or the error `answer` returns for it,
-        /// until it returns `None` and the server exits.
-        pub(crate) fn session(
-            &self,
-            capabilities: Value,
-            mut answer: impl FnMut(&Value) -> Option<Result<Value, Value>> + Send + 'static,
-        ) -> Session<'_> {
-            let (client, mut server) = connected();
-            let mut input = BufReader::new(server.try_clone().unwrap());
-            std::thread::spawn(move || {
-                while let Some(message) = read_frame(&mut input) {
-                    if message.get("id").is_none() {
-                        continue;
-                    }
-                    let mut reply = json!({"jsonrpc": "2.0", "id": message["id"]});
-                    match answer(&message) {
-                        Some(Ok(result)) => reply["result"] = result,
-                        Some(Err(error)) => reply["error"] = error,
-                        None => break,
-                    }
-                    if server.write_all(&frame(&reply)).is_err() {
-                        break;
-                    }
-                }
-                let _ = server.shutdown(std::net::Shutdown::Both);
-            });
-            let project = self.dir.path().to_path_buf();
-            let mut session = Session::over(client, &self.desc, &self.facts, project, "cold");
-            session.capabilities = capabilities;
-            session
-        }
-
-        /// A session with a server that answers its `n`th request with what
-        /// `answer` returns for `n`, and leaves it unanswered on `None`.
-        pub(crate) fn unanswered(
-            &self,
-            answer: impl Fn(usize) -> Option<Value> + Send + 'static,
-        ) -> Session<'_> {
-            let (client, mut server) = connected();
-            let mut input = BufReader::new(server.try_clone().unwrap());
-            std::thread::spawn(move || {
-                let mut asked = 0;
-                while let Some(message) = read_frame(&mut input) {
-                    if message.get("id").is_none() {
-                        continue;
-                    }
-                    asked += 1;
-                    if let Some(result) = answer(asked) {
-                        let reply = json!({"id": message["id"], "result": result});
-                        server.write_all(&frame(&reply)).unwrap();
-                    }
-                }
-            });
-            let project = self.dir.path().to_path_buf();
-            Session::over(client, &self.desc, &self.facts, project, "cold")
-        }
-
-        /// A session with a server whose first bytes aren't LSP.
-        pub(crate) fn broken_session(&self) -> Session<'_> {
-            let (client, mut server) = connected();
-            server.write_all(b"Content-Length: many\r\n\r\n").unwrap();
-            std::thread::spawn(move || {
-                let mut input = BufReader::new(server);
-                while read_frame(&mut input).is_some() {}
-            });
-            let project = self.dir.path().to_path_buf();
-            Session::over(client, &self.desc, &self.facts, project, "cold")
-        }
-
-        /// A session whose server has already exited.
-        pub(crate) fn dead_session(&self, capabilities: Value) -> Session<'_> {
-            let mut session = self.session(capabilities, |_| None);
-            let error = session.request("ping", Value::Null).unwrap_err();
-            assert_eq!(vlie_bench_harness::judge::failure(&error), Outcome::Crashed);
-            session
-        }
-    }
-
-    impl Session<'_> {
-        /// Every outcome recorded for scenario `id`, once each.
-        pub(crate) fn outcomes(&self, id: &str) -> Vec<Outcome> {
-            let mut outcomes: Vec<Outcome> = self
-                .results
-                .iter()
-                .filter(|r| r.id == id)
-                .flat_map(|r| r.outcomes.0.keys().copied())
-                .collect();
-            outcomes.sort();
-            outcomes.dedup();
-            outcomes
-        }
-    }
-
-    /// A6: a server that crashed before the shutdown didn't answer it late.
-    #[cfg(unix)]
-    #[test]
-    fn a_crashed_server_has_no_shutdown_time() {
-        let fixture = Fixture::new(&[], &[]);
-        let mut command = std::process::Command::new("sh");
-        command.args(["-c", "exit 3"]);
-        let client = Client::spawn(command, None, Box::new(|_| Value::Null)).unwrap();
-        let project = fixture.dir.path().to_path_buf();
-        let mut session = Session::over(client, &fixture.desc, &fixture.facts, project, "cold");
-        let ended = session.request("ping", Value::Null).unwrap_err();
-        assert_eq!(vlie_bench_harness::judge::failure(&ended), Outcome::Crashed);
-        let results = session.finish();
-        let shutdown = results.iter().find(|r| r.id == "A6").unwrap();
-        assert_eq!(shutdown.outcomes.count(Outcome::Crashed), 1, "{shutdown:?}");
-        assert!(shutdown.runs.iter().all(Vec::is_empty));
-    }
-
-    /// REQ-3944, REQ-3967, REQ-3968: memory a server left unread is still a
-    /// figure in bytes, which a later run's reading joins, and it says why
-    /// there is none.
-    #[test]
-    fn a_memory_figure_without_a_reading_keeps_its_unit_and_its_reason() {
-        let fixture = Fixture::new(&[], &[]);
-        for (mut session, outcome) in [
-            (fixture.dead_session(json!({})), Outcome::Crashed),
-            (fixture.broken_session(), Outcome::Error),
-        ] {
-            let ended = session.request("ping", Value::Null).unwrap_err();
-            assert_eq!(failure(&ended), outcome);
-            session.close_all_and_settle();
-            let results = session.finish();
-            for id in ["N1", "N3"] {
-                let result = results.iter().find(|r| r.id == id).unwrap();
-                assert_eq!(result.unit, Unit::Bytes, "{id}");
-                assert_eq!(result.outcomes.count(outcome), 1, "{id}: {result:?}");
-            }
-        }
-    }
-
-    /// REQ-3944: a server that still runs didn't crash, whatever the sampler
-    /// missed.
-    #[test]
-    fn an_unread_memory_figure_of_a_running_server_failed() {
-        let fixture = Fixture::new(&[], &[]);
-        let mut session = fixture.session(json!({}), |_| Some(Ok(Value::Null)));
-        session.record_memory("N3", "resident memory", None);
-        assert_eq!(session.outcomes("N3"), [Outcome::Failed]);
-        assert_eq!(session.results[0].unit, Unit::Bytes);
-    }
-
-    /// REQ-3985: a session's log under `<server>-<project>/logs/` names the
-    /// progress file beside it, and each line carries the server, project,
-    /// session and what happened, appended in order.
-    #[test]
-    fn a_session_appends_its_progress_beside_its_log() {
-        let dir = tempfile::tempdir().unwrap();
-        let logs = dir.path().join("other-server-jackson-databind/logs");
-        std::fs::create_dir_all(&logs).unwrap();
-        let log = logs.join("run0-cold.log");
-        for line in [
-            json!({"event": "start"}),
-            json!({"event": "sample", "id": "B3"}),
-        ] {
-            Progress::open(&log, "other-server").unwrap().write(line);
-        }
-        let text = std::fs::read_to_string(logs.join("progress.jsonl")).unwrap();
-        let lines: Vec<Value> = text
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect();
-        assert_eq!(lines.len(), 2, "{text}");
-        assert_eq!(lines[0]["event"], "start");
-        assert_eq!(lines[1]["id"], "B3");
-        for line in &lines {
-            assert_eq!(line["server"], "other-server");
-            assert_eq!(line["project"], "jackson-databind");
-            assert_eq!(line["session"], "run0-cold");
-            assert!(line["t"].as_u64().is_some_and(|t| t > 0), "{line}");
-        }
-    }
-
-    /// REQ-3996: the session that measures discovery without notifications
-    /// declares no watched-file registration, and every other capability as
-    /// the main session does.
-    #[test]
-    fn a_session_without_watcher_registration_declares_none() {
-        let with = client_capabilities(true).unwrap();
-        let without = client_capabilities(false).unwrap();
-        let declared =
-            |c: &Value| c["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"].clone();
-        assert_eq!(declared(&with), json!(true));
-        assert_eq!(declared(&without), json!(false));
-        let mut rest = without;
-        rest["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"] = json!(true);
-        assert_eq!(rest, with);
-    }
-
-    /// REQ-3990: a server that registers completion after `initialized`, and
-    /// leaves it out of its `initialize` answer, offers resolve and its
-    /// trigger characters through the registration's options.
-    #[test]
-    fn a_registered_provider_has_its_registration_options() {
-        let capabilities = json!({"hoverProvider": true});
-        let registered = [registration(
-            "textDocument/completion",
-            json!({"resolveProvider": true, "triggerCharacters": [".", "@"]}),
-        )];
-        let options = provider_options(&capabilities, &registered, "completionProvider");
-        assert_eq!(options["resolveProvider"], json!(true), "{options}");
-        assert_eq!(options["triggerCharacters"], json!([".", "@"]), "{options}");
-        let hover = provider_options(&capabilities, &registered, "hoverProvider");
-        assert_eq!(hover, json!({}));
-        assert!(provider_options(&capabilities, &registered, "signatureHelpProvider").is_null());
-    }
-
-    /// Options the `initialize` answer gives are kept, and a later
-    /// registration's options are laid over them.
-    #[test]
-    fn a_registration_adds_to_the_initialize_options() {
-        let capabilities = json!({"completionProvider": {"triggerCharacters": ["."]}});
-        let registered = [registration(
-            "textDocument/completion",
-            json!({"resolveProvider": true}),
-        )];
-        let options = provider_options(&capabilities, &registered, "completionProvider");
-        assert_eq!(
-            options,
-            json!({"triggerCharacters": ["."], "resolveProvider": true})
-        );
-    }
-
-    /// A log outside a `<server>-<project>` directory writes no progress,
-    /// and the run goes on.
-    #[test]
-    fn a_log_outside_the_servers_directory_writes_no_progress() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(Progress::open(&dir.path().join("priming.log"), "vlie").is_none());
-    }
-}

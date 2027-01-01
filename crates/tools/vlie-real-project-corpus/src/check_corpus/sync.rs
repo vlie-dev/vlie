@@ -24,7 +24,7 @@ use super::projects::Project;
 
 /// The fingerprint of the code that writes the model, which `build.rs`
 /// computes over the sync's sources.
-const SYNC_FINGERPRINT: &str = env!("VLIE_CORPUS_SYNC_FINGERPRINT");
+pub const SYNC_FINGERPRINT: &str = env!("VLIE_CORPUS_SYNC_FINGERPRINT");
 
 /// Runs `vlie sync` against `repo_dir` (the full downloaded repo) unless the
 /// sync built now already wrote a model whose archives all exist. Returns
@@ -32,7 +32,7 @@ const SYNC_FINGERPRINT: &str = env!("VLIE_CORPUS_SYNC_FINGERPRINT");
 /// afterward, holding the error when refreshing a stale model failed and the
 /// last one stays in use. Otherwise returns the error the sync gave, so a
 /// report can say why the project was checked without a classpath.
-pub(crate) fn ensure_synced(
+pub fn ensure_synced(
     project: &Project,
     repo_dir: &Path,
     resync: bool,
@@ -111,7 +111,7 @@ pub(crate) fn ensure_synced(
 /// The options every corpus sync of `repo_dir` runs with. The harness
 /// downloaded the project at a pinned commit to build it, so it vouches for
 /// the root itself and needs no entry in the user's trust list.
-fn sync_options(project: &Project, repo_dir: &Path) -> vlie_sync_dispatch::SyncOptions {
+pub fn sync_options(project: &Project, repo_dir: &Path) -> vlie_sync_dispatch::SyncOptions {
     let mut options = vlie_sync_dispatch::SyncOptions::new(repo_dir.to_path_buf())
         .with_trust_policy(vlie_sync_dispatch::TrustPolicy::ClientTrusted)
         .with_progress(log_line);
@@ -124,7 +124,7 @@ fn sync_options(project: &Project, repo_dir: &Path) -> vlie_sync_dispatch::SyncO
 
 /// Catalog settings are part of the model's identity, including on an
 /// unchanged checkout. Keep existing stamps for projects with no properties.
-fn project_stamp(project: &Project) -> String {
+pub fn project_stamp(project: &Project) -> String {
     if project.build_properties.is_empty() {
         return SYNC_FINGERPRINT.to_owned();
     }
@@ -192,7 +192,7 @@ fn log_line(line: &str) {
 }
 
 /// How the console describes a project with a usable model.
-pub(super) fn model_status(config: &vlie_sync_dispatch::ProjectConfig) -> &'static str {
+pub fn model_status(config: &vlie_sync_dispatch::ProjectConfig) -> &'static str {
     if config.is_complete() {
         "synced"
     } else {
@@ -206,7 +206,7 @@ pub(super) fn model_status(config: &vlie_sync_dispatch::ProjectConfig) -> &'stat
 /// check run to misread as a current synced model. The sync prints nothing
 /// itself; each build run, build phase and partial-sync warning it reports
 /// goes to the progress sink `options` carry.
-fn sync_and_stamp(
+pub fn sync_and_stamp(
     project: &Project,
     options: &vlie_sync_dispatch::SyncOptions,
 ) -> Result<(), vlie_sync_dispatch::SyncError> {
@@ -261,21 +261,21 @@ fn sync_and_stamp(
 /// The file beside the model that names the sync that wrote it. It is the
 /// corpus harness's own record, so the product's `project.json` format
 /// carries nothing of it.
-pub(super) fn stamp_path(repo_dir: &Path) -> PathBuf {
+pub fn stamp_path(repo_dir: &Path) -> PathBuf {
     repo_dir.join(".vlie/corpus-sync.stamp")
 }
 
 /// Whether the sync whose fingerprint is `fingerprint` wrote the model in
 /// `repo_dir`. A model with no stamp predates the stamp, so it counts as
 /// written by another sync.
-fn synced_by(repo_dir: &Path, fingerprint: &str) -> bool {
+pub fn synced_by(repo_dir: &Path, fingerprint: &str) -> bool {
     std::fs::read_to_string(stamp_path(repo_dir)).is_ok_and(|stamp| stamp.trim() == fingerprint)
 }
 
 /// Every archive or class directory outside `project` that `config` names
 /// and that doesn't exist, from both the inline and the pooled dependency
 /// forms, sorted.
-fn missing_archives(config: &vlie_sync_dispatch::ProjectConfig, project: &Path) -> Vec<String> {
+pub fn missing_archives(config: &vlie_sync_dispatch::ProjectConfig, project: &Path) -> Vec<String> {
     let mut missing: Vec<String> = config
         .jar_pool
         .iter()
@@ -287,393 +287,4 @@ fn missing_archives(config: &vlie_sync_dispatch::ProjectConfig, project: &Path) 
     missing.sort();
     missing.dedup();
     missing
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::projects;
-
-    /// REQ-8698: loading a model with a failed Maven module must not
-    /// produce the same console summary as a fully resolved build.
-    #[test]
-    fn a_model_with_failed_builds_is_reported_as_partly_synced() {
-        let mut model: vlie_sync_dispatch::ProjectConfig = serde_json::from_str(concat!(
-            r#"{"version": 2, "modules": [], "#,
-            r#""failed_builds": [{"path": "app", "error": "missing classpath"}]}"#,
-        ))
-        .unwrap();
-        assert_eq!(model_status(&model), "partly synced");
-        model.failed_builds.clear();
-        assert_eq!(model_status(&model), "synced");
-    }
-
-    /// REQ-7057: a deleted archive in a build tool's cache makes the model
-    /// stale; an unbuilt module's class directory inside the project doesn't.
-    #[test]
-    fn a_model_naming_a_deleted_archive_is_stale() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = dir.path().join("cache");
-        let project = dir.path().join("project");
-        std::fs::create_dir_all(&cache).unwrap();
-        let kept = cache.join("kept.jar");
-        std::fs::write(&kept, "").unwrap();
-        let gone = cache.join("gone.jar");
-        let pooled_gone = cache.join("pooled-gone.jar");
-        let unbuilt = project.join("other/build/classes/java/main");
-        let config: vlie_sync_dispatch::ProjectConfig = serde_json::from_str(&format!(
-            r#"{{"version": 2,
-              "jar_pool": [
-                {{"id": "g:p:1", "group": "g", "artifact": "p", "version": "1", "path": "{pooled}", "scope": "compile"}},
-                {{"id": "other", "group": "", "artifact": "other", "version": "", "path": "{unbuilt}", "scope": "compile"}}],
-              "modules": [{{"id": ":a", "source_roots": [],
-                "dependencies": [
-                  {{"id": "g:k:1", "group": "g", "artifact": "k", "version": "1", "path": "{kept}", "scope": "compile"}},
-                  {{"id": "g:g:1", "group": "g", "artifact": "g", "version": "1", "path": "{gone}", "scope": "test"}}]}}]}}"#,
-            pooled = pooled_gone.display(),
-            unbuilt = unbuilt.display(),
-            kept = kept.display(),
-            gone = gone.display(),
-        ))
-        .unwrap();
-        assert_eq!(
-            missing_archives(&config, &project),
-            [
-                gone.display().to_string(),
-                pooled_gone.display().to_string()
-            ]
-        );
-        std::fs::write(&gone, "").unwrap();
-        std::fs::write(&pooled_gone, "").unwrap();
-        assert!(missing_archives(&config, &project).is_empty());
-    }
-
-    /// REQ-3751, REQ-0678: a stamped model whose build files changed is
-    /// synced again here, in the serial preparation, under the harness's own
-    /// trust, so the parallel checks find a current model and start no build.
-    #[cfg(unix)]
-    #[test]
-    fn a_stamped_model_with_changed_build_files_is_synced_again_in_preparation() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        let runs = root.join("runs.txt");
-        std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n").unwrap();
-        let model = r#"{"version":2,"build_system":"gradle","modules":[]}"#;
-        vlie_test_support::write_executable(
-            root.join("gradlew"),
-            format!(
-                "#!/bin/sh\n\
-                 case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
-                 echo x >> '{}'\n\
-                 mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json\n",
-                runs.display()
-            ),
-        )
-        .unwrap();
-        let project = Project::sync(
-            "fixture",
-            "owner/fixture",
-            "main",
-            "0",
-            projects::Language::Java,
-        );
-        let run_count = || std::fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
-
-        ensure_synced(&project, &root, false).unwrap();
-        assert_eq!(run_count(), 1);
-        ensure_synced(&project, &root, false).unwrap();
-        assert_eq!(run_count(), 1, "an unchanged model is left as it is");
-
-        std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n// v2\n").unwrap();
-        ensure_synced(&project, &root, false).unwrap();
-        assert_eq!(run_count(), 2, "changed build files sync in preparation");
-        let model = vlie_sync_dispatch::load_project_config(&root)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            model.build_files,
-            Some(vlie_sync_dispatch::collect_build_file_hashes(
-                &root,
-                Some(&model)
-            )),
-            "the check that follows finds the model current"
-        );
-        assert!(synced_by(&root, SYNC_FINGERPRINT));
-    }
-
-    #[test]
-    fn catalog_properties_are_routed_to_their_own_tools() {
-        let project = Project::sync(
-            "fixture",
-            "owner/fixture",
-            "main",
-            "0",
-            projects::Language::Java,
-        )
-        .with_build_properties(&[
-            projects::BuildProperty {
-                tool: vlie_sync_dispatch::BuildPropertyTool::Maven,
-                name: "example.mode",
-                value: "maven",
-                reason: "Exercise Maven user properties.",
-            },
-            projects::BuildProperty {
-                tool: vlie_sync_dispatch::BuildPropertyTool::Gradle,
-                name: "example.mode",
-                value: "gradle",
-                reason: "Exercise Gradle project properties.",
-            },
-        ]);
-        let settings = sync_options(&project, Path::new(".")).settings;
-        assert_eq!(settings.maven.properties["example.mode"], "maven");
-        assert_eq!(settings.gradle.properties["example.mode"], "gradle");
-        assert!(settings.bazel.targets.is_empty());
-        settings.validate().unwrap();
-    }
-
-    /// The pinned build reads an untracked `local.properties` unless
-    /// `build_release` is set, and then takes these settings as properties.
-    #[test]
-    fn lets_plot_syncs_without_a_local_properties_file() {
-        let project = projects::all().find(|p| p.name == "lets-plot").unwrap();
-        let settings = sync_options(project, Path::new(".")).settings;
-        let properties: Vec<(&str, &str)> = settings
-            .gradle
-            .properties
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_str()))
-            .collect();
-        assert_eq!(
-            properties,
-            [
-                ("architecture", "x86_64"),
-                ("build_release", "true"),
-                ("enable_python_package", "false"),
-            ]
-        );
-        settings.validate().unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn catalog_properties_reach_gradle_and_invalidate_the_model() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        std::fs::write(root.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
-        let wrapper = root.join("gradlew");
-        vlie_test_support::write_executable(
-            &wrapper,
-            r#"#!/bin/sh
-case "$*" in *vlieProjectModel*) ;; *) exit 0;; esac
-printf '%s\n' "$*" >> runs.txt
-mkdir -p .vlie
-printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-output.json
-"#,
-        )
-        .unwrap();
-        let project = projects::all().find(|p| p.name == "grpc-java").unwrap();
-        ensure_synced(project, &root, false).unwrap();
-        ensure_synced(project, &root, false).unwrap();
-        std::fs::write(
-            root.join("build.gradle"),
-            "plugins { id 'java' }\n// changed\n",
-        )
-        .unwrap();
-        ensure_synced(project, &root, false).unwrap();
-        let ordinary = Project::sync(
-            "fixture",
-            "owner/fixture",
-            "main",
-            "0",
-            projects::Language::Java,
-        );
-        ensure_synced(&ordinary, &root, false).unwrap();
-        let runs = std::fs::read_to_string(root.join("runs.txt")).unwrap();
-        let runs: Vec<_> = runs.lines().collect();
-        assert_eq!(runs.len(), 3);
-        assert!(runs[0].contains("-PskipCodegen=true"));
-        assert!(runs[1].contains("-PskipCodegen=true"));
-        assert!(runs[0].contains("-PskipAndroid=true"));
-        assert!(runs[1].contains("-PskipAndroid=true"));
-        assert!(!runs[2].contains("-PskipCodegen"));
-        assert!(!runs[2].contains("-PskipAndroid"));
-        assert!(synced_by(&root, &project_stamp(&ordinary)));
-    }
-
-    /// REQ-7925: a stale model whose refresh fails stays in use, and every
-    /// preparation gives the failure, the cached one included.
-    #[cfg(unix)]
-    #[test]
-    fn a_failed_refresh_gives_its_error_and_keeps_the_last_model() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n").unwrap();
-        let model = r#"{"version":2,"build_system":"gradle","modules":[]}"#;
-        vlie_test_support::write_executable(
-            root.join("gradlew"),
-            format!(
-                "#!/bin/sh\n\
-                 case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
-                 if [ -f broken ]; then echo '* What went wrong:' >&2; \
-                 echo 'script blew up' >&2; exit 1; fi\n\
-                 mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json\n"
-            ),
-        )
-        .unwrap();
-        let project = projects::all().next().unwrap();
-        assert_eq!(ensure_synced(project, &root, false).unwrap(), None);
-
-        std::fs::write(root.join("broken"), "").unwrap();
-        std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n// v2\n").unwrap();
-        for run in ["the failing refresh", "its cached failure"] {
-            let error = ensure_synced(project, &root, false).unwrap();
-            assert!(
-                error.as_ref().is_some_and(|e| e.contains("script blew up")),
-                "{run}: {error:?}"
-            );
-            assert!(
-                vlie_sync_dispatch::load_project_config(&root)
-                    .unwrap()
-                    .is_some()
-            );
-        }
-    }
-
-    /// A model is current only when its stamp names the sync built now; a
-    /// missing stamp or another sync's stamp makes it stale.
-    #[test]
-    fn a_model_stamped_by_another_sync_is_stale() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
-        assert!(!synced_by(dir.path(), SYNC_FINGERPRINT));
-
-        std::fs::write(stamp_path(dir.path()), SYNC_FINGERPRINT).unwrap();
-        assert!(synced_by(dir.path(), SYNC_FINGERPRINT));
-
-        std::fs::write(stamp_path(dir.path()), "0123456789abcdef").unwrap();
-        assert!(!synced_by(dir.path(), SYNC_FINGERPRINT));
-    }
-
-    /// A failed resync leaves neither a stale `.vlie/project.json` nor a
-    /// stamp on disk, so the check run counts the project as unsynced.
-    #[test]
-    fn a_failed_resync_removes_a_stale_model() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        std::fs::create_dir_all(root.join(".vlie")).unwrap();
-        std::fs::write(
-            root.join(".vlie/project.json"),
-            r#"{"version": 2, "modules": []}"#,
-        )
-        .unwrap();
-        std::fs::write(stamp_path(root), SYNC_FINGERPRINT).unwrap();
-        let project = Project {
-            name: "stale-project",
-            repo: "example/stale",
-            branch: "main",
-            commit: "0000000000000000000000000000000000000000",
-            language: projects::Language::Java,
-            model: projects::Model::Sync,
-            build_properties: &[],
-        };
-        let result = ensure_synced(&project, root, true);
-        assert!(matches!(
-            result,
-            Err(vlie_sync_dispatch::SyncError::NoBuild)
-        ));
-        assert!(!root.join(".vlie/project.json").exists());
-        assert!(!stamp_path(root).exists());
-    }
-
-    /// A single-module Maven project whose `mvnw` is a script that writes an
-    /// empty dependency list, answers the run that reads the effective POM
-    /// with the module's conventional roots and the compiler's default
-    /// execution, and succeeds at the rest.
-    #[cfg(unix)]
-    fn fake_maven_project() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
-        std::fs::create_dir_all(root.join("src/main/java")).unwrap();
-        std::fs::write(root.join("src/main/java/A.java"), "class A {}").unwrap();
-        let canonical = root.canonicalize().unwrap();
-        let canonical = canonical.display();
-        std::fs::write(
-            root.join("effective-pom.fixture"),
-            format!(
-                "<project><groupId>x</groupId><artifactId>a</artifactId><version>1</version>\
-                 <build><directory>{canonical}/target</directory>\
-                 <sourceDirectory>{canonical}/src/main/java</sourceDirectory>\
-                 <plugins><plugin><artifactId>maven-compiler-plugin</artifactId><executions>\
-                 <execution><id>default-compile</id><goals><goal>compile</goal></goals>\
-                 </execution></executions></plugin></plugins></build></project>"
-            ),
-        )
-        .unwrap();
-        let script = root.join("mvnw");
-        vlie_test_support::write_executable(
-            &script,
-            "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
-             printf '%s\\n' \"$*\" >> \"$here/runs.txt\"\n\
-             case \"$*\" in *dependency:list*) mkdir -p .vlie; \
-             echo none > .vlie/dependencies.txt;; esac\n\
-             case \"$1\" in help:effective-pom) mkdir -p .vlie; \
-             cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
-        )
-        .unwrap();
-        dir
-    }
-
-    /// The sync prints nothing itself, so a corpus sync has to hand it the
-    /// sink its lines go to: every Maven run and the build phase reach the
-    /// sink, in the order the sync made them, and the model is stamped.
-    #[cfg(unix)]
-    #[test]
-    fn a_sync_reports_its_build_runs_to_the_sink() {
-        let dir = fake_maven_project();
-        let project = Project::sync(
-            "fixture",
-            "owner/fixture",
-            "main",
-            "0",
-            projects::Language::Java,
-        )
-        .with_build_properties(&[projects::BuildProperty {
-            tool: vlie_sync_dispatch::BuildPropertyTool::Maven,
-            name: "example.mode",
-            value: "enabled",
-            reason: "Exercise Maven user properties in the fixture.",
-        }]);
-        let (sent, received) = std::sync::mpsc::channel();
-
-        let options = sync_options(&project, dir.path()).with_progress(move |line| {
-            let _ = sent.send(line.to_owned());
-        });
-        sync_and_stamp(&project, &options).unwrap();
-
-        let lines: Vec<String> = received.try_iter().collect();
-        let runs: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.starts_with("Maven run: "))
-            .collect();
-        assert!(
-            runs.first()
-                .is_some_and(|run| run.starts_with("Maven run: help:effective-pom")),
-            "{lines:?}"
-        );
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.starts_with("Maven build phase: ")),
-            "{lines:?}"
-        );
-        let arguments = std::fs::read_to_string(dir.path().join("runs.txt")).unwrap();
-        assert!(!arguments.is_empty());
-        assert!(
-            arguments
-                .lines()
-                .all(|line| line.contains("-Dexample.mode=enabled"))
-        );
-        assert!(synced_by(dir.path(), &project_stamp(&project)));
-    }
 }

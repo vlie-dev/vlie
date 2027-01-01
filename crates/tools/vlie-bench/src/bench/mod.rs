@@ -17,30 +17,31 @@
 //! `api-change` compares a verified transaction with text
 //! edits on real projects.
 
-mod api_change;
+pub mod api_change;
 mod attach;
-mod check;
-mod daemon;
+pub mod check;
+pub mod daemon;
 mod delta;
-mod edit;
-mod flow;
-mod format;
-mod infer;
-mod isolated_daemon;
-mod keystroke;
-mod lsp_hooks;
-mod memory;
-mod parse;
-mod probe;
-mod references;
-mod workspace;
+pub mod edit;
+pub mod flow;
+pub mod format;
+pub mod infer;
+pub mod isolated_daemon;
+pub mod keystroke;
+pub mod lsp_hooks;
+pub mod memory;
+pub mod parse;
+pub mod probe;
+pub mod references;
+pub mod workspace;
 mod worktree_pair;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
 
 #[derive(Args)]
-pub(crate) struct BenchArgs {
+/// Arguments of the benchmark command group.
+pub struct BenchArgs {
     #[command(subcommand)]
     command: BenchCommand,
 }
@@ -94,7 +95,8 @@ enum BenchCommand {
     Servers(vlie_bench_servers::servers::ServersArgs),
 }
 
-pub(crate) fn run(args: BenchArgs) -> Result<()> {
+/// Runs the requested benchmark command.
+pub fn run(args: BenchArgs) -> Result<()> {
     match args.command {
         BenchCommand::ApiChange(args) => api_change::run(&args),
         BenchCommand::Attach(args) => attach::run(args),

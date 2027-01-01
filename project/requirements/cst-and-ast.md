@@ -423,7 +423,7 @@ K19003 for it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/tools/vlie-source-conformance-corpus/src/main.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 `vlie check` and the LSP server MUST NOT start a JVM.
 
@@ -434,7 +434,7 @@ K19003 for it.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs]
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 The xtask corpus commands MUST detect each file's language from its
 extension, `.java` as Java, `.kt` as Kotlin and `.kts` as KotlinScript,

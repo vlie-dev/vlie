@@ -46,7 +46,7 @@ const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
 /// Q5's figure.
 const UNNOTIFIED_FIGURE: &str = "written file to symbol, no notification";
 
-pub(super) fn run(session: &mut Session<'_>) {
+pub fn run(session: &mut Session<'_>) {
     if offered(session, "Q1", "workspaceSymbolProvider") {
         created(session, "Q1", true);
     }
@@ -101,7 +101,7 @@ pub(crate) fn unwatched_discovery(
 
 /// Wait until the server offers workspace symbol and has read the project,
 /// or return the outcome Q5 has instead of a time.
-fn discoverable(session: &mut Session<'_>) -> Result<(), Outcome> {
+pub fn discoverable(session: &mut Session<'_>) -> Result<(), Outcome> {
     if !session.offers_within("workspaceSymbolProvider", REGISTRATION_WAIT)? {
         return Err(Outcome::NotOffered);
     }
@@ -153,7 +153,7 @@ fn notify_watched(session: &mut Session<'_>, changes: &[(&Path, u8)]) -> anyhow:
 /// `not offered` when the server registered a watcher although the client
 /// declared no watched-file registration, because a client that took the
 /// watcher would owe it the file events Q5 withholds (REQ-3996).
-fn unwatched_precondition(messages: &[Message]) -> Option<Outcome> {
+pub fn unwatched_precondition(messages: &[Message]) -> Option<Outcome> {
     registered_watcher(messages).then_some(Outcome::NotOffered)
 }
 
@@ -171,7 +171,7 @@ fn registered_watcher(messages: &[Message]) -> bool {
 }
 
 /// The `package` declaration of Java `text`, as a line, or nothing.
-fn package_line(text: &str) -> String {
+pub fn package_line(text: &str) -> String {
     text.lines()
         .find_map(|l| l.trim().strip_prefix("package "))
         .map(|p| format!("package {};\n", p.trim_end_matches(';').trim()))
@@ -218,7 +218,7 @@ fn symbol_found(
 /// until workspace symbol finds it, from the notification (Q1) or, with
 /// none sent, from the write (Q5). Q5's figure names whether the server
 /// registered a watcher of its own.
-fn created(session: &mut Session<'_>, id: &str, notify: bool) {
+pub fn created(session: &mut Session<'_>, id: &str, notify: bool) {
     let figure = if notify {
         "created file to symbol"
     } else {
@@ -263,7 +263,7 @@ fn created(session: &mut Session<'_>, id: &str, notify: bool) {
 
 /// Whether two paths name one file, comparing canonical parents so a
 /// deleted file still compares.
-fn same_path(a: &Path, b: &Path) -> bool {
+pub fn same_path(a: &Path, b: &Path) -> bool {
     let canonical = |p: &Path| {
         let parent = p.parent().and_then(|d| d.canonicalize().ok());
         (parent, p.file_name().map(ToOwned::to_owned))
@@ -418,7 +418,7 @@ fn rename_target(session: &Session<'_>) -> Option<(PathBuf, Vec<PathBuf>)> {
 }
 
 /// The files a `WorkspaceEdit` changes.
-fn edited_files(answer: &Value) -> Vec<PathBuf> {
+pub fn edited_files(answer: &Value) -> Vec<PathBuf> {
     let mut uris: Vec<&str> = answer
         .get("changes")
         .and_then(Value::as_object)
@@ -521,91 +521,4 @@ fn mass_change(session: &mut Session<'_>) {
         let _ = std::fs::write(path, text);
     }
     let _ = notify_watched(session, &changes);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::servers::session::registration;
-    use crate::servers::session::tests::Fixture;
-
-    /// REQ-3996: a server that registers a watcher although the client
-    /// declared no watched-file registration waits for events Q5 withholds,
-    /// so Q5 records `not offered` rather than a timeout; one that
-    /// registers none is measured.
-    #[test]
-    fn a_watcher_registered_against_the_client_is_not_measured() {
-        let watcher = [registration(
-            "workspace/didChangeWatchedFiles",
-            json!({"watchers": [{"globPattern": "**/*.java"}]}),
-        )];
-        assert_eq!(unwatched_precondition(&watcher), Some(Outcome::NotOffered));
-        let other = [registration("textDocument/completion", json!({}))];
-        assert_eq!(unwatched_precondition(&other), None);
-        assert_eq!(unwatched_precondition(&[]), None);
-    }
-
-    /// REQ-3945: nothing is sent to a server that doesn't offer the request
-    /// a figure is read from.
-    #[test]
-    fn a_file_change_nobody_can_ask_about_is_not_offered() {
-        let source = ("A.java", "class A {}\n");
-        let fixture = Fixture::new(&[source], &[]);
-        let mut session = fixture.session(json!({}), |_| None);
-        run(&mut session);
-        for id in ["Q1", "Q2", "Q3", "Q4"] {
-            assert_eq!(session.outcomes(id), [Outcome::NotOffered], "{id}");
-        }
-    }
-
-    /// REQ-3944: a server that exits before it registers workspace symbol
-    /// didn't decline to offer it.
-    #[test]
-    fn a_crash_before_a_registration_is_q5_s_outcome() {
-        let fixture = Fixture::new(&[], &[]);
-        let mut dead = fixture.dead_session(json!({}));
-        assert_eq!(discoverable(&mut dead), Err(Outcome::Crashed));
-        let mut broken = fixture.broken_session();
-        assert_eq!(discoverable(&mut broken), Err(Outcome::Error));
-    }
-
-    /// REQ-4012: Q5 runs in a session of its own, where nothing else gives
-    /// it a row when the project has no file to write beside.
-    #[test]
-    fn a_project_without_a_closed_source_gives_q5_no_site() {
-        let fixture = Fixture::new(&[], &[]);
-        let offered = json!({"workspaceSymbolProvider": true});
-        let mut session = fixture.session(offered, |_| Some(Ok(json!([]))));
-        created(&mut session, "Q5", false);
-        assert_eq!(session.outcomes("Q5"), [Outcome::NoSite]);
-    }
-
-    #[test]
-    fn a_package_line_is_taken_from_the_first_package_declaration() {
-        assert_eq!(
-            package_line("// x\npackage a.b ;\nclass A {}"),
-            "package a.b;\n"
-        );
-        assert_eq!(package_line("class A {}"), "");
-    }
-
-    #[test]
-    fn a_workspace_edit_names_its_files_in_either_form() {
-        let changes = json!({"changes": {"file:///a/B.java": []}});
-        assert_eq!(edited_files(&changes), vec![PathBuf::from("/a/B.java")]);
-        let documents = json!({"documentChanges": [
-            {"textDocument": {"uri": "file:///a/C.java", "version": 1}, "edits": []},
-            {"kind": "rename", "oldUri": "file:///a/D.java", "newUri": "file:///a/E.java"}
-        ]});
-        assert_eq!(edited_files(&documents), vec![PathBuf::from("/a/C.java")]);
-    }
-
-    #[test]
-    fn a_deleted_file_still_compares_by_its_parent() {
-        let dir = tempfile::tempdir().unwrap();
-        let gone = dir.path().join("Gone.java");
-        let spelled = dir.path().join(".").join("Gone.java");
-        assert!(same_path(&gone, &spelled));
-        assert!(!same_path(&gone, &dir.path().join("Other.java")));
-    }
 }

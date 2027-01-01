@@ -157,7 +157,7 @@ panics.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 CFG construction for one function body SHOULD take less than 1 ms.
 
@@ -167,7 +167,7 @@ CFG construction for one function body SHOULD take less than 1 ms.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 Definite-assignment analysis of one function body SHOULD take less than
 0.5 ms.
@@ -178,7 +178,7 @@ Definite-assignment analysis of one function body SHOULD take less than
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 Liveness analysis of one function body SHOULD take less than 0.5 ms.
 
@@ -188,7 +188,7 @@ Liveness analysis of one function body SHOULD take less than 0.5 ms.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 Reachability analysis of one function body SHOULD take less than 0.1 ms.
 
@@ -384,7 +384,7 @@ control-flow graph.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
-  crates/frontend/vlie-hir-queries/src/flow/tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -399,7 +399,7 @@ graph with a single entry and a single exit.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
-  crates/frontend/vlie-hir-queries/src/flow/tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,

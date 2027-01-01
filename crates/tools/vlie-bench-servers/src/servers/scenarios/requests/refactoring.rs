@@ -31,7 +31,7 @@ use super::{
 const DIAGNOSTICS_WAIT: Duration = Duration::from_secs(30);
 
 /// The import I4 plants, which no file uses.
-const UNUSED_IMPORT: &str = "import java.util.zip.Adler32;";
+pub const UNUSED_IMPORT: &str = "import java.util.zip.Adler32;";
 
 /// The categories I1 and I2 ask at, each its own figure.
 const RENAMED: [(Category, &str); 4] = [
@@ -41,7 +41,7 @@ const RENAMED: [(Category, &str); 4] = [
     (Category::DeclarationName, "declaration name"),
 ];
 
-pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
+pub fn run(session: &mut Session<'_>, plan: &Plan) {
     prepare_rename(session, plan);
     rename(session, plan);
     let mut resolver = Resolver::new(session);
@@ -134,7 +134,7 @@ fn rename_at(
 /// exactly `occurrences` to `new_name`: each file that holds an occurrence
 /// ends as if one edit replaced each identifier, a file without one is left
 /// as it was, and none is missing. `None` otherwise.
-fn renames_exactly(
+pub fn renames_exactly(
     edit: &Value,
     occurrences: &[Location],
     new_name: &str,
@@ -245,7 +245,7 @@ fn action_edit(action: &Value) -> Option<&Value> {
 
 /// Whether `action` is a `CodeAction` whose edit the server defers to
 /// `codeAction/resolve`.
-fn is_deferred(action: &Value) -> bool {
+pub fn is_deferred(action: &Value) -> bool {
     action.get("title").is_some()
         && !action.get("command").is_some_and(Value::is_string)
         && action_edit(action).is_none()
@@ -257,7 +257,7 @@ fn actions(answer: &Value) -> Vec<Value> {
 }
 
 /// Whether `action`'s edit to `file` inserts text holding `needle`.
-fn inserts(action: &Value, file: &Path, needle: &str) -> bool {
+pub fn inserts(action: &Value, file: &Path, needle: &str) -> bool {
     action_edit(action).is_some_and(|edit| {
         edits_for(edit, file).iter().any(|e| {
             e.get("newText")
@@ -344,7 +344,7 @@ fn diagnostic_code_action_at(
 
 /// Whether one of `answer`'s actions inserts `import`, or a deferred action
 /// naming `simple` in its title does once `resolve`d (REQ-4002).
-fn adds_back(
+pub fn adds_back(
     answer: &Value,
     file: &Path,
     import: &str,
@@ -364,7 +364,7 @@ fn adds_back(
 /// Whether the code action options `options` name an extract refactoring,
 /// `refactor.extract` or the whole `refactor` kind, the answer I5 asks for
 /// (REQ-4004).
-fn offers_extract(options: &Value) -> bool {
+pub fn offers_extract(options: &Value) -> bool {
     options["codeActionKinds"]
         .as_array()
         .into_iter()
@@ -375,7 +375,7 @@ fn offers_extract(options: &Value) -> bool {
 
 /// `text` with line `line`'s content removed and its line break kept, so
 /// every other line stays where it was.
-fn blank_line(text: &str, line: u32) -> Option<String> {
+pub fn blank_line(text: &str, line: u32) -> Option<String> {
     let start = offset(text, Pos(line, 0))?;
     let end = start + text[start..].find('\n').unwrap_or(text.len() - start);
     Some(format!("{}{}", &text[..start], &text[end..]))
@@ -383,7 +383,7 @@ fn blank_line(text: &str, line: u32) -> Option<String> {
 
 /// The first error on `line` of `uri` reported after `since` and within
 /// `limit` from now: pulled where the server offers it, else pushed.
-fn wait_error(
+pub fn wait_error(
     session: &mut Session<'_>,
     uri: &str,
     line: u32,
@@ -514,7 +514,7 @@ fn organize_at(
 
 /// Whether `action`'s edit to `file`, applied to `text`, takes the planted
 /// import out.
-fn removes_planted(action: &Value, file: &Path, text: &str) -> bool {
+pub fn removes_planted(action: &Value, file: &Path, text: &str) -> bool {
     action_edit(action)
         .map(|edit| edits_for(edit, file))
         .and_then(|edits| apply_edits(text, &edits))
@@ -574,7 +574,7 @@ fn extract(session: &mut Session<'_>, plan: &Plan, resolver: &mut Resolver) {
 /// The range of the unqualified call whose name starts at `at`, from the
 /// name to its closing parenthesis, or `None` for a qualified call, which
 /// isn't an expression from its name.
-fn call_range(text: &str, at: Pos) -> Option<Value> {
+pub fn call_range(text: &str, at: Pos) -> Option<Value> {
     let start = offset(text, at)?;
     if text[..start].trim_end().ends_with(['.', ':']) {
         return None;
@@ -600,165 +600,4 @@ fn call_range(text: &str, at: Pos) -> Option<Value> {
         }
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::servers::session::tests::Fixture;
-
-    /// An error pulled after the limit is late, however long one request may
-    /// take.
-    #[test]
-    fn an_error_answered_after_the_limit_is_a_timeout() {
-        let fixture = Fixture::new(&[], &[]);
-        let error = json!({"severity": 1, "range": lsp_range(Pos(0, 0), Pos(0, 1))});
-        let mut session = fixture.session(json!({"diagnosticProvider": {}}), move |_| {
-            std::thread::sleep(Duration::from_millis(400));
-            Some(Ok(json!({"items": [error]})))
-        });
-        let limit = Duration::from_millis(50);
-        let waited = wait_error(&mut session, "file:///p/A.java", 0, Instant::now(), limit);
-        assert_eq!(waited, Err(Outcome::Timeout));
-    }
-
-    /// REQ-3944: no action came without its edit because the server crashed,
-    /// so there is no telling what it offers.
-    #[test]
-    fn a_dead_server_s_action_resolve_is_a_crash() {
-        let fixture = Fixture::new(&[], &[]);
-        let offered = json!({"codeActionProvider": {"resolveProvider": true}});
-        let mut session = fixture.dead_session(offered);
-        run(&mut session, &Plan::default());
-        assert_eq!(session.outcomes("I6"), [Outcome::Crashed]);
-    }
-
-    /// JDT LS answers a rename of two neighbouring occurrences with one edit
-    /// across both; the text it leaves is the rename's, so it passes.
-    #[test]
-    fn a_rename_passes_by_the_text_it_leaves_whatever_its_edits() {
-        let text = "int t = 1;\nt = 2;\nint u = 3;\n";
-        let occurrences = [
-            Location {
-                file: PathBuf::from("/p/A.java"),
-                range: vlie_bench_harness::facts::schema::Span(0, 4, 0, 5),
-            },
-            Location {
-                file: PathBuf::from("/p/A.java"),
-                range: vlie_bench_harness::facts::schema::Span(1, 0, 1, 1),
-            },
-        ];
-        let read = |_: &Path| Some(text.to_string());
-        let one = |range: Value, new_text: &str| {
-            json!({"documentChanges": [{"textDocument": {"uri": "file:///p/A.java", "version": null},
-                "edits": [{"range": range, "newText": new_text}]}]})
-        };
-        let merged = one(lsp_range(Pos(0, 4), Pos(1, 1)), "tRenamed = 1;\ntRenamed");
-        assert!(renames_exactly(&merged, &occurrences, "tRenamed", read).is_some());
-        let missed = one(lsp_range(Pos(0, 4), Pos(0, 5)), "tRenamed");
-        assert!(renames_exactly(&missed, &occurrences, "tRenamed", read).is_none());
-        let wider = one(
-            lsp_range(Pos(0, 4), Pos(2, 5)),
-            "tRenamed = 1;\ntRenamed = 2;\nint u",
-        );
-        assert!(renames_exactly(&wider, &occurrences, "tRenamed", read).is_some());
-        let unrelated = one(
-            lsp_range(Pos(0, 4), Pos(2, 5)),
-            "tRenamed = 1;\ntRenamed = 2;\nint uRenamed",
-        );
-        assert!(renames_exactly(&unrelated, &occurrences, "tRenamed", read).is_none());
-    }
-
-    /// REQ-4002: a server may offer several types of one simple name in any
-    /// order, so the fix passes when any deferred candidate, once resolved,
-    /// inserts the expected import.
-    #[test]
-    fn the_import_fix_passes_when_any_candidate_inserts_the_import() {
-        let file = Path::new("/p/A.java");
-        let candidate = |n: u32, package: &str| json!({"title": format!("Import 'Node' ({package})"), "data": {"id": n}});
-        let answer = json!([
-            candidate(1, "javax.swing.tree"),
-            candidate(2, "org.w3c.dom")
-        ]);
-        let resolve = |action: &Value| {
-            let title = action["title"].as_str()?;
-            let package = title.split(['(', ')']).nth(1)?;
-            let edit = json!({"changes": {"file:///p/A.java": [{"range":
-                lsp_range(Pos(1, 0), Pos(1, 0)), "newText": format!("import {package}.Node;\n")}]}});
-            Some(json!({"title": title, "edit": edit}))
-        };
-        assert!(adds_back(
-            &answer,
-            file,
-            "import org.w3c.dom.Node",
-            "Node",
-            resolve
-        ));
-        assert!(!adds_back(
-            &answer,
-            file,
-            "import java.util.Node",
-            "Node",
-            resolve
-        ));
-    }
-
-    /// REQ-4004: I5 asks for an extraction only of a server whose code
-    /// actions name the extract kind or the whole refactor kind.
-    #[test]
-    fn extract_is_offered_only_under_an_extract_or_refactor_kind() {
-        let kinds = |k: Value| json!({"codeActionKinds": k, "resolveProvider": true});
-        assert!(offers_extract(&kinds(json!([
-            "quickfix",
-            "refactor.extract"
-        ]))));
-        assert!(offers_extract(&kinds(json!(["refactor"]))));
-        assert!(offers_extract(&kinds(json!(["refactor.extract.variable"]))));
-        assert!(!offers_extract(&kinds(json!([
-            "quickfix",
-            "source.organizeImports",
-            "refactor.inline"
-        ]))));
-        assert!(!offers_extract(&json!({})));
-    }
-
-    #[test]
-    fn a_blank_line_keeps_every_other_line_in_place() {
-        let text = "package a;\nimport b.C;\nclass A {}\n";
-        assert_eq!(
-            blank_line(text, 1).as_deref(),
-            Some("package a;\n\nclass A {}\n")
-        );
-    }
-
-    #[test]
-    fn a_call_range_spans_an_unqualified_call_only() {
-        let text = "    int x = size(of(a), b) + 1;\n    y = list.size();\n";
-        assert_eq!(
-            call_range(text, Pos(0, 12)),
-            Some(lsp_range(Pos(0, 12), Pos(0, 26)))
-        );
-        assert_eq!(call_range(text, Pos(1, 13)), None);
-    }
-
-    #[test]
-    fn an_action_edit_is_found_in_the_action_or_its_command() {
-        let edit = json!({"changes": {"file:///p/A.java": [{"range": lsp_range(Pos(0, 0), Pos(0, 0)),
-            "newText": "import b.C;\n"}]}});
-        let literal = json!({"title": "Import C", "edit": edit});
-        let command = json!({"title": "Import C", "command": "java.apply.workspaceEdit",
-            "arguments": [edit]});
-        let deferred = json!({"title": "Import C", "data": {"id": 1}});
-        let file = Path::new("/p/A.java");
-        assert!(inserts(&literal, file, "import b.C"));
-        assert!(inserts(&command, file, "import b.C"));
-        assert!(!is_deferred(&literal));
-        assert!(!is_deferred(&command));
-        assert!(is_deferred(&deferred));
-        let removing = json!({"edit": {"changes": {"file:///p/A.java": [{"range":
-            lsp_range(Pos(1, 0), Pos(2, 0)), "newText": ""}]}}});
-        let text = format!("package a;\n{UNUSED_IMPORT}\nclass A {{}}\n");
-        assert!(removes_planted(&removing, file, &text));
-        assert!(!removes_planted(&literal, file, &text));
-    }
 }

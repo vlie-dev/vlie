@@ -224,7 +224,7 @@ in one call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 The lexer SHOULD lex a 1 MB file in under 5 ms.
 
@@ -276,8 +276,7 @@ cache management, and a uniform `mise run corpus-check-path`.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/failures.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 When `corpus check` finds a round-trip or structural failure in a unit,
@@ -317,8 +316,7 @@ so the test runs unignored on every platform.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs,
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The Kotlin corpus diagnostics sweep MUST skip, or parse only the first
@@ -356,7 +354,7 @@ diagnostics, regenerated with `UPDATE_EXPECT=1`.
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-harness/src/compare.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
-  crates/tools/vlie-bench/src/bench/check.rs]
+  tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 When a cold benchmark result is faster than the warm one or lands within
 the warm spread, `cargo xtask bench check` MUST warn loudly rather than

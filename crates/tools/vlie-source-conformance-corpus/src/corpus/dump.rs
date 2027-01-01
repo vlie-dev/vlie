@@ -19,7 +19,7 @@ use super::check_common::{cache_relative_project_path, collect_files};
 use super::download::ensure_at_pins;
 use super::{cache_dir, upstream_sources};
 
-const TOOL: &str = "tools/javac-parse-manifest/JavacParseManifest.java";
+pub const TOOL: &str = "tools/javac-parse-manifest/JavacParseManifest.java";
 
 pub(crate) fn dump(out: &Path) -> Result<()> {
     let cache = cache_dir("java");
@@ -81,7 +81,7 @@ fn run_tool(listing: &str) -> Result<String> {
     run_tool_at(Path::new(TOOL), listing)
 }
 
-fn run_tool_at(tool: &Path, listing: &str) -> Result<String> {
+pub fn run_tool_at(tool: &Path, listing: &str) -> Result<String> {
     let mut child = Command::new("java")
         .arg(tool)
         .stdin(Stdio::piped())
@@ -106,7 +106,7 @@ fn run_tool_at(tool: &Path, listing: &str) -> Result<String> {
 }
 
 /// Reads the tool's `path<TAB>position<TAB>key` lines.
-fn parse_rejections(stdout: &str) -> Result<Vec<Rejection>> {
+pub fn parse_rejections(stdout: &str) -> Result<Vec<Rejection>> {
     stdout
         .lines()
         .map(|line| {
@@ -131,81 +131,4 @@ fn parse_rejections(stdout: &str) -> Result<Vec<Rejection>> {
             })
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tool() -> std::path::PathBuf {
-        let root = std::env::var("CARGO_MANIFEST_DIR")
-            .unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_owned());
-        Path::new(&root).join("../../..").join(TOOL)
-    }
-
-    /// Runs the real tool over `files` (name, source) and returns its lines.
-    fn run_over(files: &[(String, String)]) -> Vec<String> {
-        let dir = tempfile::tempdir().unwrap();
-        let mut listing = String::new();
-        for (name, source) in files {
-            let path = dir.path().join(name);
-            std::fs::write(&path, source).unwrap();
-            listing.push_str(&format!("java/{name}\t{}\n", path.display()));
-        }
-        let out = run_tool_at(&tool(), &listing)
-            .expect("the javac tool needs a JDK on PATH; see `cargo xtask corpus toolchains`");
-        out.lines().map(str::to_string).collect()
-    }
-
-    #[test]
-    fn the_tool_reports_every_rejection_of_a_large_batch() {
-        let files: Vec<_> = (0..250)
-            .map(|i| (format!("B{i}.java"), format!("class B{i} {{ int x = ; }}")))
-            .collect();
-        let lines = run_over(&files);
-        assert_eq!(
-            lines.len(),
-            250,
-            "javac stops reporting at 100 errors by default"
-        );
-    }
-
-    #[test]
-    fn the_tool_prints_the_earliest_error_as_a_utf8_byte_offset() {
-        let files = vec![
-            ("Ok.java".to_string(), "class Ok {}".to_string()),
-            (
-                // Two errors; `é` is two bytes and `€` three, so the byte
-                // offset of the first `;` after `= ` differs from its char index.
-                "Bad.java".to_string(),
-                "class Bad { String s = \"é€\"; int x = ; int y = ; }".to_string(),
-            ),
-        ];
-        let lines = run_over(&files);
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        let source = &files[1].1;
-        let expected = source.find("= ;").unwrap() + 2;
-        let fields: Vec<_> = lines[0].split('\t').collect();
-        assert_eq!(fields[0], "java/Bad.java");
-        assert_eq!(fields[1], expected.to_string());
-        assert!(fields[2].starts_with("compiler.err."), "{lines:?}");
-    }
-
-    #[test]
-    fn parses_tool_lines() {
-        let rejected =
-            parse_rejections("java/A.java\t29\tcompiler.err.expected\njava/B.java\t-\tk\n")
-                .unwrap();
-        assert_eq!(rejected.len(), 2);
-        assert_eq!(rejected[0].path, "java/A.java");
-        assert_eq!(rejected[0].position, Some(29));
-        assert_eq!(rejected[0].key, "compiler.err.expected");
-        assert_eq!(rejected[1].position, None);
-    }
-
-    #[test]
-    fn rejects_malformed_tool_lines() {
-        assert!(parse_rejections("java/A.java\t29\n").is_err());
-        assert!(parse_rejections("java/A.java\tx\tk\n").is_err());
-    }
 }

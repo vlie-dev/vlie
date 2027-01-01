@@ -27,7 +27,7 @@ pub(crate) const PLANTED: &str = "VlieBenchPlanted";
 
 /// Write the planted file beside `first` in the scratch clone, with the
 /// package `first` declares, and return its path.
-pub(crate) fn plant(first: &Path) -> std::io::Result<PathBuf> {
+pub fn plant(first: &Path) -> std::io::Result<PathBuf> {
     let text = std::fs::read_to_string(first)?;
     let package = text
         .lines()
@@ -43,10 +43,10 @@ pub(crate) fn plant(first: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// The 0-based line of the planted error.
-const PLANTED_LINE: u32 = 2;
+pub const PLANTED_LINE: u32 = 2;
 
 /// Open `first` and time every milestone, recording groups A and B.
-pub(crate) fn run(session: &mut Session<'_>, first: &Site, planted: &Path) {
+pub fn run(session: &mut Session<'_>, first: &Site, planted: &Path) {
     let (spawned, initialized) = (session.spawned, session.initialized);
     // B2 and A2: the first passing syntax answer.
     let syntax = first_symbols(session, first);
@@ -129,11 +129,11 @@ fn poll(
     poll_within(session, milestone_timeout(), probe)
 }
 
-/// Send `probe` every [`POLL`] until it returns the instant of an answer
+/// Send `probe` every `POLL` until it returns the instant of an answer
 /// that passed within `limit`, the server is gone, or `limit` has passed. A
 /// probe that fails for another reason than its own time is one the server
 /// can't be asked again.
-fn poll_within(
+pub fn poll_within(
     session: &mut Session<'_>,
     limit: Duration,
     mut probe: impl FnMut(&mut Session<'_>) -> Result<Option<Instant>, Outcome>,
@@ -150,7 +150,7 @@ fn poll_within(
 }
 
 /// The first-byte instant of `response` when its answer passes `check`.
-fn passing(
+pub fn passing(
     response: anyhow::Result<vlie_bench_harness::lsp_client::Response>,
     check: impl FnOnce(&Value) -> bool,
 ) -> Result<Option<Instant>, Outcome> {
@@ -313,86 +313,5 @@ fn record(
             }
         }
         Err(outcome) => session.record_once_failed(id, figure, outcome),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::servers::session::tests::Fixture;
-
-    /// REQ-4012: a project with no call and no type to ask for has no site,
-    /// which isn't a request the server doesn't offer nor one answered at
-    /// spawn.
-    #[test]
-    fn a_milestone_without_a_probe_has_no_site() {
-        let fixture = Fixture::new(&[("A.java", "class A {}\n")], &[]);
-        let first = Site {
-            file: fixture.dir.path().join("A.java"),
-            position: vlie_bench_harness::facts::schema::Pos(0, 0),
-            expected: Expected::Symbols(vec!["A".to_string()]),
-        };
-        let planted = plant(&first.file).unwrap();
-        let offered = json!({"diagnosticProvider": {}});
-        let mut session = fixture.session(offered, |request| {
-            let error = json!({"severity": 1, "range": {
-                "start": {"line": PLANTED_LINE, "character": 0},
-                "end": {"line": PLANTED_LINE, "character": 1}}});
-            Some(Ok(match request["method"].as_str() {
-                Some("textDocument/documentSymbol") => json!([{"name": "A"}]),
-                _ => json!({"items": [error]}),
-            }))
-        });
-        run(&mut session, &first, &planted);
-        assert_eq!(session.outcomes("B2"), [Outcome::Passed]);
-        assert_eq!(session.outcomes("B4"), [Outcome::Passed]);
-        for id in ["B3", "B5", "B6"] {
-            assert_eq!(session.outcomes(id), [Outcome::NoSite], "{id}");
-        }
-    }
-
-    /// A server that can't be read any more never reaches a milestone, so the
-    /// wait for one ends at once and not at its limit.
-    #[test]
-    fn a_wait_for_a_milestone_ends_when_the_server_breaks_the_framing() {
-        let fixture = Fixture::new(&[], &[]);
-        let mut session = fixture.broken_session();
-        let reached = poll_within(&mut session, Duration::from_secs(2), |s| {
-            passing(s.request("textDocument/documentSymbol", json!({})), |_| {
-                true
-            })
-        });
-        assert_eq!(reached, Err(Outcome::Error));
-    }
-
-    /// A probe may take longer than what is left of the milestone's time, and
-    /// an answer after that time didn't reach it.
-    #[test]
-    fn a_probe_answered_after_the_limit_is_a_timeout() {
-        let fixture = Fixture::new(&[], &[]);
-        let mut session = fixture.session(json!({}), |_| {
-            std::thread::sleep(Duration::from_millis(400));
-            Some(Ok(json!([])))
-        });
-        let reached = poll_within(&mut session, Duration::from_millis(50), |s| {
-            passing(s.request("textDocument/documentSymbol", json!({})), |_| {
-                true
-            })
-        });
-        assert_eq!(reached, Err(Outcome::Timeout));
-    }
-
-    #[test]
-    fn the_planted_file_takes_the_first_files_package_and_errs_on_its_line() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("A.java");
-        std::fs::write(&first, "// header\npackage a.b;\nclass A {}\n").unwrap();
-        let planted = plant(&first).unwrap();
-        let text = std::fs::read_to_string(planted).unwrap();
-        assert!(text.starts_with("package a.b;\n"));
-        assert_eq!(
-            text.lines().nth(PLANTED_LINE as usize),
-            Some("    int value = \"text\";")
-        );
     }
 }

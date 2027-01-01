@@ -70,7 +70,7 @@ const RETRY_CODES: [i64; 2] = [-32801, -32802];
 type Scenario = fn(&mut Session<'_>, &Plan, &'static Spec, usize);
 
 /// Run group `group`'s scenarios.
-pub(super) fn run(group: char, session: &mut Session<'_>, plan: &Plan) {
+pub fn run(group: char, session: &mut Session<'_>, plan: &Plan) {
     let scenarios: &[(&str, Scenario)] = match group {
         'C' => &[
             ("C1", typing),
@@ -442,10 +442,10 @@ fn signature_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, r
     }
 }
 
-/// Where adding [`ADDED_PARAMETER`] to the method whose name starts at
+/// Where adding `ADDED_PARAMETER` to the method whose name starts at
 /// `name` goes, and the text to insert: just after its `(`, with a comma
 /// when it already has parameters.
-fn parameter_insertion(
+pub fn parameter_insertion(
     text: &str,
     name: vlie_bench_harness::facts::schema::Pos,
 ) -> Option<(usize, String)> {
@@ -532,10 +532,10 @@ fn import_removed_and_added(
 // ---- C5: a new buffer ----
 
 /// The line of a new buffer that names an existing type, which must resolve.
-const NEW_BUFFER_USE_LINE: u32 = 2;
+pub const NEW_BUFFER_USE_LINE: u32 = 2;
 
 /// The line of a new buffer that holds its planted error.
-const NEW_BUFFER_ERROR_LINE: u32 = 3;
+pub const NEW_BUFFER_ERROR_LINE: u32 = 3;
 
 /// C5: open a buffer that isn't on disk, beside a project type it uses,
 /// with a planted error; the error must be reported and the use must not.
@@ -581,7 +581,7 @@ fn new_buffer(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round
 /// A new class `name` in the package `existing` declares, using the type
 /// `used` on [`NEW_BUFFER_USE_LINE`] and with a type error on
 /// [`NEW_BUFFER_ERROR_LINE`].
-fn new_buffer_text(existing: &str, name: &str, used: &str) -> String {
+pub fn new_buffer_text(existing: &str, name: &str, used: &str) -> String {
     let package = existing
         .lines()
         .find_map(|l| l.trim().strip_prefix("package "))
@@ -594,11 +594,11 @@ fn new_buffer_text(existing: &str, name: &str, used: &str) -> String {
 
 // ---- C7, C8: a 2,000-line paste and its undo ----
 
-/// C7 and C8: paste [`PASTE_LINES`] lines copied from other project files
+/// C7 and C8: paste `PASTE_LINES` lines copied from other project files
 /// before a class body's closing brace, then undo the paste. The paste's
 /// errors must equal a fresh open's of the pasted text, and the undo's must
 /// equal a fresh open's of the original.
-fn paste_and_undo(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
+pub fn paste_and_undo(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
     let Some(undo) = catalog::find("C8") else {
         return;
     };
@@ -675,7 +675,7 @@ fn paste_source(facts: &vlie_bench_harness::facts::Facts, target: &Path) -> Stri
 /// that closes it, with the braces the cut leaves open closed, so the block
 /// pastes into a class body with balanced braces. Blank lines pad the block
 /// when the sources run out.
-fn paste_block(sources: &[&str], count: usize) -> String {
+pub fn paste_block(sources: &[&str], count: usize) -> String {
     let mut out: Vec<String> = Vec::with_capacity(count);
     for source in sources {
         let body = source
@@ -703,7 +703,7 @@ fn paste_block(sources: &[&str], count: usize) -> String {
 }
 
 /// The opening braces of `line` less its closing ones.
-fn braces(line: &str) -> i64 {
+pub fn braces(line: &str) -> i64 {
     line.chars().fold(0, |n, c| match c {
         '{' => n + 1,
         '}' => n - 1,
@@ -764,7 +764,7 @@ fn settled_errors(
 /// C9: plant an error, write the file and send `didSave` where the server
 /// asks for it, timing the diagnostics that follow; `willSaveWaitUntil`,
 /// where offered, is timed to its edits, which are applied.
-fn save(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
+pub fn save(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
     let Some(include_text) = save_options(&session.capabilities) else {
         session.record(spec, spec.title, round, (Outcome::NotOffered, None));
         return;
@@ -830,7 +830,7 @@ fn save(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usiz
 
 /// Send `willSaveWaitUntil` for `doc`, time it to its answer, and apply
 /// the edits it returns through `didChange`.
-fn will_save_edits(session: &mut Session<'_>, spec: &'static Spec, round: usize, doc: &mut Doc) {
+pub fn will_save_edits(session: &mut Session<'_>, spec: &'static Spec, round: usize, doc: &mut Doc) {
     let response = session.request(
         "textDocument/willSaveWaitUntil",
         json!({"textDocument": {"uri": doc.uri}, "reason": 1}),
@@ -862,9 +862,9 @@ fn did_save(session: &mut Session<'_>, doc: &Doc, include_text: bool) -> Result<
 
 // ---- C10: an edit burst ----
 
-/// C10: send [`BURST_EDITS`] keystrokes within one second, then one syntax
+/// C10: send `BURST_EDITS` keystrokes within one second, then one syntax
 /// request, timed from the first edit; the answer must equal a fresh open's.
-fn burst(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
+pub fn burst(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
     let Some(method) = syntax_method(session) else {
         session.record(spec, spec.title, round, (Outcome::NotOffered, None));
         return;
@@ -977,7 +977,7 @@ fn close_and_reopen(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec,
 /// D1 and D4: plant a type error in a method body, timing its diagnostics,
 /// then remove it, timing the diagnostics that return to javac's for the
 /// file.
-fn body_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
+pub fn body_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usize) {
     let Some(fixed) = catalog::find("D4") else {
         return;
     };
@@ -1102,7 +1102,7 @@ fn workspace_diagnostics(
 /// Whether the diagnostic provider takes `workspace/diagnostic`, as the
 /// `initialize` answer or a later registration among `messages` says
 /// (REQ-3990).
-fn offers_workspace_diagnostics(capabilities: &Value, messages: &[Message]) -> bool {
+pub fn offers_workspace_diagnostics(capabilities: &Value, messages: &[Message]) -> bool {
     provider_options(capabilities, messages, "diagnosticProvider")["workspaceDiagnostics"]
         .as_bool()
         .unwrap_or(false)
@@ -1123,7 +1123,7 @@ fn planted_reported(answer: &Value) -> bool {
 // ---- Documents and their edits ----
 
 /// An open document a scenario edits, with the text the server holds.
-struct Doc {
+pub struct Doc {
     uri: String,
     path: PathBuf,
     /// The text the server holds, after every change sent.
@@ -1136,24 +1136,39 @@ struct Doc {
 }
 
 impl Doc {
-    /// Open `path` unless it's open, reading the text the server holds from
-    /// disk: every scenario restores what it edits.
-    fn open(session: &mut Session<'_>, path: &Path, full: bool) -> Result<Doc> {
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let uri = session.open(path)?;
-        Ok(Doc {
+    /// Tracks an opened document and the text it began with.
+    pub fn new(uri: String, path: PathBuf, text: String, full: bool) -> Self {
+        Self {
             uri,
-            path: path.to_path_buf(),
+            path,
             original: text.clone(),
             text,
             full,
-        })
+        }
+    }
+
+    /// Current text after the applied edits.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Original text before the scenario.
+    pub fn original(&self) -> &str {
+        &self.original
+    }
+
+    /// Open `path` unless it's open, reading the text the server holds from
+    /// disk: every scenario restores what it edits.
+    pub fn open(session: &mut Session<'_>, path: &Path, full: bool) -> Result<Doc> {
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let uri = session.open(path)?;
+        Ok(Doc::new(uri, path.to_path_buf(), text, full))
     }
 
     /// Replace the bytes `start..end` with `insert`, returning the
     /// `contentChanges` that say so.
-    fn edit(&mut self, start: usize, end: usize, insert: &str) -> Value {
+    pub fn edit(&mut self, start: usize, end: usize, insert: &str) -> Value {
         let change = if self.full {
             None
         } else {
@@ -1170,7 +1185,7 @@ impl Doc {
     }
 
     /// Change the whole text to `new`, as one range over what differs.
-    fn replace_all(&mut self, new: &str) -> Value {
+    pub fn replace_all(&mut self, new: &str) -> Value {
         let (start, old_end, new_end) = differing(&self.text, new);
         let insert = new[start..new_end].to_string();
         self.edit(start, old_end, &insert)
@@ -1178,7 +1193,7 @@ impl Doc {
 
     /// Put the original text back through `didChange`, returning when the
     /// change went out, or `None` when nothing had changed.
-    fn restore(&mut self, session: &mut Session<'_>) -> Result<Option<Instant>> {
+    pub fn restore(&mut self, session: &mut Session<'_>) -> Result<Option<Instant>> {
         if self.text == self.original {
             return Ok(None);
         }
@@ -1198,7 +1213,7 @@ impl Doc {
 /// The byte offset of the 0-based `line` and UTF-16 `character` in `text`,
 /// or `None` past its end; a character past the line's end is the line's
 /// end.
-fn offset_at(text: &str, line: u32, character: u32) -> Option<usize> {
+pub fn offset_at(text: &str, line: u32, character: u32) -> Option<usize> {
     let mut start = 0;
     for _ in 0..line {
         start += text[start..].find('\n')? + 1;
@@ -1214,7 +1229,7 @@ fn offset_at(text: &str, line: u32, character: u32) -> Option<usize> {
 }
 
 /// The 0-based line and UTF-16 character of byte `offset` in `text`.
-fn position_at(text: &str, offset: usize) -> (u32, u32) {
+pub fn position_at(text: &str, offset: usize) -> (u32, u32) {
     let before = &text[..offset];
     let line = before.matches('\n').count() as u32;
     let start = before.rfind('\n').map_or(0, |i| i + 1);
@@ -1230,7 +1245,7 @@ fn position_json(text: &str, offset: usize) -> Value {
 /// Where `old` and `new` differ: the length of their common prefix, and
 /// where the differing part ends in each, keeping a common suffix out. Every
 /// bound is a character boundary in both.
-fn differing(old: &str, new: &str) -> (usize, usize, usize) {
+pub fn differing(old: &str, new: &str) -> (usize, usize, usize) {
     let mut prefix = old
         .bytes()
         .zip(new.bytes())
@@ -1261,7 +1276,7 @@ fn line_span(text: &str, line: u32) -> Option<(usize, usize)> {
 }
 
 /// The Java identifier starting at byte `at`.
-fn identifier_at(text: &str, at: usize) -> &str {
+pub fn identifier_at(text: &str, at: usize) -> &str {
     let rest = &text[at..];
     let end = rest
         .char_indices()
@@ -1274,7 +1289,7 @@ fn identifier_at(text: &str, at: usize) -> &str {
 
 /// The `TextDocumentSyncKind` the server advertises: 0 none, 1 full, 2
 /// incremental, as a number or as the `change` of an options object.
-fn change_kind(capabilities: &Value) -> u64 {
+pub fn change_kind(capabilities: &Value) -> u64 {
     match &capabilities["textDocumentSync"] {
         Value::Number(n) => n.as_u64().unwrap_or(0),
         Value::Object(o) => o.get("change").and_then(Value::as_u64).unwrap_or(0),
@@ -1285,7 +1300,7 @@ fn change_kind(capabilities: &Value) -> u64 {
 /// The sync kinds C6 types in, as whether each sends the whole text: a
 /// full server takes only whole texts, and an incremental one takes ranges
 /// and, as LSP's change event allows, whole texts too.
-fn sync_kinds(kind: u64) -> Vec<bool> {
+pub fn sync_kinds(kind: u64) -> Vec<bool> {
     match kind {
         1 => vec![true],
         2 => vec![false, true],
@@ -1294,7 +1309,7 @@ fn sync_kinds(kind: u64) -> Vec<bool> {
 }
 
 /// Whether the server asks for `didSave`, and if so whether with the text.
-fn save_options(capabilities: &Value) -> Option<bool> {
+pub fn save_options(capabilities: &Value) -> Option<bool> {
     match &capabilities["textDocumentSync"]["save"] {
         Value::Bool(true) => Some(false),
         Value::Object(o) => Some(o.get("includeText").and_then(Value::as_bool) == Some(true)),
@@ -1372,7 +1387,7 @@ fn has_pushed(session: &mut Session<'_>) -> bool {
 }
 
 /// One file whose diagnostics a wait judges.
-struct Watch {
+pub struct Watch {
     uri: String,
     /// The version just sent for an edited file; a push for an older one is
     /// stale (REQ-3946).
@@ -1381,7 +1396,8 @@ struct Watch {
 }
 
 impl Watch {
-    fn new(uri: String, version: Option<i32>, check: impl Fn(&Value) -> bool + 'static) -> Self {
+    /// A diagnostic check for a URI and optional expected document version.
+    pub fn new(uri: String, version: Option<i32>, check: impl Fn(&Value) -> bool + 'static) -> Self {
         Self {
             uri,
             version,
@@ -1430,7 +1446,7 @@ fn await_diagnostics(
 }
 
 /// Pull every watched file not yet passing until all pass or `deadline`.
-fn pull_until(
+pub fn pull_until(
     session: &mut Session<'_>,
     watches: &[Watch],
     passed: &mut [Option<Instant>],
@@ -1541,7 +1557,7 @@ fn next_push(
 
 /// One pull of `uri`'s diagnostics, answered within `limit`: the report, or
 /// `None` when the server asked to be asked again.
-fn pull(session: &mut Session<'_>, uri: &str, limit: Duration) -> Result<Option<Value>, Outcome> {
+pub fn pull(session: &mut Session<'_>, uri: &str, limit: Duration) -> Result<Option<Value>, Outcome> {
     let response = session
         .client
         .request(
@@ -1573,7 +1589,7 @@ fn diagnostic_items(answer: &Value) -> &[Value] {
 }
 
 /// The 0-based lines errors (severity 1) start on.
-fn error_lines(answer: &Value) -> BTreeSet<u32> {
+pub fn error_lines(answer: &Value) -> BTreeSet<u32> {
     diagnostic_items(answer)
         .iter()
         .filter(|d| d["severity"].as_u64() == Some(1))
@@ -1652,326 +1668,5 @@ fn sleep_until(at: Instant) {
     let left = at.saturating_duration_since(Instant::now());
     if !left.is_zero() {
         std::thread::sleep(left);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::servers::session::registration;
-    use crate::servers::session::tests::Fixture;
-
-    /// REQ-3990: a server that registers its diagnostic provider after
-    /// `initialized`, with `workspaceDiagnostics` in the registration's
-    /// options, offers D5's request.
-    #[test]
-    fn workspace_diagnostics_are_offered_through_a_registration() {
-        let registered = [registration(
-            "textDocument/diagnostic",
-            json!({"identifier": "vlie", "workspaceDiagnostics": true}),
-        )];
-        assert!(offers_workspace_diagnostics(&json!({}), &registered));
-        let advertised = json!({"diagnosticProvider": {"workspaceDiagnostics": true}});
-        assert!(offers_workspace_diagnostics(&advertised, &[]));
-        let document_only = [registration(
-            "textDocument/diagnostic",
-            json!({"workspaceDiagnostics": false}),
-        )];
-        assert!(!offers_workspace_diagnostics(&json!({}), &document_only));
-        assert!(!offers_workspace_diagnostics(&json!({}), &[]));
-    }
-
-    #[test]
-    fn an_offset_and_a_position_convert_in_utf16_units() {
-        let text = "ab\nx\u{1F600}y\nlast";
-        let y = text.find('y').unwrap();
-        assert_eq!(position_at(text, y), (1, 3));
-        assert_eq!(offset_at(text, 1, 3), Some(y));
-        assert_eq!(offset_at(text, 2, 0), Some(text.find("last").unwrap()));
-        assert_eq!(offset_at(text, 0, 99), Some(2));
-        assert_eq!(offset_at(text, 3, 0), None);
-    }
-
-    #[test]
-    fn an_incremental_edit_sends_its_range_on_the_old_text() {
-        let mut doc = test_doc("a\u{e9}b\ncd\n", false);
-        let changes = doc.edit(3, 3, "X");
-        assert_eq!(
-            changes,
-            json!([{"range": {"start": {"line": 0, "character": 2},
-                "end": {"line": 0, "character": 2}}, "text": "X"}])
-        );
-        assert_eq!(doc.text, "a\u{e9}Xb\ncd\n");
-    }
-
-    #[test]
-    fn a_full_edit_sends_the_whole_new_text() {
-        let mut doc = test_doc("abc", true);
-        assert_eq!(doc.edit(1, 2, ""), json!([{"text": "ac"}]));
-    }
-
-    #[test]
-    fn replacing_the_whole_text_sends_only_what_differs() {
-        let mut doc = test_doc("one\ntwo\nthree\n", false);
-        let changes = doc.replace_all("one\nTWO!\nthree\n");
-        assert_eq!(
-            changes[0]["range"]["start"],
-            json!({"line": 1, "character": 0})
-        );
-        assert_eq!(
-            changes[0]["range"]["end"],
-            json!({"line": 1, "character": 3})
-        );
-        assert_eq!(changes[0]["text"], "TWO!");
-        assert_eq!(doc.text, "one\nTWO!\nthree\n");
-    }
-
-    #[test]
-    fn an_edit_then_its_undo_returns_to_the_original() {
-        let mut doc = test_doc("class A {\n}\n", false);
-        doc.edit(10, 10, "  int x;\n");
-        let undo = doc.replace_all("class A {\n}\n");
-        assert_eq!(undo[0]["text"], "");
-        assert_eq!(
-            undo[0]["range"]["start"],
-            json!({"line": 1, "character": 0})
-        );
-        assert_eq!(undo[0]["range"]["end"], json!({"line": 2, "character": 0}));
-        assert_eq!(doc.text, doc.original);
-    }
-
-    #[test]
-    fn the_differing_part_keeps_to_character_boundaries() {
-        assert_eq!(differing("x\u{e9}y", "x\u{e8}y"), (1, 3, 3));
-        assert_eq!(differing("aaa", "aa"), (2, 3, 2));
-        assert_eq!(differing("same", "same"), (4, 4, 4));
-    }
-
-    #[test]
-    fn the_sync_kind_reads_as_a_number_or_an_options_object() {
-        assert_eq!(change_kind(&json!({"textDocumentSync": 1})), 1);
-        assert_eq!(change_kind(&json!({"textDocumentSync": {"change": 2}})), 2);
-        assert_eq!(
-            change_kind(&json!({"textDocumentSync": {"openClose": true}})),
-            0
-        );
-        assert_eq!(change_kind(&json!({})), 0);
-        assert_eq!(sync_kinds(1), vec![true]);
-        assert_eq!(sync_kinds(2), vec![false, true]);
-        assert!(sync_kinds(0).is_empty());
-    }
-
-    #[test]
-    fn the_save_options_read_whether_the_text_is_wanted() {
-        let caps = |save: Value| json!({"textDocumentSync": {"change": 2, "save": save}});
-        assert_eq!(save_options(&caps(json!(true))), Some(false));
-        assert_eq!(
-            save_options(&caps(json!({"includeText": true}))),
-            Some(true)
-        );
-        assert_eq!(save_options(&caps(json!(false))), None);
-        assert_eq!(save_options(&json!({"textDocumentSync": 2})), None);
-    }
-
-    #[test]
-    fn a_parameter_goes_after_the_paren_with_a_comma_when_needed() {
-        let text = "class A {\n  void f(int a) {}\n  void g( ) {}\n}\n";
-        let f = parameter_insertion(text, vlie_bench_harness::facts::schema::Pos(1, 7)).unwrap();
-        assert_eq!(&text[..f.0], "class A {\n  void f(");
-        assert_eq!(f.1, "int vlieBenchAdded, ");
-        let g = parameter_insertion(text, vlie_bench_harness::facts::schema::Pos(2, 7)).unwrap();
-        assert_eq!(g.1, "int vlieBenchAdded");
-    }
-
-    #[test]
-    fn the_paste_block_has_the_count_and_balanced_braces() {
-        let a = "package p;\nclass A {\n  void f() {\n    x();\n  }\n}\n";
-        let b = "class B {\n  int y;\n}\n";
-        let block = paste_block(&[a, b], 10);
-        assert_eq!(block.lines().count(), 10);
-        assert_eq!(braces(&block), 0);
-        assert!(block.starts_with("  void f() {\n    x();\n  }\n  int y;\n"));
-        let cut = paste_block(&[a], 2);
-        assert_eq!(cut, "  void f() {\n}\n");
-    }
-
-    fn class_a() -> (&'static str, &'static str, Vec<Value>) {
-        let decl = json!({"k": "decl", "file": "A.java", "kind": "class", "name": "A",
-            "owner": "p", "sym": "p.A", "name_range": [0, 6, 0, 7], "range": [0, 0, 2, 1],
-            "access": "public", "static": false, "top": true});
-        let scope = json!({"k": "scope", "file": "A.java", "pos": [1, 4], "locals": [],
-            "fields": ["x"]});
-        let supers = json!({"k": "super", "file": "A.java", "sym": "p.A", "name": "A",
-            "kind": "class", "name_range": [0, 6, 0, 7], "supers": [], "body_end": [2, 0],
-            "overridable": ["run"]});
-        (
-            "A.java",
-            "class A {\n    int x;\n}\n",
-            vec![decl, scope, supers],
-        )
-    }
-
-    /// REQ-3944: a crash is a crash in every edit scenario, also when the
-    /// scenario finds it as it opens a file or asks for a reference answer.
-    #[test]
-    fn every_edit_scenario_of_a_dead_server_records_a_crash() {
-        let (name, text, facts) = class_a();
-        let fixture = Fixture::new(&[(name, text)], &facts);
-        let capabilities = json!({"textDocumentSync": {"change": 2, "save": true},
-            "foldingRangeProvider": true, "documentSymbolProvider": true,
-            "diagnosticProvider": {}});
-        let mut session = fixture.dead_session(capabilities);
-        let plan = Plan {
-            rounds: 1,
-            positions: 1,
-            ..Plan::default()
-        };
-        run('C', &mut session, &plan);
-        run('D', &mut session, &plan);
-        for id in [
-            "C1", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "D1", "D3", "D4",
-        ] {
-            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
-        }
-    }
-
-    /// REQ-3944: C7's body records C8 as well, also when the server is gone
-    /// before the file opens.
-    #[test]
-    fn a_paste_into_a_dead_server_is_a_crash_of_its_undo_too() {
-        let (name, text, facts) = class_a();
-        let fixture = Fixture::new(&[(name, text)], &facts);
-        let mut session = fixture.dead_session(json!({"textDocumentSync": 2}));
-        let plan = Plan {
-            positions: 1,
-            ..Plan::default()
-        };
-        paste_and_undo(&mut session, &plan, catalog::find("C7").unwrap(), 0);
-        for id in ["C7", "C8"] {
-            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
-        }
-    }
-
-    /// REQ-3944: a server that crashes on the planted error never gives the
-    /// diagnostics of its fix, which isn't a project without a site.
-    #[test]
-    fn a_crash_on_the_planted_error_is_a_crash_of_its_fix_too() {
-        let (name, text, facts) = class_a();
-        let fixture = Fixture::new(&[(name, text)], &facts);
-        let capabilities = json!({"textDocumentSync": 2, "diagnosticProvider": {}});
-        let mut session = fixture.session(capabilities, |_| None);
-        let plan = Plan {
-            positions: 1,
-            ..Plan::default()
-        };
-        body_edit(&mut session, &plan, catalog::find("D1").unwrap(), 0);
-        for id in ["D1", "D4"] {
-            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
-        }
-    }
-
-    /// REQ-3943: a file with a class in it has a fold and a symbol, so an
-    /// empty list is a wrong answer that arrives faster than a right one.
-    #[test]
-    fn an_empty_syntax_answer_is_no_keystroke_time() {
-        let (name, text, facts) = class_a();
-        let fixture = Fixture::new(&[(name, text)], &facts);
-        let capabilities = json!({"textDocumentSync": 2, "foldingRangeProvider": true});
-        let mut session = fixture.session(capabilities, |_| Some(Ok(json!([]))));
-        let plan = Plan {
-            positions: 1,
-            ..Plan::default()
-        };
-        burst(&mut session, &plan, catalog::find("C10").unwrap(), 0);
-        assert_eq!(session.outcomes("C10"), [Outcome::Failed]);
-    }
-
-    /// The protocol applies edits at one position in their array order.
-    #[test]
-    fn inserts_at_one_position_keep_their_order() {
-        let (name, text, facts) = class_a();
-        let fixture = Fixture::new(&[(name, text)], &facts);
-        let at = json!({"line": 0, "character": 0});
-        let insert = |text: &str| json!({"range": {"start": at, "end": at}, "newText": text});
-        let edits = json!([insert("a"), insert("b")]);
-        let mut session = fixture.session(json!({}), move |_| Some(Ok(edits.clone())));
-        let mut doc = Doc::open(&mut session, &fixture.dir.path().join(name), false).unwrap();
-        will_save_edits(&mut session, catalog::find("C9").unwrap(), 0, &mut doc);
-        assert_eq!(doc.text, format!("ab{text}"));
-    }
-
-    /// C9 writes its error to the clone every later scenario and session
-    /// reads, so it takes it out again although the server crashed.
-    #[test]
-    fn a_save_leaves_the_file_as_it_was_when_the_server_crashes() {
-        let text = "class A {\n    int x;\n}\n";
-        let scope = json!({"k": "scope", "file": "A.java", "pos": [1, 4], "locals": [],
-            "fields": ["x"]});
-        let fixture = Fixture::new(&[("A.java", text)], &[scope]);
-        let capabilities = json!({"textDocumentSync": {"change": 2, "save": true},
-            "diagnosticProvider": {}});
-        let mut session = fixture.session(capabilities, |_| None);
-        let plan = Plan {
-            positions: 1,
-            ..Plan::default()
-        };
-        save(&mut session, &plan, catalog::find("C9").unwrap(), 0);
-        assert_eq!(session.outcomes("C9"), [Outcome::Crashed]);
-        let left = std::fs::read_to_string(fixture.dir.path().join("A.java")).unwrap();
-        assert_eq!(left, text);
-    }
-
-    /// A pull that passes after the limit is late, however long one request
-    /// may take.
-    #[test]
-    fn a_pull_answered_after_the_limit_is_a_timeout() {
-        let fixture = Fixture::new(&[], &[]);
-        let mut session = fixture.session(json!({"diagnosticProvider": {}}), |_| {
-            std::thread::sleep(Duration::from_millis(400));
-            Some(Ok(json!({"items": []})))
-        });
-        let watches = [Watch::new("file:///p/A.java".to_string(), None, |_| true)];
-        let deadline = Instant::now() + Duration::from_millis(50);
-        let waited = pull_until(&mut session, &watches, &mut [None], &mut None, deadline);
-        assert_eq!(waited, Err(Outcome::Timeout));
-        let pulled = pull(&mut session, "file:///p/A.java", Duration::from_millis(50));
-        assert_eq!(pulled, Err(Outcome::Timeout));
-    }
-
-    #[test]
-    fn a_new_buffer_uses_the_type_and_errs_on_its_lines() {
-        let text = new_buffer_text("// c\npackage a.b;\nclass T {}\n", "N", "T");
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "package a.b;");
-        assert_eq!(lines[NEW_BUFFER_USE_LINE as usize], "    T vlieBenchUse;");
-        assert!(lines[NEW_BUFFER_ERROR_LINE as usize].contains("\"text\""));
-    }
-
-    #[test]
-    fn error_lines_read_pull_reports_and_pushes() {
-        let error = |line: u64, severity: u64| {
-            json!({"severity": severity, "range": {"start": {"line": line, "character": 0},
-                "end": {"line": line, "character": 1}}})
-        };
-        let pulled = json!({"kind": "full", "items": [error(3, 1), error(4, 2)]});
-        let pushed = json!({"uri": "file:///a", "diagnostics": [error(7, 1)]});
-        assert_eq!(error_lines(&pulled), BTreeSet::from([3]));
-        assert_eq!(error_lines(&pushed), BTreeSet::from([7]));
-    }
-
-    #[test]
-    fn an_identifier_ends_at_its_first_other_character() {
-        assert_eq!(identifier_at("x.size()", 2), "size");
-        assert_eq!(identifier_at("x.$a_1;", 2), "$a_1");
-    }
-
-    fn test_doc(text: &str, full: bool) -> Doc {
-        Doc {
-            uri: "file:///A.java".to_string(),
-            path: PathBuf::from("/A.java"),
-            text: text.to_string(),
-            original: text.to_string(),
-            full,
-        }
     }
 }

@@ -17,13 +17,13 @@ use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
 /// A unit's report with the text its tree reconstructs.
 #[derive(Debug)]
-pub(super) struct CheckedUnit {
-    pub(super) report: UnitReport,
+pub struct CheckedUnit {
+    pub report: UnitReport,
     /// Kept only when the round trip failed, for the failure artifacts.
-    pub(super) reconstructed: Option<String>,
+    pub reconstructed: Option<String>,
 }
 
-pub(super) fn check_unit(
+pub fn check_unit(
     project: &CorpusProject,
     unit: &SourceUnit,
     allowlist: &Allowlist,
@@ -96,7 +96,7 @@ pub(super) fn check_unit(
 ///
 /// `listed` is a blanket `diagnostics` allowlist entry, which marks a file as
 /// intentionally invalid and so allowed to hold `ERROR` nodes.
-fn silent_error_nodes(
+pub fn silent_error_nodes(
     error_nodes: usize,
     first_parse_error: Option<u32>,
     listed: bool,
@@ -117,15 +117,15 @@ fn lexer_diagnostics(unit: &SourceUnit) -> Vec<vlie_diagnostics::Diagnostic> {
 }
 
 /// What parsing one unit and checking its tree produced.
-struct ParsedUnit {
+pub struct ParsedUnit {
     /// Lexer, parser, and syntax-analysis diagnostics, before any allowlist suppression.
-    diagnostics: Vec<DiagnosticRecord>,
+    pub diagnostics: Vec<DiagnosticRecord>,
     /// `ERROR` nodes in the tree.
-    error_nodes: usize,
-    roundtrip_failure: Option<String>,
+    pub error_nodes: usize,
+    pub roundtrip_failure: Option<String>,
     /// The text the tree reconstructs, kept only when it differs from the source.
-    reconstructed: Option<String>,
-    structural_failures: Vec<String>,
+    pub reconstructed: Option<String>,
+    pub structural_failures: Vec<String>,
 }
 
 /// Parses `unit` in the language it declares (`REQ-3702`) and runs the tree checks.
@@ -149,7 +149,7 @@ fn parse_unit(unit: &SourceUnit) -> Option<ParsedUnit> {
     }
 }
 
-fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
+pub fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
     // The Java parser suppresses errors explained by lexer faults. Lexical
     // diagnostics come from the lexer and are absent from parse.errors().
     let mut diagnostics = diagnostic_records(&lexer_diagnostics(unit), DiagnosticStage::Lexer);
@@ -191,73 +191,5 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
         roundtrip_failure,
         reconstructed,
         structural_failures,
-    }
-}
-
-#[cfg(test)]
-pub(super) mod tests {
-    use super::*;
-
-    pub(crate) fn project_and_unit(
-        language: Language,
-        source: &str,
-    ) -> (CorpusProject, SourceUnit) {
-        let unit = SourceUnit {
-            name: "A.java".to_string(),
-            source: source.to_string(),
-            language,
-        };
-        let project = CorpusProject {
-            path: "java/a.java".to_string(),
-            language,
-            units: Vec::new(),
-            skipped_reason: None,
-        };
-        (project, unit)
-    }
-
-    pub(crate) fn run(
-        project: &CorpusProject,
-        unit: &SourceUnit,
-        allowlist: &Allowlist,
-    ) -> UnitReport {
-        check_unit(project, unit, allowlist, &FxHashMap::default()).report
-    }
-
-    #[test]
-    fn a_tree_that_loses_text_is_a_round_trip_failure_with_its_reconstruction() {
-        let (_, unit) = project_and_unit(Language::Kotlin, "fun a() {}\nfun b() {}");
-        // Parse a prefix of the source, as a lexer that dropped a token would.
-        let parse = vlie_parse_queries::parse_kotlin(
-            "fun a() {}\nfun b(",
-            vlie_parse_queries::ParseMode::Full,
-        );
-        let parsed = check_parse(&unit, &parse);
-        assert_eq!(
-            parsed.roundtrip_failure.as_deref(),
-            Some("first diff at byte 17")
-        );
-        assert_eq!(parsed.reconstructed.as_deref(), Some("fun a() {}\nfun b("));
-    }
-
-    #[test]
-    fn unsupported_language_skips_the_whole_unit() {
-        let (project, unit) = project_and_unit(Language::KotlinScript, "val x = 1");
-        let report = run(&project, &unit, &Allowlist::default());
-        assert!(
-            report
-                .skipped_reason
-                .as_deref()
-                .is_some_and(|r| r.starts_with("unsupported language"))
-        );
-        assert!(report.diagnostics.is_empty());
-    }
-
-    #[test]
-    fn an_error_node_without_a_parse_error_is_a_failure_unless_listed() {
-        assert!(silent_error_nodes(1, None, false).is_some());
-        assert!(silent_error_nodes(1, None, true).is_none());
-        assert!(silent_error_nodes(1, Some(4), false).is_none());
-        assert!(silent_error_nodes(0, None, false).is_none());
     }
 }

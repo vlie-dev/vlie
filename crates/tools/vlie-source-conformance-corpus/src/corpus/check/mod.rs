@@ -24,16 +24,16 @@ use super::check_common::{
 use super::download::ensure_at_pins;
 use super::upstream_sources;
 
-mod failures;
-mod hir;
-pub(crate) mod javac;
-pub(crate) mod report;
+pub mod failures;
+pub mod hir;
+pub mod javac;
+pub mod report;
 pub(crate) use self::stored::{StoredProject, StoredReport};
-mod stored;
+pub mod stored;
 mod structural;
-mod unit;
+pub mod unit;
 
-pub(crate) const REPORT_SCHEMA_VERSION: u32 = 4;
+pub const REPORT_SCHEMA_VERSION: u32 = 4;
 const ALLOWLIST_PATH: &str = "tests/corpus-allowlist.json";
 pub(crate) const JAVAC_MANIFEST_PATH: &str = "tests/corpus-javac-manifest.json";
 
@@ -50,7 +50,7 @@ pub(crate) fn check(path: Option<&Path>, json_out: &Path, failures_dir: &Path) -
     )
 }
 
-fn check_in(
+pub fn check_in(
     cache_base: &Path,
     path: Option<&Path>,
     json_out: &Path,
@@ -160,7 +160,7 @@ fn whole_cache_files(cache_base: &Path, javac: &JavacVerdicts) -> Result<Vec<Pat
 
 /// What to tell the user when a scan below a language root reads files that
 /// may be of another revision than the `javac` manifest and the allowlist.
-fn unpinned_warning(cache_base: &Path, scan_dir: &Path) -> Result<Option<String>> {
+pub fn unpinned_warning(cache_base: &Path, scan_dir: &Path) -> Result<Option<String>> {
     for lang in ["kotlin", "java"] {
         let cache = cache_base.join(lang);
         if scan_dir.starts_with(&cache) {
@@ -199,7 +199,7 @@ fn ensure_units_checked(report: &CorpusReport) -> Result<()> {
     }
 }
 
-fn check_paths(cache: &Path, path: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
+pub fn check_paths(cache: &Path, path: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
     let scan = resolve_scan_dir(cache, path);
     let scan = scan.canonicalize().with_context(|| {
         format!(
@@ -221,7 +221,7 @@ fn check_paths(cache: &Path, path: Option<&Path>) -> Result<(PathBuf, PathBuf)> 
 
 /// The scanned path in allowlist form: relative to `cache_base` with forward
 /// slashes, empty for the whole cache, and ending in `/` for a directory.
-fn scan_scope(cache_base: &Path, scan_dir: &Path) -> String {
+pub fn scan_scope(cache_base: &Path, scan_dir: &Path) -> String {
     let rel = scan_dir.strip_prefix(cache_base).unwrap_or(scan_dir);
     let mut scope = rel.to_string_lossy().replace('\\', "/");
     if !scope.is_empty() && !scope.ends_with('/') && !scan_dir.is_file() {
@@ -232,7 +232,7 @@ fn scan_scope(cache_base: &Path, scan_dir: &Path) -> String {
 
 /// Fails on every broken invariant (`REQ-3700`) and on a parse error in a Java
 /// file `javac` accepts (`REQ-8078`); other diagnostics never fail (`REQ-3701`).
-fn ensure_no_failures(totals: &ReportTotals) -> Result<()> {
+pub fn ensure_no_failures(totals: &ReportTotals) -> Result<()> {
     if totals.panics > 0
         || totals.failed_units > 0
         || totals.read_errors > 0
@@ -258,7 +258,7 @@ fn ensure_no_failures(totals: &ReportTotals) -> Result<()> {
     Ok(())
 }
 
-fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
+pub fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
     totals.projects += 1;
     if project.skipped_reason.is_some() {
         totals.projects_skipped += 1;
@@ -319,7 +319,7 @@ fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
     }
 }
 
-fn check_project(
+pub fn check_project(
     project: CorpusProject,
     allowlist: &Allowlist,
     javac: &JavacVerdicts,
@@ -443,7 +443,7 @@ fn compare_with_javac(
 /// The closure runs standalone parsing and CST checks with no Salsa database
 /// or interior-mutable shared state, so requiring [`UnwindSafe`] directly
 /// avoids `AssertUnwindSafe`.
-fn isolate_unit(
+pub fn isolate_unit(
     project: &CorpusProject,
     unit: &SourceUnit,
     checks: impl FnOnce() -> CheckedUnit + UnwindSafe,
@@ -466,393 +466,8 @@ fn emit_stack_size_warning_once(stderr: &mut dyn std::io::Write) {
     });
 }
 
-fn write_stack_size_warning(warning: Option<&str>, stderr: &mut dyn std::io::Write) {
+pub fn write_stack_size_warning(warning: Option<&str>, stderr: &mut dyn std::io::Write) {
     if let Some(warning) = warning {
         let _ = writeln!(stderr, "{warning}");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_core::Language;
-    use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-
-    use super::report::{DiagnosticStage, diagnostic_records};
-    use super::unit::tests::project_and_unit;
-    use super::*;
-
-    fn unit_report(name: &str) -> UnitReport {
-        UnitReport {
-            name: name.to_string(),
-            language: "java",
-            diagnostics: Vec::new(),
-            diagnostics_suppressed: 0,
-            first_parse_error: None,
-            parse_errors_allowlisted: false,
-            error_nodes: 0,
-            roundtrip_failure: None,
-            structural_failures: Vec::new(),
-            skipped_reason: None,
-        }
-    }
-
-    fn project_report(units: Vec<UnitReport>) -> ProjectReport {
-        ProjectReport {
-            path: "java/a.java".to_string(),
-            language: "java",
-            units,
-            unit_panics: Vec::new(),
-            hir_panics: Vec::new(),
-            hir_functions: 0,
-            hir_unexpected_missing: 0,
-            hir_arena_violations: 0,
-            javac: None,
-            skipped_reason: None,
-        }
-    }
-
-    fn diagnostic() -> DiagnosticRecord {
-        DiagnosticRecord::from_diagnostic(
-            &Diagnostic::new(
-                DiagnosticKind::JExpectedSemicolon,
-                text_size::TextRange::at(0.into(), 1.into()),
-            ),
-            DiagnosticStage::Parser,
-        )
-    }
-
-    #[test]
-    fn scan_scope_is_cache_relative_and_marks_directories() {
-        let cache = tempfile::tempdir().unwrap();
-        let dir = cache.path().join("kotlin/compiler");
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("a.kt");
-        std::fs::write(&file, "fun f() {}").unwrap();
-
-        assert_eq!(scan_scope(cache.path(), cache.path()), "");
-        assert_eq!(scan_scope(cache.path(), &dir), "kotlin/compiler/");
-        assert_eq!(scan_scope(cache.path(), &file), "kotlin/compiler/a.kt");
-    }
-
-    #[test]
-    fn absolute_and_relative_scan_paths_use_the_same_allowlist_scope() {
-        let cache = tempfile::tempdir_in(".").unwrap();
-        let in_cache = PathBuf::from("kotlin/compiler");
-        let dir = cache.path().join(&in_cache);
-        std::fs::create_dir_all(&dir).unwrap();
-        let absolute = dir.canonicalize().unwrap();
-
-        for path in [in_cache, absolute] {
-            let (cache_dir, scan_dir) = check_paths(cache.path(), Some(&path)).unwrap();
-            assert!(scan_dir.starts_with(cache_dir.join("kotlin")));
-            assert_eq!(scan_scope(&cache_dir, &scan_dir), "kotlin/compiler/");
-        }
-    }
-
-    #[test]
-    fn absolute_file_works_when_cache_root_is_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("Standalone.java");
-        std::fs::write(&file, "class Standalone {}").unwrap();
-        let missing_cache = dir.path().join("absent-cache");
-
-        let (cache_dir, scan_dir) = check_paths(&missing_cache, Some(&file)).unwrap();
-        assert_eq!(cache_dir, missing_cache);
-        assert_eq!(scan_dir, file.canonicalize().unwrap());
-    }
-
-    #[test]
-    fn a_panicking_unit_is_isolated_as_a_panic() {
-        let (project, unit) = project_and_unit(Language::Java, "class A {}");
-        let panic = isolate_unit(&project, &unit, || panic!("parser blew up")).unwrap_err();
-        assert_eq!(panic.path, "java/a.java");
-        assert_eq!(panic.unit, "A.java");
-        assert_eq!(panic.stage, "unit");
-        assert!(panic.reason.contains("parser blew up"), "{}", panic.reason);
-
-        let checked = isolate_unit(&project, &unit, || CheckedUnit {
-            report: unit_report("A.java"),
-            reconstructed: None,
-        })
-        .unwrap();
-        assert_eq!(checked.report.name, "A.java");
-    }
-
-    #[test]
-    fn unit_panics_count_as_panics_and_units() {
-        let (project, unit) = project_and_unit(Language::Java, "class A {}");
-        let panic = isolate_unit(&project, &unit, || panic!("boom")).unwrap_err();
-        let mut report = project_report(vec![unit_report("B.java")]);
-        report.unit_panics.push(panic);
-
-        let mut totals = ReportTotals::default();
-        accumulate_totals(&mut totals, &report);
-        assert_eq!(totals.panics, 1);
-        assert_eq!(totals.hir_panics, 0);
-        assert_eq!(totals.units, 2);
-        assert!(ensure_no_failures(&totals).is_err());
-    }
-
-    #[test]
-    fn diagnostic_files_count_every_file_with_unsuppressed_diagnostics_once() {
-        let mut first = unit_report("A.java");
-        first.diagnostics = vec![diagnostic(), diagnostic()];
-        let mut second = unit_report("B.java");
-        second.diagnostics = vec![diagnostic()];
-        let mut suppressed = unit_report("C.java");
-        suppressed.diagnostics_suppressed = 3;
-        let mut warning_only = unit_report("D.java");
-        let range = text_size::TextRange::at(0.into(), 1.into());
-        warning_only.diagnostics = diagnostic_records(
-            &[
-                Diagnostic::new(DiagnosticKind::JRedundantStrictfp, range),
-                Diagnostic::new(DiagnosticKind::JMissingDeprecatedAnnotation, range),
-            ],
-            DiagnosticStage::SyntaxAnalysis,
-        );
-
-        let mut totals = ReportTotals::default();
-        accumulate_totals(&mut totals, &project_report(vec![first, second]));
-        accumulate_totals(&mut totals, &project_report(vec![suppressed]));
-        accumulate_totals(&mut totals, &project_report(vec![warning_only]));
-        accumulate_totals(&mut totals, &project_report(vec![unit_report("E.java")]));
-        assert_eq!(totals.diagnostic_files, 2);
-        assert_eq!(totals.diagnostic_error_files, 1);
-        assert_eq!(totals.diagnostics, 5);
-        assert!(ensure_no_failures(&totals).is_ok());
-    }
-
-    #[test]
-    fn opt_in_diagnostics_count_apart_from_default_ones() {
-        let range = text_size::TextRange::at(0.into(), 1.into());
-        let opt_in = diagnostic_records(
-            &[Diagnostic::new(DiagnosticKind::DanglingDocComment, range)],
-            DiagnosticStage::SyntaxAnalysis,
-        );
-        assert!(!opt_in[0].enabled_by_default);
-
-        let mut only_opt_in = unit_report("A.java");
-        only_opt_in.diagnostics = opt_in.clone();
-        let mut both = unit_report("B.java");
-        both.diagnostics = opt_in;
-        both.diagnostics.push(diagnostic());
-
-        let mut totals = ReportTotals::default();
-        accumulate_totals(&mut totals, &project_report(vec![only_opt_in]));
-        assert_eq!(totals.diagnostic_files, 0);
-        assert_eq!(totals.diagnostics, 0);
-        assert_eq!(totals.opt_in_diagnostic_files, 1);
-        assert_eq!(totals.opt_in_diagnostics, 1);
-
-        accumulate_totals(&mut totals, &project_report(vec![both]));
-        assert_eq!(totals.diagnostic_files, 1);
-        assert_eq!(totals.diagnostic_error_files, 1);
-        assert_eq!(totals.diagnostics, 1);
-        assert_eq!(totals.opt_in_diagnostic_files, 2);
-        assert_eq!(totals.opt_in_diagnostics, 2);
-    }
-
-    #[test]
-    fn diagnostics_and_skipped_units_do_not_fail_the_check() {
-        let totals = ReportTotals {
-            diagnostics: 12,
-            diagnostics_suppressed: 3,
-            units_skipped: 5,
-            ..ReportTotals::default()
-        };
-        assert!(ensure_no_failures(&totals).is_ok());
-    }
-
-    #[test]
-    fn every_broken_invariant_fails_the_check() {
-        let broken: [fn(&mut ReportTotals); 7] = [
-            |t| t.panics = 1,
-            |t| t.failed_units = 1,
-            |t| t.read_errors = 1,
-            |t| t.hir_panics = 1,
-            |t| t.hir_unexpected_missing = 1,
-            |t| t.hir_arena_violations = 1,
-            |t| t.javac_false_positives = 1,
-        ];
-        for (i, break_it) in broken.iter().enumerate() {
-            let mut totals = ReportTotals::default();
-            break_it(&mut totals);
-            assert!(ensure_no_failures(&totals).is_err(), "invariant {i}");
-        }
-    }
-
-    /// Runs a check of `path` in the cache at `cache`, reporting to `json_out`.
-    fn run_check(cache: &Path, path: Option<&Path>, json_out: &Path) -> Result<()> {
-        check_in(
-            cache,
-            path,
-            json_out,
-            &cache.join("failures"),
-            &Allowlist::default(),
-            &JavacVerdicts::default(),
-        )
-    }
-
-    #[test]
-    fn a_whole_scan_refuses_a_cache_that_misses_a_source() {
-        let cache = tempfile::tempdir().unwrap();
-        std::fs::create_dir(cache.path().join("java")).unwrap();
-        std::fs::write(cache.path().join("java/A.java"), "class A {}").unwrap();
-        let report = cache.path().join("report.json");
-        let err = run_check(cache.path(), None, &report).unwrap_err();
-        assert!(format!("{err:#}").contains("corpus download"), "{err:#}");
-        let absent = run_check(&cache.path().join("absent"), None, &report).unwrap_err();
-        assert!(
-            format!("{absent:#}").contains("corpus download"),
-            "{absent:#}"
-        );
-
-        // A scan of one directory needs only that directory, and says that
-        // the files may not be the pinned ones.
-        let java = cache.path().join("java");
-        let warning = unpinned_warning(cache.path(), &java).unwrap().unwrap();
-        assert!(warning.contains("corpus download java"), "{warning}");
-        assert_eq!(unpinned_warning(cache.path(), cache.path()).unwrap(), None);
-        run_check(cache.path(), Some(Path::new("java")), &report).unwrap();
-    }
-
-    fn write_java(dir: &tempfile::TempDir, source: &str) -> CorpusProject {
-        let file = dir.path().join("java/A.java");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, source).unwrap();
-        extract_project(&file, dir.path())
-    }
-
-    fn javac_rejecting(path: &str, position: u32) -> JavacVerdicts {
-        let sources = crate::corpus::upstream_sources("java").unwrap();
-        let manifest = JavacManifest::new(
-            25,
-            1,
-            &sources,
-            vec![javac::Rejection {
-                path: path.to_string(),
-                position: Some(position),
-                key: "compiler.err.expected".to_string(),
-            }],
-        );
-        let raw = serde_json::to_string(&manifest).unwrap();
-        let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(file.path(), raw).unwrap();
-        JavacManifest::load(file.path()).unwrap()
-    }
-
-    fn javac_outcome(source: &str, javac: &JavacVerdicts, allowlist: &Allowlist) -> JavacOutcome {
-        let dir = tempfile::tempdir().unwrap();
-        let report = check_project(write_java(&dir, source), allowlist, javac, None);
-        report.javac.expect("a whole Java file is compared").outcome
-    }
-
-    #[test]
-    fn javac_rejections_are_false_negatives_or_position_agreements() {
-        let source = "class A { int y = ; }";
-        let error_at = source.find(';').unwrap() as u32;
-        assert_eq!(
-            javac_outcome(
-                "class A {}",
-                &javac_rejecting("java/A.java", 5),
-                &Allowlist::default()
-            ),
-            JavacOutcome::FalseNegative
-        );
-        assert_eq!(
-            javac_outcome(
-                source,
-                &javac_rejecting("java/A.java", error_at),
-                &Allowlist::default()
-            ),
-            JavacOutcome::Agree
-        );
-        assert_eq!(
-            javac_outcome(
-                source,
-                &javac_rejecting("java/A.java", error_at + 500),
-                &Allowlist::default()
-            ),
-            JavacOutcome::PositionMismatch
-        );
-    }
-
-    #[test]
-    fn javac_outcomes_accumulate_into_totals_and_only_false_positives_fail() {
-        let outcomes = [
-            (JavacOutcome::Agree, false),
-            (JavacOutcome::AllowlistedFalsePositive, false),
-            (JavacOutcome::FalseNegative, false),
-            (JavacOutcome::PositionMismatch, false),
-            (JavacOutcome::FalsePositive, true),
-        ];
-        let mut totals = ReportTotals::default();
-        for (outcome, _) in outcomes {
-            let mut report = project_report(vec![unit_report("A.java")]);
-            report.javac = Some(javac::JavacComparison {
-                outcome,
-                vlie_position: None,
-                javac_position: None,
-                javac_key: None,
-                allowlist_entry: None,
-            });
-            accumulate_totals(&mut totals, &report);
-        }
-        assert_eq!(totals.javac_compared, 5);
-        assert_eq!(totals.javac_allowlisted, 1);
-        assert_eq!(totals.javac_false_negatives, 1);
-        assert_eq!(totals.javac_position_mismatches, 1);
-        assert_eq!(totals.javac_false_positives, 1);
-        for (outcome, fails) in outcomes {
-            let mut totals = ReportTotals::default();
-            let mut report = project_report(vec![unit_report("A.java")]);
-            report.javac = Some(javac::JavacComparison {
-                outcome,
-                vlie_position: None,
-                javac_position: None,
-                javac_key: None,
-                allowlist_entry: None,
-            });
-            accumulate_totals(&mut totals, &report);
-            assert_eq!(ensure_no_failures(&totals).is_err(), fails, "{outcome:?}");
-        }
-    }
-
-    #[test]
-    fn unit_with_roundtrip_and_structural_failures_counts_once() {
-        let mut unit = unit_report("A.java");
-        unit.roundtrip_failure = Some("first diff at byte 3".to_string());
-        unit.structural_failures = vec!["gap".to_string(), "overlap".to_string()];
-        let mut totals = ReportTotals::default();
-        accumulate_totals(&mut totals, &project_report(vec![unit]));
-        assert_eq!(totals.failed_units, 1);
-    }
-
-    #[test]
-    fn suppressed_diagnostics_accumulate_into_totals() {
-        let mut unit = unit_report("A.java");
-        unit.diagnostics_suppressed = 4;
-        let mut totals = ReportTotals::default();
-        accumulate_totals(&mut totals, &project_report(vec![unit]));
-        assert_eq!(totals.diagnostics_suppressed, 4);
-        assert_eq!(totals.diagnostics, 0);
-    }
-}
-
-#[cfg(test)]
-mod stack_size_tests {
-    use super::write_stack_size_warning;
-
-    #[test]
-    fn stack_size_warning_writes_line_only_when_present() {
-        let mut buf = Vec::new();
-        write_stack_size_warning(None, &mut buf);
-        assert!(buf.is_empty());
-
-        write_stack_size_warning(Some("Ignoring VLIE_STACK_SIZE=8"), &mut buf);
-        assert_eq!(
-            String::from_utf8(buf).unwrap(),
-            "Ignoring VLIE_STACK_SIZE=8\n"
-        );
     }
 }

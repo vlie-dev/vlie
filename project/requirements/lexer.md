@@ -310,7 +310,7 @@ zero as octal.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 The lexer SHOULD reach a throughput of at least 200 MB/s and lex a 100
 KB file in under 0.5 ms.
@@ -428,7 +428,7 @@ character, not as an escape.
 - revised: 2026-12-23
 - verification: evaluation
 - tests: [tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The Kotlin lexer and parser MUST keep every token of every file of the

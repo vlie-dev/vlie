@@ -23,9 +23,7 @@ empty.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-corpus-tests/tests/it/corpus_check.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 `corpus check` MUST fail when any unit panics, cannot be read, fails
@@ -42,9 +40,7 @@ traversal errors.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs,
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 Lexer, parser, and syntax-analysis diagnostics found by `corpus check`
@@ -60,7 +56,7 @@ command (`REQ-8078`).
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 Every corpus check MUST choose its language from `SourceUnit.language`,
@@ -73,7 +69,7 @@ never from `CorpusProject.language`, which is reporting metadata only.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs,
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
@@ -89,7 +85,7 @@ forward-slash paths rooted at `java/` or `kotlin/` with no empty, `.` or
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs]
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 When several allowlist entries match one path, an exact-path entry MUST
 take precedence over a prefix entry regardless of definition order, and
@@ -102,8 +98,7 @@ among entries of the same form the first defined wins.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs]
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 When an allowlist entry's `match` path does not exist in the corpus, the
 corpus xtask MUST print a warning naming it.
@@ -136,7 +131,7 @@ After allowlisting every confirmed intentionally invalid file,
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs,
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 Every intentional corpus diagnostic suppression, in both languages, MUST
@@ -149,7 +144,7 @@ be recorded in the one file `tests/corpus-allowlist.json`.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_input_tests.rs]
 
@@ -166,8 +161,7 @@ retain unresolved-name diagnostics on complete sibling compilations.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 `check-corpus` MUST NOT download or sync two projects at the same time,
@@ -188,9 +182,7 @@ the previous model.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 Every `excluded_paths` baseline entry MUST carry a non-blank `reason`,
 which the baseline loader enforces, and `check-corpus` prints each
@@ -203,8 +195,7 @@ prefix's drop count on every run.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When an `excluded_paths` prefix matches nothing on a run, `check-corpus`
 MUST report it as stale, and when a baseline entry matches no error of a
@@ -251,8 +242,7 @@ with different cache locations.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When a project reports an error that its baseline's `entries` don't name
 by file, line and code, `check-corpus` MUST treat the run as a
@@ -294,7 +284,7 @@ baseline does not name.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 `check-corpus` MUST download and check each corpus project's whole
 repository, not a subdirectory of it.
@@ -384,7 +374,7 @@ corpus report MUST be rejected.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When a change alters how `cargo xtask check-corpus` runs but not what it
 analyzes, the harness MUST produce identical per-project counted
@@ -397,7 +387,7 @@ the change.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The product of concurrent harness projects and engine worker threads per
 project MUST NOT exceed the machine's core count.
@@ -408,7 +398,7 @@ project MUST NOT exceed the machine's core count.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When projects run concurrently, the harness MUST emit each project's
 report whole and in project order, so that two runs of the same commit
@@ -420,7 +410,7 @@ with identical inputs and history produce byte-identical stdout.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 While projects run concurrently, the harness MUST show a live progress
 line on stderr giving projects done, projects in flight and elapsed
@@ -433,8 +423,7 @@ time.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When any project crashes, the harness MUST exit with code 2, and when no
 project crashes but any project regresses, it exits with code 1,
@@ -494,7 +483,7 @@ the same project from another source root SHOULD be analyzed once.
 - tests:
   [tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+  tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness report MUST state for each project whether it was checked
 with a synced project model, so that a result on an unsynced project
@@ -507,7 +496,7 @@ does not read the same as one on a synced project.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/cache.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When the `vlie` binary content, project tree, effective config,
 allowlist, measurement environment and harness-version salt all match an
@@ -520,9 +509,7 @@ A machine with no environment identity MUST NOT reuse a cached result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/cache.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs]
@@ -538,8 +525,7 @@ severity, sync status and cache hit or miss.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness report MUST give, for each project, the raw error count, the
 number of distinct `(file, code)` pairs and the number of distinct
@@ -554,7 +540,7 @@ baseline identity remain `(file, line, code)`, including multiplicity.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness report MUST name, for each project, the files carrying the
 most diagnostics.
@@ -566,8 +552,7 @@ most diagnostics.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/artifact.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs]
 
@@ -581,7 +566,7 @@ never observed.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness MUST report, for each project, the share of files with at
 least one syntax error and the unresolved references per thousand lines.
@@ -602,7 +587,7 @@ and each project's lines per second and files per second.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness's default human output MUST lead with the difference against
 the most recent earlier run recorded in a run history keyed by commit
@@ -615,7 +600,7 @@ SHA.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When run with `--verify-determinism`, the harness MUST check each
 project twice and report any difference between the two results.
@@ -627,7 +612,7 @@ project twice and report any difference between the two results.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When a project's `vlie check` crashes, the harness MUST record the panic
 message and backtrace for that project in the run artifact.
@@ -638,7 +623,7 @@ message and backtrace for that project in the run artifact.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness report SHOULD list regressions first, then added entries
 with their files, per-code deltas, fixed entries, health signals and
@@ -650,7 +635,7 @@ timings, collapsing each unchanged project to one line.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 When given `--language`, the harness MUST check only the corpus projects
 tagged with that language.
@@ -661,7 +646,7 @@ tagged with that language.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness SHOULD start projects in descending order of their last
 recorded duration.
@@ -673,8 +658,7 @@ recorded duration.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The harness's default number of concurrent projects MUST be derived from
 measured per-project peak memory as well as from the core count.
@@ -685,8 +669,8 @@ measured per-project peak memory as well as from the core count.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs,
-  crates/tools/vlie-source-conformance-corpus/src/main.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs]
 
 When run detached, the harness MUST deliver on completion the exit code,
@@ -699,7 +683,7 @@ report.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 `check-corpus` MUST give each `vlie check` subprocess the machine's core
 count divided by the number of projects it checks at once, and at least
@@ -713,7 +697,7 @@ sixteen it finishes in 314 seconds.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 `check-corpus --prepare` MUST download each selected project at its
 recorded commit, run `vlie sync` on it, one project at a time, and fail
@@ -727,7 +711,7 @@ building or running `vlie check`.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-source-conformance-corpus/src/corpus/toolchains.rs]
+  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 `cargo xtask corpus toolchains` MUST install, through mise, each JDK
 version a corpus project's build asks for, and add to
@@ -742,8 +726,7 @@ existing file and a copy of it beside the file.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/artifact.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The run history `check-corpus` reads its delta report, scheduling and
 concurrency from MUST hold each project's last measurement, whichever
@@ -757,7 +740,7 @@ project's own previous run and leaves the others' measurements in place.
 - revised: 2026-12-01
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 `check-corpus` MUST sync a project again when its model names an archive
 or class directory outside the project that doesn't exist; a class
@@ -965,9 +948,7 @@ releases exercise the language-level gates on one code base.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/openjdk.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/openjdk/settings/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 The model of an OpenJDK corpus tree MUST compile each source file that
 the JDK build compiles for the host's operating system, once and on an
@@ -987,7 +968,7 @@ never encounters.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/openjdk.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 `check-corpus` MUST report an OpenJDK corpus tree whose feature version
 no installed JDK has as a project with no model, naming the missing
@@ -1026,7 +1007,7 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlie-xtask-tests/tests/it/nightly_workflow.rs]
 
@@ -1049,10 +1030,9 @@ run and queue independently.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
-  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs]
+  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs]
 
 When a corpus project has no project model, `check-corpus` MUST mark its
 result `NOT SYNCED - no classpath`.

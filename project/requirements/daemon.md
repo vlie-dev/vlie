@@ -157,9 +157,10 @@ have been loaded.
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/daemon.rs, tests/crates/vlie-tests/tests/it/daemon_public.rs,
-  crates/app/vlied-logging/src/log.rs,
-  crates/app/vlied-logging/src/logging.rs]
+  src/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs,
+  tests/crates/vlied-tests/tests/it/rotating_log.rs,
+  tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 The user MUST be able to list the workspaces currently served by the
 daemon (`vlied`), such as through `vlie daemon status`. Status MUST
@@ -239,7 +240,7 @@ unsaved overlay is open.
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlie-mcp-tests/tests/it/bounded_results.rs,
   tests/crates/vlie-mcp-tests/tests/it/wire_metadata.rs,
-  crates/app/vlie-mcp/src/result/tests.rs,
+  tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs]
 
@@ -403,7 +404,7 @@ to return inconsistent query results for the same workspace state.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/daemon.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 On each of the five daemon benchmark projects (`disruptor`, `hikaricp`,
 `vavr`, `jackson-databind`, and `pmd`), a call answered by a warm daemon

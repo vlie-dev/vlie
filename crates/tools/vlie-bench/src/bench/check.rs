@@ -21,6 +21,7 @@
 //! report of `VLIE_PHASES=1`, the only worker count where phase times compare
 //! (REQ-3917).
 
+use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -30,25 +31,25 @@ use super::probe::{self, Selected};
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Stats, Unit};
 
 #[derive(Args)]
-pub(crate) struct CheckArgs {
+pub struct CheckArgs {
     /// Measure one corpus project, by name, instead of the probe set.
     #[arg(long)]
-    project: Option<String>,
+    pub project: Option<String>,
     /// Runs per project; the minimum is reported.
     #[arg(long, default_value_t = 5)]
-    runs: usize,
+    pub runs: usize,
     /// Clear the stub cache before every run, measuring cold start. Cold and
     /// warm are different measurements and are never quoted interchangeably.
     #[arg(long)]
-    cold: bool,
+    pub cold: bool,
     /// Analysis workers, passed to `vlie check --jobs`; the default lets
     /// `vlie` choose. At 1, each run also records time per phase.
     #[arg(long)]
-    jobs: Option<usize>,
+    pub jobs: Option<usize>,
     /// The name the results are saved under in `target/bench/`, after the
     /// revision.
     #[arg(long)]
-    label: Option<String>,
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,7 +58,7 @@ enum CacheMode {
     Warm,
 }
 
-pub(crate) fn run(args: &CheckArgs) -> Result<()> {
+pub fn run(args: &CheckArgs) -> Result<()> {
     ensure!(args.runs > 0, "--runs must be at least 1");
     let root = probe::workspace_root()?;
     let (binary, profile) = probe::benchmark_binary(&root)?;
@@ -72,10 +73,10 @@ pub(crate) fn run(args: &CheckArgs) -> Result<()> {
 
     let mut projects = Vec::new();
     for project in &selected {
-        eprintln!("benchmarking {} ({} runs)...", project.name, args.runs);
+        writeln!(std::io::stderr(), "benchmarking {} ({} runs)...", project.name, args.runs).expect("failed printing to stderr");
         let mut measured = measure(&binary, project, args, phases, cache)?;
         if args.cold {
-            eprintln!("benchmarking {} warm comparison...", project.name);
+            writeln!(std::io::stderr(), "benchmarking {} warm comparison...", project.name).expect("failed printing to stderr");
             let warm = measure(&binary, project, args, phases, CacheMode::Warm)?;
             validate_cold(&mut measured, &warm)?;
         }
@@ -99,17 +100,17 @@ pub(crate) fn run(args: &CheckArgs) -> Result<()> {
     };
     report(&record, &selected);
     let path = record.save(&root)?;
-    println!();
-    println!("saved {}", path.display());
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     Ok(())
 }
 
 /// A cold minimum must exceed the entire warm range (REQ-8960).
-fn cold_is_valid(cold: Stats, warm: Stats) -> bool {
+pub fn cold_is_valid(cold: Stats, warm: Stats) -> bool {
     cold.min > warm.max
 }
 
-fn validate_cold(cold: &mut ProjectRecord, warm: &ProjectRecord) -> Result<()> {
+pub fn validate_cold(cold: &mut ProjectRecord, warm: &ProjectRecord) -> Result<()> {
     let cold_total = cold
         .figure("total")
         .and_then(Figure::stats)
@@ -127,26 +128,26 @@ fn validate_cold(cold: &mut ProjectRecord, warm: &ProjectRecord) -> Result<()> {
 
 /// One run's figures, read from `vlie check`'s report.
 #[derive(Default)]
-struct Sample {
-    total: f64,
-    file_analysis: f64,
-    stub_decode: f64,
-    files: f64,
-    lines: f64,
-    jars: f64,
+pub struct Sample {
+    pub total: f64,
+    pub file_analysis: f64,
+    pub stub_decode: f64,
+    pub files: f64,
+    pub lines: f64,
+    pub jars: f64,
     /// Whether the run waited for the classpath prefetch before analysis.
-    prefetch_joined: bool,
-    peak_rss: Option<f64>,
-    memos: Option<f64>,
+    pub prefetch_joined: bool,
+    pub peak_rss: Option<f64>,
+    pub memos: Option<f64>,
     /// One per `phase` line of the report.
-    phases: Vec<PhaseSample>,
+    pub phases: Vec<PhaseSample>,
 }
 
 /// One phase's self time and counted work in one run.
-struct PhaseSample {
-    name: String,
-    secs: f64,
-    counts: Vec<(String, f64)>,
+pub struct PhaseSample {
+    pub name: String,
+    pub secs: f64,
+    pub counts: Vec<(String, f64)>,
 }
 
 fn measure(
@@ -254,7 +255,7 @@ fn measure(
 ///
 /// Returns `Err` when a line of the report is missing or malformed, and when
 /// the run analyzed no file, whose time measures nothing.
-fn parse(stderr: &str) -> Result<Sample> {
+pub fn parse(stderr: &str) -> Result<Sample> {
     let mut sample = Sample {
         peak_rss: probe::parse_peak_rss(stderr).map(|b| b as f64),
         ..Sample::default()
@@ -333,11 +334,11 @@ fn leading_number(field: Option<&str>) -> Option<f64> {
 }
 
 fn report(record: &Record, selected: &[Selected]) {
-    println!();
-    println!("`vlie check` on the probe set — minimum of runs");
-    println!("{}", record.conditions.describe());
-    println!();
-    println!(
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "`vlie check` on the probe set — minimum of runs").expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), 
         "{:<18} {:>7} {:>9} {:>5} {:>9} {:>9} {:>7} {:>10} {:>8} {:>9} {:>9} {:>9}  probe",
         "project",
         "files",
@@ -351,19 +352,19 @@ fn report(record: &Record, selected: &[Selected]) {
         "peak RSS",
         "memos",
         "stubs"
-    );
+    ).expect("failed printing to stdout");
     let min = |p: &ProjectRecord, name: &str| p.figure(name).and_then(Figure::stats).map(|s| s.min);
     let mut noisy = Vec::new();
     for (p, project) in record.projects.iter().zip(selected) {
         if let Some(reason) = &p.invalid_reason {
-            eprintln!("WARNING: {}: invalid cold measurement: {reason}", p.name);
+            writeln!(std::io::stderr(), "WARNING: {}: invalid cold measurement: {reason}", p.name).expect("failed printing to stderr");
             continue;
         }
         let analysis = p.figure("file_analysis").and_then(Figure::stats);
         let spread = analysis.map_or(0.0, |s| s.spread());
         let lines = min(p, "lines").unwrap_or(0.0);
         let best = analysis.map_or(0.0, |s| s.min);
-        println!(
+        writeln!(std::io::stdout(), 
             "{:<18} {:>7} {:>9} {:>5} {:>8.3}s {:>8.3}s {:>6.1}% {:>10.0} {:>7.3}s {:>9} {:>9} {:>9} {}",
             p.name,
             min(p, "files").unwrap_or(0.0),
@@ -382,36 +383,36 @@ fn report(record: &Record, selected: &[Selected]) {
             } else {
                 "falsification"
             }
-        );
+        ).expect("failed printing to stdout");
         if spread > 0.05 {
             noisy.push((p.name.as_str(), spread));
         }
     }
 
-    println!();
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
     for project in selected {
-        println!("  {:<18} {}", project.name, project.question);
+        writeln!(std::io::stdout(), "  {:<18} {}", project.name, project.question).expect("failed printing to stdout");
     }
 
     if !noisy.is_empty() {
-        println!();
-        println!(
+        writeln!(std::io::stdout()).expect("failed printing to stdout");
+        writeln!(std::io::stdout(), 
             "warning: {} project(s) varied more than 5% across runs — a difference \
              smaller than a project's spread is noise:",
             noisy.len()
-        );
+        ).expect("failed printing to stdout");
         for (name, spread) in noisy {
-            println!("  {name:<18} {:.1}%", 100.0 * spread);
+            writeln!(std::io::stdout(), "  {name:<18} {:.1}%", 100.0 * spread).expect("failed printing to stdout");
         }
     }
 
     report_phases(record);
 
-    println!();
-    println!(
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), 
         "Projects marked `falsification` are expected NOT to move. A change that \
          improves every project is evidence the measurement is wrong."
-    );
+    ).expect("failed printing to stdout");
 }
 
 /// Time per phase, minimum of runs, for a `--jobs 1` record.
@@ -420,14 +421,14 @@ fn report_phases(record: &Record) {
     if rows.is_empty() {
         return;
     }
-    println!();
-    println!("Self time per phase, minimum of runs (spread):");
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "Self time per phase, minimum of runs (spread):").expect("failed printing to stdout");
     for row in rows {
-        println!("{row}");
+        writeln!(std::io::stdout(), "{row}").expect("failed printing to stdout");
     }
 }
 
-fn phase_rows(projects: &[ProjectRecord]) -> Vec<String> {
+pub fn phase_rows(projects: &[ProjectRecord]) -> Vec<String> {
     let mut rows = Vec::new();
     for project in projects.iter().filter(|p| p.invalid_reason.is_none()) {
         let cells: Vec<String> = project
@@ -448,149 +449,4 @@ fn phase_rows(projects: &[ProjectRecord]) -> Vec<String> {
         }
     }
     rows
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cold_comparison_rejects_inversion_and_warm_spread() {
-        let warm = Stats { min: 2.0, max: 3.0 };
-        for (minimum, valid) in [
-            (1.0, false),
-            (2.0, false),
-            (2.5, false),
-            (3.0, false),
-            (3.1, true),
-        ] {
-            assert_eq!(
-                cold_is_valid(
-                    Stats {
-                        min: minimum,
-                        max: minimum
-                    },
-                    warm
-                ),
-                valid,
-                "cold minimum {minimum}"
-            );
-            let project = |samples| ProjectRecord {
-                language: None,
-                name: "probe".to_string(),
-                invalid_reason: None,
-                figures: vec![Figure::new("total", Unit::Seconds, samples)],
-            };
-            let mut cold = project(vec![minimum]);
-            validate_cold(&mut cold, &project(vec![warm.min, warm.max])).unwrap();
-            assert_eq!(
-                cold.invalid_reason.is_none(),
-                valid,
-                "cold minimum {minimum}"
-            );
-            assert_eq!(!cold.figures.is_empty(), valid, "cold minimum {minimum}");
-        }
-    }
-
-    #[test]
-    fn phase_report_omits_invalid_projects_and_projects_without_phase_data() {
-        let project = |name: &str, figures| ProjectRecord {
-            language: None,
-            name: name.to_string(),
-            invalid_reason: None,
-            figures,
-        };
-        let mut invalid = project("invalid", Vec::new());
-        invalid.invalid_reason = Some("cold condition failed".to_string());
-        let valid = project(
-            "valid",
-            vec![Figure::new("phase:parse", Unit::Seconds, vec![1.0])],
-        );
-        let without_phases = project(
-            "no phases",
-            vec![Figure::new("total", Unit::Seconds, vec![2.0])],
-        );
-        assert_eq!(
-            phase_rows(&[invalid, valid, without_phases]),
-            vec!["  valid              parse 1.000s (0.0%)"]
-        );
-    }
-
-    #[test]
-    fn parse_reads_a_joined_prefetch() {
-        let stderr = "\
-Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
-Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch joined before analysis. No build-system invocation.
-  analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
-";
-        // Above one worker there is no phase record.
-        assert!(parse(stderr).unwrap().prefetch_joined);
-        let recorded = format!("{stderr}  prefetch joined=true\n");
-        assert!(parse(&recorded).unwrap().prefetch_joined);
-        for (case, report) in [
-            (
-                "the Cold run line does not state the join",
-                recorded.replace(", prefetch joined before analysis", ""),
-            ),
-            (
-                "the two records disagree",
-                recorded.replace("joined=true", "joined=false"),
-            ),
-            (
-                "the record is malformed",
-                recorded.replace("joined=true", "joined=yes"),
-            ),
-            (
-                "the size of the source isn't stated",
-                stderr.replace("Analyzed 3 file(s)", "Read 3 file(s)"),
-            ),
-            (
-                "no file was analyzed",
-                stderr.replace("Analyzed 3 file(s)", "Analyzed 0 file(s)"),
-            ),
-        ] {
-            assert!(parse(&report).is_err(), "{case}");
-        }
-    }
-
-    #[test]
-    fn parse_reads_the_check_report() {
-        let stderr = "\
-Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
-Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch left in the background. No build-system invocation.
-  analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
-Phase totals (self time; counted work):
-  phase lexing 0.010000s files_lexed=3 tokens_lexed=900
-  phase parsing 0.020000s full_parses=3
-  prefetch joined=false
-Memos: 4096 bytes in 12 memo(s), inline size and metadata only.
-";
-        let sample = parse(stderr).unwrap();
-        assert_eq!(sample.files, 3.0);
-        assert_eq!(sample.lines, 120.0);
-        assert_eq!(sample.jars, 4.0);
-        assert!(!sample.prefetch_joined);
-        assert_eq!(sample.total, 1.5);
-        assert_eq!(sample.file_analysis, 1.0);
-        assert_eq!(sample.stub_decode, 0.14);
-        assert_eq!(sample.memos, Some(4096.0));
-        assert_eq!(sample.phases.len(), 2);
-        assert_eq!(sample.phases[0].name, "lexing");
-        assert_eq!(
-            sample.phases[0].counts[1],
-            ("tokens_lexed".to_string(), 900.0)
-        );
-    }
-
-    #[test]
-    fn run_rejects_zero_runs() {
-        let args = CheckArgs {
-            project: None,
-            runs: 0,
-            cold: false,
-            jobs: None,
-            label: None,
-        };
-        assert!(run(&args).unwrap_err().to_string().contains("--runs"));
-    }
 }

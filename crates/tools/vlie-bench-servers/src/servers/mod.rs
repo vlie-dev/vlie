@@ -5,11 +5,11 @@
 //! the same projects, through the same client, with every answer checked
 //! against javac (ADR-0486, ADR-0487, ADR-0488, SPC-0831).
 
-mod catalog;
-mod milestones;
-mod record;
-mod scenarios;
-mod session;
+pub mod catalog;
+pub mod milestones;
+pub mod record;
+pub mod scenarios;
+pub mod session;
 
 use std::io::Write as _;
 use std::num::NonZeroUsize;
@@ -105,7 +105,7 @@ fn file_label(text: &str) -> Result<String, String> {
 /// The descriptions `ids` name, or every one when it names none. An id no
 /// description has is an error: a run without the server it was asked for
 /// compares nothing with it.
-fn choose<'a>(all: &'a [Description], ids: &[String]) -> Result<Vec<&'a Description>> {
+pub fn choose<'a>(all: &'a [Description], ids: &[String]) -> Result<Vec<&'a Description>> {
     let known = |id: &&String| all.iter().any(|d| d.id == **id);
     if let Some(unknown) = ids.iter().find(|id| !known(id)) {
         let known: Vec<&str> = all.iter().map(|d| d.id.as_str()).collect();
@@ -122,13 +122,19 @@ fn choose<'a>(all: &'a [Description], ids: &[String]) -> Result<Vec<&'a Descript
 
 /// What every session of one comparison shares.
 #[derive(Clone, Default)]
-pub(crate) struct Plan {
+pub struct Plan {
+    /// Rounds of requests in each session.
     pub rounds: usize,
+    /// Maximum positions per scenario.
     pub positions: usize,
+    /// Scenario groups to measure, or empty for all.
     pub groups: Vec<char>,
-    runs: usize,
-    jdk: PathBuf,
-    heap: String,
+    /// Runs of the comparison.
+    pub runs: usize,
+    /// Shared JDK installation directory.
+    pub jdk: PathBuf,
+    /// JVM heap limit.
+    pub heap: String,
 }
 
 impl Plan {
@@ -436,7 +442,7 @@ fn measure(
 
 /// Delete everything the server keeps between two sessions, so the next one
 /// starts cold (REQ-3935).
-fn clear_state(desc: &Description, ctx: &LaunchContext) -> Result<()> {
+pub fn clear_state(desc: &Description, ctx: &LaunchContext) -> Result<()> {
     for path in desc.state_paths(ctx) {
         let removed = match std::fs::symlink_metadata(&path) {
             Ok(found) if found.is_dir() => std::fs::remove_dir_all(&path),
@@ -452,7 +458,7 @@ fn clear_state(desc: &Description, ctx: &LaunchContext) -> Result<()> {
 /// The seconds of the Maven build phase a `vlie sync` reported on standard
 /// error: `Maven build phase: ran test-compile, 8.7 s` is 8.7 and
 /// `Maven build phase: skipped, ...` is 0. `None` where it reported neither.
-fn build_phase_seconds(stderr: &str) -> Option<f64> {
+pub fn build_phase_seconds(stderr: &str) -> Option<f64> {
     stderr.lines().find_map(|line| {
         let phase = line.strip_prefix("Maven build phase: ")?;
         if phase.starts_with("skipped") {
@@ -471,7 +477,7 @@ fn build_phase_seconds(stderr: &str) -> Option<f64> {
 /// each milestone, which B alone doesn't for a server whose preparation is
 /// timed apart (REQ-3939). A model server whose preparation failed gets no
 /// A8, since the sum is unknown.
-fn start_from_no_model(results: &mut Vec<ScenarioResult>, reads_a_model: bool) {
+pub fn start_from_no_model(results: &mut Vec<ScenarioResult>, reads_a_model: bool) {
     let prepared = results
         .iter()
         .find(|r| r.id == "A7")
@@ -693,7 +699,7 @@ fn first_file_session(
 
 /// Fold one session's results into the server's, keeping each run's
 /// samples apart under `run`.
-fn merge(into: &mut Vec<ScenarioResult>, from: Vec<ScenarioResult>, run: usize) {
+pub fn merge(into: &mut Vec<ScenarioResult>, from: Vec<ScenarioResult>, run: usize) {
     for result in from {
         match into
             .iter_mut()
@@ -721,9 +727,11 @@ fn merge(into: &mut Vec<ScenarioResult>, from: Vec<ScenarioResult>, run: usize) 
 }
 
 /// A once-per-session result under construction.
-struct Once(ScenarioResult);
+/// Builder for a once-per-run recorded figure.
+pub struct Once(ScenarioResult);
 
-fn once(id: &str, figure: &str, state: &str) -> Once {
+/// Starts a once-per-run figure for a scenario and cache state.
+pub fn once(id: &str, figure: &str, state: &str) -> Once {
     let spec = catalog::find(id);
     Once(ScenarioResult {
         id: id.to_string(),
@@ -744,13 +752,15 @@ impl Once {
         self
     }
 
-    fn passed(mut self, value: f64) -> ScenarioResult {
+    /// Finishes with a sample and a passing outcome.
+    pub fn passed(mut self, value: f64) -> ScenarioResult {
         self.0.outcomes.add(Outcome::Passed);
         self.0.runs[0].push(value);
         self.0
     }
 
-    fn failed(mut self, outcome: Outcome) -> ScenarioResult {
+    /// Finishes without a sample, recording the failure outcome.
+    pub fn failed(mut self, outcome: Outcome) -> ScenarioResult {
         self.0.outcomes.add(outcome);
         self.0
     }
@@ -773,7 +783,7 @@ fn state_size(desc: &Description, ctx: &LaunchContext) -> u64 {
 
 /// Copy `from` to `to`, replacing it, copy-on-write where the file system
 /// offers it, so a run's edits never touch the corpus.
-fn scratch_clone(from: &Path, to: &Path) -> Result<()> {
+pub fn scratch_clone(from: &Path, to: &Path) -> Result<()> {
     if to.exists() {
         std::fs::remove_dir_all(to).with_context(|| format!("removing {}", to.display()))?;
     }
@@ -864,142 +874,5 @@ fn warm_page_cache(roots: &[&Path]) {
                 while matches!(file.read(&mut buffer), Ok(n) if n > 0) {}
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A run without a server it was asked for would pass for one that
-    /// measured it.
-    #[test]
-    fn an_unknown_server_is_refused_beside_a_known_one() {
-        let all = [servers::minimal_description()];
-        let ids = |ids: &[&str]| -> Vec<String> { ids.iter().map(|i| (*i).to_string()).collect() };
-        assert_eq!(choose(&all, &[]).unwrap().len(), 1);
-        assert_eq!(choose(&all, &ids(&["example"])).unwrap().len(), 1);
-        let error = choose(&all, &ids(&["example", "jdlts"])).unwrap_err();
-        assert!(error.to_string().contains("jdlts"), "{error}");
-    }
-
-    /// REQ-3935: a cold run starts from no state, so state that is still
-    /// there after the attempt to delete it is an error.
-    #[test]
-    fn state_is_deleted_or_the_run_is_not_cold() {
-        let dir = tempfile::tempdir().unwrap();
-        let ctx = LaunchContext {
-            install: dir.path().to_path_buf(),
-            jdk: None,
-            heap: String::new(),
-            collector: String::new(),
-            state: dir.path().join("state"),
-            project: dir.path().join("project"),
-            port: None,
-        };
-        let mut desc = servers::minimal_description();
-        desc.state.paths = vec!["{state}".to_string(), "{project}/.example".to_string()];
-        // Neither is there yet.
-        clear_state(&desc, &ctx).unwrap();
-        std::fs::create_dir_all(ctx.state.join("index")).unwrap();
-        std::fs::create_dir(&ctx.project).unwrap();
-        std::fs::write(ctx.project.join(".example"), "").unwrap();
-        clear_state(&desc, &ctx).unwrap();
-        assert!(!ctx.state.exists());
-        assert!(!ctx.project.join(".example").exists());
-        // A path that can't be looked at isn't known to be gone.
-        std::fs::remove_dir(&ctx.project).unwrap();
-        std::fs::write(&ctx.project, "").unwrap();
-        let error = clear_state(&desc, &ctx).unwrap_err().to_string();
-        assert!(error.contains(".example"), "{error}");
-    }
-
-    #[test]
-    fn merging_keeps_each_runs_samples_apart() {
-        let mut into = Vec::new();
-        let first = once("B2", "first syntax answer", "cold").passed(1.0);
-        merge(&mut into, vec![first], 0);
-        let second = once("B2", "first syntax answer", "cold").passed(2.0);
-        merge(&mut into, vec![second], 1);
-        assert_eq!(into.len(), 1);
-        assert_eq!(into[0].runs, vec![vec![1.0], vec![2.0]]);
-        assert_eq!(into[0].outcomes.count(Outcome::Passed), 2);
-    }
-
-    fn cold_milestones() -> Vec<ScenarioResult> {
-        let mut results = Vec::new();
-        for (run, seconds) in [(0, 9.0), (1, 10.0)] {
-            let semantic = once("B3", "first semantic answer", "cold").passed(seconds);
-            let warm = once("B3", "first semantic answer", "warm").passed(1.0);
-            merge(&mut results, vec![semantic, warm], run);
-        }
-        results
-    }
-
-    /// A server that reads a prepared model starts its clock at the
-    /// preparation, so A7 is added to each cold milestone and no warm one.
-    #[test]
-    fn a_model_servers_cold_milestones_include_its_preparation() {
-        let mut results = cold_milestones();
-        results.push(once("A7", "model preparation", "cold").passed(20.0));
-        start_from_no_model(&mut results, true);
-        let totals: Vec<&ScenarioResult> = results.iter().filter(|r| r.id == "A8").collect();
-        assert_eq!(totals.len(), 1);
-        assert_eq!(
-            totals[0].figure,
-            "first semantic answer, from no model (cold)"
-        );
-        assert_eq!(totals[0].runs, vec![vec![29.0], vec![30.0]]);
-        assert_eq!(totals[0].start, "import start");
-        assert_eq!(totals[0].outcomes.count(Outcome::Passed), 2);
-    }
-
-    /// A server that imports inside its startup already has the import in
-    /// its milestones, so they are repeated as they are.
-    #[test]
-    fn a_self_importing_servers_milestones_are_repeated_unchanged() {
-        let mut results = cold_milestones();
-        start_from_no_model(&mut results, false);
-        let totals: Vec<&ScenarioResult> = results.iter().filter(|r| r.id == "A8").collect();
-        assert_eq!(totals.len(), 1);
-        assert_eq!(totals[0].runs, vec![vec![9.0], vec![10.0]]);
-        assert_eq!(totals[0].start, "process spawn");
-    }
-
-    #[test]
-    fn a_failed_preparation_leaves_no_total() {
-        let mut results = cold_milestones();
-        results.push(once("A7", "model preparation", "cold").failed(Outcome::Error));
-        start_from_no_model(&mut results, true);
-        assert!(results.iter().all(|r| r.id != "A8"));
-    }
-
-    #[test]
-    fn the_build_phase_seconds_are_read_from_the_sync_line() {
-        assert_eq!(
-            build_phase_seconds(
-                "Syncing project at /p...\nMaven build phase: ran test-compile, 8.7 s\n"
-            ),
-            Some(8.7)
-        );
-        assert_eq!(
-            build_phase_seconds("Maven build phase: skipped, built since the last change"),
-            Some(0.0)
-        );
-        assert_eq!(build_phase_seconds("Syncing project at /p...\n"), None);
-    }
-
-    #[test]
-    fn a_scratch_clone_replaces_the_previous_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let from = dir.path().join("from");
-        std::fs::create_dir_all(&from).unwrap();
-        std::fs::write(from.join("A.java"), "class A {}").unwrap();
-        let to = dir.path().join("work/to");
-        scratch_clone(&from, &to).unwrap();
-        std::fs::write(to.join("edited.java"), "x").unwrap();
-        scratch_clone(&from, &to).unwrap();
-        assert!(to.join("A.java").is_file());
-        assert!(!to.join("edited.java").exists());
     }
 }

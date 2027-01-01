@@ -137,7 +137,7 @@ turn a failing run into a passing exit code.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlie-mcp/src/result/tests.rs,
+- tests: [tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
   tests/crates/vlie-mcp-tests/tests/it/call_lifecycle.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
@@ -713,7 +713,7 @@ sent after the final result violate MCP progress ordering.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-mcp/src/result/tests.rs,
+- tests: [tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
   tests/crates/vlie-mcp-tests/tests/it/bounded_results.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs]
 
@@ -761,7 +761,7 @@ set risk being rejected or renamed unpredictably by MCP clients.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlie-mcp/src/result/tests.rs,
+- tests: [tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs,
   tests/crates/vlied-tests/tests/it/transaction_engine.rs]
 
@@ -929,7 +929,7 @@ the floor is serialized or written.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]
@@ -1179,7 +1179,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
   crates/app/vlie-lsp-session/src/session/actor.rs,
-  crates/app/vlie-mcp/src/result/tests.rs,
+  tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
   tests/crates/vlie-script-tests/tests/it/limits.rs,
   tests/crates/vlie-script-tests/tests/it/semantic.rs,
@@ -1221,9 +1221,8 @@ changes under `--check` and `--diff`.
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   crates/app/vlie-agent-setup/src/patch/tests.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs,
-  crates/app/vlie-agent-setup/src/record.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/setup_records.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/adapter_contract.rs,
-  crates/app/vlie-agent-setup/src/command.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs,
   crates/app/vlie-agent-setup/src/skills/tests.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
@@ -1234,7 +1233,8 @@ changes under `--check` and `--diff`.
   tests/crates/vlie-tests/tests/it/agent_daemon.rs,
   tests/crates/vlie-tests/tests/it/agent_daemon_status.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs, src/hook.rs]
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  src/hook.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
@@ -1455,8 +1455,7 @@ text by default, including in `--watch` mode.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
 `cargo xtask check-corpus` MUST compare `vlie check` output on real
 projects against a committed baseline, fail on a crash or a new unknown
@@ -1470,7 +1469,7 @@ baseline path MUST be relative to the workspace root.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
+  [tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
@@ -1509,7 +1508,7 @@ apply to whole-document formatting.
   tests/crates/vlie-tests/tests/it/environment_public.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/app/vlied-logging/src/logging.rs]
+  tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 The `vlie` binary MUST initialize a logging subscriber filtered by
 `VLIE_LOG` or `RUST_LOG` before running any subcommand, raising the
@@ -1557,7 +1556,7 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
   tests/crates/vlie-tests/tests/it/logging.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  crates/app/vlied-logging/src/logging.rs,
+  tests/crates/vlied-tests/tests/it/logging_runtime.rs,
   crates/app/vlie-lsp-protocol/src/logging.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
@@ -1653,7 +1652,7 @@ run in the background.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/tools/vlie-bench/src/bench/check.rs]
+  tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 The phase report MUST state whether the classpath prefetch was joined
 before analysis.
@@ -1667,7 +1666,7 @@ before analysis.
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
-  crates/app/vlied-engine/src/watch/session.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs]
 

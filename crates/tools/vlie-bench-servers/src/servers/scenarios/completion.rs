@@ -851,7 +851,7 @@ fn position(at: Pos) -> Value {
 
 /// A context with `triggerKind` 3 after an incomplete list, 2 with the
 /// character before the cursor when it is one of `triggers`, and 1 otherwise.
-fn trigger_context(before: Option<char>, triggers: &[String], incomplete: bool) -> Value {
+pub fn trigger_context(before: Option<char>, triggers: &[String], incomplete: bool) -> Value {
     if incomplete {
         return json!({"triggerKind": 3});
     }
@@ -875,7 +875,7 @@ fn trigger_characters(provider: &Value) -> Vec<String> {
 }
 
 /// The `TextDocumentSyncKind` a server advertises for changes.
-fn sync_kind(capabilities: &Value) -> u64 {
+pub fn sync_kind(capabilities: &Value) -> u64 {
     let sync = &capabilities["textDocumentSync"];
     sync.as_u64()
         .or_else(|| sync["change"].as_u64())
@@ -883,7 +883,7 @@ fn sync_kind(capabilities: &Value) -> u64 {
 }
 
 /// Whether a completion answer is a list marked incomplete.
-fn is_incomplete(result: &std::result::Result<Value, Value>) -> bool {
+pub fn is_incomplete(result: &std::result::Result<Value, Value>) -> bool {
     result
         .as_ref()
         .is_ok_and(|a| a["isIncomplete"].as_bool() == Some(true))
@@ -891,7 +891,7 @@ fn is_incomplete(result: &std::result::Result<Value, Value>) -> bool {
 
 /// The item labeled `label` in a completion answer, preferring one whose
 /// detail or label details name `package`.
-fn find_item(answer: &Value, label: &str, package: &str) -> Option<Value> {
+pub fn find_item(answer: &Value, label: &str, package: &str) -> Option<Value> {
     let items = match answer {
         Value::Array(items) => items.as_slice(),
         _ => answer["items"].as_array().map_or(&[][..], Vec::as_slice),
@@ -919,7 +919,7 @@ fn find_item(answer: &Value, label: &str, package: &str) -> Option<Value> {
 /// the first `k` typed, from none to the whole label, so a server that cuts
 /// a long list by its ranking still lists the label once its prefix narrows
 /// the list (REQ-4008).
-fn listed_after_prefix(
+pub fn listed_after_prefix(
     label: &str,
     mut list: impl FnMut(usize) -> Option<Value>,
 ) -> Option<(usize, Value)> {
@@ -933,7 +933,7 @@ fn listed_after_prefix(
 }
 
 /// Whether an item's `additionalTextEdits` add an import naming `package`.
-fn has_import_edit(item: &Value, package: &str) -> bool {
+pub fn has_import_edit(item: &Value, package: &str) -> bool {
     item["additionalTextEdits"].as_array().is_some_and(|edits| {
         edits
             .iter()
@@ -943,18 +943,18 @@ fn has_import_edit(item: &Value, package: &str) -> bool {
 }
 
 /// The first `n` characters of `name`.
-fn prefix(name: &str, n: usize) -> String {
+pub fn prefix(name: &str, n: usize) -> String {
     name.chars().take(n).collect()
 }
 
 /// The length of `text` in UTF-16 code units.
-fn utf16_len(text: &str) -> u32 {
+pub fn utf16_len(text: &str) -> u32 {
     text.chars().map(|c| c.len_utf16() as u32).sum()
 }
 
 /// The `k`th keystroke of typing `name` at `at`, counting from 1: where it
 /// inserts, after the `k - 1` characters already typed, and what.
-fn keystroke(at: Pos, name: &str, k: usize) -> (Pos, String) {
+pub fn keystroke(at: Pos, name: &str, k: usize) -> (Pos, String) {
     let typed = prefix(name, k - 1);
     let key: String = name.chars().skip(k - 1).take(1).collect();
     (at.shifted(utf16_len(&typed)), key)
@@ -962,7 +962,7 @@ fn keystroke(at: Pos, name: &str, k: usize) -> (Pos, String) {
 
 /// The byte offset of the UTF-16 position `at` in `text`, or `None` when it
 /// is past the line's end or splits a character.
-fn offset(text: &str, at: Pos) -> Option<usize> {
+pub fn offset(text: &str, at: Pos) -> Option<usize> {
     let mut start = 0;
     for _ in 0..at.line() {
         start += text[start..].find('\n')? + 1;
@@ -980,7 +980,7 @@ fn offset(text: &str, at: Pos) -> Option<usize> {
 }
 
 /// The UTF-16 position of the byte offset `at` in `text`.
-fn pos_of(text: &str, at: usize) -> Pos {
+pub fn pos_of(text: &str, at: usize) -> Pos {
     let before = &text[..at];
     let line_start = before.rfind('\n').map_or(0, |i| i + 1);
     let line = before.matches('\n').count() as u32;
@@ -993,7 +993,7 @@ fn pos_of(text: &str, at: usize) -> Pos {
 /// among a call's arguments ends with the call's statement. `None` when a
 /// `}` closes the statement's block first, or when a `{` opens at its level
 /// after a parenthesis open at `from` closed, as after a `for` header.
-fn statement_end(text: &str, from: usize) -> Option<usize> {
+pub fn statement_end(text: &str, from: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut open: Vec<u8> = Vec::new();
     // The nesting of the statement's level, and whether `from` is inside
@@ -1043,133 +1043,10 @@ fn statement_end(text: &str, from: usize) -> Option<usize> {
 
 /// Replace `start..end` of `text` with `new`, or `None` when the range is
 /// outside the text or reversed.
-fn replace(text: &str, start: Pos, end: Pos, new: &str) -> Option<String> {
+pub fn replace(text: &str, start: Pos, end: Pos, new: &str) -> Option<String> {
     let (from, to) = (offset(text, start)?, offset(text, end)?);
     if from > to {
         return None;
     }
     Some(format!("{}{new}{}", &text[..from], &text[to..]))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_keystroke_inserts_after_the_typed_characters_in_utf16_units() {
-        let at = Pos(3, 10);
-        assert_eq!(keystroke(at, "size", 1), (Pos(3, 10), "s".to_string()));
-        assert_eq!(keystroke(at, "size", 3), (Pos(3, 12), "z".to_string()));
-        // A character outside the basic plane takes two UTF-16 units.
-        assert_eq!(keystroke(at, "𝒳ab", 2), (Pos(3, 12), "a".to_string()));
-        assert_eq!(keystroke(at, "éab", 3), (Pos(3, 12), "b".to_string()));
-    }
-
-    #[test]
-    fn typing_a_name_back_after_deleting_it_restores_the_text() {
-        let text = "class A {\n  void f() { list.size(); }\n}\n";
-        let at = Pos(1, 18);
-        let mut edited = replace(text, at, at.shifted(utf16_len("size")), "").unwrap();
-        assert_eq!(edited, "class A {\n  void f() { list.(); }\n}\n");
-        for k in 1..=3 {
-            let (insert_at, key) = keystroke(at, "size", k);
-            edited = replace(&edited, insert_at, insert_at, &key).unwrap();
-        }
-        assert_eq!(edited, "class A {\n  void f() { list.siz(); }\n}\n");
-        let cursor = at.shifted(3);
-        assert_eq!(replace(&edited, cursor, cursor, "e").unwrap(), text);
-    }
-
-    #[test]
-    fn an_offset_counts_utf16_units_and_rejects_a_position_past_the_line() {
-        let text = "ab\n𝒳c\n";
-        assert_eq!(offset(text, Pos(0, 2)), Some(2));
-        assert_eq!(offset(text, Pos(1, 2)), Some(7));
-        assert_eq!(offset(text, Pos(1, 3)), Some(8));
-        assert_eq!(offset(text, Pos(0, 3)), None);
-        assert_eq!(pos_of(text, 7), Pos(1, 2));
-    }
-
-    #[test]
-    fn the_context_requeries_an_incomplete_list_and_names_a_listed_trigger() {
-        let triggers = vec![".".to_string(), "@".to_string()];
-        assert_eq!(
-            trigger_context(Some('.'), &triggers, false),
-            json!({"triggerKind": 2, "triggerCharacter": "."})
-        );
-        assert_eq!(
-            trigger_context(Some(':'), &triggers, false),
-            json!({"triggerKind": 1})
-        );
-        assert_eq!(
-            trigger_context(Some('.'), &triggers, true),
-            json!({"triggerKind": 3})
-        );
-        assert_eq!(trigger_context(None, &[], false), json!({"triggerKind": 1}));
-    }
-
-    #[test]
-    fn a_statement_ends_at_its_first_semicolon_outside_brackets_and_strings() {
-        let text = "a.b(x -> { y(); }, \";\") // ;\n  .c();\nd;";
-        let end = statement_end(text, 0).unwrap();
-        assert_eq!(&text[end - 3..=end], "c();");
-        assert_eq!(statement_end("{ f(a.b) }", 6), None);
-    }
-
-    /// REQ-4012: a select inside a call's parentheses ends where the call's
-    /// statement does, and one in a `for` header has no statement end.
-    #[test]
-    fn a_select_inside_parentheses_ends_with_its_statement() {
-        let text = "{\n  g(f(a.b), c);\n}";
-        let end = statement_end(text, text.find("b)").unwrap()).unwrap();
-        assert_eq!(&text[end - 1..=end], ");");
-        assert_eq!(end, text.find(");").unwrap() + 1);
-        let header = "{\n  for (int i = 0; i < a.n; i++) {\n    x();\n  }\n}";
-        assert_eq!(statement_end(header, header.find("n;").unwrap()), None);
-    }
-
-    /// REQ-4008: a resolve check asks again as the label's prefix is typed
-    /// until the list holds the label, so a list cut by ranking measures no
-    /// resolve failure.
-    #[test]
-    fn resolve_asks_after_a_prefix_that_keeps_the_label_listed() {
-        let members = ["equals", "getA", "getB", "getC", "getZ", "hashCode"];
-        let mut asked = Vec::new();
-        let found = listed_after_prefix("getZ", |k| {
-            asked.push(k);
-            let typed = prefix("getZ", k);
-            let items: Vec<Value> = members
-                .iter()
-                .filter(|m| m.starts_with(&typed))
-                .take(3)
-                .map(|m| json!({"label": m}))
-                .collect();
-            Some(json!({"isIncomplete": true, "items": items}))
-        });
-        assert_eq!(found, Some((4, json!({"label": "getZ"}))));
-        assert_eq!(asked, [0, 1, 2, 3, 4]);
-        let found = listed_after_prefix("equals", |_| Some(json!([{"label": "equals"}])));
-        assert_eq!(found.map(|(k, _)| k), Some(0));
-        assert_eq!(listed_after_prefix("gone", |_| Some(json!([]))), None);
-    }
-
-    #[test]
-    fn a_sync_kind_reads_from_a_number_or_options() {
-        assert_eq!(sync_kind(&json!({"textDocumentSync": 1})), 1);
-        assert_eq!(sync_kind(&json!({"textDocumentSync": {"change": 2}})), 2);
-        assert_eq!(sync_kind(&json!({})), 0);
-    }
-
-    #[test]
-    fn an_item_naming_the_package_wins_and_its_import_edit_is_found() {
-        let answer = json!({"isIncomplete": true, "items": [
-            {"label": "List", "detail": "java.awt"},
-            {"label": "List", "detail": "java.util",
-             "additionalTextEdits": [{"newText": "import java.util.List;\n"}]},
-        ]});
-        let item = find_item(&answer, "List", "java.util").unwrap();
-        assert!(has_import_edit(&item, "java.util"));
-        assert!(!has_import_edit(&answer["items"][0], "java.util"));
-        assert!(is_incomplete(&Ok(answer)));
-    }
 }

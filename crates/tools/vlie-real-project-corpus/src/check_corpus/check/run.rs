@@ -42,17 +42,17 @@ struct RawPosition {
 }
 
 /// One `vlie check` invocation's result.
-pub(super) struct CheckRun {
+pub struct CheckRun {
     /// What the run measured, and what the result cache keeps of it.
-    pub(super) measured: cache::CachedRun,
+    pub measured: cache::CachedRun,
     /// The signal that ended the child, when one did.
-    pub(super) signal: Option<i32>,
+    pub signal: Option<i32>,
     /// The child's own stderr, kept so a crash reports its panic message
     /// instead of requiring a manual re-run to see it. Empty for a run served
     /// from the cache.
-    pub(super) stderr: String,
+    pub stderr: String,
     /// Whether the result came from the cache.
-    pub(super) cached: bool,
+    pub cached: bool,
 }
 
 impl CheckRun {
@@ -60,7 +60,7 @@ impl CheckRun {
     /// some, both a check that ran; anything else is a panic, a signal or a
     /// usage error. A signal decides before the code, because an old GNU
     /// `time` exits with the signal's own number.
-    pub(super) fn crashed(&self) -> bool {
+    pub fn crashed(&self) -> bool {
         self.signal.is_some() || !matches!(self.measured.exit_code, 0 | 1)
     }
 }
@@ -69,7 +69,7 @@ impl CheckRun {
 /// from the model the serial preparation left: the checks run several at
 /// once, so none may start a build or stop at a trust refusal (REQ-3751).
 /// `--limit 0` lists every diagnostic, because each one is compared.
-pub(super) fn check_arguments() -> [&'static str; 7] {
+pub fn check_arguments() -> [&'static str; 7] {
     [
         "check",
         "--all",
@@ -90,7 +90,7 @@ pub(super) fn check_arguments() -> [&'static str; 7] {
 /// as a success but measured nothing usable is an error, because it would read
 /// as a project without findings: a diagnostic that doesn't parse, no source
 /// line analyzed, or an exit code for "found errors" with no error.
-pub(super) fn run_vlie_check(
+pub fn run_vlie_check(
     binary: &Path,
     dir: &Path,
     workers: usize,
@@ -243,7 +243,7 @@ fn parse_diagnostics(stdout: &str, dir_prefix: &Path) -> Result<Vec<DiagnosticRe
 /// row names the command. BSD `time -l` writes the elapsed times and then its
 /// table, whose first row is the peak resident set. Each table is longer than
 /// what a crash report quotes, so it has to come off first.
-pub(super) fn split_time_report(stderr: &str) -> (&str, &str) {
+pub fn split_time_report(stderr: &str) -> (&str, &str) {
     let line_start = |at: usize| stderr[..at].rfind('\n').map_or(0, |newline| newline + 1);
     let start = if let Some(table) = stderr.find("\tCommand being timed: ") {
         let before = stderr[..table].trim_end_matches('\n');
@@ -273,7 +273,7 @@ pub(super) fn split_time_report(stderr: &str) -> (&str, &str) {
 
 /// What a crash report quotes of the child's `stderr`: its last panic with the
 /// backtrace after it, or the last lines when it names no panic.
-pub(super) fn crash_excerpt(stderr: &str) -> Option<String> {
+pub fn crash_excerpt(stderr: &str) -> Option<String> {
     const LAST_LINES: usize = 20;
     const PANIC_LINES: usize = 200;
     let lines: Vec<&str> = stderr.lines().collect();
@@ -290,7 +290,7 @@ pub(super) fn crash_excerpt(stderr: &str) -> Option<String> {
 
 /// The signal GNU `time` reports its child was killed by, from its
 /// `Command terminated by signal N` line.
-pub(super) fn parse_terminating_signal(stderr: &str) -> Option<i32> {
+pub fn parse_terminating_signal(stderr: &str) -> Option<i32> {
     stderr
         .lines()
         .find_map(|line| line.trim().strip_prefix("Command terminated by signal "))
@@ -302,7 +302,7 @@ pub(super) fn parse_terminating_signal(stderr: &str) -> Option<i32> {
 /// BSD `time -l` prints bytes; GNU `time -v` prints kbytes. Returns 0 when
 /// neither appears, so a platform with neither simply records no memory rather
 /// than failing the run.
-pub(super) fn parse_peak_rss(stderr: &str) -> u64 {
+pub fn parse_peak_rss(stderr: &str) -> u64 {
     for line in stderr.lines() {
         let lower = line.to_ascii_lowercase();
         if !lower.contains("maximum resident set size") {
@@ -336,7 +336,7 @@ fn parse_lines(stderr: &str) -> u64 {
 }
 
 /// Strips `dir_prefix` and the separator after it off `file`, if present.
-pub(super) fn relativize(file: &str, dir_prefix: &Path) -> String {
+pub fn relativize(file: &str, dir_prefix: &Path) -> String {
     file.strip_prefix(dir_prefix.to_string_lossy().as_ref())
         // Another directory whose name only starts the same keeps its path.
         .filter(|rest| rest.starts_with(['/', '\\']))

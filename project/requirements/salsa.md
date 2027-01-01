@@ -399,7 +399,7 @@ once per session.
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
-  crates/frontend/vlie-source-index/src/subtype_edges.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   tests/crates/vlied-tests/tests/it/worktrees.rs]
 
@@ -421,7 +421,7 @@ persisted index.
   tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
   crates/ide/vlie-ide-invalidation/src/dependencies/graph.rs,
   crates/frontend/vlie-class-file/src/class_references.rs,
-  crates/frontend/vlie-source-index/src/subtype_edges.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When a file changes, a persisted index MUST invalidate every entry that

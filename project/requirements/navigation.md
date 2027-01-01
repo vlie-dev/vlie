@@ -12,7 +12,7 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-source-index/src/word_filter.rs,
+- tests: [tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs]
 
 The word index MUST NOT omit a file that contains a reference to the
@@ -211,7 +211,7 @@ references to its overrides and implementations.
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/references.rs,
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 With an empty store and a usable workspace index, the first complete
@@ -226,7 +226,7 @@ release runner (`SPC-0830`).
 - revised: 2026-12-26
 - verification: evaluation
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  crates/tools/vlie-bench/src/bench/references.rs,
+  tests/crates/vlie-bench-tests/tests/bench_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Find references on a package-private symbol SHOULD complete in under 50
@@ -239,7 +239,7 @@ ms.
 - revised: 2026-12-26
 - verification: evaluation
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  crates/tools/vlie-bench/src/bench/references.rs,
+  tests/crates/vlie-bench-tests/tests/bench_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Find references on a public symbol with a common name SHOULD complete in
@@ -619,7 +619,7 @@ name resolution for the open file is available.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  crates/frontend/vlie-source-index/src/word_filter.rs]
+  tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs]
 
 Find-references SHOULD narrow the files it resolves to those whose
 identifiers contain the target name before running semantic resolution

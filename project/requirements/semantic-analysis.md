@@ -430,7 +430,7 @@ its first version.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 Parallel analysis MUST NOT raise the peak memory of `vlie check` without
 the increase being measured and reported.
@@ -620,7 +620,7 @@ MUST be controlled by a setting that is off by default.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  crates/frontend/vlie-hir-model/src/scope_index.rs,
+  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs]
@@ -634,7 +634,7 @@ quadratically with the size of that body.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/tools/vlie-bench/src/bench/check.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
 
@@ -1067,9 +1067,10 @@ cascade ratio, completeness, and error classification.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
-  crates/app/vlied-engine/src/strict.rs, crates/app/vlied/src/main.rs,
+  crates/app/vlied-engine/src/strict.rs,
+  crates/app/vlied/src/main.rs,
   crates/syntax/vlie-syntax/src/structural.rs,
-  crates/app/vlied-engine/src/watch/session.rs]
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 A `--strict` mode of `vlie check` MUST fail on structural errors, such
 as HIR arena inconsistencies, so CI catches them.
@@ -1769,7 +1770,7 @@ subtype lookup behavior.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-hir-model/src/scopes.rs]
+- tests: [tests/crates/vlie-hir-tests/tests/it/scope_tree_algorithm.rs]
 
 When a diagnostic pass cannot resolve a construct soundly, as on parts
 of the Kotlin standard library source, it MUST fail closed by emitting
@@ -1813,7 +1814,7 @@ the error type.
   tests/crates/vlie-cfg-tests/tests/it/persistent_bitset.rs,
   tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
-  crates/frontend/vlie-hir-model/src/scope_index.rs]
+  tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a
 large generated parser file does not dominate a project's analysis time.
@@ -1832,7 +1833,7 @@ large generated parser file does not dominate a project's analysis time.
   tests/crates/vlie-analysis-tests/tests/incremental_property/single_file.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
-  crates/frontend/vlie-hir-queries/src/flow/tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   crates/analysis/vlie-cfg-queries/src/flow_body.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
@@ -1939,7 +1940,7 @@ comments or literals unhighlighted.
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
-  crates/app/vlied-logging/src/logging.rs]
+  tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 When the analysis of one unit panics, the driver MUST report an
 internal-error diagnostic for the unit that panicked and keep every
@@ -1972,7 +1973,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
-  crates/frontend/vlie-hir-model/src/lower/util.rs,
+  tests/crates/vlie-hir-tests/tests/it/literal_lowering_values.rs,
   tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-inference-tests/tests/restored/context.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,

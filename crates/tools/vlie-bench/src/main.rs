@@ -8,19 +8,7 @@
 //! Run them through `cargo xtask bench`, which forwards its arguments here
 //! (ADR-0408).
 
-#![expect(
-    clippy::print_stdout,
-    reason = "vlie-bench is a command-line binary that writes benchmark output to stdout"
-)]
-#![expect(
-    clippy::print_stderr,
-    reason = "vlie-bench is a command-line binary that writes progress and diagnostics to stderr"
-)]
-
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod bench;
+use vlie_bench::bench;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};

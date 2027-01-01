@@ -90,7 +90,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/10-type-inference/KotlinRawStarAndFunctionSamNearMissFires.kt,
   crates/frontend/vlie-declaration-index/src/decl_provider.rs,
   crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs,
-  crates/frontend/vlie-declarations-kotlin/src/type_aliases/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,

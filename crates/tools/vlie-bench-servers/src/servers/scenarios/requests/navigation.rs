@@ -245,7 +245,7 @@ fn is_call(site: &Site) -> bool {
 /// The uses of the public method name the most project methods declare,
 /// its most referenced declarations first: a name such as `get`, where
 /// references must tell the declarations apart.
-fn common_name_sites(sites: Vec<Site>, count: usize) -> Vec<Site> {
+pub fn common_name_sites(sites: Vec<Site>, count: usize) -> Vec<Site> {
     let mut declarations: BTreeMap<String, BTreeSet<_>> = BTreeMap::new();
     for site in &sites {
         if let Expected::Target(t) = &site.expected {
@@ -376,45 +376,4 @@ fn hierarchy_at(
     judge_since(prepared.sent, response, |a| {
         satisfies(follow, &site.expected, a)
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use super::*;
-    use vlie_bench_harness::facts::positions::{Location, Target};
-    use vlie_bench_harness::facts::schema::{Pos, Span};
-
-    fn site(name: &str, decl_line: u32, uses: usize) -> Site {
-        let at = |line| Location {
-            file: PathBuf::from("/p/A.java"),
-            range: Span(line, 0, line, 1),
-        };
-        Site {
-            file: PathBuf::from("/p/A.java"),
-            position: Pos(uses as u32, 0),
-            expected: Expected::Target(Target {
-                name: name.to_string(),
-                location: Some(at(decl_line)),
-                class_name: None,
-                type_text: None,
-                occurrences: (0..uses).map(|i| at(100 + i as u32)).collect(),
-            }),
-        }
-    }
-
-    #[test]
-    fn the_common_name_is_the_one_most_methods_declare() {
-        let sites = vec![
-            site("get", 1, 2),
-            site("get", 2, 9),
-            site("get", 3, 4),
-            site("parse", 4, 50),
-            site("parse", 4, 50),
-        ];
-        let picked = common_name_sites(sites, 2);
-        let uses: Vec<u32> = picked.iter().map(|s| s.position.line()).collect();
-        assert_eq!(uses, vec![9, 4]);
-    }
 }

@@ -4,9 +4,6 @@
 //! Pinned real-world project checkout, model preparation, diagnostic
 //! baselines, and corpus reporting.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Running and reporting the real-world project corpus checks.
 pub mod check_corpus;
 /// Git checkout operations shared by source and project corpus preparation.

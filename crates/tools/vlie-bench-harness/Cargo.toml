@@ -11,10 +11,6 @@ description = "Shared LSP client, javac facts oracle, server installer, and benc
 [package.metadata.vlie]
 test-tools = ["jdk"]
 
-[features]
-# Exposes lightweight loopback LSP client and server description helpers for tests in sibling crates.
-test-utils = []
-
 [lints]
 workspace = true
 

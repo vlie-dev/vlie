@@ -23,7 +23,7 @@ use vlie_bench_harness::stats::{Distribution, Tail};
 /// The conditions every server ran under, beside the run's own
 /// (REQ-3936, REQ-3940, REQ-3941, REQ-3942).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ComparisonConditions {
+pub struct ComparisonConditions {
     /// The JDK build every JVM-hosted server ran on.
     pub jdk: String,
     /// The maximum heap of every JVM-hosted server.
@@ -42,7 +42,7 @@ pub(crate) struct ComparisonConditions {
 
 /// One compared server, as it ran (REQ-3942).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct ServerConditions {
+pub struct ServerConditions {
     pub id: String,
     pub name: String,
     pub version: String,
@@ -60,7 +60,7 @@ pub(crate) struct ServerConditions {
 /// How a scenario's figure is summarized.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum Kind {
+pub enum Kind {
     /// Many samples per run, pooled into a distribution (REQ-3948).
     PerRequest,
     /// One value per run, reported as the minimum with its spread
@@ -70,7 +70,7 @@ pub(crate) enum Kind {
 
 /// One scenario's results for one server on one project.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct ScenarioResult {
+pub struct ScenarioResult {
     /// The catalog identifier, such as `E2`.
     pub id: String,
     /// What the figure measures.
@@ -90,7 +90,7 @@ pub(crate) struct ScenarioResult {
 
 /// One server on one project.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct ServerResult {
+pub struct ServerResult {
     pub server: String,
     /// False when the server couldn't import this project's build
     /// (REQ-3947).
@@ -100,14 +100,14 @@ pub(crate) struct ServerResult {
 
 /// One project's results across servers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct ProjectResult {
+pub struct ProjectResult {
     pub project: String,
     pub servers: Vec<ServerResult>,
 }
 
 /// A whole server comparison.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct ComparisonRecord {
+pub struct ComparisonRecord {
     pub label: String,
     pub conditions: Conditions,
     pub comparison: ComparisonConditions,
@@ -120,7 +120,7 @@ pub(crate) struct ComparisonRecord {
 
 impl ComparisonRecord {
     /// Write the record to `target/bench/<revision>-servers-<label>.json`.
-    pub(crate) fn save(&self, root: &Path) -> Result<PathBuf> {
+    pub fn save(&self, root: &Path) -> Result<PathBuf> {
         let dir = root.join("target/bench");
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         let path = dir.join(format!(
@@ -134,7 +134,7 @@ impl ComparisonRecord {
 
     /// The printed report: the conditions, then per project one line per
     /// scenario and server.
-    pub(crate) fn report(&self) -> String {
+    pub fn report(&self) -> String {
         let mut out = String::new();
         let c = &self.comparison;
         let _ = writeln!(out, "{}", self.conditions.describe());
@@ -166,7 +166,7 @@ impl ComparisonRecord {
 }
 
 /// One report line per scenario and server, scenarios in catalog order.
-fn project_lines(project: &ProjectResult) -> Vec<String> {
+pub fn project_lines(project: &ProjectResult) -> Vec<String> {
     let mut by_scenario: BTreeMap<_, Vec<(&str, &ScenarioResult)>> = BTreeMap::new();
     for server in &project.servers {
         for scenario in &server.scenarios {
@@ -209,7 +209,7 @@ fn project_lines(project: &ProjectResult) -> Vec<String> {
 }
 
 /// A scenario's figure, as its kind reports it.
-fn summary(scenario: &ScenarioResult) -> String {
+pub fn summary(scenario: &ScenarioResult) -> String {
     let show = |v: f64| format_value(v, scenario.unit);
     let first = Stats::of(&scenario.first_round)
         .map(|s| format!(", first round {}", show(s.min)))
@@ -250,138 +250,5 @@ fn format_value(value: f64, unit: Unit) -> String {
         Unit::Bytes => format!("{:.0} MB", value / 1_000_000.0),
         Unit::Count => format!("{value:.0}"),
         Unit::Percent => format!("{value:.1}%"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_bench_harness::outcome::Outcome;
-
-    fn scenario(kind: Kind, runs: Vec<Vec<f64>>) -> ScenarioResult {
-        let mut outcomes = Tally::default();
-        for _ in runs.iter().flatten() {
-            outcomes.add(Outcome::Passed);
-        }
-        outcomes.add(Outcome::Timeout);
-        ScenarioResult {
-            id: "E1".to_string(),
-            figure: "completion after a dot".to_string(),
-            start: "request first byte".to_string(),
-            stop: "response first byte".to_string(),
-            unit: Unit::Seconds,
-            kind,
-            runs,
-            first_round: vec![0.2],
-            outcomes,
-        }
-    }
-
-    #[test]
-    fn a_per_request_figure_reports_its_pooled_tail_with_the_sample_count() {
-        let line = summary(&scenario(
-            Kind::PerRequest,
-            vec![vec![0.010, 0.020], vec![0.030]],
-        ));
-        assert_eq!(
-            line,
-            "p50 20.0 ms p95 max 30.0 ms p99 max 30.0 ms max 30.0 ms (n=3), first round 200.0 ms"
-        );
-    }
-
-    #[test]
-    fn a_per_run_figure_reports_its_minimum_and_spread() {
-        let line = summary(&scenario(Kind::PerRun, vec![vec![2.0], vec![2.2]]));
-        assert_eq!(line, "2.00 s (spread 10%), first round 200.0 ms");
-    }
-
-    #[test]
-    fn a_saved_record_reads_back_unchanged() {
-        let record = sample_record();
-        let root = std::env::temp_dir().join(format!("vlie-servers-{}", std::process::id()));
-        let path = record.save(&root).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_dir_all(&root).unwrap();
-        assert!(path.ends_with(format!("{}-servers-t.json", record.conditions.revision)));
-        assert_eq!(
-            serde_json::from_str::<ComparisonRecord>(&text).unwrap(),
-            record
-        );
-    }
-
-    #[test]
-    fn the_report_names_both_events_and_flags_an_unimported_build() {
-        let report = sample_record().report();
-        assert!(
-            report
-                .contains("E1 completion after a dot (request first byte -> response first byte)")
-        );
-        assert!(report.contains("[build not imported]"));
-        assert!(report.contains("not measured: jdtls: no installation"));
-        assert!(report.contains("(imports: self; keeps nothing between sessions)"));
-        assert!(report.contains("passed 1/2, timeout 1"));
-    }
-
-    /// `E10` sorts before `E2` as text, and the catalog lists it after.
-    #[test]
-    fn the_report_lists_scenarios_in_catalog_order() {
-        let row = |id: &str, figure: &str| ScenarioResult {
-            id: id.to_string(),
-            figure: figure.to_string(),
-            ..scenario(Kind::PerRun, vec![vec![1.0]])
-        };
-        let project = ProjectResult {
-            project: "guava".to_string(),
-            servers: vec![ServerResult {
-                server: "vlie".to_string(),
-                imported: true,
-                scenarios: vec![
-                    row("E10", "b"),
-                    row("E2", "z"),
-                    row("E2", "a"),
-                    row("A1", "c"),
-                ],
-            }],
-        };
-        let lines = project_lines(&project);
-        let titles: Vec<&str> = lines
-            .iter()
-            .filter(|l| !l.starts_with(' '))
-            .filter_map(|l| l.split(" (").next())
-            .collect();
-        assert_eq!(titles, ["A1 c", "E2 a", "E2 z", "E10 b"]);
-    }
-
-    fn sample_record() -> ComparisonRecord {
-        ComparisonRecord {
-            label: "t".to_string(),
-            conditions: Conditions::current("dist", None, true),
-            comparison: ComparisonConditions {
-                jdk: "Temurin 25".to_string(),
-                heap: "8g".to_string(),
-                collector: "-XX:+UseG1GC".to_string(),
-                page_cache: "warmed".to_string(),
-                network: "offline".to_string(),
-                position_rule: "first, last, even".to_string(),
-                runs: 2,
-            },
-            servers: vec![ServerConditions {
-                id: "java-language-server".to_string(),
-                name: "java-language-server".to_string(),
-                version: "1".to_string(),
-                settings: Value::Null,
-                import: "self".to_string(),
-                persisted_state: "keeps nothing between sessions".to_string(),
-            }],
-            skipped: vec!["jdtls: no installation".to_string()],
-            projects: vec![ProjectResult {
-                project: "guava".to_string(),
-                servers: vec![ServerResult {
-                    server: "java-language-server".to_string(),
-                    imported: false,
-                    scenarios: vec![scenario(Kind::PerRequest, vec![vec![0.01]])],
-                }],
-            }],
-        }
     }
 }

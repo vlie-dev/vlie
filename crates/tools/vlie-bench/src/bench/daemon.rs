@@ -3,6 +3,7 @@
 
 //! Compare warm daemon calls with fresh processes on the probe set.
 
+use std::io::Write as _;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -32,7 +33,7 @@ const TARGETS: &[(&str, &str, &str)] = &[
     ("pmd", "Node", "getParent"),
 ];
 
-fn select_projects(root: &Path) -> Result<Vec<probe::Selected>> {
+pub fn select_projects(root: &Path) -> Result<Vec<probe::Selected>> {
     let projects = probe::select_from(
         root,
         None,
@@ -91,11 +92,11 @@ fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
     }
     let (count, file, offset) = best.context("no renamable declaration of the probe member")?;
     ensure!(count > 1, "the probe member has no references");
-    eprintln!(
+    writeln!(std::io::stderr(), 
         "  {} contributes {count} references from {}:{offset}",
         project.name,
         file.display()
-    );
+    ).expect("failed printing to stderr");
     Ok((file, offset))
 }
 
@@ -105,7 +106,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     let projects = select_projects(&root)?;
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let conditions = Conditions::current(profile, None, false);
-    println!("{}", conditions.describe());
+    writeln!(std::io::stdout(), "{}", conditions.describe()).expect("failed printing to stdout");
     let daemon = IsolatedDaemon::new(&binary)?;
     let mut records = Vec::new();
     let mut all_faster = true;
@@ -154,14 +155,14 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
             let cold_stats = cold.stats().context("missing cold samples")?;
             let warm_stats = warm.stats().context("missing warm samples")?;
             all_faster &= warm_stats.min < cold_stats.min;
-            println!(
+            writeln!(std::io::stdout(), 
                 "{} {name}: cold {:.3}s ({:.1}% spread), warm {:.3}s ({:.1}% spread)",
                 project.name,
                 cold_stats.min,
                 cold_stats.spread() * 100.0,
                 warm_stats.min,
                 warm_stats.spread() * 100.0
-            );
+            ).expect("failed printing to stdout");
             figures.extend([cold, warm]);
         }
         records.push(ProjectRecord {
@@ -178,7 +179,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
         conditions,
         projects: records,
     };
-    println!("saved {}", record.save(&root)?.display());
+    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display()).expect("failed printing to stdout");
     daemon.stop()?;
     ensure!(
         all_faster,
@@ -227,30 +228,4 @@ fn call(
         );
     }
     Ok(((answer.stdout, code), elapsed))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn daemon_selection_keeps_the_five_required_projects_including_mixed_pmd() {
-        let root = tempfile::tempdir().unwrap();
-        let corpus = root.path().join("tests/.cache/check-corpus");
-        for probe in probe::PROBES {
-            std::fs::create_dir_all(corpus.join(probe.name)).unwrap();
-        }
-        let selected = select_projects(root.path()).unwrap();
-        let names: Vec<_> = selected
-            .iter()
-            .map(|project| project.name.as_str())
-            .collect();
-        assert_eq!(
-            names,
-            ["disruptor", "hikaricp", "vavr", "jackson-databind", "pmd"]
-        );
-        assert_eq!(selected[4].language, Some(probe::ProbeLanguage::Mixed));
-        std::fs::remove_dir(corpus.join("pmd")).unwrap();
-        assert!(select_projects(root.path()).is_err());
-    }
 }

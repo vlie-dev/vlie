@@ -441,7 +441,7 @@ normally.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/frontend/vlie-hir-queries/src/contracts.rs,
+- tests: [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
   tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
@@ -2455,7 +2455,7 @@ class-level return type.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/frontend/vlie-hir-model/src/scope_index.rs,
+- tests: [tests/crates/vlie-hir-tests/tests/it/scope_index_algorithm.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
@@ -2535,7 +2535,7 @@ call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-source-conformance-corpus/src/main.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyUnrelatedBuilderReceiverIsSkipped.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionUnrelatedBoundedBuilderReceiverIsSkipped.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadOnUnrelatedBuilderReceiverIsClean.kt,

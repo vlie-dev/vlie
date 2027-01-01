@@ -78,7 +78,7 @@ The LSP server MUST NOT use the CLI format cache.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/tools/vlie-bench/src/bench/format.rs]
+- tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 The formatter SHOULD format one file in under 100 ms.
 

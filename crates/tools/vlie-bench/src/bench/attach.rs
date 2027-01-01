@@ -6,6 +6,7 @@
 //! `vlied`, reporting time to first diagnostics against the 200 ms budget and
 //! daemon RSS growth (`REQ-6223`).
 
+use std::io::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -56,7 +57,7 @@ pub(crate) fn run(args: AttachArgs) -> Result<()> {
     let root = probe::workspace_root()?;
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let conditions = Conditions::current(profile, None, false);
-    println!("{}", conditions.describe());
+    writeln!(std::io::stdout(), "{}", conditions.describe()).expect("failed printing to stdout");
 
     let cases: Vec<(usize, usize)> = if args.scaling {
         vec![
@@ -82,7 +83,7 @@ pub(crate) fn run(args: AttachArgs) -> Result<()> {
         projects,
     };
     let path = record.save(&root)?;
-    println!("saved {}", path.display());
+    writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     Ok(())
 }
 
@@ -181,7 +182,7 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
     let median = sorted[sorted.len() / 2];
     let within = sorted.iter().filter(|&&s| s < BUDGET_SECS).count();
 
-    println!(
+    writeln!(std::io::stdout(), 
         "attach sibling ({files} files, {changes} modified, {last_shared} shared, delta {last_delta}): \
          median {:.1} ms, min {:.1} ms, max {:.1} ms ({within}/{} within {:.0} ms budget)",
         median * 1e3,
@@ -189,16 +190,16 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
         sorted[sorted.len() - 1] * 1e3,
         sorted.len(),
         BUDGET_SECS * 1e3,
-    );
+    ).expect("failed printing to stdout");
     if !rss_deltas_bytes.is_empty() {
         let mut sorted_rss = rss_deltas_bytes.clone();
         sorted_rss.sort_by(f64::total_cmp);
         let median_rss = sorted_rss[sorted_rss.len() / 2] / (1024.0 * 1024.0);
         let base_mib = rss_before.unwrap_or(0) as f64 / (1024.0 * 1024.0);
-        println!(
+        writeln!(std::io::stdout(), 
             "daemon RSS: warm base {:.1} MiB, sibling attach delta median {:.1} MiB",
             base_mib, median_rss
-        );
+        ).expect("failed printing to stdout");
     }
 
     let mut figures = vec![Figure::new("attach", Unit::Seconds, samples)];

@@ -12,6 +12,7 @@
 //! instead. Wall time on a shared machine isn't deterministic, so the figure
 //! is reported against the budget and gates nothing.
 
+use std::io::Write as _;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -31,7 +32,7 @@ const BUDGET: f64 = vlie_bench_harness::budgets::Budget::Formatting.seconds();
 
 /// The methods each generated file holds: seven lines each, which with the
 /// class around them makes just over 1,000 lines.
-const METHODS: usize = 165;
+pub const METHODS: usize = 165;
 
 #[derive(Args)]
 pub(crate) struct FormatArgs {
@@ -49,16 +50,16 @@ pub(crate) struct FormatArgs {
 
 /// One file to format: its name in the report, its text, its language and
 /// the byte offset a range request is made at.
-struct Workload {
-    name: String,
-    text: String,
-    language: Language,
-    target: usize,
+pub struct Workload {
+    pub name: String,
+    pub text: String,
+    pub language: Language,
+    pub target: usize,
 }
 
 /// A generated workload, with its range request in the middle method's
 /// statement that needs an edit.
-fn generated_workload(name: &str, language: Language) -> Workload {
+pub fn generated_workload(name: &str, language: Language) -> Workload {
     let text = generated(language).0;
     let target = text
         .match_indices("a  +  b")
@@ -107,13 +108,13 @@ pub(crate) fn run(args: FormatArgs) -> Result<()> {
     };
     report(&record);
     let path = record.save(&root)?;
-    println!();
-    println!("saved {}", path.display());
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     Ok(())
 }
 
 /// The file at `path`, in the language its extension names.
-fn load(path: &Path) -> Result<Workload> {
+pub fn load(path: &Path) -> Result<Workload> {
     let language = language_for_path(path)?;
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -128,7 +129,7 @@ fn load(path: &Path) -> Result<Workload> {
 
 /// A generated file of `language` that needs formatting in every method,
 /// and the text the formatter prints for it.
-fn generated(language: Language) -> (String, String) {
+pub fn generated(language: Language) -> (String, String) {
     let mut formatted = match language {
         Language::Java => String::from("package perf;\n\npublic class Large {\n"),
         _ => String::from("package perf\n\nclass Large {\n"),
@@ -169,7 +170,7 @@ fn generated(language: Language) -> (String, String) {
 
 /// The tree of `text` in `language`, as a range request parses it: a script's
 /// is a script's, not a source file's with errors.
-fn tree(text: &str, language: Language) -> SyntaxNode {
+pub fn tree(text: &str, language: Language) -> SyntaxNode {
     let parsed = vlie_parse_queries::parse_text("", text, language, ParseMode::Full);
     SyntaxNode::new_root(parsed.green().clone())
 }
@@ -178,7 +179,7 @@ fn tree(text: &str, language: Language) -> SyntaxNode {
 /// untimed pass that initializes the frontend, the time of a range request
 /// at the workload's target (parse, whole-file print and trimming to the
 /// enclosing statement, `REQ-1424`), and the file's line count.
-fn measure(workload: &Workload, runs: usize) -> Result<Vec<Figure>> {
+pub fn measure(workload: &Workload, runs: usize) -> Result<Vec<Figure>> {
     let (text, language) = (workload.text.as_str(), workload.language);
     let options = FormatOptions::default();
     format_source(text, language, &options).context("formatting the file")?;
@@ -214,131 +215,28 @@ fn measure(workload: &Workload, runs: usize) -> Result<Vec<Figure>> {
 }
 
 fn report(record: &Record) {
-    println!("{}", record.conditions.describe());
+    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
     for project in &record.projects {
-        println!();
-        println!("{}", project.name);
+        writeln!(std::io::stdout()).expect("failed printing to stdout");
+        writeln!(std::io::stdout(), "{}", project.name).expect("failed printing to stdout");
         for figure in &project.figures {
             let Some(stats) = figure.stats() else {
                 continue;
             };
             match figure.unit {
-                Unit::Count => println!("  {:<8} {:>9.0}", figure.name, stats.min),
-                _ => println!(
+                Unit::Count => writeln!(std::io::stdout(), "  {:<8} {:>9.0}", figure.name, stats.min).expect("failed printing to stdout"),
+                _ => writeln!(std::io::stdout(), 
                     "  {:<8} {:>7.2} ms  (spread {:.0}%)",
                     figure.name,
                     stats.min * 1000.0,
                     stats.spread() * 100.0
-                ),
+                ).expect("failed printing to stdout"),
             }
         }
     }
-    println!();
-    println!(
+    writeln!(std::io::stdout()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), 
         "budget: a 1,000-line file formatted in under {:.0} ms (REQ-3902, REQ-8200)",
         BUDGET * 1000.0
-    );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The default workload is at least 1,000 lines, and the formatter
-    /// rewrites every method of it, so a pass that returned its input
-    /// unchanged would not be measured as formatting.
-    #[test]
-    fn the_generated_files_are_a_thousand_lines_that_need_formatting() {
-        for language in [Language::Java, Language::Kotlin] {
-            let (input, expected) = generated(language);
-            assert!(input.lines().count() >= 1_000, "{language:?}");
-            assert_eq!(input.matches("a  +  b").count(), METHODS, "{language:?}");
-            let printed = format_source(&input, language, &FormatOptions::default()).unwrap();
-            assert_eq!(printed.code, expected, "{language:?}");
-        }
-    }
-
-    /// The range request of each default workload lands on a statement that
-    /// needs formatting, so the `range` figure times a request that edits.
-    #[test]
-    fn the_range_request_of_a_generated_file_produces_an_edit() {
-        for language in [Language::Java, Language::Kotlin] {
-            let workload = generated_workload("generated", language);
-            let target = TextSize::try_from(workload.target).unwrap();
-            let root = tree(&workload.text, language);
-            let edit = format_range(
-                &root,
-                &workload.text,
-                TextRange::empty(target),
-                language,
-                &FormatOptions::default(),
-            )
-            .unwrap()
-            .expect("the target statement needs formatting");
-            assert!(edit.new_text.contains("a + b"), "{language:?}");
-        }
-    }
-
-    /// A range request in a script edits the script's statement, which a
-    /// source file has none of at its top level.
-    #[test]
-    fn a_range_request_in_a_script_edits_its_top_level_statement() {
-        let text = "println(1  +  2)\n";
-        let edit = format_range(
-            &tree(text, Language::KotlinScript),
-            text,
-            TextRange::empty(TextSize::new(11)),
-            Language::KotlinScript,
-            &FormatOptions::default(),
-        )
-        .unwrap()
-        .expect("the statement needs formatting");
-        assert!(edit.new_text.contains("1 + 2"), "{}", edit.new_text);
-    }
-
-    #[test]
-    fn measure_takes_one_sample_per_run() {
-        let workload = Workload {
-            name: "tiny".to_string(),
-            text: "class A {}\n".to_string(),
-            language: Language::Java,
-            target: 0,
-        };
-        let figures = measure(&workload, 3).unwrap();
-        assert_eq!(figures[0].samples.len(), 3);
-        assert_eq!(figures[1].samples.len(), 3);
-        assert_eq!(figures[2].samples, [1.0]);
-    }
-
-    #[test]
-    fn a_file_is_formatted_in_the_language_its_extension_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("build.gradle.kts");
-        std::fs::write(&script, "println(1)\n").unwrap();
-        assert_eq!(load(&script).unwrap().language, Language::KotlinScript);
-        let other = dir.path().join("notes.txt");
-        std::fs::write(&other, "").unwrap();
-        assert!(load(&other).is_err());
-    }
-
-    #[test]
-    fn load_places_range_target_on_a_utf8_char_boundary() {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, source) in [
-            ("Utf8.java", "class A {String s=\"ééééééééééééééé\";}\n"),
-            ("Utf8.kt", "val s = \"ééééééééééé\"\n"),
-        ] {
-            let file = dir.path().join(name);
-            std::fs::write(&file, source).unwrap();
-            let mid = source.len() / 2;
-            assert!(
-                !source.is_char_boundary(mid),
-                "{name}: expected midpoint {mid} inside a multi-byte character"
-            );
-            let workload = load(&file).unwrap();
-            assert!(workload.text.is_char_boundary(workload.target), "{name}");
-            assert!(workload.target < mid, "{name}");
-            assert!(measure(&workload, 1).is_ok(), "{name}");
-        }
-    }
+    ).expect("failed printing to stdout");
 }

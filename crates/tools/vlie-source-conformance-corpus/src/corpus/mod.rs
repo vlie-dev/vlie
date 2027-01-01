@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 
 use download::download;
 
-pub(crate) mod check;
-pub(crate) mod check_common;
+pub mod check;
+pub mod check_common;
 pub(crate) mod compare;
-pub(crate) mod download;
-pub(crate) mod dump;
-pub(crate) mod toolchains;
+pub mod download;
+pub mod dump;
+pub mod toolchains;
 
 /// Arguments for the corpus command.
 #[derive(Args)]
@@ -83,24 +83,24 @@ pub enum CorpusAction {
 }
 
 /// An upstream repository and the files of one commit the corpus takes from it.
-pub(crate) struct UpstreamSource {
+pub struct UpstreamSource {
     /// GitHub repo (owner/repo).
-    pub(crate) repo: &'static str,
+    pub repo: &'static str,
     /// Short name for namespacing under the cache dir. Empty = no prefix.
-    pub(crate) name: &'static str,
+    pub name: &'static str,
     /// The release tag `commit` is known by, or `commit` itself. A label for
     /// messages and the `javac` manifest: nothing is fetched by it.
-    pub(crate) git_ref: &'static str,
+    pub git_ref: &'static str,
     /// The full hash of the pinned commit, the only revision ever fetched.
-    pub(crate) commit: &'static str,
+    pub commit: &'static str,
     /// Directories within the repo to fetch.
-    pub(crate) paths: &'static [&'static str],
+    pub paths: &'static [&'static str],
     /// File extension to match.
-    pub(crate) extension: &'static str,
+    pub extension: &'static str,
 }
 
 /// Return the list of upstream sources for a language.
-pub(crate) fn upstream_sources(lang: &str) -> Result<Vec<UpstreamSource>> {
+pub fn upstream_sources(lang: &str) -> Result<Vec<UpstreamSource>> {
     match lang {
         "java" => Ok(vec![
             UpstreamSource {
@@ -192,31 +192,5 @@ pub fn run(args: CorpusArgs) -> Result<()> {
             candidate,
         } => compare::run(&baseline, &candidate),
         CorpusAction::Toolchains => toolchains::run(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn all_sources() -> Vec<UpstreamSource> {
-        ["java", "kotlin"]
-            .into_iter()
-            .flat_map(|lang| upstream_sources(lang).unwrap())
-            .collect()
-    }
-
-    /// REQ-8120: a source is fetched by a full commit hash, never by a tag or
-    /// branch that can move.
-    #[test]
-    fn every_source_is_pinned_to_a_full_commit_hash() {
-        for source in all_sources() {
-            let commit = source.commit;
-            assert!(
-                commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
-                "{} pins {commit:?}, which is not a full commit hash",
-                source.repo
-            );
-        }
     }
 }

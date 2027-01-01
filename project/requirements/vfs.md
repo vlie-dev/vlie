@@ -169,7 +169,7 @@ application of a staged batch MUST use its staged reads.
   crates/workspace/vlie-vfs/src/watcher.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/app/vlied-engine/src/watch/session.rs]
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 The VFS MUST detect file changes that the editor client does not report,
 including when the client lacks watched-file support.
@@ -325,7 +325,7 @@ checkout cause no redundant work.
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/snapshot_identity.rs,
-  crates/app/vlied-engine/src/watch/session.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
@@ -385,7 +385,8 @@ A warm restart MUST hit the cache instead of reparsing every file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/server/tests.rs]
+- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs]
 
 Server startup MUST load the cache, start the watcher, run the
 background scan, apply the initial changes, and signal readiness,
@@ -399,7 +400,7 @@ answering requests as each capability becomes available.
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/watch.rs,
   crates/app/vlied-engine/src/watch/interrupt.rs,
-  crates/app/vlied-engine/src/watch/session.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/windows_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs]
@@ -414,7 +415,7 @@ without the daemon, including while it waits for standard input.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/watch/session.rs,
+- tests: [tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,

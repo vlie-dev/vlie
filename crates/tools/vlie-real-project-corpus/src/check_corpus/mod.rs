@@ -14,16 +14,16 @@
 //! See `project/specs/SPC-0820-check-corpus-harness.md` for
 //! the full design and the baseline schema.
 
-mod artifact;
-mod baseline;
-mod cache;
-mod check;
-mod download;
-mod environment;
-mod openjdk;
+pub mod artifact;
+pub mod baseline;
+pub mod cache;
+pub mod check;
+pub mod download;
+pub mod environment;
+pub mod openjdk;
 mod report;
-mod stats;
-mod sync;
+pub mod stats;
+pub mod sync;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -56,7 +56,7 @@ pub struct CheckCorpusArgs {
     pub project: Option<String>,
     /// Only run projects of this language.
     #[arg(long, value_enum)]
-    pub(crate) language: Option<projects::Language>,
+    pub language: Option<projects::Language>,
     /// Run each project twice and diff, instead of comparing to baselines.
     ///
     /// Under concurrency this stops being paranoia: it is the check that
@@ -124,7 +124,7 @@ pub struct CheckCorpusArgs {
 /// projects than cores would leave the rest idle, and a project checked
 /// alone gets every core: elasticsearch's 33,797 files on one worker didn't
 /// finish in 38 minutes.
-fn engine_jobs(cores: usize, concurrent_projects: usize) -> usize {
+pub fn engine_jobs(cores: usize, concurrent_projects: usize) -> usize {
     (cores / concurrent_projects.max(1)).max(1)
 }
 
@@ -161,29 +161,29 @@ fn language_name(language: projects::Language) -> &'static str {
 }
 
 /// What the serial preparation left of the selected projects.
-struct Prepared {
+pub struct Prepared {
     /// The projects checked out at their pins, with their directories.
-    projects: Vec<(&'static projects::Project, PathBuf)>,
+    pub projects: Vec<(&'static projects::Project, PathBuf)>,
     /// The projects whose download failed, with the reason.
-    undownloaded: Vec<(&'static projects::Project, anyhow::Error)>,
+    pub undownloaded: Vec<(&'static projects::Project, anyhow::Error)>,
     /// Every project left without a model, those two kinds together, in the
     /// order given.
-    unmodeled: Vec<&'static str>,
+    pub unmodeled: Vec<&'static str>,
     /// Why a project's sync failed, whether or not an earlier model stays.
-    sync_errors: BTreeMap<&'static str, String>,
+    pub sync_errors: BTreeMap<&'static str, String>,
     /// How long each project took to prepare.
-    times: BTreeMap<&'static str, PreparationTime>,
+    pub times: BTreeMap<&'static str, PreparationTime>,
 }
 
 /// The wall time of one project's preparation, in seconds.
 #[derive(Copy, Clone, Default)]
-struct PreparationTime {
-    download: f64,
-    sync: f64,
+pub struct PreparationTime {
+    pub download: f64,
+    pub sync: f64,
 }
 
 /// Records in each project's artifact how long its preparation took.
-fn record_preparation(
+pub fn record_preparation(
     projects: &mut [artifact::ProjectArtifact],
     times: &BTreeMap<&'static str, PreparationTime>,
 ) {
@@ -202,7 +202,7 @@ fn record_preparation(
 /// are also cheap once a project is present, so they stay sequential and only
 /// the checks fan out. A failure is that project's own: the others are still
 /// prepared, and a run of hours doesn't end on one unreachable repository.
-fn prepare(
+pub fn prepare(
     selected: &[&'static projects::Project],
     resync: bool,
     download: impl Fn(&projects::Project) -> Result<PathBuf>,
@@ -263,15 +263,15 @@ fn prepare(
 /// One error from `vlie check --format json`. Locations are 1-based; the
 /// message and column are retained for diagnosis when the CLI supplies them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct DiagnosticRecord {
-    file: String,
-    line: u32,
-    code: String,
-    severity: String,
+pub struct DiagnosticRecord {
+    pub file: String,
+    pub line: u32,
+    pub code: String,
+    pub severity: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    column: Option<u32>,
+    pub column: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    message: Option<String>,
+    pub message: Option<String>,
 }
 
 /// One project's report, buffered so concurrent projects do not interleave.
@@ -280,15 +280,15 @@ pub(crate) struct DiagnosticRecord {
 /// commit then produce byte-identical logs, and a diff between runs means
 /// something. Completion order would reorder on every run purely from
 /// scheduling.
-struct ProjectReport {
-    stdout: String,
-    stderr: String,
-    crashed: bool,
-    regressed: bool,
-    artifact: artifact::ProjectArtifact,
+pub struct ProjectReport {
+    pub stdout: String,
+    pub stderr: String,
+    pub crashed: bool,
+    pub regressed: bool,
+    pub artifact: artifact::ProjectArtifact,
 }
 
-fn select(
+pub fn select(
     project: Option<&str>,
     language: Option<projects::Language>,
 ) -> Vec<&'static projects::Project> {
@@ -298,7 +298,7 @@ fn select(
         .collect()
 }
 
-fn order_projects(
+pub fn order_projects(
     prepared: &mut [(&projects::Project, PathBuf)],
     previous: Option<&artifact::RunArtifact>,
 ) {
@@ -313,7 +313,7 @@ fn order_projects(
     }
 }
 
-fn job_count(
+pub fn job_count(
     requested: Option<usize>,
     cores: usize,
     memory: Option<u64>,
@@ -325,9 +325,9 @@ fn job_count(
     }
 }
 
-struct InFlight<'a>(&'a AtomicUsize);
+pub struct InFlight<'a>(&'a AtomicUsize);
 impl<'a> InFlight<'a> {
-    fn start(count: &'a AtomicUsize) -> Self {
+    pub fn start(count: &'a AtomicUsize) -> Self {
         count.fetch_add(1, Ordering::Relaxed);
         Self(count)
     }
@@ -338,7 +338,7 @@ impl Drop for InFlight<'_> {
     }
 }
 
-fn progress_line(done: usize, total: usize, name: &str, in_flight: usize, elapsed: f64) -> String {
+pub fn progress_line(done: usize, total: usize, name: &str, in_flight: usize, elapsed: f64) -> String {
     format!("  [{done}/{total}] {name} ({in_flight} in flight, {elapsed:.0}s elapsed)")
 }
 
@@ -539,7 +539,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     Ok(status)
 }
 
-fn exit_status(reports: &[artifact::ProjectArtifact]) -> u8 {
+pub fn exit_status(reports: &[artifact::ProjectArtifact]) -> u8 {
     if reports.iter().any(|p| p.crashed) {
         2
     } else if reports.iter().any(|p| p.regressed) {
@@ -550,26 +550,26 @@ fn exit_status(reports: &[artifact::ProjectArtifact]) -> u8 {
 }
 
 #[derive(Clone, Copy)]
-enum Detail {
+pub enum Detail {
     All,
     Changes,
 }
 
-struct ReportContext<'a> {
-    previous: Option<&'a artifact::RunArtifact>,
-    environment: Option<&'a environment::Environment>,
-    commit: &'a str,
-    detail: Detail,
+pub struct ReportContext<'a> {
+    pub previous: Option<&'a artifact::RunArtifact>,
+    pub environment: Option<&'a environment::Environment>,
+    pub commit: &'a str,
+    pub detail: Detail,
 }
 
-struct RenderedRun {
-    stdout: String,
-    stderr: String,
-    status: u8,
-    artifacts: Vec<artifact::ProjectArtifact>,
+pub struct RenderedRun {
+    pub stdout: String,
+    pub stderr: String,
+    pub status: u8,
+    pub artifacts: Vec<artifact::ProjectArtifact>,
 }
 
-fn render_reports(
+pub fn render_reports(
     mut reports: Vec<(&projects::Project, ProjectReport)>,
     context: &ReportContext<'_>,
 ) -> RenderedRun {
@@ -657,7 +657,7 @@ fn detach() -> Result<()> {
     Ok(())
 }
 
-fn detached_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+pub fn detached_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     args.into_iter()
         .filter(|arg| arg != "--detach")
         .chain(std::iter::once("--detached-child".into()))
@@ -665,7 +665,7 @@ fn detached_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
 }
 
 /// The workspace root, so cache and artifact paths do not depend on the cwd.
-fn workspace_root() -> PathBuf {
+pub fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(Path::parent)
@@ -743,7 +743,7 @@ fn total_memory_bytes() -> Option<u64> {
 /// over: it names those codes, and it says what kind of project the corpus is
 /// missing. It is also the honest denominator for any claim about corpus
 /// strength.
-fn report_coverage(projects: &[artifact::ProjectArtifact]) -> String {
+pub fn report_coverage(projects: &[artifact::ProjectArtifact]) -> String {
     let observed = artifact::observed_codes(projects);
     let implemented: BTreeSet<_> = vlie_diagnostics::DiagnosticKind::ALL
         .iter()
@@ -765,7 +765,7 @@ fn report_coverage(projects: &[artifact::ProjectArtifact]) -> String {
     )
 }
 
-fn render_delta(
+pub fn render_delta(
     out: &mut String,
     err: &mut String,
     project: &artifact::ProjectArtifact,
@@ -953,447 +953,6 @@ fn render_entries(out: &mut String, entries: &[baseline::BaselineEntry]) {
             out,
             "      ... and {} more",
             entries.len() - artifact::LISTED_ENTRIES
-        );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-7022: concurrent projects times workers never exceeds the cores.
-    #[test]
-    fn workers_split_the_cores_over_the_projects_checked_at_once() {
-        assert_eq!(engine_jobs(16, 16), 1);
-        assert_eq!(engine_jobs(16, 20), 1, "more projects than cores");
-        assert_eq!(engine_jobs(16, 1), 16, "a project alone gets every core");
-        assert_eq!(engine_jobs(16, 3), 5);
-        for concurrent in 1..=16 {
-            assert!(engine_jobs(16, concurrent) * concurrent <= 16);
-        }
-        assert_eq!(engine_jobs(16, 0), 16);
-    }
-
-    #[test]
-    fn selection_and_scheduling() {
-        let all = select(None, None);
-        for language in [
-            projects::Language::Java,
-            projects::Language::Kotlin,
-            projects::Language::Mixed,
-        ] {
-            let chosen = select(None, Some(language));
-            assert!(!chosen.is_empty());
-            assert!(chosen.iter().all(|p| p.language == language));
-            assert_eq!(select(Some(chosen[0].name), Some(language)).len(), 1);
-        }
-        assert!(select(Some("missing"), None).is_empty());
-        assert_eq!(select(Some(all[0].name), None).len(), 1);
-        assert!(select(Some(all[0].name), Some(projects::Language::Kotlin)).is_empty());
-        let mut prepared: Vec<_> = all.iter().take(3).map(|p| (*p, PathBuf::new())).collect();
-        let names: Vec<_> = prepared.iter().map(|(p, _)| p.name).collect();
-        order_projects(&mut prepared, None);
-        assert_eq!(
-            prepared.iter().map(|(p, _)| p.name).collect::<Vec<_>>(),
-            names
-        );
-        let mut history = artifact::tests::run("old", &[(names[0], 0), (names[1], 0)]);
-        history.projects[1].duration_secs = 2.0;
-        order_projects(&mut prepared, Some(&history));
-        assert_eq!(
-            prepared.iter().map(|(p, _)| p.name).collect::<Vec<_>>(),
-            [names[2], names[1], names[0]]
-        );
-    }
-
-    #[test]
-    fn jobs_and_progress() {
-        let mut history = artifact::tests::run("old", &[("guava", 0)]);
-        history.projects[0].peak_rss_bytes = 100;
-        assert_eq!(job_count(None, 8, Some(600), Some(&history)), 3);
-        assert_eq!(job_count(Some(0), 8, Some(100), Some(&history)), 1);
-        assert_eq!(job_count(None, 8, None, Some(&history)), 8);
-        assert_eq!(job_count(None, 8, Some(10000), Some(&history)), 8);
-        assert_eq!(job_count(None, 8, Some(10000), None), 8);
-        assert_eq!(job_count(Some(2), 8, Some(100), Some(&history)), 2);
-        assert_eq!(job_count(Some(20), 8, Some(600), Some(&history)), 8);
-        let count = AtomicUsize::new(0);
-        let result = (|| -> Result<()> {
-            let _active = InFlight::start(&count);
-            assert_eq!(count.load(Ordering::Relaxed), 1);
-            bail!("check failed")
-        })();
-        assert!(result.is_err());
-        assert_eq!(count.load(Ordering::Relaxed), 0);
-        assert_eq!(
-            progress_line(1, 3, "guava", 2, 4.0),
-            "  [1/3] guava (2 in flight, 4s elapsed)"
-        );
-    }
-
-    #[test]
-    fn delta_uses_each_projects_comparable_history() {
-        let full = artifact::tests::run("aaa", &[("guava", 10), ("vavr", 3)]);
-        let only_vavr = artifact::tests::run("bbb", &[("vavr", 4)]);
-        let latest = only_vavr.merged_over(&full);
-        let mut current = artifact::tests::run("ccc", &[("guava", 10), ("vavr", 4)]);
-        let env = environment::tests::env("test", "jdk");
-        let history = latest.by_name();
-        let mut out = String::new();
-        let mut err = String::new();
-        assert!(render_delta(
-            &mut out,
-            &mut err,
-            &current.projects[0],
-            history.get("guava").copied(),
-            Some(&env)
-        ));
-        current.projects[1].by_code.insert("J06004".into(), 4);
-        assert!(!render_delta(
-            &mut out,
-            &mut err,
-            &current.projects[1],
-            history.get("vavr").copied(),
-            Some(&env)
-        ));
-        assert!(out.contains("4 -> 4 counted since bbb"));
-        assert!(out.contains("J06004: 0 -> 4"));
-        let other = environment::tests::env("ci", "jdk");
-        assert!(!render_delta(
-            &mut out,
-            &mut err,
-            &current.projects[0],
-            history.get("guava").copied(),
-            Some(&other)
-        ));
-        assert!(out.contains("another or an unknown environment"));
-        let coverage = report_coverage(&current.projects);
-        assert!(coverage.contains("Observed: J06004\n"));
-        let implemented = vlie_diagnostics::DiagnosticKind::ALL[0].code();
-        let mut current = artifact::tests::run("ccc", &[("guava", 1)]);
-        current.projects[0].by_code.insert(implemented.into(), 1);
-        let coverage = report_coverage(&current.projects);
-        let never = coverage
-            .lines()
-            .find(|line| line.starts_with("  Never observed: "))
-            .unwrap();
-        assert!(
-            !never
-                .trim_start_matches("  Never observed: ")
-                .split(", ")
-                .any(|code| code == implemented)
-        );
-        assert!(coverage.contains(&format!("  Observed: {implemented}\n")));
-    }
-
-    #[test]
-    fn collapsed_report_preserves_health_and_exclusions() {
-        let project = projects::all().next().unwrap();
-        let mut previous = artifact::tests::run("old", &[(project.name, 3)]);
-        let a = &mut previous.projects[0];
-        a.baseline_stale = Some("recorded elsewhere".into());
-        a.sync_error = Some("previous model retained".into());
-        a.unresolved_builds.push("app: dependency".into());
-        a.distinct_file_code = 2;
-        a.distinct_codes = 1;
-        a.parse_failure_files = 1;
-        a.unresolved_per_kloc = 2.5;
-        a.exclusions.push(artifact::ExclusionReport {
-            prefix: "gen".into(),
-            reason: "generated".into(),
-            count: 4,
-        });
-        let env = environment::tests::env("test", "jdk");
-        let reports = || {
-            vec![(
-                project,
-                ProjectReport {
-                    stdout: "full block\n".into(),
-                    stderr: "warning\n".into(),
-                    crashed: false,
-                    regressed: false,
-                    artifact: previous.projects[0].clone(),
-                },
-            )]
-        };
-        let mut context = ReportContext {
-            previous: Some(&previous),
-            environment: Some(&env),
-            commit: "new",
-            detail: Detail::Changes,
-        };
-        let rendered = render_reports(reports(), &context);
-        let line = rendered
-            .stdout
-            .lines()
-            .find(|line| line.contains("unchanged"))
-            .unwrap();
-        for text in [
-            "partly synced",
-            "2 distinct (file, code)",
-            "1 distinct code(s)",
-            "1 file(s) with syntax errors",
-            "2.50 unresolved/kloc",
-            "baseline is stale",
-            "fixed errors are not compared",
-            "previous model retained",
-            "excluded 4 diagnostic(s) under 'gen'",
-        ] {
-            assert!(line.contains(text), "missing {text}: {line}");
-        }
-        assert!(!rendered.stdout.contains("full block"));
-        assert!(
-            rendered
-                .stderr
-                .contains(&format!("=== {} ===\nwarning", project.name))
-        );
-        context.detail = Detail::All;
-        assert!(
-            render_reports(reports(), &context)
-                .stdout
-                .contains("full block")
-        );
-        let mut missing = previous.projects[0].clone();
-        missing.has_baseline = false;
-        missing.baseline_stale = None;
-        let mut out = String::new();
-        assert!(render_delta(
-            &mut out,
-            &mut String::new(),
-            &missing,
-            Some(&missing),
-            Some(&env)
-        ));
-        assert!(out.contains("no baseline"));
-    }
-
-    #[test]
-    fn delta_withholds_unmeasured_statistics() {
-        let previous = artifact::tests::run("old", &[("guava", 10)]);
-        let mut current = artifact::tests::run("new", &[("guava", 0)]);
-        let before = &previous.projects[0];
-        let now = &mut current.projects[0];
-        let env = environment::tests::env("test", "jdk");
-        now.crashed = true;
-        now.exit_code = Some(2);
-        let mut out = String::new();
-        assert!(!render_delta(
-            &mut out,
-            &mut String::new(),
-            now,
-            Some(before),
-            Some(&env)
-        ));
-        assert!(out.contains("CRASH: `vlie check` exited with code 2"));
-        assert!(
-            !out.contains("counted")
-                && !out.contains("fixed entries")
-                && !out.contains("syntax errors")
-        );
-        now.crashed = false;
-        now.determinism = true;
-        for (regressed, expected) in [
-            (false, "deterministic across two runs"),
-            (true, "NONDETERMINISTIC"),
-        ] {
-            now.regressed = regressed;
-            out.clear();
-            assert!(!render_delta(
-                &mut out,
-                &mut String::new(),
-                now,
-                Some(before),
-                Some(&env)
-            ));
-            assert!(out.contains(expected));
-            assert!(
-                !out.contains("counted")
-                    && !out.contains("fixed entries")
-                    && !out.contains("syntax errors")
-            );
-        }
-        out.clear();
-        assert!(!render_delta(
-            &mut out,
-            &mut String::new(),
-            before,
-            Some(now),
-            Some(&env)
-        ));
-        assert!(out.contains("did not measure counted diagnostics"));
-        assert!(!out.contains("0 -> 10"));
-        now.determinism = false;
-        now.baseline_stale = Some("unknown baseline environment".into());
-        out.clear();
-        assert!(!render_delta(
-            &mut out,
-            &mut String::new(),
-            now,
-            Some(before),
-            Some(&env)
-        ));
-        assert!(out.contains("fixed errors are not compared"));
-        assert!(!out.contains("0 fixed entries"));
-    }
-
-    /// REQ-7051: every project left without a model is named, one whose
-    /// download failed included, and that failure ends no other project.
-    #[test]
-    fn a_failed_download_leaves_the_other_projects_prepared() {
-        let selected: Vec<_> = projects::all()
-            .filter(|p| matches!(p.model, projects::Model::Sync))
-            .take(2)
-            .collect();
-        // A checkout with no build file, which no sync can model.
-        let checkout = tempfile::tempdir().unwrap();
-        let prepared = prepare(&selected, false, |project| {
-            if project.name == selected[0].name {
-                bail!("unreachable host");
-            }
-            Ok(checkout.path().to_path_buf())
-        });
-        assert_eq!(prepared.unmodeled, [selected[0].name, selected[1].name]);
-        assert_eq!(prepared.projects.len(), 1);
-        assert_eq!(prepared.projects[0].0.name, selected[1].name);
-
-        // Without a checkout the project is a failure and not a clean result.
-        let (project, error) = &prepared.undownloaded[0];
-        let absent = checkout.path().join("absent");
-        let report = unmeasured_report(project, &absent, None, None, error);
-        assert_eq!(exit_status(std::slice::from_ref(&report.artifact)), 2);
-        assert!(
-            report
-                .artifact
-                .panic
-                .is_some_and(|why| why.contains("unreachable host"))
-        );
-    }
-
-    /// REQ-7033: the time of a download and of a sync are apart from the
-    /// check's, also for a project that then wasn't checked.
-    #[test]
-    fn a_projects_artifact_has_the_time_of_its_download_and_its_sync() {
-        let project = projects::all()
-            .find(|p| matches!(p.model, projects::Model::Sync))
-            .unwrap();
-        // A checkout with no build file, which no sync can model.
-        let checkout = tempfile::tempdir().unwrap();
-        let slow = std::time::Duration::from_millis(20);
-        let prepared = prepare(&[project], false, |_| {
-            std::thread::sleep(slow);
-            Ok(checkout.path().to_path_buf())
-        });
-        let mut run = artifact::tests::run("a", &[(project.name, 0), ("another", 0)]);
-        record_preparation(&mut run.projects, &prepared.times);
-        let [measured, other] = &run.projects[..] else {
-            panic!("two projects");
-        };
-        assert!(measured.download_secs >= slow.as_secs_f64());
-        assert!(measured.sync_secs > 0.0);
-        assert!(other.download_secs == 0.0 && other.sync_secs == 0.0);
-    }
-
-    /// An argument that isn't UTF-8, such as a `--vlie` path, reaches the
-    /// detached child as it was given.
-    #[cfg(unix)]
-    #[test]
-    fn a_detached_child_keeps_an_argument_that_is_not_utf8() {
-        use std::os::unix::ffi::OsStringExt as _;
-        let path = OsString::from_vec(vec![b'/', 0xff]);
-        assert_eq!(
-            detached_args([path.clone(), "--detach".into()]),
-            [path, "--detached-child".into()]
-        );
-    }
-
-    #[test]
-    fn detached_child_arguments_replace_detach() {
-        let args = ["check-corpus", "--detach", "--project", "guava"].map(OsString::from);
-        assert_eq!(
-            detached_args(args),
-            ["check-corpus", "--project", "guava", "--detached-child"]
-        );
-    }
-
-    #[test]
-    fn reports_are_order_independent_and_delta_leads() {
-        let projects: Vec<_> = projects::all().take(3).collect();
-        let names: Vec<_> = projects.iter().map(|p| (p.name, 1)).collect();
-        let mut previous = artifact::tests::run("old", &names);
-        previous.projects[2].added = 1;
-        previous.projects[2]
-            .added_entries
-            .push(baseline::BaselineEntry {
-                file: "A.java".into(),
-                line: 1,
-                code: "J06004".into(),
-            });
-        previous.projects[2].fixed = 1;
-        previous.projects[2]
-            .fixed_entries
-            .push(baseline::BaselineEntry {
-                file: "B.java".into(),
-                line: 2,
-                code: "J06004".into(),
-            });
-        let environment = environment::tests::env("test", "jdk");
-        let reports = || {
-            projects
-                .iter()
-                .zip(previous.projects.iter())
-                .enumerate()
-                .map(|(i, (p, a))| ProjectReport {
-                    stdout: format!("details {}\n", p.name),
-                    stderr: String::new(),
-                    crashed: i == 1,
-                    regressed: i == 2,
-                    artifact: a.clone(),
-                })
-                .zip(projects.iter().copied())
-                .map(|(report, p)| (p, report))
-                .collect::<Vec<_>>()
-        };
-        let context = ReportContext {
-            previous: Some(&previous),
-            environment: Some(&environment),
-            commit: "new",
-            detail: Detail::Changes,
-        };
-        let RenderedRun {
-            stdout: out,
-            status,
-            artifacts,
-            ..
-        } = render_reports(reports(), &context);
-        let mut reversed = reports();
-        reversed.reverse();
-        let RenderedRun {
-            stdout: other,
-            status: other_status,
-            artifacts: other_artifacts,
-            ..
-        } = render_reports(reversed, &context);
-        assert_eq!(out, other);
-        assert_eq!(status, 2);
-        assert_eq!(status, other_status);
-        assert_eq!(
-            serde_json::to_value(&artifacts).unwrap(),
-            serde_json::to_value(&other_artifacts).unwrap()
-        );
-        assert_eq!(exit_status(&artifacts[2..]), 1);
-        assert_eq!(exit_status(&artifacts[..1]), 0);
-        assert!(out.starts_with("Since each project's previous run:"));
-        assert!(out.find("REGRESSION").unwrap() < out.find("CRASH").unwrap());
-        assert_eq!(out.matches(projects[0].name).count(), 1);
-        assert!(out.contains("J06004 A.java:1") && out.contains("J06004 B.java:2"));
-        assert!(
-            out.find(&format!("details {}", projects[1].name)).unwrap()
-                < out.find(&format!("details {}", projects[2].name)).unwrap()
-        );
-        assert!(
-            out.contains("Implemented:")
-                && out.contains("Observed:")
-                && out.contains("Never observed:")
         );
     }
 }

@@ -17,6 +17,7 @@
 //! copies repeat each other's packages, so cross-module name resolution is
 //! less varied than in a real monorepo, which ADR-0435 accepts.
 
+use std::io::Write as _;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,7 +31,7 @@ use vlie_bench_harness::record::Conditions;
 
 /// Arguments of `cargo xtask bench workspace`.
 #[derive(Args)]
-pub(crate) struct WorkspaceBenchArgs {
+pub struct WorkspaceBenchArgs {
     /// Source files to link when assembling a new workspace.
     #[arg(long, default_value = "100000")]
     pub files: usize,
@@ -49,7 +50,7 @@ pub(crate) struct WorkspaceBenchArgs {
 }
 
 /// Assemble the workspace, then run the in-process benchmark on it.
-pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
+pub fn run(args: &WorkspaceBenchArgs) -> Result<()> {
     ensure!(args.files > 0, "--files must be at least 1");
     ensure!(args.runs > 0, "--runs must be at least 1");
     let root = super::probe::workspace_root()?;
@@ -61,10 +62,10 @@ pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
 
     let marker = out.join(".vlie/project.json");
     if marker.exists() {
-        eprintln!("Reusing the workspace at {}", out.display());
+        writeln!(std::io::stderr(), "Reusing the workspace at {}", out.display()).expect("failed printing to stderr");
     } else {
         let files = assemble(&corpus, &out, args.files)?;
-        eprintln!("Assembled {files} source files at {}", out.display());
+        writeln!(std::io::stderr(), "Assembled {files} source files at {}", out.display()).expect("failed printing to stderr");
     }
     if args.assemble_only {
         return Ok(());
@@ -75,7 +76,7 @@ pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
     if args.runs > 1 {
         conditions.cache = "cold-then-warm".to_owned();
     }
-    eprintln!("{}", conditions.describe());
+    writeln!(std::io::stderr(), "{}", conditions.describe()).expect("failed printing to stderr");
     let status = Command::new(&binary)
         .args(["bench", "workspace"])
         .arg(&out)
@@ -110,7 +111,7 @@ impl Template {
 ///
 /// Returns `Err` when `out` already holds files: an assembly cut short leaves
 /// links there that no model describes, and its leftovers would be measured.
-fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
+pub fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
     let occupied = match std::fs::read_dir(out) {
         Ok(mut entries) => entries.next().is_some(),
         Err(error) if error.kind() == ErrorKind::NotFound => false,
@@ -384,7 +385,7 @@ fn link(file: &Path, target: &Path) -> Result<()> {
 }
 
 /// A module id as one path segment.
-fn sanitize(id: &str) -> String {
+pub fn sanitize(id: &str) -> String {
     let cleaned: String = id
         .chars()
         .map(|c| {
@@ -399,190 +400,5 @@ fn sanitize(id: &str) -> String {
         "root".to_owned()
     } else {
         cleaned
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn source_files(root: &Path) -> Result<Vec<PathBuf>> {
-        let mut files = Vec::new();
-        for entry in walkdir::WalkDir::new(root).sort_by_file_name() {
-            let entry = entry.with_context(|| format!("listing {}", root.display()))?;
-            if entry.file_type().is_file()
-                && entry
-                    .path()
-                    .extension()
-                    .is_some_and(|x| x == "java" || x == "kt")
-            {
-                files.push(entry.into_path());
-            }
-        }
-        Ok(files)
-    }
-
-    #[test]
-    fn assembly_stops_at_the_requested_file_count() {
-        let temp = tempfile::tempdir().unwrap();
-        let corpus = temp.path().join("corpus");
-        let project = corpus.join("project");
-        let model = project.join(".vlie");
-        std::fs::create_dir_all(&model).unwrap();
-        let sources = project.join("src");
-        std::fs::create_dir(&sources).unwrap();
-        for (name, source) in [
-            ("A.java", "class A {}"),
-            ("B.kt", "class B"),
-            ("C.java", "class C {}"),
-            ("Ignored.java", "class Ignored {}"),
-        ] {
-            std::fs::write(sources.join(name), source).unwrap();
-        }
-        let config = serde_json::json!({
-            "version": 3,
-            "modules": [{
-                "id": "main",
-                "source_roots": [{
-                    "path": "src", "kind": "main", "language": "java", "excludes": ["Ignored.java"]
-                }],
-                "compilations": [{"name": "main", "source_roots": ["src"], "scopes": []}]
-            }]
-        });
-        std::fs::write(model.join("project.json"), config.to_string()).unwrap();
-
-        let out = temp.path().join("out");
-        assert_eq!(assemble(&corpus, &out, 5).unwrap(), 5);
-        let assembled = source_files(&out).unwrap();
-        assert_eq!(assembled.len(), 5);
-        assert!(
-            assembled
-                .iter()
-                .all(|file| file.file_name().is_some_and(|n| n != "Ignored.java"))
-        );
-        let combined = vlie_sync_dispatch::load_project_config(&out)
-            .unwrap()
-            .unwrap();
-        for module in combined.modules {
-            let root = &module.source_roots[0].path;
-            assert!(Path::new(root).is_relative());
-            assert!(out.join(root).is_dir());
-            assert_eq!(module.compilations[0].source_roots, [root.as_str()]);
-        }
-        let session = vlied::Session::open(&out, None, Some(1), |_| {}).unwrap();
-        assert_eq!(session.files().len(), 5);
-    }
-
-    /// An assembly cut short leaves links to the corpus sources and no model.
-    /// Assembling over them again must not write through those links.
-    #[test]
-    fn assembling_over_a_partial_workspace_keeps_the_corpus_sources() {
-        let temp = tempfile::tempdir().unwrap();
-        let corpus = temp.path().join("corpus");
-        let project = corpus.join("project");
-        std::fs::create_dir_all(project.join(".vlie")).unwrap();
-        std::fs::create_dir(project.join("src")).unwrap();
-        let source = project.join("src/A.java");
-        std::fs::write(&source, "class A {}").unwrap();
-        let config = serde_json::json!({
-            "version": 3,
-            "modules": [{
-                "id": "main",
-                "source_roots": [{"path": "src", "kind": "main", "language": "java"}]
-            }]
-        });
-        std::fs::write(project.join(".vlie/project.json"), config.to_string()).unwrap();
-        let out = temp.path().join("out");
-        assert_eq!(assemble(&corpus, &out, 1).unwrap(), 1);
-        std::fs::remove_file(out.join(".vlie/project.json")).unwrap();
-
-        let error = assemble(&corpus, &out, 1).unwrap_err();
-
-        assert!(error.to_string().contains("out"), "{error:#}");
-        assert_eq!(std::fs::read_to_string(&source).unwrap(), "class A {}");
-    }
-
-    #[test]
-    fn a_module_id_becomes_one_path_segment() {
-        assert_eq!(sanitize(":core:api"), "_core_api");
-        assert_eq!(sanitize(""), "root");
-    }
-
-    #[test]
-    fn run_rejects_zero_files_or_zero_runs() {
-        let mut args = WorkspaceBenchArgs {
-            files: 0,
-            out: None,
-            runs: 1,
-            sample: 1,
-            assemble_only: true,
-        };
-        assert!(run(&args).unwrap_err().to_string().contains("--files"));
-        args.files = 1;
-        args.runs = 0;
-        assert!(run(&args).unwrap_err().to_string().contains("--runs"));
-    }
-
-    #[test]
-    fn assemble_ignores_absent_source_root_when_present_root_has_files() {
-        let temp = tempfile::tempdir().unwrap();
-        let corpus = temp.path().join("corpus");
-        let project = corpus.join("maven-lib");
-        let model = project.join(".vlie");
-        let main_src = project.join("src/main/java");
-        std::fs::create_dir_all(&model).unwrap();
-        std::fs::create_dir_all(&main_src).unwrap();
-        std::fs::write(main_src.join("A.java"), "class A {}").unwrap();
-        let config = serde_json::json!({
-            "version": 3,
-            "modules": [{
-                "id": "main",
-                "source_roots": [
-                    {"path": "src/main/java", "kind": "main", "language": "java"},
-                    {"path": "src/test/java", "kind": "test", "language": "java"}
-                ],
-                "compilations": [
-                    {"name": "main", "source_roots": ["src/main/java"], "scopes": []},
-                    {"name": "test", "source_roots": ["src/test/java"], "scopes": []}
-                ]
-            }]
-        });
-        std::fs::write(model.join("project.json"), config.to_string()).unwrap();
-
-        let out = temp.path().join("out");
-        assert_eq!(assemble(&corpus, &out, 1).unwrap(), 1);
-        assert_eq!(source_files(&out).unwrap().len(), 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn assemble_propagates_unreadable_source_root_error() {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let temp = tempfile::tempdir().unwrap();
-        let corpus = temp.path().join("corpus");
-        let project = corpus.join("broken");
-        let model = project.join(".vlie");
-        let blocked = project.join("src/main/java");
-        std::fs::create_dir_all(&model).unwrap();
-        std::fs::create_dir_all(&blocked).unwrap();
-        std::fs::write(blocked.join("A.java"), "class A {}").unwrap();
-        let config = serde_json::json!({
-            "version": 3,
-            "modules": [{
-                "id": "main",
-                "source_roots": [{"path": "src/main/java", "kind": "main", "language": "java"}],
-                "compilations": [{"name": "main", "source_roots": ["src/main/java"], "scopes": []}]
-            }]
-        });
-        std::fs::write(model.join("project.json"), config.to_string()).unwrap();
-
-        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let out = temp.path().join("out");
-        let result = assemble(&corpus, &out, 1);
-        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-        let error = result.unwrap_err();
-        assert!(format!("{error:#}").contains("src/main/java"), "{error:#}");
     }
 }

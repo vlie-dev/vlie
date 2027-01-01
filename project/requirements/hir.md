@@ -95,7 +95,7 @@ A function that has no body by declaration (abstract, interface, native,
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs,
+  tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/layers/cst/java/TypeOperandRecovery.java]
 
 Every `Expr::Missing` that lowering produces for source text MUST map in
@@ -109,8 +109,8 @@ the source map to a CST `ERROR` node.
 - verification: behavioural
 - tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
   tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
-  crates/frontend/vlie-hir-lower-java/src/lower/lower_java/absent_operator_tests.rs,
-  crates/frontend/vlie-hir-lower-kotlin/src/lower/lower_kotlin/absent_operator_tests.rs]
+  tests/crates/vlie-hir-tests/tests/it/java_absent_operator.rs,
+  tests/crates/vlie-hir-tests/tests/it/kotlin_absent_operator.rs]
 
 When the operator token of a binary or unary expression is absent,
 lowering MUST produce `Expr::Missing` rather than a default operator.
@@ -275,8 +275,8 @@ group has one binding that a later group can read, as JLS 6.3 scopes it.
 - verification: behavioural
 - tests: [tests/crates/vlie-hir-tests/tests/it/main.rs,
   tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
-  crates/frontend/vlie-hir-lower-java/src/lower/lower_java/absent_operator_tests.rs,
-  crates/frontend/vlie-hir-lower-kotlin/src/lower/lower_kotlin/absent_operator_tests.rs]
+  tests/crates/vlie-hir-tests/tests/it/java_absent_operator.rs,
+  tests/crates/vlie-hir-tests/tests/it/kotlin_absent_operator.rs]
 
 Every `Expr::Missing` and `Pat::Missing` that HIR lowering allocates
 SHOULD carry a source pointer to its recovery span.
