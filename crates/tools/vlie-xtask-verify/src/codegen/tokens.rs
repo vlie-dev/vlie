@@ -10,14 +10,14 @@ use anyhow::{Result, bail};
 
 /// The language whose keywords a grammar means.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum Language {
+pub enum Language {
     Java,
     Kotlin,
 }
 
 /// The token a grammar's quoted text stands for.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Token {
+pub enum Token {
     /// Any token of this kind.
     Kind(String),
     /// An identifier token with this text: a word that the lexer doesn't know
@@ -27,7 +27,7 @@ pub(super) enum Token {
 
 impl Token {
     /// The kind of the token in the tree.
-    pub(super) fn kind(&self) -> &str {
+    pub fn kind(&self) -> &str {
         match self {
             Self::Kind(kind) => kind,
             Self::Word(_) => "IDENT",
@@ -35,7 +35,7 @@ impl Token {
     }
 
     /// Whether the token is a word of the language and no punctuation.
-    pub(super) fn is_keyword(&self) -> bool {
+    pub fn is_keyword(&self) -> bool {
         match self {
             Self::Kind(kind) => kind.ends_with("_KW"),
             Self::Word(_) => true,
@@ -51,7 +51,7 @@ struct FixedText {
 }
 
 /// The kinds that `vlie-syntax-kind` declares.
-pub(super) struct Kinds {
+pub struct Kinds {
     declared: BTreeSet<String>,
     fixed: Vec<FixedText>,
 }
@@ -62,7 +62,7 @@ impl Kinds {
     /// by a note in parentheses (``/// `>>>` (Java unsigned right shift)``),
     /// gives the variant below it that text. Prose that only mentions a text
     /// gives none: ``/// Template entry end (`}` closing a `${`)`` is no `}`.
-    pub(super) fn parse(source: &str) -> Self {
+    pub fn parse(source: &str) -> Self {
         let mut kinds = Self {
             declared: BTreeSet::new(),
             fixed: Vec::new(),
@@ -90,14 +90,14 @@ impl Kinds {
 
     /// Whether a kind of this name is declared. A node name without a kind of
     /// its own groups other nodes and stands for none in the tree.
-    pub(super) fn is_declared(&self, kind: &str) -> bool {
+    pub fn is_declared(&self, kind: &str) -> bool {
         self.declared.contains(kind)
     }
 
     /// Resolves the quoted text of a grammar: to the kind with this fixed text,
     /// to the kind of the same name in lower case (`'ident'`, `'int_literal'`),
     /// or to a word. Fails for a text that is none of these.
-    pub(super) fn token(&self, text: &str, language: Language) -> Result<Token> {
+    pub fn token(&self, text: &str, language: Language) -> Result<Token> {
         if let Some(kind) = self.fixed_kind(text, language) {
             return Ok(Token::Kind(kind.to_owned()));
         }
@@ -156,81 +156,3 @@ fn variant(line: &str) -> Option<(&str, u32)> {
         .map(|value| (name, value))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SOURCE: &str = "\
-    /// Any identifier.
-    IDENT = 0x0001,
-    /// Template entry end (`}` closing a `${`).
-    TEMPLATE_ENTRY_END = 0x0112,
-    /// `}`
-    R_BRACE = 0x0206,
-    /// `>>>` (Java unsigned right shift)
-    GT_GT_GT = 0x0317,
-    /// `class`
-    CLASS_KW = 0x0408,
-    /// `object`
-    KT_OBJECT_KW = 0x0511,
-    INT_LITERAL = 0x0100,
-";
-
-    fn kind(name: &str) -> Token {
-        Token::Kind(name.to_owned())
-    }
-
-    #[test]
-    fn a_doc_line_gives_a_text_only_when_it_starts_with_it() {
-        let kinds = Kinds::parse(SOURCE);
-        // Prose that mentions `}` must not take it from R_BRACE: every brace
-        // accessor would look for a kind that no brace has.
-        assert_eq!(
-            kinds.token("}", Language::Java).expect("a token"),
-            kind("R_BRACE")
-        );
-        assert_eq!(
-            kinds.token(">>>", Language::Java).expect("a token"),
-            kind("GT_GT_GT")
-        );
-    }
-
-    #[test]
-    fn a_keyword_belongs_to_its_language() {
-        let kinds = Kinds::parse(SOURCE);
-        let word = |text: &str| Token::Word(text.to_owned());
-        assert_eq!(
-            kinds.token("class", Language::Java).expect("a token"),
-            kind("CLASS_KW")
-        );
-        assert_eq!(
-            kinds.token("object", Language::Java).expect("a token"),
-            word("object")
-        );
-        assert_eq!(
-            kinds.token("object", Language::Kotlin).expect("a token"),
-            kind("KT_OBJECT_KW")
-        );
-    }
-
-    #[test]
-    fn a_name_of_a_kind_stands_for_every_token_of_it() {
-        let kinds = Kinds::parse(SOURCE);
-        assert_eq!(
-            kinds.token("int_literal", Language::Java).expect("a token"),
-            kind("INT_LITERAL")
-        );
-        assert_eq!(
-            kinds.token("ident", Language::Java).expect("a token"),
-            kind("IDENT")
-        );
-    }
-
-    #[test]
-    fn a_text_that_no_token_has_is_an_error() {
-        let error = Kinds::parse(SOURCE)
-            .token("=>>", Language::Java)
-            .expect_err("no such token");
-        assert_eq!(error.to_string(), "no token is written `=>>`");
-    }
-}

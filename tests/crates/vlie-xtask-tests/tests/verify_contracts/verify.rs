@@ -1,8 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::graph::tests::{package, sample_graph};
-use super::*;
+use super::graph::cases::{package, sample_graph};
+use std::collections::BTreeSet;
+use vlie_xtask_verify::verify::{TESTSUITE, graph::WorkspaceGraph, scope::{ChangeScope, Editor, Tier}, missing_tools, editor_tasks, testsuite_args, cargo_test_args};
 
 #[test]
 fn an_applicable_check_without_its_tool_is_missing() {

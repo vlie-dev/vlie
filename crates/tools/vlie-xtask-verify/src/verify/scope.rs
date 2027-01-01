@@ -35,7 +35,7 @@ const STAGE_CRATES: [&str; 11] = [
 
 /// A tier of local verification.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Tier {
+pub enum Tier {
     Fast,
     Commit,
     Push,
@@ -182,10 +182,10 @@ fn is_tooling(path: &str) -> bool {
 /// The crates whose tests read `path`, a file of a client, of the guide, or of
 /// the grammars that [`needs_no_rust`] and [`is_tooling`] leave out. They hold
 /// the clients to the names the server sends, and the pages to the clients.
-fn test_readers(path: &str) -> &'static [&'static str] {
+pub fn test_readers(path: &str) -> &'static [&'static str] {
     match path {
         "editors/emacs/vlie.el" | "editors/neovim/lua/vlie/highlights.lua" => {
-            &["vlie-ide-semantic-tokens", "vlie-ide-tests", "vlie-xtask"]
+            &["vlie-ide-semantic-tokens", "vlie-ide-tests", "vlie-xtask", "vlie-xtask-tests"]
         }
         "editors/sublime/LSP-vlie.sublime-settings"
         | "editors/vim/coc-vlie/src/highlights.ts"
@@ -210,14 +210,14 @@ fn test_readers(path: &str) -> &'static [&'static str] {
         | "editors/zed/languages/kotlin/tasks.json"
         | "grammars/tree-sitter/pins.toml"
         | "guide/src/SUMMARY.md"
-        | "guide/src/supported-platforms.md" => &["vlie-xtask", "vlie-xtask-guide"],
+        | "guide/src/supported-platforms.md" => &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"],
         // The guide has one page for each client, and names it.
-        _ if path.starts_with("guide/src/editors/") => &["vlie-xtask", "vlie-xtask-guide"],
+        _ if path.starts_with("guide/src/editors/") => &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"],
         _ if path.starts_with("editors/")
             && path.ends_with("/README.md")
             && path.matches('/').count() == 2 =>
         {
-            &["vlie-xtask", "vlie-xtask-guide"]
+            &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"]
         }
         _ => &[],
     }
@@ -310,7 +310,7 @@ fn affects_guide(path: &str) -> bool {
 /// Include the client and engine together when testing either or the
 /// conformance oracle. Their integration tests invoke both binaries as
 /// programs, a dependency the Cargo manifests do not express.
-fn with_client_and_engine(crates: &BTreeSet<String>) -> BTreeSet<String> {
+pub fn with_client_and_engine(crates: &BTreeSet<String>) -> BTreeSet<String> {
     let mut crates = crates.clone();
     if crates.contains("vlie") || crates.contains("vlied") || crates.contains("vlie-oracle") {
         crates.extend(["vlie".to_owned(), "vlied".to_owned()]);
@@ -320,22 +320,22 @@ fn with_client_and_engine(crates: &BTreeSet<String>) -> BTreeSet<String> {
 
 /// Summary of what files changed and which verification slices they trigger.
 pub struct ChangeScope {
-    pub(super) files: Vec<String>,
+    pub files: Vec<String>,
     /// Without it, nobody knows what changed, and every check runs.
     pub git_available: bool,
-    pub(super) changed_crates: BTreeSet<String>,
-    pub(super) affected_crates: BTreeSet<String>,
+    pub changed_crates: BTreeSet<String>,
+    pub affected_crates: BTreeSet<String>,
     /// The crates that name a changed file or a directory it is in.
     readers: BTreeSet<String>,
     /// Those of [`Self::readers`] that are built from the file, so that the
     /// crates which depend on them change with it.
     rebuilt: BTreeSet<String>,
-    pub(super) run_all_crates: bool,
-    pub(super) run_all_diagnostics: bool,
-    pub(super) gold_filters: BTreeSet<String>,
-    pub(super) run_meta_testsuite: bool,
-    pub(super) run_layers: bool,
-    pub(super) run_codegen: bool,
+    pub run_all_crates: bool,
+    pub run_all_diagnostics: bool,
+    pub gold_filters: BTreeSet<String>,
+    pub run_meta_testsuite: bool,
+    pub run_layers: bool,
+    pub run_codegen: bool,
     /// The Rust workspace, or a workflow that checks it, changed.
     pub run_rust: bool,
     /// Something outside the workspace that tests in it hold to a rule changed.
@@ -348,7 +348,7 @@ pub struct ChangeScope {
     pub run_guide: bool,
     /// Editors whose checks should run.
     pub editors: BTreeSet<Editor>,
-    pub(super) changed_markdown: Vec<String>,
+    pub changed_markdown: Vec<String>,
 }
 
 impl ChangeScope {
@@ -357,7 +357,7 @@ impl ChangeScope {
     /// that read a directory with a changed file, what depends on those built
     /// from it, the suite over every crate it links, and every gold for a crate
     /// that can change any.
-    pub(super) fn widen(&mut self, graph: &WorkspaceGraph) {
+    pub fn widen(&mut self, graph: &WorkspaceGraph) {
         if self.run_all_crates {
             return;
         }
@@ -376,7 +376,7 @@ impl ChangeScope {
     }
 
     /// The crates whose tests the crate test step of `tier` runs.
-    pub(super) fn test_crates(&self, tier: Tier) -> BTreeSet<String> {
+    pub fn test_crates(&self, tier: Tier) -> BTreeSet<String> {
         let crates = if tier == Tier::Fast && !self.run_all_crates {
             &self.changed_crates
         } else {
@@ -387,7 +387,7 @@ impl ChangeScope {
         crates
     }
 
-    pub(super) fn diagnostic_runs(&self, tier: Tier) -> Vec<Option<&str>> {
+    pub fn diagnostic_runs(&self, tier: Tier) -> Vec<Option<&str>> {
         if tier == Tier::Push || self.run_all_diagnostics {
             return vec![None];
         }
@@ -407,7 +407,7 @@ impl ChangeScope {
 
     /// The changed crates, all of their transitive dependents, and the
     /// crates that read changed inputs or depend on a rebuilt reader.
-    pub(super) fn pull_request_crates(&self, graph: &WorkspaceGraph) -> BTreeSet<String> {
+    pub fn pull_request_crates(&self, graph: &WorkspaceGraph) -> BTreeSet<String> {
         let mut crates = self.affected_crates.clone();
         crates.extend(self.readers.iter().cloned());
         crates.extend(graph.reverse_closure(&self.rebuilt));
@@ -681,5 +681,3 @@ fn diagnostic_theme_filter(path: &str) -> Option<String> {
     Some(format!("tests/diagnostics/{lang}/{theme}/"))
 }
 
-#[cfg(test)]
-mod tests;

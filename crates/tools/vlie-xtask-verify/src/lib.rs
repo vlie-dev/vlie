@@ -4,9 +4,6 @@
 //! Code generation, repository verification, dependency-based CI job
 //! selection, and coverage planning.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod check_jobs;
 pub mod check_python;
 pub mod check_zed;

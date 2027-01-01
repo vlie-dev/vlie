@@ -47,5 +47,6 @@ vlie-xtask-guide = { path = "../../../crates/tools/vlie-xtask-guide" }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
 vlie-xtask-release = { path = "../../../crates/tools/vlie-xtask-release" }
 vlie-xtask-verify = { path = "../../../crates/tools/vlie-xtask-verify" }
+ungrammar = "1.16"
 which = "8"
 zip = { workspace = true }

@@ -7,19 +7,19 @@ pub(super) const LSP: &str = "crates/app/vlie-lsp/src/";
 pub(super) const LSP_PROTO: &str = "crates/app/vlie-lsp-protocol/src/";
 pub(super) const LSP_RUNTIME: &str = "crates/app/vlie-lsp-session/src/";
 pub(super) const LEGACY_LSP: &str = "crates/vlie-lsp/src/";
-pub(super) const PROTOCOL: &str = "crates/app/vlie-lsp-protocol/src/protocol.rs";
+pub const PROTOCOL: &str = "crates/app/vlie-lsp-protocol/src/protocol.rs";
 pub(super) const LEGACY_PROTOCOL: &str = "crates/vlie-lsp/src/protocol.rs";
 pub(super) const LSP_ROOTS: [&str; 3] = [LSP, LSP_PROTO, LSP_RUNTIME];
 
 /// The same wire contract can move between crates without a new protocol.
 /// Keep its current and former source locations and the markers of each.
-pub(super) struct WireSource {
+pub struct WireSource {
     pub path: &'static str,
     pub legacy: &'static str,
     pub ranges: &'static [WireRange],
 }
 
-pub(super) struct WireRange {
+pub struct WireRange {
     pub current: (&'static str, &'static str),
     pub legacy: (&'static str, &'static str),
 }
@@ -46,7 +46,7 @@ const fn moved(
 /// Besides the files defining custom methods, these ranges own the other wire
 /// contracts, including the transitive types of command arguments. Each range
 /// runs from its first marker up to its second.
-pub(super) const RANGES: &[WireSource] = &[
+pub const RANGES: &[WireSource] = &[
     WireSource {
         path: PROTOCOL,
         legacy: LEGACY_PROTOCOL,

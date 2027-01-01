@@ -4,9 +4,7 @@
 //! `cargo xtask check-editor-protocol`: require an editor protocol bump for
 //! changes to its Rust wire surface.
 
-mod ranges;
-#[cfg(test)]
-mod tests;
+pub mod ranges;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Seek as _, Write as _};
@@ -78,10 +76,10 @@ pub struct CheckEditorProtocolArgs {
 }
 
 /// Source text by repository-relative path, with `/` separators.
-type Sources = BTreeMap<String, String>;
+pub type Sources = BTreeMap<String, String>;
 
 #[derive(PartialEq, Eq)]
-enum Surface {
+pub enum Surface {
     /// A file that declares a custom method outside the listed ranges.
     Whole(Vec<String>),
     /// The listed ranges of a file, `None` where the start marker is absent.
@@ -142,7 +140,7 @@ fn test_only_attribute(line: &str, code: &str) -> bool {
 
 /// The code outside items that only test builds compile. Preserve the code
 /// following a gated item, including one in a trait or another module.
-fn production(source: &str) -> String {
+pub fn production(source: &str) -> String {
     let code = NO_CODE.replace_all(source, |found: &Captures| {
         let blank = |c| if c == '\n' { c } else { ' ' };
         found[0].chars().map(blank).collect::<String>()
@@ -177,7 +175,7 @@ fn test_module(path: &str) -> bool {
     })
 }
 
-fn range(source: &str, start: &str, end: &str) -> Option<String> {
+pub fn range(source: &str, start: &str, end: &str) -> Option<String> {
     let mut index = source.find(start)?;
     let after = index + start.len();
     let stop = source[after..]
@@ -284,7 +282,7 @@ fn canonical_custom_source(source: &str, migration: bool) -> String {
 /// Compare the advertised command names even when the catalog and its
 /// registry live in separate crates. Resolve the names from the declarations
 /// rather than accepting a new catalog simply because the registry moved.
-fn command_catalog(files: &Sources, legacy: bool) -> Option<Vec<String>> {
+pub fn command_catalog(files: &Sources, legacy: bool) -> Option<Vec<String>> {
     let registry = files.get(if legacy {
         "crates/vlie-lsp/src/commands.rs"
     } else {
@@ -334,7 +332,7 @@ fn command_catalog(files: &Sources, legacy: bool) -> Option<Vec<String>> {
     (registry.as_ref() == Some(&catalog)).then_some(catalog)
 }
 
-fn surface(files: &Sources, migration: bool) -> BTreeMap<String, Surface> {
+pub fn surface(files: &Sources, migration: bool) -> BTreeMap<String, Surface> {
     let mut result = BTreeMap::new();
     let mut methods = Vec::new();
     let legacy = files.contains_key(LEGACY_PROTOCOL) && !files.contains_key(PROTOCOL);
@@ -425,11 +423,11 @@ fn surface(files: &Sources, migration: bool) -> BTreeMap<String, Surface> {
     result
 }
 
-fn version(source: &str) -> Option<u64> {
+pub fn version(source: &str) -> Option<u64> {
     VERSION.captures(source)?[1].parse().ok()
 }
 
-fn check(base: &Sources, current: &Sources) -> Result<()> {
+pub fn check(base: &Sources, current: &Sources) -> Result<()> {
     let old = base
         .get(PROTOCOL)
         .or_else(|| base.get(LEGACY_PROTOCOL))
@@ -472,7 +470,7 @@ fn check(base: &Sources, current: &Sources) -> Result<()> {
 }
 
 /// The LSP sources and the listed service sources of the worktree at `root`.
-fn files_now(root: &Path) -> Result<Sources> {
+pub fn files_now(root: &Path) -> Result<Sources> {
     let mut paths: Vec<String> = RANGES
         .iter()
         .map(|owner| owner.path.to_owned())

@@ -158,7 +158,7 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
 
 /// What one `vlie check` run reported.
 #[derive(Debug, PartialEq, Eq)]
-struct Run {
+pub struct Run {
     status: i32,
     stdout: String,
 }
@@ -167,7 +167,7 @@ impl Run {
     /// A run that analyzed the project exits 0 or 1. Anything else (a refusal,
     /// a malformed configuration, a panic, a signal) compared nothing, however
     /// alike the output of four such runs looks.
-    fn new(status: Option<i32>, stdout: &[u8]) -> Option<Self> {
+    pub fn new(status: Option<i32>, stdout: &[u8]) -> Option<Self> {
         let status = status.filter(|code| matches!(code, 0 | 1))?;
         Some(Self {
             status,
@@ -210,7 +210,7 @@ fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<Run> {
 ///
 /// A run over a real project can produce thousands of diagnostics, and dumping
 /// two of them side by side buries the one line that matters.
-fn describe_difference(
+pub fn describe_difference(
     project: &str,
     base_jobs: &str,
     base: &Run,
@@ -264,27 +264,3 @@ fn discover_projects(corpus: &Path, only: Option<&str>) -> Result<Vec<PathBuf>> 
     Ok(projects)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_run_that_did_not_analyze_the_project_is_not_a_result() {
-        assert!(Run::new(Some(0), b"").is_some());
-        assert!(Run::new(Some(1), b"error").is_some());
-        assert_eq!(Run::new(Some(2), b"same"), None);
-        assert_eq!(Run::new(Some(101), b""), None);
-        assert_eq!(Run::new(None, b""), None);
-    }
-
-    #[test]
-    fn runs_differing_only_in_exit_status_differ() {
-        let clean = Run::new(Some(0), b"same");
-        let failed = Run::new(Some(1), b"same");
-        assert_ne!(clean, failed);
-        let report = clean
-            .zip(failed)
-            .map(|(a, b)| describe_difference("p", "1", &a, "2", &b));
-        assert!(report.is_some_and(|r| r.contains("exit status: 0 and 1")));
-    }
-}

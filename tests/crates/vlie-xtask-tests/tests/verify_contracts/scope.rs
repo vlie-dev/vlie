@@ -1,12 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use anyhow::Context as _;
+use anyhow::{Context as _, Result};
 
-use super::super::graph::tests::{package, sample_graph};
-use super::*;
+use super::graph::cases::{package, sample_graph};
+use std::collections::BTreeSet;
+use vlie_xtask_verify::verify::{TESTSUITE, graph::WorkspaceGraph, scope::*};
 use vlie_xtask_core::workspace::workspace_root;
 
 #[test]
@@ -269,10 +270,11 @@ fn without_git_every_check_runs() {
 
 /// Files that the Rust sources name and no test reads from the checkout: a
 /// test writes one of its own under the name, or only compares the path.
-const NAMED_NOT_READ: [&str; 5] = [
+const NAMED_NOT_READ: [&str; 6] = [
     "CHANGELOG.md",
     "README.md",
     "editors/sublime/plugin.py",
+    "editors/vscode/test/e2e/maven/pom.xml",
     "editors/sublime/test/test_client.py",
     "grammars/NOTICE",
 ];
@@ -291,6 +293,12 @@ fn named_by_rust_sources(root: &Path) -> Result<BTreeSet<String>> {
         "crates/tools/vlie-xtask-verify/src/verify",
         "crates/tools/vlie-xtask/src/ci/select.rs",
         "crates/tools/vlie-xtask-verify/src/contribution",
+        "tests/crates/vlie-xtask-tests/tests/it/verification_scope.rs",
+        "tests/crates/vlie-xtask-tests/tests/it/verification_jobs.rs",
+        "tests/crates/vlie-xtask-tests/tests/verify_contracts/scope.rs",
+        "tests/crates/vlie-xtask-tests/tests/verify_contracts/jobs.rs",
+        "tests/crates/vlie-xtask-tests/tests/verify_contracts/graph.rs",
+        "tests/crates/vlie-xtask-tests/tests/verify_contracts/verify.rs",
     ]
     .map(|path| root.join(path));
     let mut named = BTreeSet::new();

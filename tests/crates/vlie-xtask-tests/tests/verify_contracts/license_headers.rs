@@ -1,7 +1,7 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::year_of;
+use vlie_xtask_verify::license_headers::year_of;
 
 #[test]
 fn counts_utc_years_across_leap_days() {

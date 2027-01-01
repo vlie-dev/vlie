@@ -25,45 +25,45 @@ const GOLD_RENDERERS: [&str; 2] = ["vlie-analysis", "vlie-gold"];
 const GOLD_RUNNERS: [&str; 2] = ["diagnostics", "layers"];
 
 /// What the graph needs of one package.
-pub(super) struct Package {
-    pub(super) name: String,
+pub struct Package {
+    pub name: String,
     /// The folder of the manifest from the workspace root, empty at the root.
-    pub(super) dir: String,
+    pub dir: String,
     /// Every package it depends on, in a normal, test, or build dependency of
     /// any platform.
-    pub(super) dependencies: Vec<String>,
+    pub dependencies: Vec<String>,
     /// Those of [`Self::dependencies`] that not only its tests use.
-    pub(super) library_dependencies: Vec<String>,
+    pub library_dependencies: Vec<String>,
     /// The names of its integration tests.
-    pub(super) test_targets: Vec<String>,
+    pub test_targets: Vec<String>,
     /// The executable targets it owns.
-    binary_targets: Vec<String>,
-    pub(super) tests: TestNeeds,
+    pub binary_targets: Vec<String>,
+    pub tests: TestNeeds,
 }
 
 /// The table `[package.metadata.vlie]` of a manifest.
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub(super) struct TestNeeds {
+pub struct TestNeeds {
     /// What the crate's tests start besides the JDK and nextest.
     #[serde(default)]
-    test_tools: Vec<TestTool>,
+    pub test_tools: Vec<TestTool>,
     /// A crate with the tools for tests, which the coverage of the product
     /// doesn't count.
     #[serde(default)]
-    test_crate: bool,
+    pub test_crate: bool,
     /// The programs of other workspace crates that the crate's tests start.
     #[serde(default)]
-    test_binaries: Vec<String>,
+    pub test_binaries: Vec<String>,
     /// How many jobs share the crate's tests, if one isn't enough.
-    test_jobs: Option<NonZeroUsize>,
+    pub test_jobs: Option<NonZeroUsize>,
     /// Tests that run in a job of their own, apart from the others.
-    test_group: Option<TestGroup>,
+    pub test_group: Option<TestGroup>,
 }
 
 impl TestNeeds {
     /// How the tests are spread over several jobs, if they are.
-    fn split(&self) -> Option<TestSplit> {
+    pub fn split(&self) -> Option<TestSplit> {
         if self.test_jobs.is_none() && self.test_group.is_none() {
             return None;
         }
@@ -75,7 +75,7 @@ impl TestNeeds {
     }
 
     /// What any test of the crate starts.
-    fn all_tools(&self) -> Vec<TestTool> {
+    pub fn all_tools(&self) -> Vec<TestTool> {
         let group = self.test_group.iter().flat_map(|group| &group.test_tools);
         let tools: BTreeSet<_> = self.test_tools.iter().chain(group).copied().collect();
         tools.into_iter().collect()
@@ -175,7 +175,7 @@ impl Package {
         Ok(())
     }
 
-    fn parse(dir: &str, manifest: &str) -> Result<Self> {
+    pub fn parse(dir: &str, manifest: &str) -> Result<Self> {
         let manifest: Table = toml::from_str(manifest)?;
         let package = &manifest.get("package").context("no [package]")?;
         let name = package.get("name").and_then(Value::as_str);
@@ -252,7 +252,7 @@ pub struct WorkspaceGraph {
     /// The packages whose code the gold runners render a fixture with.
     pub gold_crates: BTreeSet<String>,
     /// The integration tests of [`TESTSUITE`] besides `GOLD_RUNNERS`.
-    pub(super) testsuite_tests: Vec<String>,
+    pub testsuite_tests: Vec<String>,
     /// The packages that their manifest names as `test-crate`.
     pub test_crates: BTreeSet<String>,
     /// The integration test targets of each package that has some, besides
@@ -284,7 +284,7 @@ impl WorkspaceGraph {
         Ok(self)
     }
 
-    pub(super) fn new(packages: Vec<Package>) -> Self {
+    pub fn new(packages: Vec<Package>) -> Self {
         let all_packages: BTreeSet<String> = packages.iter().map(|p| p.name.clone()).collect();
         let mut crate_dirs = Vec::new();
         let mut reverse_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -472,7 +472,7 @@ impl WorkspaceGraph {
 
     /// Transitive closure of `seeds` plus every workspace crate that depends on
     /// them directly or indirectly.
-    pub(super) fn reverse_closure(&self, seeds: &BTreeSet<String>) -> BTreeSet<String> {
+    pub fn reverse_closure(&self, seeds: &BTreeSet<String>) -> BTreeSet<String> {
         let mut visited = BTreeSet::new();
         let mut queue: VecDeque<String> = VecDeque::new();
         for seed in seeds {
@@ -491,134 +491,3 @@ impl WorkspaceGraph {
     }
 }
 
-#[cfg(test)]
-pub(super) mod tests {
-    use super::*;
-
-    /// The package `name`, which depends on `dependencies`.
-    pub(in super::super) fn package(name: &str, dependencies: &[&str]) -> Package {
-        let dependencies: Vec<_> = dependencies.iter().map(|d| (*d).to_owned()).collect();
-        Package {
-            name: name.to_owned(),
-            dir: match name {
-                "vlie" => String::new(),
-                "vlie-core" | "vlie-config" | "vlie-diagnostics" | "vlie-ipc" | "vlie-store" => {
-                    format!("crates/base/{name}")
-                }
-                "vlie-parse-queries" | "vlie-formatter" | "vlie-syntax-kind" => {
-                    format!("crates/syntax/{name}")
-                }
-                "vlie-extension-abi"
-                | "vlie-extension-wasm"
-                | "vlie-extension-starlark"
-                | "vlie-script" => {
-                    format!("crates/ext/{name}")
-                }
-                "vlie-declaration-index" | "vlie-library-index" => {
-                    format!("crates/frontend/{name}")
-                }
-                "vlie-sync-dispatch" | "vlie-workspace" => format!("crates/workspace/{name}"),
-                "vlie-ide-code-actions" => format!("crates/ide/{name}"),
-                "vlie-lsp" | "vlied" => format!("crates/app/{name}"),
-                "vlie-xtask" => format!("crates/tools/{name}"),
-                "vlie-gold" | "vlie-testsuite" | "vlie-test-support" => {
-                    format!("tests/crates/{name}")
-                }
-                _ => format!("crates/{name}"),
-            },
-            library_dependencies: dependencies.clone(),
-            dependencies,
-            test_targets: Vec::new(),
-            binary_targets: Vec::new(),
-            tests: TestNeeds::default(),
-        }
-    }
-
-    /// A small workspace with the dependencies `scope`'s tests need.
-    pub(in super::super) fn sample_graph() -> WorkspaceGraph {
-        WorkspaceGraph::new(vec![
-            package("vlie", &[]),
-            package("vlie-script", &[]),
-            package("vlie-core", &[]),
-            package("vlie-extension-abi", &["vlie-core"]),
-            package("vlie-extension-wasm", &["vlie-extension-abi"]),
-            package("vlie-diagnostics", &["vlie-core"]),
-            package("vlie-parse-queries", &["vlie-diagnostics"]),
-            package("vlie-declaration-index", &["vlie-parse-queries"]),
-            package("vlie-lsp", &["vlie-declaration-index"]),
-            Package {
-                tests: TestNeeds {
-                    test_tools: vec![TestTool::Bazel],
-                    ..TestNeeds::default()
-                },
-                ..package("vlie-sync-dispatch", &["vlie-parse-queries"])
-            },
-            package("vlie-xtask", &[]),
-        ])
-    }
-
-    fn names(names: &[&str]) -> BTreeSet<String> {
-        names.iter().map(|name| (*name).to_owned()).collect()
-    }
-
-    #[test]
-    fn computes_transitive_reverse_dependencies() {
-        let graph = sample_graph();
-        let seeds = names(&["vlie-parse-queries"]);
-        assert_eq!(
-            graph.reverse_closure(&seeds),
-            names(&[
-                "vlie-parse-queries",
-                "vlie-declaration-index",
-                "vlie-lsp",
-                "vlie-sync-dispatch"
-            ])
-        );
-
-        let owner = Package {
-            binary_targets: vec!["tool".to_owned()],
-            ..package("tool-package", &[])
-        };
-        let consumer = Package {
-            tests: TestNeeds {
-                test_binaries: vec!["tool".to_owned()],
-                ..TestNeeds::default()
-            },
-            ..package("tool-tests", &[])
-        };
-        let graph = WorkspaceGraph::new(vec![owner, consumer]);
-        assert_eq!(
-            graph.reverse_closure(&names(&["tool-package"])),
-            names(&["tool-package", "tool-tests"])
-        );
-        assert_eq!(
-            graph.test_programs("tool-tests").expect("a named binary"),
-            BTreeMap::from([("tool", "tool-package")])
-        );
-    }
-
-    #[test]
-    fn a_group_of_tests_has_tools_of_its_own() {
-        let manifest = r#"
-[package]
-name = "a"
-[package.metadata.vlie]
-test-tools = ["gradle", "jdk"]
-test-jobs = 2
-[package.metadata.vlie.test-group]
-name = "Bazel"
-filter = "test(/bazel/)"
-test-tools = ["bazel", "jdk"]
-"#;
-        let package = Package::parse("crates/a", manifest).expect("a package");
-        assert_eq!(
-            package.tests.all_tools(),
-            [TestTool::Bazel, TestTool::Gradle, TestTool::Jdk]
-        );
-        let split = package.tests.split().expect("several jobs");
-        assert_eq!(split.jobs.get(), 2);
-        assert_eq!(split.tools, [TestTool::Gradle, TestTool::Jdk]);
-        let none = manifest.replace("test-jobs = 2", "test-jobs = 0");
-        assert!(Package::parse("crates/a", &none).is_err());
-    }
-}

@@ -5,8 +5,6 @@
 //! files Git selects.
 
 mod header;
-#[cfg(test)]
-mod tests;
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -231,7 +229,7 @@ fn current_utc_year() -> u64 {
 }
 
 /// The Gregorian year of a day counted from 1970-01-01.
-fn year_of(mut days: u64) -> u64 {
+pub fn year_of(mut days: u64) -> u64 {
     let mut year = 1970;
     loop {
         let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);

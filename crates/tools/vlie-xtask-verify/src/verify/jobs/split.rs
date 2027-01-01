@@ -25,41 +25,41 @@ const TESTS_PER_JOB: usize = 250;
 /// long to prepare. The table `[package.metadata.vlie.test-group]`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub(in super::super) struct TestGroup {
+pub struct TestGroup {
     /// What the job's name says after the crate.
-    name: String,
+    pub name: String,
     /// The nextest filterset that picks the tests.
-    filter: String,
+    pub filter: String,
     /// What these tests start.
-    pub(in super::super) test_tools: Vec<TestTool>,
+    pub test_tools: Vec<TestTool>,
 }
 
 /// How the tests of a crate are spread over several jobs.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in super::super) struct TestSplit {
+pub struct TestSplit {
     /// The jobs that share the tests outside the group.
-    pub(in super::super) jobs: NonZeroUsize,
+    pub jobs: NonZeroUsize,
     /// What the tests outside the group start.
-    pub(in super::super) tools: Vec<TestTool>,
-    pub(in super::super) group: Option<TestGroup>,
+    pub tools: Vec<TestTool>,
+    pub group: Option<TestGroup>,
 }
 
 /// A job that runs the tests of some crates.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-pub(in super::super) struct CrateJob {
-    pub(super) name: String,
+pub struct CrateJob {
+    pub name: String,
     /// The crates, separated by spaces.
-    pub(in super::super) crates: String,
-    pub(super) tools: BTreeSet<TestTool>,
+    pub crates: String,
+    pub tools: BTreeSet<TestTool>,
     /// The tools to install, by their names in `mise.toml`.
-    pub(super) mise: String,
+    pub mise: String,
     /// The tools to install from `tests/toolchains/sync`.
-    pub(super) sync: String,
+    pub sync: String,
     /// The nextest filterset that picks the job's tests. Empty picks all.
-    pub(super) filter: String,
+    pub filter: String,
     /// The part of the picked tests that the job runs, as `slice:1/3`. Empty
     /// runs all of them.
-    pub(super) partition: String,
+    pub partition: String,
 }
 
 impl CrateJob {
@@ -85,7 +85,7 @@ impl CrateJob {
 
 /// The jobs that run the tests of `crates`: each crate in one of them, or in the
 /// parts that its manifest names.
-pub(super) fn crate_jobs(crates: Vec<CrateTests>) -> Vec<CrateJob> {
+pub fn crate_jobs(crates: Vec<CrateTests>) -> Vec<CrateJob> {
     let mut jobs = Vec::new();
     let mut plain = Vec::new();
     let mut with_jdk = Vec::new();
@@ -168,98 +168,3 @@ fn parts(krate: &CrateTests, split: &TestSplit) -> Vec<CrateJob> {
     jobs
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn crates_share_jobs_of_about_the_same_size() {
-        let krate = |name: &str, tests| CrateTests {
-            krate: name.to_owned(),
-            tools: Vec::new(),
-            tests,
-            split: None,
-        };
-        let list = [
-            krate("a", 900),
-            krate("b", 500),
-            krate("c", 400),
-            krate("d", 300),
-            krate("e", 200),
-        ];
-        let shares = |crates: &[CrateTests]| -> Vec<(String, String)> {
-            let jobs = shared_jobs("Crates", crates.to_vec(), 3);
-            jobs.into_iter().map(|job| (job.name, job.crates)).collect()
-        };
-        let expected = [
-            ("Crates 1 of 3", "a"),
-            ("Crates 2 of 3", "b e"),
-            ("Crates 3 of 3", "c d"),
-        ];
-        let expected = expected.map(|(name, crates)| (name.to_owned(), crates.to_owned()));
-        assert_eq!(shares(&list), expected);
-        // A few tests start one machine, not three.
-        let few = [krate("a", 20), krate("b", 30)];
-        assert_eq!(
-            shares(&few),
-            [("Crates 1 of 1".to_owned(), "a b".to_owned())]
-        );
-        assert!(shares(&[]).is_empty());
-    }
-
-    #[test]
-    fn a_split_crate_runs_each_test_in_one_job() {
-        let split = TestSplit {
-            jobs: NonZeroUsize::new(2).expect("two jobs"),
-            tools: vec![TestTool::Gradle, TestTool::Jdk],
-            group: Some(TestGroup {
-                name: "Bazel".to_owned(),
-                filter: "test(/bazel/)".to_owned(),
-                test_tools: vec![TestTool::Bazel],
-            }),
-        };
-        let krate = |split| CrateTests {
-            krate: "a".to_owned(),
-            tools: vec![TestTool::Bazel, TestTool::Gradle, TestTool::Jdk],
-            tests: 10,
-            split: Some(split),
-        };
-        let shown = |split| -> Vec<[String; 5]> {
-            let jobs = crate_jobs(vec![krate(split)]);
-            jobs.into_iter()
-                .map(|job| [job.name, job.crates, job.mise, job.filter, job.partition])
-                .collect()
-        };
-        assert_eq!(
-            shown(split.clone()),
-            [
-                ["a Bazel", "a", "bazel", "test(/bazel/)", ""],
-                [
-                    "a 1 of 2",
-                    "a",
-                    "gradle",
-                    "not (test(/bazel/))",
-                    "slice:1/2"
-                ],
-                [
-                    "a 2 of 2",
-                    "a",
-                    "gradle",
-                    "not (test(/bazel/))",
-                    "slice:2/2"
-                ],
-            ]
-        );
-        let ungrouped = TestSplit {
-            group: None,
-            ..split
-        };
-        assert_eq!(
-            shown(ungrouped),
-            [
-                ["a 1 of 2", "a", "gradle", "", "slice:1/2"],
-                ["a 2 of 2", "a", "gradle", "", "slice:2/2"],
-            ]
-        );
-    }
-}

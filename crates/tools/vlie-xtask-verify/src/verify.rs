@@ -41,13 +41,13 @@ use vlie_xtask_core::sweep;
 use vlie_xtask_core::sweep::SweepArgs;
 use vlie_xtask_core::workspace::workspace_root;
 
-mod archives;
-mod changes;
+pub mod archives;
+pub mod changes;
 pub mod coverage_plan;
 pub mod graph;
 mod inputs;
 pub mod jobs;
-mod runner;
+pub mod runner;
 pub mod scope;
 pub mod selection;
 
@@ -125,7 +125,7 @@ fn selection_file(fixtures: &BTreeSet<String>) -> Result<NamedTempFile> {
 /// before any step. A check that doesn't apply is skipped, tool or no tool.
 /// `--fast` needs nothing beyond Cargo, falling back to `cargo test` without
 /// nextest.
-fn missing_tools(
+pub fn missing_tools(
     tier: Tier,
     scope: &ChangeScope,
     has_tool: impl Fn(&str) -> bool,
@@ -604,7 +604,7 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
 }
 
 /// The arguments of `cargo` that run the tests of `crates` without nextest.
-fn cargo_test_args(scope: &ChangeScope, crates: &BTreeSet<String>, jobs: &str) -> Vec<String> {
+pub fn cargo_test_args(scope: &ChangeScope, crates: &BTreeSet<String>, jobs: &str) -> Vec<String> {
     let mut args = strs(&["test", "--tests"]);
     if scope.run_all_crates {
         args.extend(strs(&["--workspace", "--exclude", TESTSUITE]));
@@ -619,7 +619,7 @@ fn cargo_test_args(scope: &ChangeScope, crates: &BTreeSet<String>, jobs: &str) -
 
 /// The arguments of `cargo` that run the tests of [`TESTSUITE`] besides the
 /// gold runners.
-fn testsuite_args(graph: &WorkspaceGraph, jobs: &str) -> Vec<String> {
+pub fn testsuite_args(graph: &WorkspaceGraph, jobs: &str) -> Vec<String> {
     let mut args = strs(&["test", "--workspace"]);
     for test in &graph.testsuite_tests {
         args.extend(strs(&["--test", test]));
@@ -629,7 +629,7 @@ fn testsuite_args(graph: &WorkspaceGraph, jobs: &str) -> Vec<String> {
 }
 
 /// The `mise` tasks that check `editors`. The thin clients share one.
-fn editor_tasks(editors: &BTreeSet<Editor>) -> BTreeSet<&'static str> {
+pub fn editor_tasks(editors: &BTreeSet<Editor>) -> BTreeSet<&'static str> {
     editors
         .iter()
         .map(|editor| match editor {
@@ -679,5 +679,3 @@ fn strs(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
 
-#[cfg(test)]
-mod tests;

@@ -9,11 +9,11 @@
 //!   methods for children and tokens;
 //! - the table of these accessors that the parser's tests read.
 
-mod accessors;
-mod emit;
-mod naming;
+pub mod accessors;
+pub mod emit;
+pub mod naming;
 mod table;
-mod tokens;
+pub mod tokens;
 
 use std::io::Write as _;
 use std::path::Path;
@@ -156,7 +156,7 @@ fn write_or_compare(output_path: &Path, output: &str, mode: Mode) -> Result<bool
 /// Format generated Rust source through `rustfmt` so the checked-in output is
 /// fmt-clean and the change-detection above stays meaningful (an unformatted
 /// template would otherwise always differ from the fmt-clean file on disk).
-fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
+pub fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
 
@@ -191,40 +191,3 @@ fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
     String::from_utf8(out.stdout).context("rustfmt produced non-UTF-8 output")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-9462: the committed typed AST matches a fresh run on the current
-    /// grammars, so a grammar edit can't land without its regeneration.
-    #[test]
-    fn generated_ast_is_up_to_date() {
-        if let Err(e) = run(Mode::Check) {
-            panic!("{e:#}");
-        }
-    }
-
-    #[test]
-    fn a_rejected_source_gives_the_message_of_rustfmt() {
-        let root = workspace_root().expect("workspace root");
-        let error = reformat(&root, "fn (")
-            .expect_err("no Rust source")
-            .to_string();
-        assert!(error.contains("rustfmt failed to format"), "{error}");
-        assert!(error.contains("<stdin>:1:5"), "{error}");
-    }
-
-    /// `rustfmt` reads the configuration nearest to the directory it runs in,
-    /// so the output would depend on where codegen was started.
-    #[test]
-    fn the_checkout_formats_the_output_not_the_callers_directory() {
-        let checkout = tempfile::tempdir().expect("a scratch directory");
-        let root = workspace_root().expect("workspace root");
-        let toolchain = "rust-toolchain.toml";
-        std::fs::copy(root.join(toolchain), checkout.path().join(toolchain)).expect("a toolchain");
-        std::fs::write(checkout.path().join("rustfmt.toml"), "hard_tabs = true\n")
-            .expect("a configuration");
-        let formatted = reformat(checkout.path(), "fn f() { g() }").expect("formatted source");
-        assert_eq!(formatted, "fn f() {\n\tg()\n}\n");
-    }
-}

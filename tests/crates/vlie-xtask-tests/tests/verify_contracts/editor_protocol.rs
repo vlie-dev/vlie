@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! Exercises the guard against changes to the live surface.
 
-use super::ranges::{PROTOCOL, RANGES};
-use super::{
-    Sources, Surface, VERSION, check, command_catalog, files_now, production, range, surface,
+use vlie_xtask_verify::editor_protocol::ranges::{PROTOCOL, RANGES};
+use vlie_xtask_verify::editor_protocol::{
+    Sources, Surface, check, command_catalog, files_now, production, range, surface,
     version,
 };
 use vlie_xtask_core::workspace::workspace_root;
@@ -28,12 +28,12 @@ fn rejection(base: &Sources, current: &Sources) -> String {
 }
 
 fn with_version(source: &str, version: u64) -> String {
-    VERSION
-        .replace(
-            source,
-            format!("pub const EDITOR_PROTOCOL: u32 = {version};"),
-        )
-        .into_owned()
+    let previous = vlie_xtask_verify::editor_protocol::version(source).expect("the current version");
+    source.replacen(
+        &format!("pub const EDITOR_PROTOCOL: u32 = {previous};"),
+        &format!("pub const EDITOR_PROTOCOL: u32 = {version};"),
+        1,
+    )
 }
 
 #[test]
