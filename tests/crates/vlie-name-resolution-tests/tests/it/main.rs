@@ -16,6 +16,7 @@ mod constant_intrinsics;
 mod hierarchy;
 mod hypothetical_imports;
 mod implicit_supertypes;
+mod import_map_api;
 mod internal_names;
 mod java_constant_evaluation;
 mod java_statement_completion;

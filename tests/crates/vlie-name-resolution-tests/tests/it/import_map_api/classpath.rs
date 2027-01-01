@@ -10,7 +10,9 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{SourceFile, TestDb};
 
-use super::super::*;
+use smol_str::SmolStr;
+use vlie_item_tree::Name;
+use vlie_name_resolution::{file_import_map, ImportTarget};
 use super::{
     CORRUPT_CLASS, gate_class, imported_gate, jar_with_class, jar_with_classes,
     minimal_class_bytes, set_classpath, two_compilations,
@@ -623,7 +625,7 @@ fn nested_type_lookup_and_inheritance_respect_compilation_class_view() {
 
     let removed_ref = vlie_item_tree::TypeRef::named([], Name::new("Removed"));
     assert_eq!(
-        crate::resolve_type_ref_to_id_in_class_scope(
+        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
             db.db(),
             &map,
             &removed_ref,
@@ -634,7 +636,7 @@ fn nested_type_lookup_and_inheritance_respect_compilation_class_view() {
     );
 
     let geo_ref = vlie_item_tree::TypeRef::named([], Name::new("GeoLocation"));
-    let resolved_geo = crate::resolve_type_ref_to_id_in_class_scope(
+    let resolved_geo = vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
         db.db(),
         &map,
         &geo_ref,
