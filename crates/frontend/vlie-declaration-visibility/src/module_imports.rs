@@ -56,7 +56,7 @@ fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]>
             continue;
         }
         let path = sf.path(db);
-        if !vlie_parse_queries::is_java_module_info_path(path)
+        if !vlie_core::is_java_module_info_path(path)
             || vlie_salsa::is_source_path_file(db, file_id)
             || default_build.is_some_and(|b| !b.builds(db, file_id))
         {
