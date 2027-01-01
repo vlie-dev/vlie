@@ -300,7 +300,7 @@ pub struct ServerState {
     /// no input (REQ-1348).
     pub recency: crate::recency::Recency,
     /// The `vlie-lib` documents the client fetched (ADR-0448).
-    pub library: vlie_lsp_protocol::library_uris::Served,
+    pub library: vlie_lsp_editor_state::library_documents::Served,
     /// Where library documents are extracted for a client that fetches no
     /// content; a document under it is a library's, never workspace source
     /// (ADR-0458).
@@ -390,8 +390,8 @@ impl ServerState {
             semantic: vlie_lsp_protocol::semantic_cache::SemanticCache::default(),
             completions: vlie_lsp_scheduling::superseding::Superseding::default(),
             recency: crate::recency::Recency::default(),
-            library: vlie_lsp_protocol::library_uris::Served::default(),
-            library_root: vlie_lsp_protocol::library_uris::extracted_root(),
+            library: vlie_lsp_editor_state::library_documents::Served::default(),
+            library_root: vlie_lsp_editor_state::library_documents::extracted_root(),
             background: None,
             configuration_requests: 0,
             configuration_registration_pending: false,
@@ -567,7 +567,7 @@ impl ServerState {
         UriMapper::new(
             open,
             roots,
-            vlie_lsp_protocol::library_uris::LibraryUris::new(
+            vlie_lsp_editor_state::library_documents::library_uris(
                 self.client.filter().negotiated().text_document_content,
                 self.library_root.clone(),
             ),

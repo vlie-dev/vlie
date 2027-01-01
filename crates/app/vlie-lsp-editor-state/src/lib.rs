@@ -12,6 +12,7 @@
 //! | Reload preserves another connection's editor-owned overlay. | concurrency or cancellation | REQ-1085 | `tests/crates/vlie-lsp-tests/tests/it/session_replay.rs::resync_after_indexing_preserves_another_connections_overlay` |
 
 pub mod document;
+pub mod library_documents;
 pub mod overlays;
 pub mod poison;
 pub mod versioned_edits;

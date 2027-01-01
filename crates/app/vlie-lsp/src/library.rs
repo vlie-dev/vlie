@@ -18,8 +18,9 @@ use gen_lsp_types::{
     TextDocumentContentResult, WorkspaceOptions,
 };
 
-use vlie_lsp_protocol::library_uris::text_hash;
-pub use vlie_lsp_protocol::library_uris::{LibraryUris, Served, extracted_root};
+use vlie_lsp_editor_state::library_documents::text_hash;
+pub use vlie_lsp_editor_state::library_documents::{Served, extracted_root};
+pub use vlie_lsp_protocol::library_uris::LibraryUris;
 
 use crate::executor::on_snapshot_to_completion;
 use crate::router::Router;

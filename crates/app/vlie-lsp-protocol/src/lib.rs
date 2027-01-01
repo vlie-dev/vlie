@@ -18,7 +18,6 @@ pub mod library_uris;
 pub mod lifecycle;
 pub mod logging;
 pub mod partial;
-pub mod permits;
 pub mod position;
 pub mod protocol;
 pub mod recency;

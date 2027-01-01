@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use vlie_lsp_protocol::library_uris::text_hash;
+use vlie_lsp_editor_state::library_documents::text_hash;
 use vlie_lsp_session::refresh::changed_library_documents;
 use vlie_salsa::VlieDatabase;
 

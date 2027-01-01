@@ -353,7 +353,7 @@ pub fn changed_library_documents(
         .iter()
         .filter_map(|(path, hash)| {
             let document = vlie_ide_declaration_rendering::library::library_document_at(db, path)?;
-            let now = vlie_lsp_protocol::library_uris::text_hash(&document.text);
+            let now = vlie_lsp_editor_state::library_documents::text_hash(&document.text);
             (now != *hash).then(|| path.clone())
         })
         .collect()

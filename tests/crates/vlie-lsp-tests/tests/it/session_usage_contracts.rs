@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use vlie_salsa::VlieDatabase;
 
-use vlie_lsp_protocol::permits::{collection_gates, lock_collection, usage_lock_paths};
+use vlie_lsp_session::usages::permits::{collection_gates, lock_collection, usage_lock_paths};
 use std::path::PathBuf;
 use std::sync::Arc;
 use salsa::Setter;

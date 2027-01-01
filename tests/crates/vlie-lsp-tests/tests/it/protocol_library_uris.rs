@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 use vlie_ide_declaration_rendering::library::LibraryDocument;
-use vlie_lsp_protocol::{library_uris::LibraryUris, uri};
+use vlie_lsp_editor_state::library_documents::library_uris;
+use vlie_lsp_protocol::uri;
 
 fn document(text: &str) -> LibraryDocument {
     LibraryDocument {
@@ -18,7 +19,7 @@ fn document(text: &str) -> LibraryDocument {
 #[test]
 fn a_client_without_content_gets_an_extracted_copy() {
     let root = tempfile::tempdir().unwrap();
-    let uris = LibraryUris::new(false, root.path().to_path_buf());
+    let uris = library_uris(false, root.path().to_path_buf());
     let first = uris.uri(&document("class String {}")).unwrap();
     let path = uri::to_path(&first).unwrap();
     assert_eq!(path, root.path().join("0a1b/java/lang/String.java"));
@@ -43,7 +44,7 @@ fn two_writes_of_one_copy_both_succeed() {
     permissions.set_readonly(true);
     std::fs::set_permissions(&held, permissions).unwrap();
     assert_eq!(
-        LibraryUris::new(false, root.path().to_path_buf())
+        library_uris(false, root.path().to_path_buf())
             .uri(&document("class String {}"))
             .and_then(|uri| uri::to_path(&uri)),
         Some(path.clone())
@@ -52,7 +53,7 @@ fn two_writes_of_one_copy_both_succeed() {
         .map(|n| {
             let root = root.path().to_path_buf();
             std::thread::spawn(move || {
-                LibraryUris::new(false, root)
+                library_uris(false, root)
                     .uri(&document(&format!("class String {{ int n = {n}; }}")))
                     .and_then(|uri| uri::to_path(&uri))
             })
@@ -69,14 +70,14 @@ fn a_climbing_binary_name_gets_no_copy() {
     let root = parent.path().join("library");
     let mut climbing = document("class Evil {}");
     climbing.binary_name = "../../evil".into();
-    assert_eq!(LibraryUris::new(false, root.clone()).uri(&climbing), None);
+    assert_eq!(library_uris(false, root.clone()).uri(&climbing), None);
     assert!(!parent.path().join("evil.java").exists());
     assert!(!root.exists());
 }
 
 #[test]
 fn a_client_with_content_gets_a_library_uri() {
-    let uris = LibraryUris::new(true, PathBuf::new());
+    let uris = library_uris(true, PathBuf::new());
     let uri = uris.uri(&document("")).unwrap();
     assert_eq!(uri.0, "vlie-lib:///0a1b/java/lang/String.java");
 }
@@ -91,7 +92,7 @@ fn a_symlinked_cache_directory_cannot_escape_the_library_root() {
     std::fs::create_dir(&outside).unwrap();
     std::os::unix::fs::symlink(&outside, root.join("0a1b/java")).unwrap();
     assert_eq!(
-        LibraryUris::new(false, root).uri(&document("class String {}")),
+        library_uris(false, root).uri(&document("class String {}")),
         None
     );
     assert!(!outside.join("lang").exists());

@@ -11,16 +11,22 @@ description = "LSP editor document identity and resolution, connection-owned buf
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
 gen-lsp-types = "0.11.0"
 rustc-hash = { workspace = true }
 thiserror = "2"
+tempfile = "3"
+xxhash-rust = { workspace = true }
 tokio = { version = "1", features = ["time"] }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
 vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
 vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }

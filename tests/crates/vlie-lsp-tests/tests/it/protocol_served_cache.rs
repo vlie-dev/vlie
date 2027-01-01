@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_lsp_protocol::library_uris::Served;
+use vlie_lsp_editor_state::library_documents::Served;
 
 const MAX_SERVED: usize = 256;
 

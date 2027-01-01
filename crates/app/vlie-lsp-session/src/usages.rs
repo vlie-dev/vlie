@@ -36,7 +36,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 use vlie_lsp_scheduling::revisions::SnapshotVersion;
 
-use vlie_lsp_protocol::permits;
+pub mod permits;
 mod turns;
 pub mod write_back;
 
