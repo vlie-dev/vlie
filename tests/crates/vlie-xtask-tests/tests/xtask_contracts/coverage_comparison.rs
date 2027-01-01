@@ -55,6 +55,7 @@ fn report(mode: Mode, entries: &[(&str, u64)]) -> Report {
         integration_tests: BTreeMap::new(),
         comparison_crates,
         gold_inputs: BTreeMap::new(),
+        damaged_profiles: BTreeMap::new(),
     }
 }
 

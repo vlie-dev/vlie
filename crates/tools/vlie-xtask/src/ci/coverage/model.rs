@@ -163,6 +163,9 @@ pub struct Part {
     /// An absent set is unknown, while an empty set means that no test ran.
     #[serde(default)]
     pub test_ids: Option<BTreeSet<String>>,
+    /// Number of raw profiles rejected by LLVM in the entire job.
+    #[serde(default)]
+    pub damaged_profiles: u64,
     pub files: Files,
 }
 

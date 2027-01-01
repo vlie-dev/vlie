@@ -55,6 +55,7 @@ mod cases {
                 ..Gold::default()
             }),
             integration_tests: BTreeMap::new(),
+            damaged_profiles: BTreeMap::new(),
             comparison_crates: BTreeMap::from([("vlie-a".to_owned(), comparison)]),
             gold_inputs: BTreeMap::from([
                 (

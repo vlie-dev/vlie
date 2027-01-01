@@ -289,7 +289,7 @@ impl JsonRpcServer {
 impl Drop for JsonRpcServer {
     fn drop(&mut self) {
         drop(self.stdin.take());
-        if self.child.try_wait().ok().flatten().is_none() {
+        if wait_until(&mut self.child, Instant::now() + self.timeout).is_err() {
             let _ = self.child.kill();
             let _ = self.child.wait();
         }

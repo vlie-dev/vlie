@@ -56,6 +56,9 @@ pub struct Report {
     /// Exact planned and executed gold fixtures per report division.
     #[serde(default)]
     pub gold_inputs: BTreeMap<String, BTreeSet<String>>,
+    /// Measured jobs with rejected raw profiles, counted once per job.
+    #[serde(default)]
+    pub damaged_profiles: BTreeMap<String, u64>,
 }
 
 impl Report {
@@ -333,6 +336,7 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
     let mut integration_tests = BTreeMap::new();
     let mut test_sets: BTreeMap<String, Option<BTreeSet<String>>> = BTreeMap::new();
     let mut gold_parts = Vec::new();
+    let mut damaged_profiles = BTreeMap::new();
     for part in parts {
         ensure!(
             part.commit == plan.commit && part.tree == plan.tree,
@@ -346,6 +350,8 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
             part.job
         );
         check_part(plan, part, counted)?;
+        let damaged = damaged_profiles.entry(part.job.clone()).or_insert(part.damaged_profiles);
+        ensure!(*damaged == part.damaged_profiles, "parts of {} disagree about damaged profiles", part.job);
         match &part.measured {
             Measured::Unit {
                 krate,
@@ -460,6 +466,7 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
     }
 
     let gold = planned_gold.then(|| gold_report(plan, &merged.gold, &gold_parts));
+    damaged_profiles.retain(|_, count| *count > 0);
     let report = Report {
         schema: SCHEMA,
         commit: plan.commit.clone(),
@@ -470,6 +477,7 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
         integration_tests,
         comparison_crates,
         gold_inputs: gold_inputs(plan, &gold_parts),
+        damaged_profiles,
     };
     report.ensure_whole(plan, counted)?;
     let (product, tools) = std::mem::take(&mut merged.unit)

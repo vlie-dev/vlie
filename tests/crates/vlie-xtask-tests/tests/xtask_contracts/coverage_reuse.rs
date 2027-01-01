@@ -246,6 +246,7 @@ mod cases {
             integration_tests: BTreeMap::new(),
             comparison_crates: BTreeMap::new(),
             gold_inputs: gold_inventory(),
+            damaged_profiles: BTreeMap::new(),
         };
         let files = Files::from([("crates/a/src/lib.rs".to_owned(), coverage.clone())]);
         let merged = Merged {

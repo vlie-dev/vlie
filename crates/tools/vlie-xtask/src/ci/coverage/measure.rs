@@ -4,6 +4,7 @@
 //! Builds each job's instrumented tests and measures their single run.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -305,7 +306,20 @@ fn report(
     scratch: &Path,
     objects: &[PathBuf],
     environment: &BTreeMap<String, String>,
-) -> Result<Files> {
+) -> Result<(Files, u64)> {
+    // cargo-llvm-cov can reuse an existing merged profile when no raw
+    // profile exists. A measurement must instead be of this test run.
+    let profile = environment.get("LLVM_PROFILE_FILE").context("no profile path")?;
+    let folder = root.join(Path::new(profile).parent().context("no profile folder")?);
+    let mut has_raw = false;
+    for entry in std::fs::read_dir(&folder)? {
+        if entry?.path().extension().is_some_and(|ext| ext == "profraw") {
+            has_raw = true;
+            break;
+        }
+    }
+    ensure!(has_raw, "no raw profiles in {}", folder.display());
+    let mut damaged = BTreeSet::new();
     for (format, file) in [("--json", "export.json"), ("--lcov", "export.lcov")] {
         let mut command = llvm_cov(root);
         command.envs(environment);
@@ -315,6 +329,8 @@ fn report(
             "--workspace",
             "--remap-path-prefix",
             "--no-default-ignore-filename-regex",
+            "--failure-mode",
+            "all",
             format,
             "--output-path",
         ]);
@@ -322,14 +338,26 @@ fn report(
         for object in objects {
             command.arg("--object").arg(object);
         }
-        succeed(command, "cargo llvm-cov report")?;
+        let output = command.stdout(Stdio::inherit()).output().context("running cargo llvm-cov report")?;
+        std::io::stderr().write_all(&output.stderr)?;
+        // llvm-profdata reports each rejected input by path on stderr,
+        // even on a successful merge. Both exports merge the same inputs.
+        for line in String::from_utf8_lossy(&output.stderr).lines() {
+            if let Some((path, reason)) = line.strip_prefix("warning: ")
+                .and_then(|line| line.split_once(".profraw: "))
+                && damaged.insert(path.to_owned())
+            {
+                writeln!(std::io::stdout(), "::warning::Damaged coverage profile {path}.profraw: {reason}")?;
+            }
+        }
+        ensure!(output.status.success(), "cargo llvm-cov report failed");
     }
     let json = std::fs::read(scratch.join("export.json")).context("reading the JSON export")?;
     let lcov =
         std::fs::read_to_string(scratch.join("export.lcov")).context("reading the LCOV export")?;
     let mut files = export::read(root, &json, &lcov)?;
     counted.filter(&mut files);
-    Ok(files)
+    Ok((files, damaged.len() as u64))
 }
 
 fn write_part(out: &Path, name: &str, part: &Part) -> Result<()> {
@@ -546,7 +574,7 @@ fn unit(
         std::fs::write(path, "passed\n")?;
     }
     let total: u64 = counts.values().map(|(tests, _, _)| tests).sum();
-    let files = if total > 0 {
+    let (files, damaged_profiles) = if total > 0 {
         report(
             root,
             counted,
@@ -555,7 +583,7 @@ fn unit(
             &environment,
         )?
     } else {
-        Files::new()
+        (Files::new(), 0)
     };
     // LLVM has measured the subject as a whole. A source file may belong
     // to several of its test packages' production dependencies. Give each
@@ -588,6 +616,7 @@ fn unit(
                 integration,
             },
             test_ids: Some(test_ids.get(&krate).cloned().unwrap_or_default()),
+            damaged_profiles,
             files,
         };
         super::combine::check_part(plan, &part, counted)?;
@@ -681,7 +710,7 @@ fn gold(
     if let Some(path) = verdict {
         std::fs::write(path, "passed\n")?;
     }
-    let mut files = report(root, counted, scratch.path(), &[runner], &environment)?;
+    let (mut files, damaged_profiles) = report(root, counted, scratch.path(), &[runner], &environment)?;
     files.retain(|path, _| {
         crate_of(plan, path)
             .and_then(|krate| plan.crates.get(krate))
@@ -695,6 +724,7 @@ fn gold(
             fixtures: share.len() as u64,
         },
         test_ids: None,
+        damaged_profiles,
         files,
     };
     super::combine::check_part(plan, &part, counted)?;

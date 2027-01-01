@@ -71,6 +71,8 @@ case "$1:$sub" in
     [ "$LLVM_PROFILE_FILE" = "$PWD/target/custom/run.profraw" ]
     [ -f "$LLVM_PROFILE_FILE" ]
     [ ! -f "$FAKE/export.broken" ] || exit 1
+    case " $* " in *" --failure-mode all "*) ;; *) exit 1 ;; esac
+    printf 'warning: %s/target/custom/damaged.profraw: invalid instrumentation profile data (file header is corrupt)\n' "$PWD" >&2
     cp "$FAKE/$(cat "$FAKE/last").$format" "$output" ;;
   *) exit 2 ;;
 esac
@@ -348,36 +350,87 @@ fn measure_exports_covered_lines_from_a_real_crate() -> Result<()> {
     git(&root, &["add", "."])?;
     git(&root, &["commit", "--quiet", "-m", "tiny"])?;
     let path = |name| scratch.path().join(name).display().to_string();
-    let (plan, parts) = (path("plan.json"), path("parts"));
-    let run = |args: &[&str]| -> Result<()> {
+    let plan = path("plan.json");
+    // Let Cargo and nextest really produce profiles. Only after nextest
+    // exits, truncate the header of a copy (or of every profile). The
+    // directories are those of this nested measurement, not its caller.
+    let bin = scratch.path().join("bin");
+    fs::create_dir(&bin)?;
+    write_executable(
+        bin.join("cargo"),
+        r#"#!/bin/sh
+set -eu
+export PATH="$REAL_PATH"
+cargo "$@"
+if [ "${1-}:${2-}" = nextest:run ] && [ "$DAMAGE_PROFILES" != none ]; then
+    dir=$(dirname "$LLVM_PROFILE_FILE")
+    found=no
+    for profile in "$dir"/*.profraw "$dir"/.*.profraw; do
+        [ -f "$profile" ] || continue
+        head -c 16 "$profile" > "$dir/bad-header.profraw"
+        found=yes
+        break
+    done
+    if [ "$found" = no ]; then
+        printf 'no raw profile to damage in %s\n' "$dir" >&2
+        exit 1
+    fi
+    if [ "$DAMAGE_PROFILES" = all ]; then
+        for profile in "$dir"/*.profraw "$dir"/.*.profraw; do
+            [ -f "$profile" ] || continue
+            head -c 16 "$profile" > "$profile.damaged"
+            mv "$profile.damaged" "$profile"
+        done
+    fi
+fi
+"#,
+    )?;
+    let run = |args: &[&str], damage: &str| -> Result<Output> {
         let mut command = Command::new(crate::xtask());
         command
             .args(["ci", "coverage"])
             .args(args)
             .current_dir(&root)
+            .env("PATH", prepend_path(&bin)?)
+            .env("REAL_PATH", std::env::var_os("PATH").context("PATH")?)
+            .env("DAMAGE_PROFILES", damage)
             .env_remove("GITHUB_OUTPUT")
             .env_remove("GITHUB_STEP_SUMMARY");
         isolate_cargo_environment(&mut command, &root.join("target/custom"));
-        let output = command.output()?;
-        succeeded(&output)
+        Ok(command.output()?)
     };
-    run(&["plan", "--mode", "full", "--out", &plan])?;
-    run(&[
-        "measure",
-        "--plan",
-        &plan,
-        "--job",
-        "Tiny crate",
-        "--out",
-        &parts,
-    ])?;
-    let files = fs::read_dir(&parts)?.collect::<std::io::Result<Vec<_>>>()?;
-    assert_eq!(files.len(), 1);
-    let part: Value = serde_json::from_slice(&fs::read(files[0].path())?)?;
-    let hit = part["files"]["src/lib.rs"]["lines"]["hit"]
-        .as_array()
-        .context("the real coverage part has no covered lines")?;
-    assert!(hit.contains(&json!(2)), "{part:#}");
+    succeeded(&run(&["plan", "--mode", "full", "--out", &plan], "none")?)?;
+    for damage in ["none", "one", "all"] {
+        let parts = path(damage);
+        let verdict = path("verdict");
+        let output = run(&[
+            "measure", "--plan", &plan, "--job", "Tiny crate", "--out", &parts,
+            "--verdict", &verdict,
+        ], damage)?;
+        if damage != "all" {
+            succeeded(&output).with_context(|| format!("profiles damaged: {damage}"))?;
+        }
+        assert_eq!(fs::read_to_string(&verdict)?, "passed\n");
+        let warnings = String::from_utf8_lossy(&output.stdout);
+        if damage != "none" {
+            assert!(warnings.lines().any(|line| line.starts_with("::warning::") && line.contains("bad-header.profraw")), "{warnings}\n{}", String::from_utf8_lossy(&output.stderr));
+        }
+        let files = fs::read_dir(&parts)?.collect::<std::io::Result<Vec<_>>>()?;
+        if damage == "all" {
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("cargo llvm-cov report failed"));
+            assert!(files.is_empty());
+            continue;
+        }
+        assert_eq!(files.len(), 1);
+        let part: Value = serde_json::from_slice(&fs::read(files[0].path())?)?;
+        assert_eq!(part["damaged_profiles"], json!(u64::from(damage == "one")));
+        let hit = part["files"]["src/lib.rs"]["lines"]["hit"]
+            .as_array()
+            .context("the real coverage part has no covered lines")?;
+        assert!(hit.contains(&json!(2)), "{part:#}");
+        fs::remove_file(&verdict)?;
+    }
     Ok(())
 }
 
@@ -490,6 +543,16 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     succeeded(&coverage(&root, fake, &combine)?)?;
 
     let report: Value = serde_json::from_slice(&fs::read(fake.join("out/report.json"))?)?;
+    assert_eq!(report["damaged_profiles"], json!({
+        "Product contracts": 1,
+        "Gold diagnostics / Java: Lexical": 1,
+        "Gold layers / Kotlin": 1,
+        "Gold pipeline / Java": 1,
+    }));
+    let brief = fs::read_to_string(fake.join("out/brief.md"))?;
+    for name in &names {
+        assert!(brief.contains(&format!("{name}: measured with 1 damaged profile")), "{brief}");
+    }
     let lines = |pointer: &str| report.pointer(pointer).cloned().context(pointer.to_owned());
     // Each crate has what its own tests reach, and the test file isn't counted.
     let covered = |covered: u64| json!({"covered": covered, "total": 1});
@@ -513,6 +576,13 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
         json!(1)
     );
     assert!(report.pointer("/gold/crates/vlie-testsuite").is_none());
+    let compare = coverage(
+        &root,
+        fake,
+        &["combine", "--plan", &plan, "--parts", &parts, "--out", &out, "--baseline", &out],
+    )?;
+    succeeded(&compare)?;
+    assert!(String::from_utf8_lossy(&compare.stdout).contains("coverage_status=same"));
     let log = fs::read_to_string(fake.join("log"))?;
     assert_eq!(
         log.lines()

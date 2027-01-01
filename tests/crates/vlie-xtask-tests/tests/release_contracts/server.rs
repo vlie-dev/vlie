@@ -36,6 +36,23 @@ mod cases {
     }
 
     #[test]
+    fn drop_waits_for_the_server_to_finish_after_eof() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let finished = folder.path().join("finished");
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "cat >/dev/null; printf done > \"$1\"", "--"])
+            .arg(&finished);
+        let server = JsonRpcServer::spawn_command(
+            &mut command,
+            Framing::NewlineDelimited,
+            Duration::from_secs(60),
+        )?;
+        drop(server);
+        assert_eq!(std::fs::read(finished)?, b"done");
+        Ok(())
+    }
+
+    #[test]
     fn content_length_framing_handles_retries_server_requests_and_wait_for() -> Result<()> {
         let server_bin = stub_binary()?;
         let mut server = JsonRpcServer::spawn(

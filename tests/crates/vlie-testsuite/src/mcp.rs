@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use serde_json::{Value, json};
 
-use crate::lsp::{SESSION_BOUND, wait_within};
+use crate::lsp::{SESSION_BOUND, reap_after_eof, wait_within};
 
 /// A started `vlie mcp` that is asked one thing at a time.
 pub struct McpClient {
@@ -131,9 +131,8 @@ impl McpClient {
 
 impl Drop for McpClient {
     fn drop(&mut self) {
-        // Neither fails in a way a test can use: the process may be gone.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        drop(self.stdin.take());
+        reap_after_eof(&mut self.child);
     }
 }
 

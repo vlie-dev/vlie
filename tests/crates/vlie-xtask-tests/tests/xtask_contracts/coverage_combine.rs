@@ -99,6 +99,7 @@ mod cases {
                 Measured::Gold { .. } => None,
             },
             measured,
+            damaged_profiles: 0,
             files,
         }
     }

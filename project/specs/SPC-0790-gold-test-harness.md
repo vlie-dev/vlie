@@ -364,7 +364,12 @@ tests produce the required test verdict and the coverage figures.
   language.
 - **Reports** — `combine` validates the commit, planned parts and source
   figures, rejecting missing or inconsistent data. Cleanup and both
-  exports use the instrumented build environment. A job whose coverage
+  exports use the instrumented build environment. LLVM merges readable
+  raw profiles even if some are damaged, and warns with each rejected
+  file's name. Each part records the job's damaged profile count, and
+  the report lists these jobs once while retaining their figures for
+  totals and comparisons. A job with no readable raw profile fails its
+  measurement. A job whose coverage
   export fails warns; an incomplete report names the subjects without
   figures and publishes no comparable totals. CI shows one informational
   coverage check with the figure and signed difference from main (fell,

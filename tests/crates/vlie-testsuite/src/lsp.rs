@@ -237,9 +237,8 @@ impl LspClient {
 
 impl Drop for LspClient {
     fn drop(&mut self) {
-        // Neither fails in a way a test can use: the process may be gone.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.close_input();
+        reap_after_eof(&mut self.child);
     }
 }
 
@@ -318,15 +317,31 @@ pub fn read_message_body(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, S
 ///
 /// Panics when the process runs past the bound, or can't be asked.
 pub fn wait_within(child: &mut Child, bound: Duration, still: &str) -> std::process::ExitStatus {
+    if let Some(status) = poll_exit(child, bound).expect("the child can be polled") {
+        return status;
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    panic!("{still} {bound:?} on");
+}
+
+/// Allow a server whose stdin was closed to exit and flush its profiles.
+/// Fall back to killing it only if it cannot be reaped within the hang guard.
+pub(crate) fn reap_after_eof(child: &mut Child) {
+    if !matches!(poll_exit(child, SESSION_BOUND), Ok(Some(_))) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn poll_exit(child: &mut Child, bound: Duration) -> std::io::Result<Option<std::process::ExitStatus>> {
     let deadline = Instant::now() + bound;
     loop {
-        if let Some(status) = child.try_wait().expect("the child can be polled") {
-            return status;
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
         }
         if Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("{still} {bound:?} on");
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -335,6 +350,24 @@ pub fn wait_within(child: &mut Child, bound: Duration, still: &str) -> std::proc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_clients_waits_for_the_server_to_finish_after_eof() {
+        let directory = tempfile::tempdir().expect("a folder");
+        for protocol in ["lsp", "mcp"] {
+            let finished = directory.path().join(protocol);
+            let mut stub = Command::new("sh");
+            stub.args(["-c", "cat >/dev/null; printf done > \"$1\"", "--"])
+                .arg(&finished);
+            if protocol == "lsp" {
+                drop(LspClient::start(stub));
+            } else {
+                drop(crate::McpClient::launch(stub));
+            }
+            assert_eq!(std::fs::read(&finished).expect("server finished after EOF"), b"done");
+        }
+    }
 
     #[cfg(unix)]
     #[test]

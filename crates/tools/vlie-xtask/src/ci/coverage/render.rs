@@ -333,6 +333,13 @@ pub fn brief(report: &Report, before: Option<&Report>, changed: Option<&Changed>
     }
     let matched = comparison::compare(report, before);
     let _ = writeln!(out, "\n**{}**", matched.label());
+    if !report.damaged_profiles.is_empty() {
+        let _ = writeln!(out, "\n### Jobs with damaged coverage profiles\n");
+        for (job, count) in &report.damaged_profiles {
+            let suffix = if *count == 1 { "" } else { "s" };
+            let _ = writeln!(out, "- {job}: measured with {count} damaged profile{suffix}");
+        }
+    }
     if !matched.comparable.is_empty() {
         let rows = matched
             .comparable
