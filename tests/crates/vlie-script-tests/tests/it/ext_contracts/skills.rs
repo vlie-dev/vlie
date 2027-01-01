@@ -3,7 +3,7 @@
 
 mod cases {
     use serde_json::json;
-    use vlie_script::skills::{Catalog, read, extract, embedded_catalog};
+    use vlie_script_api::skills::{Catalog, read, extract, embedded_catalog};
 
     #[test]
     fn skill_prompt_relevance() {

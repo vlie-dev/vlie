@@ -10,7 +10,7 @@ use vlie_ide_edit::imports::ImportBlock;
 use vlie_ide_edit::transaction::{FileEdit, FileEdits, RefactoringTransaction, TextEdit, apply};
 use vlie_salsa::{SourceFile, VlieDatabase};
 
-use super::Primitive;
+use crate::edit_set::Primitive;
 use crate::run::Run;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub enum MergeMode {
 
 /// Groups `FileEdit` entries targeting the same physical `FileId` in first-seen
 /// order, concatenating their edit lists.
-pub(super) fn group_file_edits(file_edits: FileEdits) -> FileEdits {
+pub fn group_file_edits(file_edits: FileEdits) -> FileEdits {
     let mut grouped = FileEdits::default();
     for file in file_edits {
         grouped.join(file);
@@ -288,7 +288,7 @@ fn organize_imports(run: &Run, db: &VlieDatabase, source: SourceFile, file: &mut
 }
 
 /// Converts LF-only generated text to CRLF when the target file uses CRLF.
-pub(super) fn match_line_endings(text: &str, crlf: bool) -> String {
+pub fn match_line_endings(text: &str, crlf: bool) -> String {
     if !crlf {
         return text.to_owned();
     }

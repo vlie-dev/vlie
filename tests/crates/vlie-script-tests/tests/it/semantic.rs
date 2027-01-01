@@ -10,7 +10,7 @@ use vlie_analysis::Jobs;
 use vlie_core::FileId;
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_salsa::{Db, TestDb, VlieDatabase};
-use vlie_script::{ScriptError, SemanticGate};
+use vlie_script_execution::{ScriptError, semantic::SemanticGate};
 use vlie_vfs::{FileLanguage, Vfs};
 use vlie_workspace::SourceLayout;
 

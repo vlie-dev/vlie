@@ -5,7 +5,7 @@
 //! the service's answers about it.
 
 pub mod methods;
-pub mod schema;
+use vlie_script_api::descriptors::declaration as schema;
 
 use std::sync::{Arc, OnceLock};
 
@@ -28,11 +28,11 @@ use {
     vlie_ide_symbol_queries::{Destination, PartKind},
 };
 
-use crate::api::Type;
+use vlie_script_api::Type;
 use crate::key::{Key, Member, kind_name};
 use crate::paged::{Limit, Page, sorted_page};
 use crate::place::Place;
-use crate::run::{Run, Stop, refuse, stopped};
+use vlie_script_execution::run::{Run, Stop, refuse, stopped};
 
 const STALE_DECLARATION: &str = "stale declaration handle: re-query after staging edits";
 

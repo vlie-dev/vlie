@@ -6,8 +6,8 @@ mod cases {
 
     use vlie_salsa::{CallCancellation, VlieDatabase};
 
-    use vlie_script::edits::semantic::read;
-    use vlie_script::ScriptError;
+    use vlie_script_execution::semantic::read;
+    use vlie_script_execution::ScriptError;
 
     #[test]
     fn semantic_gate_read_catches_checkpoint_cancellation() {

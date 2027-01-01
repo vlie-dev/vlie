@@ -23,7 +23,7 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(10);
 ///
 /// Returns [`ScriptError::Watch`] when the thread doesn't start, and then
 /// `work` isn't called.
-pub(crate) fn watched<R>(
+pub fn watched<R>(
     look: impl Fn() + Send + Sync,
     work: impl FnOnce() -> R,
 ) -> Result<R, ScriptError> {

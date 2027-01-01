@@ -20,7 +20,6 @@ use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use salsa::{Cancelled, Database as _};
 use smol_str::SmolStr;
-use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
 use vlie_core::{ContentHash, FileId};
 use vlie_extension_starlark::Stability;
@@ -28,17 +27,19 @@ use vlie_parse_queries::LineIndex;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
 
-use crate::api;
+use vlie_script_api as api;
+use vlie_script_api::PackagedScripts;
 use crate::error::ScriptError;
 use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS, STAGED_READ_TICKS};
 use crate::snapshot::{
-    Analysis, CodeActionMode, OverlayError, PackagedScripts, Snapshot, StagedSnapshot, StagedTurns,
+    Analysis, CodeActionMode, OverlayError, Snapshot, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
-use crate::workspace::Selection;
+use crate::selection::Selection;
+use crate::edit_set::{EditSet, Primitive};
 
 /// The refusal of anything that stages an edit in a `read_only` run.
-pub(crate) const READ_ONLY_REFUSAL: &str = "transaction calls are forbidden in read_only mode";
+pub const READ_ONLY_REFUSAL: &str = "transaction calls are forbidden in read_only mode";
 
 /// Why a run must end before its script does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,11 +62,6 @@ pub enum Stop {
     /// generic attribute-missing failure.
     Raised(String),
 }
-
-/// The run as a global function reaches it, which has no host value to
-/// reach it through.
-#[derive(ProvidesStaticType)]
-pub(crate) struct Host(pub(crate) Arc<Run>);
 
 /// Cached per-call staged overlay snapshot for a specific edit content revision.
 struct CachedStaged {
@@ -110,7 +106,7 @@ pub struct Run {
     progress: Mutex<Instant>,
     lines: Mutex<FxHashMap<(FileId, ContentHash), Arc<LineIndex>>>,
     /// The primitives staged by this evaluator.
-    pub(crate) edits: Mutex<crate::edits::EditSet>,
+    pub(crate) edits: Mutex<EditSet>,
     /// Text provenance `(relative_path, source_name)` recorded by overlay
     /// diagnostic calls during this run.
     overlay_text_sources: Mutex<Vec<(String, String)>>,
@@ -125,7 +121,7 @@ impl std::fmt::Debug for Run {
 }
 
 /// The error a stopped host call raises. The run's own error replaces it.
-pub(crate) fn stopped() -> starlark::Error {
+pub fn stopped() -> starlark::Error {
     starlark::Error::new_other(ScriptError::Cancelled)
 }
 
@@ -144,11 +140,45 @@ fn is_outdated(db: &VlieDatabase) -> bool {
 }
 
 /// An error in what the script asked for.
-pub(crate) fn refuse(message: impl Into<String>) -> starlark::Error {
+pub fn refuse(message: impl Into<String>) -> starlark::Error {
     starlark::Error::new_other(ScriptError::Raised(message.into()))
 }
 
 impl Run {
+    /// Whether this run has a transform file-selection restriction.
+    pub fn has_selection(&self) -> bool { self.selection.is_some() }
+
+    /// Whether the run's selection admits this file.
+    pub fn admits(&self, db: &VlieDatabase, file: SourceFile) -> bool {
+        self.selection.as_ref().is_none_or(|selection| selection.admits(self, db, file))
+    }
+
+    /// Store a primitive over the base snapshot and invalidate the staged projection.
+    pub fn record_primitive(&self, primitive: Primitive) {
+        let mut edits = self.edits.lock();
+        edits.primitives.push(primitive);
+        edits.content_revision = edits.content_revision.saturating_add(1);
+    }
+
+    /// Invalidate staged handles after a transaction staging call.
+    pub fn advance_staged_version(&self) {
+        let mut edits = self.edits.lock();
+        edits.staged_version = edits.staged_version.saturating_add(1);
+    }
+
+    /// Select files for formatting or import organization on this transaction.
+    pub fn postprocess(&self, ids: Vec<FileId>, format: bool) {
+        let mut edits = self.edits.lock();
+        if format { edits.format.extend(ids); } else { edits.organize.extend(ids); }
+        edits.content_revision = edits.content_revision.saturating_add(1);
+        if self.is_staging() {
+            edits.staged_version = edits.staged_version.saturating_add(1);
+        }
+    }
+
+    /// Request another evaluation pass over the result of this one.
+    pub fn request_next_pass(&self) { self.edits.lock().next_pass = true; }
+
     pub fn new(
         snapshot: Snapshot,
         stability: Stability,
@@ -193,7 +223,7 @@ impl Run {
 
     /// Ends the run for `reason`, unless it is ending for another one, and
     /// unwinds the queries it and its workers are in.
-    pub(crate) fn stop(&self, reason: Stop) {
+    pub fn stop(&self, reason: Stop) {
         self.stop.lock().get_or_insert(reason);
         self.stopped.store(true, Ordering::Release);
         self.cancel_queries();
@@ -201,13 +231,13 @@ impl Run {
 
     /// Unwinds the queries of a stopped run. Salsa may lose one request that
     /// arrives between two queries, so the watching thread repeats it.
-    pub(crate) fn cancel_queries(&self) {
+    pub fn cancel_queries(&self) {
         self.cancellation.cancel();
     }
 
     /// Ends the run because its deadline passed. One native call took most
     /// of the time when the script reached no check for half of it.
-    pub(crate) fn stop_for_deadline(&self) {
+    pub fn stop_for_deadline(&self) {
         let single_call = self.progress.lock().elapsed() >= self.limits.deadline / 2;
         self.stop(Stop::Deadline { single_call });
     }
@@ -216,18 +246,18 @@ impl Run {
         self.stop.lock().clone()
     }
 
-    pub(crate) fn is_stopped(&self) -> bool {
+    pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
     }
 
     /// Whether a write waits for the snapshot currently held in `self.db`.
-    pub(crate) fn is_outdated(&self) -> bool {
+    pub fn is_outdated(&self) -> bool {
         self.db.lock().as_ref().is_some_and(is_outdated)
     }
 
     /// The evaluator's cancellation check. It never unwinds: a pending write
     /// is caught here and only marks the run (REQ-0788).
-    pub(crate) fn must_stop(&self) -> bool {
+    pub fn must_stop(&self) -> bool {
         *self.progress.lock() = Instant::now();
         if self.is_stopped() {
             return true;
@@ -239,7 +269,7 @@ impl Run {
     }
 
     /// Admits the host call `name` and charges for it (REQ-0784, REQ-0795).
-    pub(crate) fn enter(
+    pub fn enter(
         &self,
         name: &'static str,
         eval: &Evaluator<'_, '_, '_>,
@@ -274,7 +304,7 @@ impl Run {
 
     /// [`Self::enter`] for an attribute, which the evaluator gives no tick
     /// count: the last one a call saw stands in for it.
-    pub(crate) fn charge(&self, name: &'static str) -> starlark::Result<()> {
+    pub fn charge(&self, name: &'static str) -> starlark::Result<()> {
         if self.is_stopped() {
             return Err(stopped());
         }
@@ -306,7 +336,7 @@ impl Run {
     }
 
     /// Whether this run is in a staging mode (`dry_run` or `commit`).
-    pub(crate) fn is_staging(&self) -> bool {
+    pub fn is_staging(&self) -> bool {
         self.evaluation
             .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
     }
@@ -323,7 +353,7 @@ impl Run {
     /// snapshot, and `content_revision` once `tx` staging has activated the
     /// staged view so any later `tx` or `ctx.edits` change invalidates prior
     /// staged handles).
-    pub(crate) fn handle_version(&self) -> u64 {
+    pub fn handle_version(&self) -> u64 {
         let edits = self.edits.lock();
         if edits.staged_version == 0 {
             0
@@ -387,7 +417,7 @@ impl Run {
         if self.must_stop() {
             return Err(stopped());
         }
-        let changes = self.read_base(|db| crate::edits::preview_changes(self, db))??;
+        let changes = self.read_base(|db| crate::edit_set::preview_changes(self, db))??;
         // Clone the base handle while keeping `self.db` in its slot so the
         // watcher thread observes waiting writes promptly (REQ-0788).
         let base = self
@@ -458,7 +488,7 @@ impl Run {
         if self.must_stop() {
             return Err(stopped());
         }
-        let changes = self.read_base(|db| crate::edits::preview_changes(self, db))??;
+        let changes = self.read_base(|db| crate::edit_set::preview_changes(self, db))??;
         let Some(base) = self.db.lock().take() else {
             return Err(refuse("the workspace is already being read"));
         };
@@ -516,31 +546,31 @@ impl Run {
     }
 
     /// Records the evaluator's own ticks once it has none left to run.
-    pub(crate) fn settle(&self, ticks: u64) {
+    pub fn settle(&self, ticks: u64) {
         self.ticked.store(ticks, Ordering::Relaxed);
     }
 
     /// Whether the evaluator's ticks and the host's charges together pass
     /// the budget.
-    pub(crate) fn is_over_budget(&self) -> bool {
+    pub fn is_over_budget(&self) -> bool {
         let ticked = self.ticked.load(Ordering::Relaxed);
         ticked.saturating_add(self.charged.load(Ordering::Relaxed)) > self.limits.ticks
     }
 
-    pub(crate) fn charged_ticks(&self) -> u64 {
+    pub fn charged_ticks(&self) -> u64 {
         self.charged.load(Ordering::Relaxed)
     }
 
     /// Charges for the items a host call returned, or for ticks spent before
     /// the script's own evaluator starts.
-    pub(crate) fn charge_items(&self, count: u64) {
+    pub fn charge_items(&self, count: u64) {
         self.charged.fetch_add(count, Ordering::Relaxed);
     }
 
     /// Reads the base snapshot directly (used by staging primitives and final
     /// transaction merging so edit coordinates stay relative to the original
     /// revision).
-    pub(crate) fn read_base<R>(
+    pub fn read_base<R>(
         &self,
         query: impl FnOnce(&VlieDatabase) -> R,
     ) -> starlark::Result<R> {
@@ -602,7 +632,7 @@ impl Run {
 
     /// Reads the active snapshot: the per-call staged overlay snapshot once
     /// any `tx` edit has been staged, or the base snapshot otherwise.
-    pub(crate) fn read<R>(&self, query: impl FnOnce(&VlieDatabase) -> R) -> starlark::Result<R> {
+    pub fn read<R>(&self, query: impl FnOnce(&VlieDatabase) -> R) -> starlark::Result<R> {
         if self.staged_version() == 0 {
             return self.read_base(query);
         }
@@ -646,28 +676,28 @@ impl Run {
         self.settle_staged(answer, stale)
     }
 
-    pub(crate) fn analysis(&self) -> &dyn Analysis {
+    pub fn analysis(&self) -> &dyn Analysis {
         &*self.analysis
     }
 
-    pub(crate) fn input_target(&self, target: &str) -> Result<String, TransactionHostError> {
+    pub fn input_target(&self, target: &str) -> Result<String, TransactionHostError> {
         match vlie_ide_navigation_targets::target::target_path(target) {
             Some((path, suffix)) => Ok(format!("{}{suffix}", self.analysis.input_path(path)?)),
             None => Ok(target.to_owned()),
         }
     }
 
-    pub(crate) fn scripts(&self) -> &PackagedScripts {
+    pub fn scripts(&self) -> &PackagedScripts {
         &self.scripts
     }
 
     /// Records that a method of `owner` is being called.
-    pub(crate) fn calling(&self, owner: &'static str) {
+    pub fn calling(&self, owner: &'static str) {
         *self.called.lock() = Some(owner);
     }
 
     /// The type whose method refused its arguments, if a method did.
-    pub(crate) fn refused_by(&self) -> Option<&'static str> {
+    pub fn refused_by(&self) -> Option<&'static str> {
         self.called.lock().take()
     }
 
@@ -675,7 +705,7 @@ impl Run {
     /// run in one read of the active snapshot, so a host call takes one write
     /// turn and is charged once. `select` also gets the files a staged state
     /// lists for a check, and answers `None` to analyze nothing.
-    pub(crate) fn analyze_selected(
+    pub fn analyze_selected(
         &self,
         fixes: CodeActionMode,
         select: impl FnOnce(&VlieDatabase, Option<&[FileId]>) -> Option<Vec<FileId>>,
@@ -704,7 +734,7 @@ impl Run {
 
     /// Diagnostics for `tx.check(paths)` on the staged state (or the base
     /// snapshot when nothing has been staged yet), with `codeActions` included.
-    pub(crate) fn check_staged(
+    pub fn check_staged(
         &self,
         globs: Option<&GlobSet>,
     ) -> starlark::Result<Vec<serde_json::Value>> {
@@ -714,7 +744,7 @@ impl Run {
             {
                 return Some(checked.to_vec());
             }
-            let ids: Vec<FileId> = crate::workspace::matching_files(self, db, globs)
+            let ids: Vec<FileId> = crate::selection::matching_files(self, db, globs)
                 .iter()
                 .map(|file| file.file_id(db))
                 .collect();
@@ -731,7 +761,7 @@ impl Run {
     /// workspace snapshot (layered over staged edits when any `tx` call has
     /// staged changes). Leaves `self.db` in its slot so a waiting editor write
     /// is observed promptly by the watching thread (REQ-0788).
-    pub(crate) fn analyze_overlays(
+    pub fn analyze_overlays(
         &self,
         overlays: &[(std::path::PathBuf, Arc<str>)],
         paths: Option<&dyn Fn(&str) -> bool>,
@@ -800,7 +830,7 @@ impl Run {
     }
 
     /// Takes the text provenance recorded by overlay checks during this run.
-    pub(crate) fn take_overlay_text_sources(&self) -> Vec<(String, String)> {
+    pub fn take_overlay_text_sources(&self) -> Vec<(String, String)> {
         std::mem::take(&mut *self.overlay_text_sources.lock())
     }
 
@@ -818,13 +848,13 @@ impl Run {
     }
 
     /// The workspace root's logical path.
-    pub(crate) fn root(&self) -> &str {
+    pub fn root(&self) -> &str {
         &self.root
     }
 
     /// The line starts of `file`, keyed by `(FileId, ContentHash)` so staged
     /// overlay snapshots never reuse stale line starts from the base snapshot.
-    pub(crate) fn lines(&self, db: &VlieDatabase, file: SourceFile) -> Arc<LineIndex> {
+    pub fn lines(&self, db: &VlieDatabase, file: SourceFile) -> Arc<LineIndex> {
         let key = (file.file_id(db), file.content_hash(db));
         if let Some(lines) = self.lines.lock().get(&key) {
             return Arc::clone(lines);

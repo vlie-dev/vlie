@@ -26,7 +26,7 @@ const ARGUMENT_ERRORS: &[&str] = &[
 ];
 
 /// The line to add to `error`, or `None` when it is no misuse of the API.
-pub(crate) fn hint(error: &starlark::Error, owner: Option<&str>) -> Option<String> {
+pub fn hint(error: &starlark::Error, owner: Option<&str>) -> Option<String> {
     let message = error.without_diagnostic().to_string();
     if let Some(rest) = message.strip_prefix("Object of type `") {
         let (owner, rest) = rest.split_once('`')?;
@@ -52,7 +52,7 @@ pub(crate) fn hint(error: &starlark::Error, owner: Option<&str>) -> Option<Strin
         .span()
         .is_some_and(|span| span.source_span().starts_with("arg."));
     let area = if is_arg {
-        &crate::arguments::ARG
+        &crate::descriptors::arguments::ARG
     } else {
         type_named(GLOBAL_AREA)?
     };
@@ -82,12 +82,12 @@ fn no_attribute(owner: &str, attribute: &str) -> Option<String> {
             .filter(|ty| {
                 ty.methods.is_empty()
                     && ty.base.is_none()
-                    && ty.name != crate::syntax::NODE.name
-                    && ty.name != crate::diagnostic::DIAGNOSTIC.name
+                    && ty.name != crate::descriptors::syntax::NODE.name
+                    && ty.name != crate::descriptors::diagnostic::DIAGNOSTIC.name
             })
             .copied()
             .collect(),
-        "namespace" => vec![&crate::arguments::ARG],
+        "namespace" => vec![&crate::descriptors::arguments::ARG],
         other => vec![type_named(other)?],
     };
     let members: Vec<(&Type, &str)> = candidates

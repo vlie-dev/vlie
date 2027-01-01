@@ -8,9 +8,9 @@ mod cases {
     use vlie_salsa::VlieDatabase;
 
     use vlie_script::workspace::collect_preview_moves;
-    use vlie_script::Limits;
-    use vlie_script::run::Run;
-    use vlie_script::{Analysis, CodeActionMode, Snapshot};
+    use vlie_script_execution::Limits;
+    use vlie_script_execution::run::Run;
+    use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot};
 
     struct EmptyAnalysis;
     impl Analysis for EmptyAnalysis {
@@ -32,7 +32,7 @@ mod cases {
                 db: db.clone(),
                 root: "/w".into(),
                 analysis: Arc::new(EmptyAnalysis),
-                scripts: vlie_script::packaged_scripts(Vec::new),
+                scripts: vlie_script_api::packaged_scripts(Vec::new),
             },
             vlie_extension_starlark::Stability::Experimental,
             Limits::default(),

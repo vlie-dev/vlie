@@ -15,7 +15,7 @@ use starlark::values::{UnpackValue, Value, ValueLike};
 
 use crate::declaration::DeclarationValue;
 use crate::file::FileValue;
-use crate::run::Run;
+use vlie_script_execution::run::Run;
 use crate::workspace::WorkspaceValue;
 
 /// A host value with methods.

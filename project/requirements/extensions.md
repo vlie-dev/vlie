@@ -386,7 +386,7 @@ features in addition to querying existing analysis results.
 - status: approved
 - revised: 2026-12-25
 - verification: static
-- tests: [crates/ext/vlie-script/src/api/mod.rs,
+- tests: [crates/ext/vlie-script-api/src/lib.rs,
   tests/crates/vlie-script-tests/tests/it/api.rs,
   tests/crates/vlie-script-tests/tests/it/arguments.rs]
 

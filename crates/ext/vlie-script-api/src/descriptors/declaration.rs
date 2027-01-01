@@ -5,7 +5,7 @@
 
 use vlie_extension_starlark::Stability;
 
-use crate::api::{LIMIT, Method, PAGED, PLAIN, Type, field, record, sometimes};
+use crate::{LIMIT, Method, PAGED, PLAIN, Type, field, record, sometimes};
 
 /// The declaration of `Declaration`.
 pub const DECLARATION: Type = Type {
@@ -112,7 +112,7 @@ pub const DECLARATION: Type = Type {
 };
 
 /// The declaration of `ClassDecl`.
-pub(crate) const CLASS: Type = Type {
+pub const CLASS: Type = Type {
     name: "ClassDecl",
     doc: "A class, interface, enum, record, annotation or object.",
     example: "workspace.find(\"p.Shape\").items[0]",
@@ -170,7 +170,7 @@ pub(crate) const CLASS: Type = Type {
 };
 
 /// The declaration of `MethodDecl`.
-pub(crate) const METHOD: Type = Type {
+pub const METHOD: Type = Type {
     name: "MethodDecl",
     doc: "A method.",
     example: "workspace.find(\"p.Shape#area\").items[0]",
@@ -210,7 +210,7 @@ pub(crate) const METHOD: Type = Type {
 };
 
 /// The declaration of `ConstructorDecl`.
-pub(crate) const CONSTRUCTOR: Type = Type {
+pub const CONSTRUCTOR: Type = Type {
     name: "ConstructorDecl",
     doc: "A constructor.",
     example: "workspace.find(\"p.Shape\").items[0].constructors[0]",
@@ -238,7 +238,7 @@ pub(crate) const CONSTRUCTOR: Type = Type {
 };
 
 /// The declaration of `FieldDecl`.
-pub(crate) const FIELD: Type = Type {
+pub const FIELD: Type = Type {
     name: "FieldDecl",
     doc: "A field.",
     example: "workspace.find(\"p.Shape#sides\").items[0]",
@@ -263,7 +263,7 @@ pub(crate) const FIELD: Type = Type {
 };
 
 /// The declaration of `TypeAliasDecl`.
-pub(crate) const TYPE_ALIAS: Type = Type {
+pub const TYPE_ALIAS: Type = Type {
     name: "TypeAliasDecl",
     doc: "A Kotlin type alias.",
     example: "workspace.find(\"q.Side\").items[0]",
@@ -287,7 +287,7 @@ pub(crate) const TYPE_ALIAS: Type = Type {
 };
 
 /// The declaration of `PropertyDecl`.
-pub(crate) const PROPERTY: Type = Type {
+pub const PROPERTY: Type = Type {
     name: "PropertyDecl",
     doc: "A Kotlin property.",
     example: "workspace.find(\"q.Holder#size\").items[0]",
@@ -324,7 +324,7 @@ pub(crate) const PROPERTY: Type = Type {
 };
 
 /// The declaration of `FunctionDecl`.
-pub(crate) const FUNCTION: Type = Type {
+pub const FUNCTION: Type = Type {
     name: "FunctionDecl",
     doc: "A top-level Kotlin function.",
     example: "workspace.find(\"caller\").items[0]",
@@ -360,7 +360,7 @@ pub(crate) const FUNCTION: Type = Type {
 };
 
 /// The declaration of `EnumConstantDecl`.
-pub(crate) const ENUM_CONSTANT: Type = Type {
+pub const ENUM_CONSTANT: Type = Type {
     name: "EnumConstantDecl",
     doc: "An enum constant.",
     example: "workspace.find(\"p.Shape.Color#RED\").items[0]",
@@ -375,7 +375,7 @@ pub(crate) const ENUM_CONSTANT: Type = Type {
 };
 
 /// The declaration of `ParamDecl`.
-pub(crate) const PARAMETER: Type = Type {
+pub const PARAMETER: Type = Type {
     name: "ParamDecl",
     doc: "A parameter or record component.",
     example: "workspace.find(\"p.Shape#area\").items[0].params[0]",
@@ -390,7 +390,7 @@ pub(crate) const PARAMETER: Type = Type {
 };
 
 /// The declaration of `TypeParamDecl`.
-pub(crate) const TYPE_PARAMETER: Type = Type {
+pub const TYPE_PARAMETER: Type = Type {
     name: "TypeParamDecl",
     doc: "A type parameter.",
     example: "workspace.find(\"p.Shape\").items[0].type_params[0]",
@@ -401,7 +401,7 @@ pub(crate) const TYPE_PARAMETER: Type = Type {
 };
 
 /// The declaration of `AnnotationDecl`.
-pub(crate) const ANNOTATION: Type = Type {
+pub const ANNOTATION: Type = Type {
     name: "AnnotationDecl",
     doc: "An annotation written on a declaration.",
     example: "workspace.find(\"p.Shape#area\").items[0].annotations[0]",
@@ -419,7 +419,7 @@ pub(crate) const ANNOTATION: Type = Type {
 };
 
 /// The declaration of `ImportDecl`.
-pub(crate) const IMPORT: Type = Type {
+pub const IMPORT: Type = Type {
     name: "ImportDecl",
     doc: "An import of a class's file.",
     example: "workspace.find(\"p.Shape\").items[0].imports[0]",
@@ -433,7 +433,7 @@ pub(crate) const IMPORT: Type = Type {
 };
 
 /// The declaration of `LocalDecl`.
-pub(crate) const LOCAL: Type = Type {
+pub const LOCAL: Type = Type {
     name: "LocalDecl",
     doc: "A local variable or other declaration inside a body.",
     example: "workspace.file(\"src/p/Shape.java\").resolve((9, 52))[0]",
@@ -443,7 +443,7 @@ pub(crate) const LOCAL: Type = Type {
 };
 
 /// The declaration of `TypeRef`.
-pub(crate) const TYPE_REF: Type = record(
+pub const TYPE_REF: Type = record(
     "TypeRef",
     "A type as written; `kind` says which other fields it has.",
     "workspace.find(\"p.Shape#area\").items[0].type",
@@ -496,7 +496,7 @@ pub(crate) const TYPE_REF: Type = record(
 );
 
 /// The declaration of `Call`.
-pub(crate) const CALL: Type = record(
+pub const CALL: Type = record(
     "Call",
     "One other end of a declaration's calls.",
     "workspace.find(\"p.Shape#area\").items[0].callers().items[0]",
@@ -509,7 +509,7 @@ pub(crate) const CALL: Type = record(
 );
 
 /// The declaration of `Reference`.
-pub(crate) const REFERENCE: Type = record(
+pub const REFERENCE: Type = record(
     "Reference",
     "One reference to a declaration.",
     "workspace.find(\"p.Shape#area\").items[0].refs().items[0]",

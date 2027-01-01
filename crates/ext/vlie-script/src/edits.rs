@@ -15,47 +15,22 @@ use starlark::values::none::NoneType;
 use starlark::values::{NoSerialize, StarlarkValue, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_core::FileId;
-use vlie_extension_starlark::Stability;
 use vlie_ide_edit::imports::ImportBlock;
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_ide_rename::file_moves::{FileMove, PackageName, moved_files};
 use vlie_salsa::{SourceFile, VlieDatabase};
 
-use crate::api::{Me, Method, Param, Pass, Type};
+use crate::api::Me;
 use crate::declaration::DeclarationValue;
 use crate::file::FileValue;
 use crate::place::LocationValue;
-use crate::run::{Run, refuse};
+use vlie_script_execution::run::{Run, refuse};
 
-pub mod merge;
-pub mod semantic;
+pub use vlie_script_execution::{merge, semantic};
 pub mod tx;
 pub use semantic::SemanticGate;
-
-/// One primitive's complete answer and the name used in overlap errors.
-#[derive(Clone, Debug)]
-pub struct Primitive {
-    /// Primitive name used in overlap errors.
-    pub name: String,
-    /// Transaction produced by this primitive.
-    pub transaction: RefactoringTransaction,
-}
-
-/// Staged operations belong to the run, including through repeated reads of
-/// `ctx.edits`. Returning any other value discards them all.
-#[derive(Debug, Default)]
-pub(crate) struct EditSet {
-    primitives: Vec<Primitive>,
-    next_pass: bool,
-    format: rustc_hash::FxHashSet<FileId>,
-    organize: rustc_hash::FxHashSet<FileId>,
-    /// Incremented after every `tx` staging call in `dry_run` / `commit` mode so
-    /// stale handles are rejected and subsequent reads project staged edits.
-    pub(crate) staged_version: u64,
-    /// Incremented whenever any edit (`tx` or `ctx.edits`) or postprocessing
-    /// selection changes, so cached staged snapshots are never served stale.
-    pub(crate) content_revision: u64,
-}
+pub use vlie_script_execution::edit_set::Primitive;
+pub use vlie_script_execution::edit_set::finish;
 
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
 pub(crate) struct EditsValue {
@@ -135,9 +110,7 @@ impl EditsValue {
             + transaction.deletes.len() as u64
             + transaction.moves.len() as u64;
         self.run.charge_items(cost);
-        let mut edits = self.run.edits.lock();
-        edits.primitives.push(Primitive { name, transaction });
-        edits.content_revision = edits.content_revision.saturating_add(1);
+        self.run.record_primitive(Primitive { name, transaction });
         Ok(NoneType)
     }
 
@@ -433,208 +406,7 @@ pub fn edit_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
         this.run.enter("edits.next_pass", eval)?;
-        this.run.edits.lock().next_pass = true;
+        this.run.request_next_pass();
         Ok(NoneType)
     }
 }
-
-/// Merge the returned set and validate it before exposing any of it.
-pub(crate) fn finish(run: &Run) -> starlark::Result<(RefactoringTransaction, bool)> {
-    let (primitives, format, organize, next_pass) = {
-        // The staged edits stay: rendering and completing the result still
-        // read the staged state.
-        let edits = run.edits.lock();
-        (
-            edits.primitives.clone(),
-            edits.format.clone(),
-            edits.organize.clone(),
-            edits.next_pass,
-        )
-    };
-    let tx = run
-        .read_base(|db| {
-            merge::merge(
-                run,
-                db,
-                primitives,
-                &format,
-                &organize,
-                merge::MergeMode::Final,
-            )
-        })?
-        .map_err(refuse)?;
-    Ok((tx, next_pass))
-}
-
-/// Project the currently staged edits onto a list of [`crate::snapshot::StagedChange`]s
-/// against the base snapshot without consuming them.
-pub(crate) fn preview_changes(
-    run: &Run,
-    db: &VlieDatabase,
-) -> starlark::Result<Vec<crate::snapshot::StagedChange>> {
-    let (primitives, format, organize) = {
-        let edits = run.edits.lock();
-        (
-            edits.primitives.clone(),
-            edits.format.clone(),
-            edits.organize.clone(),
-        )
-    };
-    let tx = merge::merge(
-        run,
-        db,
-        primitives,
-        &format,
-        &organize,
-        merge::MergeMode::Preview,
-    )
-    .map_err(refuse)?;
-    let edits_by_file: rustc_hash::FxHashMap<FileId, &[vlie_ide_edit::transaction::TextEdit]> = tx
-        .file_edits
-        .iter()
-        .map(|edit| (edit.file, edit.edits.as_slice()))
-        .collect();
-    let moves_by_file: rustc_hash::FxHashMap<FileId, &str> = tx
-        .moves
-        .iter()
-        .map(|(file, name)| (*file, name.as_str()))
-        .collect();
-    let deletes_set: rustc_hash::FxHashSet<FileId> = tx.deletes.iter().copied().collect();
-    let mut touched: rustc_hash::FxHashSet<FileId> = rustc_hash::FxHashSet::default();
-    touched.extend(edits_by_file.keys().copied());
-    touched.extend(moves_by_file.keys().copied());
-    touched.extend(deletes_set.iter().copied());
-    let mut touched: Vec<FileId> = touched.into_iter().collect();
-    touched.sort_unstable();
-    let mut changes = Vec::with_capacity(touched.len() + tx.creates.len());
-    for file in touched {
-        let source = db
-            .lookup_file(file)
-            .ok_or_else(|| refuse("the file is gone"))?;
-        let path = vlie_core::path_from_logical(source.path(db).as_str());
-        if deletes_set.contains(&file) {
-            changes.push(crate::snapshot::StagedChange::Delete(path));
-            continue;
-        }
-        let text: Arc<str> = edits_by_file.get(&file).map_or_else(
-            || source.content(db).clone(),
-            |edits| vlie_ide_edit::transaction::apply(source.content(db), edits).into(),
-        );
-        let new_path = moves_by_file
-            .get(&file)
-            .map_or_else(|| path.clone(), |name| path.with_file_name(name));
-        changes.push(crate::snapshot::StagedChange::Edit {
-            path,
-            new_path,
-            text,
-        });
-    }
-    for (path, text) in tx.creates {
-        changes.push(crate::snapshot::StagedChange::Create {
-            path: vlie_core::path_from_logical(&path),
-            text: Arc::from(text),
-        });
-    }
-    Ok(changes)
-}
-
-const fn param(name: &'static str, ty: &'static str, doc: &'static str) -> Param {
-    Param {
-        name,
-        ty,
-        doc,
-        default: None,
-        passed: Pass::Positional,
-    }
-}
-
-const FILE: Param = param("file", "file", "A source file.");
-const NAME: Param = param("name", "str", "The dotted import path.");
-const LOCATION: Param = param("location", "Location", "A host-issued source location.");
-const TEXT: Param = param("text", "str", "The source text.");
-
-const fn method(
-    name: &'static str,
-    params: &'static [Param],
-    doc: &'static str,
-    example: &'static str,
-) -> Method {
-    Method {
-        name,
-        params,
-        returns: "None",
-        doc,
-        errors: &["the primitive is refused"],
-        limits: "100 ticks, plus one per edit and replacement byte.",
-        stability: Stability::Experimental,
-        example,
-    }
-}
-
-/// The transform edit API, discovered through `api("edits")`.
-pub const EDITS: Type = Type {
-    name: "edits",
-    doc: "Staged transform edits.",
-    example: "ctx.edits",
-    base: None,
-    fields: &[],
-    methods: &[
-        method(
-            "rename",
-            &[
-                param("declaration", "Declaration", "The declaration to rename."),
-                param("new_name", "str", "Its new name."),
-            ],
-            "Rename a declaration and its uses.",
-            "ctx.edits.rename(ctx.find('p.Shape#area').items[0], 'surface')",
-        ),
-        method(
-            "move_package",
-            &[FILE, param("package", "str", "The new package.")],
-            "Change a file's package.",
-            "ctx.edits.move_package(ctx.file('src/p/Shape.java'), 'newpkg')",
-        ),
-        method(
-            "add_import",
-            &[FILE, NAME],
-            "Add an import.",
-            "ctx.edits.add_import(ctx.file('src/p/Shape.java'), 'java.util.Map')",
-        ),
-        method(
-            "remove_import",
-            &[FILE, NAME],
-            "Remove an import.",
-            "ctx.edits.remove_import(ctx.file('src/p/Shape.java'), 'java.util.List')",
-        ),
-        method(
-            "replace",
-            &[LOCATION, TEXT],
-            "Replace source text.",
-            "ctx.edits.replace(ctx.find('p.Shape').items[0].location, 'Form')",
-        ),
-        method(
-            "insert_before",
-            &[LOCATION, TEXT],
-            "Insert before a location.",
-            "ctx.edits.insert_before(ctx.find('p.Shape').items[0].location, '/* note */ ')",
-        ),
-        method(
-            "insert_after",
-            &[LOCATION, TEXT],
-            "Insert after a location.",
-            "ctx.edits.insert_after(ctx.find('p.Shape').items[0].location, ' /* note */')",
-        ),
-        method(
-            "delete",
-            &[LOCATION],
-            "Delete source text.",
-            "ctx.edits.delete(ctx.find('p.Shape').items[0].location)",
-        ),
-        method(
-            "next_pass",
-            &[],
-            "Request another pass on the staged output.",
-            "ctx.edits.next_pass()",
-        ),
-    ],
-};

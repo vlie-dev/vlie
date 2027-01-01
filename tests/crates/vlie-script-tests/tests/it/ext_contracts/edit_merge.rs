@@ -7,7 +7,7 @@ mod cases {
     use vlie_core::FileId;
     use vlie_ide_edit::transaction::{FileEdit, RefactoringTransaction, TextEdit};
     use vlie_salsa::VlieDatabase;
-    use vlie_script::{run::Run, edits::{Primitive, merge::*}};
+    use vlie_script_execution::{run::Run, edit_set::Primitive, merge::*};
 
     #[test]
     fn one_primitive_absorbs_only_contained_overlaps() {
@@ -30,8 +30,8 @@ mod cases {
 
     #[test]
     fn merge_groups_and_deduplicates_multiple_file_edits_within_one_primitive() {
-        use vlie_script::Limits;
-        use vlie_script::{Analysis, CodeActionMode, Snapshot};
+        use vlie_script_execution::Limits;
+        use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot};
         use std::sync::Arc;
         use vlie_core::{ContentHash, Language};
         use vlie_salsa::TestDb;
@@ -58,7 +58,7 @@ mod cases {
                 db: db.db().clone(),
                 root: "/w".into(),
                 analysis: Arc::new(Noop),
-                scripts: vlie_script::packaged_scripts(Vec::new),
+                scripts: vlie_script_api::packaged_scripts(Vec::new),
             },
             vlie_extension_starlark::Stability::Experimental,
             Limits::default(),

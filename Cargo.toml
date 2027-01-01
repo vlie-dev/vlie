@@ -48,6 +48,8 @@ members = [
     "crates/ext/vlie-extension-starlark",
     "crates/ext/vlie-extension-wasm",
     "crates/ext/vlie-script",
+    "crates/ext/vlie-script-api",
+    "crates/ext/vlie-script-execution",
     "crates/frontend/vlie-extension-declarations",
     "crates/frontend/vlie-item-tree",
     "crates/frontend/vlie-declarations-kotlin",

@@ -1258,7 +1258,7 @@ seconds, and it MUST never start a sync or build.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/skills_check.rs,
   crates/tools/vlie-xtask-verify/src/verify.rs,
-  crates/ext/vlie-script/src/skills.rs,
+  crates/ext/vlie-script-api/src/skills.rs,
   tests/crates/vlie-script-tests/tests/it/api.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_skills.rs,

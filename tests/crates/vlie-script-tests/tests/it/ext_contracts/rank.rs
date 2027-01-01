@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_script::rank::{Entry, Index};
+    use vlie_script_api::rank::{Entry, Index};
 
     #[test]
     fn splits_identifiers_discards_stop_words_and_breaks_ties_by_name() {

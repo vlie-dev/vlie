@@ -14,10 +14,10 @@ use starlark::values::{Heap, Value, ValueIdentity, ValueLike};
 
 use crate::declaration::DeclarationValue;
 use crate::diagnostic::DiagnosticValue;
-use crate::error::ScriptError;
+use vlie_script_execution::error::ScriptError;
 use crate::file::FileValue;
-use crate::limits::MAX_RESULT_CHARS;
-use crate::run::Run;
+use vlie_script_execution::limits::MAX_RESULT_CHARS;
+use vlie_script_execution::run::Run;
 use crate::syntax::NodeValue;
 
 /// The deepest result written. A list can hold itself, so the depth is what

@@ -338,7 +338,7 @@ fn api_reaches_every_binding_and_type_within_its_bounds() {
     let reached: BTreeSet<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
 
     // Every declared type, as the published reference lists them.
-    let reference = vlie_script::reference();
+    let reference = vlie_script_api::reference();
     let declared = reference
         .lines()
         .filter_map(|line| line.strip_prefix("## `")?.strip_suffix('`'));
@@ -950,15 +950,15 @@ fn api_alone_needs_no_workspace() {
 fn the_resource_holds_what_api_returns() {
     let db = fixture();
     let top = run(&db, "api()").expect("the overview");
-    let resource = vlie_script::resource_text();
+    let resource = vlie_script_api::resource_text();
     assert!(resource.contains(&top), "{resource}");
 }
 
 /// The published reference is what the declarations say.
 #[test]
 fn the_published_reference_is_current() {
-    expect_test::expect_file!["../../../../../crates/ext/vlie-script/reference.md"]
-        .assert_eq(&vlie_script::reference());
+    expect_test::expect_file!["../../../../../crates/ext/vlie-script-api/reference.md"]
+        .assert_eq(&vlie_script_api::reference());
 }
 
 /// A call the manifest's range doesn't admit is refused by its declaration.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_script::{api::describe::{LIST_CHARS, script_list, named}, PackagedScriptInfo};
+    use vlie_script_api::{describe::{LIST_CHARS, script_list, named}, PackagedScriptInfo};
     use vlie_extension_starlark::args::ArgSchema;
 
     fn script_info(name: &str, description: &str) -> PackagedScriptInfo {
@@ -34,7 +34,7 @@ mod cases {
         );
 
         // `named` accepts `:N` pagination on `scripts` and rejects it on unrelated names.
-        let packaged = vlie_script::packaged_scripts(move || scripts);
+        let packaged = vlie_script_api::packaged_scripts(move || scripts);
         let second = named("scripts:1", &packaged).unwrap().json();
         let second: serde_json::Value = serde_json::from_str(&second).unwrap();
         assert_eq!(

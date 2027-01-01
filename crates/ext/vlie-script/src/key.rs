@@ -20,7 +20,7 @@ use {
 };
 
 use crate::place::{Place, Position};
-use crate::run::Run;
+use vlie_script_execution::run::Run;
 
 /// What kind of member an index names.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

@@ -9,9 +9,10 @@ mod cases {
     use vlie_core::FileId;
     use vlie_salsa::VlieDatabase;
 
-    use vlie_script::{run::Run, render::render_measured};
-    use vlie_script::Limits;
-    use vlie_script::{Analysis, CodeActionMode, Snapshot};
+    use vlie_script_execution::run::Run;
+    use vlie_script::render::render_measured;
+    use vlie_script_execution::Limits;
+    use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot};
 
     struct Noop;
     impl Analysis for Noop {
@@ -32,7 +33,7 @@ mod cases {
                 db: VlieDatabase::default(),
                 root: "/w".into(),
                 analysis: Arc::new(Noop),
-                scripts: vlie_script::packaged_scripts(Vec::new),
+                scripts: vlie_script_api::packaged_scripts(Vec::new),
             },
             vlie_extension_starlark::Stability::Experimental,
             Limits::default(),
@@ -45,7 +46,7 @@ mod cases {
             let big = heap.alloc("x".repeat(1_000_000));
             let list = heap.alloc(AllocList(vec![big; 1_000_000]));
             let (result, metrics) = render_measured(&run, heap, list);
-            assert!(matches!(result, Err(vlie_script::ScriptError::ResultSize { chars: 1_000_003_000_001, .. })));
+            assert!(matches!(result, Err(vlie_script_execution::ScriptError::ResultSize { chars: 1_000_003_000_001, .. })));
             assert_eq!(metrics.chars, 1_000_003_000_001);
             assert_eq!(metrics.string_scans, 1);
         });

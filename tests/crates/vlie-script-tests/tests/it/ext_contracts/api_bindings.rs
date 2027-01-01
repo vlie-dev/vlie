@@ -8,7 +8,7 @@ mod cases {
     use starlark::environment::{GlobalsBuilder, Methods, MethodsStatic};
     use starlark::typing::Ty;
 
-    use vlie_script::api::{Method, Pass, TYPES, Type};
+    use vlie_script_api::{Method, Pass, TYPES, Type};
 
     /// Name, type where the binding has one, default and how it is given.
     type Signature = Vec<(String, Option<String>, Option<String>, Pass)>;
@@ -93,22 +93,22 @@ mod cases {
             "declaration",
             vlie_script::declaration::methods::declaration_methods,
         );
-        check(&vlie_script::workspace::WORKSPACE, methods(WORKSPACE.methods()));
-        check(&vlie_script::file::FILE, methods(FILE.methods()));
+        check(&vlie_script_api::descriptors::workspace::WORKSPACE, methods(WORKSPACE.methods()));
+        check(&vlie_script_api::descriptors::file::FILE, methods(FILE.methods()));
         static EDITS: MethodsStatic = MethodsStatic::new("edits", vlie_script::edits::edit_methods);
-        check(&vlie_script::edits::EDITS, methods(EDITS.methods()));
+        check(&vlie_script_api::descriptors::edits::EDITS, methods(EDITS.methods()));
         static TX: MethodsStatic = MethodsStatic::new("tx", vlie_script::edits::tx::tx_methods);
-        check(&vlie_script::edits::tx::TX, methods(TX.methods()));
+        check(&vlie_script_api::descriptors::transaction::TX, methods(TX.methods()));
         check(
-            &vlie_script::declaration::schema::DECLARATION,
+            &vlie_script_api::descriptors::declaration::DECLARATION,
             methods(DECLARATION.methods()),
         );
         let global = GlobalsBuilder::new()
             .with(vlie_script::workspace::globals)
             .with(vlie_script::api::globals);
-        check(&vlie_script::workspace::GLOBAL, globals(global));
+        check(&vlie_script_api::descriptors::workspace::GLOBAL, globals(global));
         let arg = GlobalsBuilder::new().with(vlie_script::arguments::arg_types);
-        check(&vlie_script::arguments::ARG, globals(arg));
+        check(&vlie_script_api::descriptors::arguments::ARG, globals(arg));
     }
 
     /// Each declaration says all a level of `api` shows of it.
@@ -116,7 +116,7 @@ mod cases {
     fn every_declaration_is_complete() {
         for ty in TYPES {
             assert!(!ty.doc.is_empty(), "{}", ty.name);
-            let is_area = ty.name == vlie_script::api::GLOBAL_AREA || ty.name == "arg";
+            let is_area = ty.name == vlie_script_api::GLOBAL_AREA || ty.name == "arg";
             assert!(is_area || !ty.example.is_empty(), "{}", ty.name);
             for field in ty.fields {
                 assert!(!field.doc.is_empty(), "{}.{}", ty.name, field.name);

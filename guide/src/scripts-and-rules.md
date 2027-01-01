@@ -22,7 +22,7 @@ vlie eval "api('TypeAliasDecl')"
 ```
 
 The
-[script API reference](https://github.com/vlie-dev/vlie/blob/main/crates/vlie-script/reference.md)
+[script API reference](https://github.com/vlie-dev/vlie/blob/main/crates/ext/vlie-script-api/reference.md)
 contains the same documentation.
 
 Run inline queries or scripts against a workspace:

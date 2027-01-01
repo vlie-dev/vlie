@@ -7,9 +7,9 @@ mod cases {
     use vlie_core::FileId;
     use vlie_salsa::{CallCancellation, VlieDatabase};
 
-    use vlie_script::{run::{Run, Stop}, StagedTurns};
-    use vlie_script::Limits;
-    use vlie_script::{Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot};
+    use vlie_script_execution::{run::{Run, Stop}, snapshot::StagedTurns};
+    use vlie_script_execution::Limits;
+    use vlie_script_execution::snapshot::{Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot};
 
     struct TurnCancelledAnalysis;
     impl Analysis for TurnCancelledAnalysis {
@@ -47,7 +47,7 @@ mod cases {
                 db: VlieDatabase::default(),
                 root: "/".into(),
                 analysis: Arc::new(TurnCancelledAnalysis),
-                scripts: vlie_script::packaged_scripts(Vec::new),
+                scripts: vlie_script_api::packaged_scripts(Vec::new),
             },
             vlie_extension_starlark::Stability::Experimental,
             Limits::default(),

@@ -169,7 +169,7 @@ fn call(path: &str) -> String {
 
 /// Explicit live API references in a skill section.
 fn api_calls(body: &str) -> Vec<String> {
-    crate::api::TYPES
+    crate::TYPES
         .iter()
         .flat_map(|ty| {
             ty.methods.iter().filter_map(move |method| {

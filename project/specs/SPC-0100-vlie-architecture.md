@@ -459,7 +459,9 @@ together (`default-members`).
 | `vlie-extension-abi`      | Versioned extension data model, ExtensionHost, ActiveExtensions, and wit/vlie-ext.wit contract (SPC-0330, SPC-0333).                      |
 | `vlie-extension-starlark` | Sandboxed StarlarkHost runtime with deterministic tick and heap budgets (SPC-0330).                                                       |
 | `vlie-extension-wasm`     | Deterministic Wasmtime component host with reviewed WIT imports and cancellation trampoline (SPC-0333).                                   |
-| `vlie-script`             | Starlark script host over IDE queries and workspace operations, with stability declarations, run budgets, and semantic transaction gates. |
+| `vlie-script` | Starlark script host and workspace query and edit bindings. |
+| `vlie-script-api` | Script binding declarations, API introspection, reference rendering and skill discovery. |
+| `vlie-script-execution` | Script execution state, snapshot analysis, resource limits and staged transaction validation. |
 
 #### `crates/app/`
 

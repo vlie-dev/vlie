@@ -8,7 +8,7 @@ use vlie_extension_abi::SCRIPT_API_VERSION;
 use vlie_extension_starlark::args::{ArgDecl, ArgType, ArgValue};
 
 use super::{BUILTINS, Field, MODES, Method, Param, Pass, TYPES, Type, type_named};
-use crate::snapshot::{PackagedScriptInfo, PackagedScripts};
+use crate::{PackagedScriptInfo, PackagedScripts};
 
 /// The most characters the members of an area, a script or a search render
 /// to, less room for the entry's other keys.
@@ -76,7 +76,7 @@ impl Doc {
 }
 
 /// The areas and the main value types, one line each.
-pub(crate) fn overview() -> Doc {
+pub fn overview() -> Doc {
     let areas = TYPES
         .iter()
         .take_while(|ty| ty.name != "ClassDecl")
@@ -190,7 +190,7 @@ fn script_path(scripts: &PackagedScripts, path: &str, from: usize) -> Result<Doc
 
 /// The description of a value by the type expression `value::type_of` gives
 /// it, which for a list says what it holds.
-pub(crate) fn of_value(expression: &str, scripts: &PackagedScripts) -> Result<Doc, String> {
+pub fn of_value(expression: &str, scripts: &PackagedScripts) -> Result<Doc, String> {
     let items = expression
         .strip_prefix("list[")
         .and_then(|rest| rest.strip_suffix(']'));
@@ -262,7 +262,7 @@ fn of_expression(expression: &str) -> Option<Doc> {
 }
 
 fn page_of(element: &str) -> Doc {
-    let page = &crate::paged::PAGE;
+    let page = &crate::descriptors::paged::PAGE;
     let fields = page.fields.iter().map(|field| {
         let ty = field.ty.replace("any", element);
         (field.name, Doc::text(ty))
@@ -322,7 +322,7 @@ fn type_entry(ty: &Type) -> Doc {
     if let Some(base) = ty.base {
         entry.push(("base", Doc::text(base.name)));
     }
-    if ty.name == crate::declaration::schema::DECLARATION.name {
+    if ty.name == crate::descriptors::declaration::DECLARATION.name {
         let kinds = TYPES
             .iter()
             .filter(|kind| kind.base.is_some_and(|base| base.name == ty.name));
@@ -523,7 +523,7 @@ fn argument_line(decl: &ArgDecl) -> (String, Doc) {
             "type",
             Doc::text(format!(
                 "{}.{}",
-                crate::arguments::ARG.name,
+                crate::descriptors::arguments::ARG.name,
                 decl.ty().as_str()
             )),
         ),
@@ -586,7 +586,7 @@ fn argument_entry(script: &PackagedScriptInfo, at: usize, from: usize) -> Doc {
 }
 
 /// The types, calls, fields and scripts ranked by their names and descriptions.
-pub(crate) fn search(word: &str, scripts: &PackagedScripts) -> Doc {
+pub fn search(word: &str, scripts: &PackagedScripts) -> Doc {
     let mut entries = Vec::new();
     for ty in TYPES {
         entries.push((ty.name.to_owned(), ty.doc));

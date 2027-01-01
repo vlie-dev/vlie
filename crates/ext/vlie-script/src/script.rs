@@ -24,13 +24,15 @@ use vlie_salsa::VlieDatabase;
 use crate::api;
 use crate::arguments::{self, Arguments};
 use crate::diagnostic;
-use crate::error::ScriptError;
-use crate::limits::{Limits, MAX_LOG_BYTES};
+use vlie_script_execution::error::ScriptError;
+use vlie_script_execution::limits::{Limits, MAX_LOG_BYTES};
 use crate::render::render;
-use crate::run::{Host, READ_ONLY_REFUSAL, Run, Stop};
-use crate::snapshot::{Analysis, CodeActionMode, PackagedScripts, Snapshot, StagedTurns};
+use vlie_script_execution::run::{READ_ONLY_REFUSAL, Run, Stop};
+use vlie_script_execution::DiagnosticsDelta;
+use vlie_script_api::PackagedScripts;
+use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot, StagedTurns};
 use crate::top_level::{ARGS, MAIN, TopLevel};
-use crate::watch::watched;
+use vlie_script_execution::watch::watched;
 use crate::workspace::{self, WorkspaceValue};
 
 /// A script ready to run.
@@ -150,14 +152,9 @@ pub struct RunResult {
     pub transaction_report: Option<Box<TransactionReport>>,
 }
 
-/// Diagnostic delta reported by the `no_new_errors` semantic gate.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DiagnosticsDelta {
-    /// Count of baseline error-level diagnostics resolved by the transaction.
-    pub fixed: usize,
-    /// Error-level diagnostics introduced by the transaction, in CLI JSON shape.
-    pub introduced: Vec<serde_json::Value>,
-}
+/// The run as a global function reaches it, without a host value receiver.
+#[derive(starlark::any::ProvidesStaticType)]
+pub(crate) struct Host(pub(crate) Arc<Run>);
 
 /// A transaction's reported outcome after validation and optional writing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -434,7 +431,7 @@ fn attempt(
         .script
         .preconditions
         .as_deref()
-        .map(workspace::Selection::new)
+        .map(vlie_script_execution::selection::Selection::new)
         .transpose()
     {
         Ok(selection) => selection,

@@ -12,7 +12,7 @@ use vlie_core::config_defaults;
 pub const MAX_RESULT_CHARS: usize = 60_000;
 
 /// The longest log a run keeps, in bytes. `print` past it is dropped.
-pub(crate) const MAX_LOG_BYTES: usize = 1024 * 1024;
+pub const MAX_LOG_BYTES: usize = 1024 * 1024;
 
 /// What a host call costs before its items: one native call ticks once
 /// however much work it does, so the host charges for it.

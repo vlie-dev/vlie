@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_script::api::wrap;
+    use vlie_script_api::wrap;
 
     #[test]
     fn a_wrapped_line_keeps_each_code_span_whole() {

@@ -16,7 +16,7 @@ use super::{TYPES, Type};
 use crate::declaration::DeclarationValue;
 use crate::diagnostic::DiagnosticValue;
 use crate::file::FileValue;
-use crate::run::{Run, refuse};
+use vlie_script_execution::run::{Run, refuse};
 use crate::syntax::NodeValue;
 use crate::workspace::WorkspaceValue;
 
@@ -47,8 +47,8 @@ fn struct_type(fields: &[(&str, Value<'_>)]) -> Option<&'static Type> {
         // An object has calls, a base class, or a custom Starlark type, and is no struct.
         let is_record = ty.methods.is_empty()
             && ty.base.is_none()
-            && ty.name != crate::syntax::NODE.name
-            && ty.name != crate::diagnostic::DIAGNOSTIC.name;
+            && ty.name != vlie_script_api::descriptors::syntax::NODE.name
+            && ty.name != vlie_script_api::descriptors::diagnostic::DIAGNOSTIC.name;
         let declared = fields
             .iter()
             .all(|(name, _)| ty.fields.iter().any(|field| field.name == *name));
@@ -67,8 +67,8 @@ fn struct_type(fields: &[(&str, Value<'_>)]) -> Option<&'static Type> {
         .iter()
         .filter(fits)
         .filter(|ty| {
-            !(is_offsets && ty.name == crate::place::RANGE.name
-                || !is_offsets && ty.name == crate::syntax::TEXT_RANGE.name)
+            !(is_offsets && ty.name == vlie_script_api::descriptors::place::RANGE.name
+                || !is_offsets && ty.name == vlie_script_api::descriptors::syntax::TEXT_RANGE.name)
         })
         .min_by_key(|ty| ty.fields.len())
         .copied()
@@ -86,7 +86,7 @@ fn type_of(value: Value<'_>) -> starlark::Result<String> {
         });
     }
     let name = plain_type_of(value)?;
-    if name == crate::paged::PAGE.name
+    if name == vlie_script_api::descriptors::paged::PAGE.name
         && let Some(page) = StructRef::from_value(value)
     {
         let mut fields = page.iter();
@@ -122,13 +122,13 @@ fn plain_type_of(value: Value<'_>) -> starlark::Result<String> {
         return Ok(declaration.schema()?.name.to_owned());
     }
     let object = if value.downcast_ref::<WorkspaceValue>().is_some() {
-        Some(&crate::workspace::WORKSPACE)
+        Some(&vlie_script_api::descriptors::workspace::WORKSPACE)
     } else if value.downcast_ref::<FileValue>().is_some() {
-        Some(&crate::file::FILE)
+        Some(&vlie_script_api::descriptors::file::FILE)
     } else if value.downcast_ref::<NodeValue>().is_some() {
-        Some(&crate::syntax::NODE)
+        Some(&vlie_script_api::descriptors::syntax::NODE)
     } else if value.downcast_ref::<DiagnosticValue>().is_some() {
-        Some(&crate::diagnostic::DIAGNOSTIC)
+        Some(&vlie_script_api::descriptors::diagnostic::DIAGNOSTIC)
     } else {
         StructRef::from_value(value).and_then(|fields| {
             let fields: Vec<(&str, Value<'_>)> = fields
@@ -144,8 +144,8 @@ fn plain_type_of(value: Value<'_>) -> starlark::Result<String> {
     Ok(match value.get_type() {
         "string" => "str".to_owned(),
         "NoneType" => "None".to_owned(),
-        "namespace" => crate::arguments::ARG.name.to_owned(),
-        "arg" => crate::arguments::ARG_SPEC.name.to_owned(),
+        "namespace" => vlie_script_api::descriptors::arguments::ARG.name.to_owned(),
+        "arg" => vlie_script_api::descriptors::arguments::ARG_SPEC.name.to_owned(),
         // A function says its name.
         "function" => value.to_str(),
         other => other.to_owned(),
@@ -165,7 +165,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         if name.is_some() && search.is_some() {
             return Err(refuse("give `skills` a name or `search`, not both"));
         }
-        let result = crate::skills::read(name, search)
+        let result = vlie_script_api::skills::read(name, search)
             .ok_or_else(|| refuse("unknown skill or section; see skills() for available names"))?;
         Ok(alloc(eval.heap(), &skill_doc(result)))
     }
@@ -199,7 +199,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
 
 fn run_of<'a>(eval: &Evaluator<'a, '_, '_>, call: &str) -> starlark::Result<std::sync::Arc<Run>> {
     eval.extra
-        .and_then(|extra| extra.downcast_ref::<crate::run::Host>())
+        .and_then(|extra| extra.downcast_ref::<crate::script::Host>())
         .map(|host| std::sync::Arc::clone(&host.0))
         .ok_or_else(|| refuse(format!("`{call}` isn't available here")))
 }

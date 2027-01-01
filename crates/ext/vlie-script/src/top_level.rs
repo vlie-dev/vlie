@@ -10,7 +10,7 @@
 use starlark::syntax::AstModule;
 use starlark::syntax::ast::{AssignTargetP, AstNoPayload, StmtP};
 
-use crate::error::ScriptError;
+use vlie_script_execution::error::ScriptError;
 
 /// The function a script with arguments defines.
 pub(crate) const MAIN: &str = "main";
