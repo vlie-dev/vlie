@@ -5,6 +5,7 @@ use crate::prelude::*;
 use std::sync::Arc;
 use vlie_core::Language;
 use vlie_salsa::TestDb;
+use vlie_ide_navigation_targets::navigation_ext::definition;
 use vlie_ide_symbol_queries::navigation::*;
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {

@@ -8,6 +8,8 @@ use vlie_salsa::TestDb;
 
 use vlie_ide_symbol_queries::navigation::NavTarget;
 
+use vlie_ide_navigation_targets::hierarchy_calls::{incoming_calls, outgoing_calls};
+use vlie_ide_navigation_targets::navigation_ext::{callable_item, declaration, type_item};
 use vlie_ide_symbol_queries::hierarchy::*;
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {

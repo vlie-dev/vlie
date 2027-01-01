@@ -4,6 +4,7 @@
 use crate::prelude::*;
 use vlie_salsa::TestDb;
 
+use vlie_ide_navigation_targets::navigation_ext::type_definition;
 use vlie_ide_symbol_queries::implementation::*;
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {
