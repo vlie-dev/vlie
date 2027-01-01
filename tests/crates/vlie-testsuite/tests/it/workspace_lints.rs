@@ -56,15 +56,16 @@ const REQUIRED_DISALLOWED_METHODS: &[&str] = &[
 /// `REQ-8876`).
 const CLI_ROOTS: &[&str] = &[
     "crates/tools/vlie-bench/src/main.rs",
-    "crates/tools/vlie-corpus/src/main.rs",
     "crates/tools/vlie-oracle/src/main.rs",
     "crates/tools/vlie-xtask/src/main.rs",
 ];
 
-/// The crate roots of the client and the engine, which end the process like
-/// the other binaries and write through `writeln!`, so they expect no print
-/// lint.
-const PRINTLESS_ROOTS: &[&str] = &["crates/app/vlied/src/main.rs", "src/main.rs"];
+/// CLI roots whose output uses explicit writes, so they expect no print lint.
+const PRINTLESS_ROOTS: &[&str] = &[
+    "crates/app/vlied/src/main.rs",
+    "crates/tools/vlie-corpus/src/main.rs",
+    "src/main.rs",
+];
 
 const REQUIRED_DISALLOWED_TYPES: &[&str] = &[
     "std::collections::HashMap",
@@ -220,7 +221,7 @@ fn member_manifests() -> Vec<String> {
         .collect()
 }
 
-/// Only the four command-line programs' crate roots may expect the print
+/// Only the three command-line programs' crate roots may expect the print
 /// lints: a library, a test harness or a helper module that prints would
 /// write into `vlie lsp`'s protocol stream or a client's stderr pipe.
 #[test]

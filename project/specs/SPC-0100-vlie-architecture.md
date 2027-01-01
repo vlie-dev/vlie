@@ -857,15 +857,15 @@ hygiene rules at compile time (`REQ-6213`, verified by
   `vlied::Session::open` deliver classpath and extension warnings to the
   caller's sink at discovery, and
   `vlie_sync_dispatch::SyncOptions::with_progress` takes the caller's sink for
-  sync progress lines. Only the four CLI binary crate roots
+  sync progress lines. Only the three CLI binary crate roots
   (`crates/tools/vlie-xtask/src/main.rs`,
   `crates/tools/vlie-bench/src/main.rs`,
-  `crates/tools/vlie-oracle/src/main.rs`,
-  `crates/tools/vlie-corpus/src/main.rs`) declare crate-root
+  `crates/tools/vlie-oracle/src/main.rs`) declare crate-root
   `#![expect(clippy::print_stdout|print_stderr, reason = "...")]`, so
-  only modules those roots declare print; `vlie-corpus`'s library keeps
-  only the shared, non-printing `rusage` module. `vlie` and `vlied`
-  expect neither lint: they write through `writeln!` and handle a failed
+  only modules those roots declare use the print macros. The
+  source-corpus and project-corpus commands write their reports through
+  explicit I/O at the command boundary. `vlie-corpus`, `vlie`, and
+  `vlied` expect neither lint: they write through `writeln!` and handle a failed
   write. `workspace_lints.rs` scans workspace Rust sources for actual
   print-lint attributes outside comments and string literals and
   inspects every Cargo dependency table (including
