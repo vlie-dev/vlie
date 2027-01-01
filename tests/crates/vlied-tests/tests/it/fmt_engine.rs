@@ -292,3 +292,37 @@ fn organizing_imports_leaves_malformed_source_untouched() {
         assert_eq!(std::fs::read_to_string(path).unwrap(), text);
     }
 }
+
+/// A source changed while its formatting is being computed must survive the
+/// attempted formatting, even if another file was ready to be rewritten.
+#[test]
+fn formatting_refuses_a_source_changed_since_it_was_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("A.java");
+    let sibling = dir.path().join("B.java");
+    std::fs::write(&file, "class A{int x;}\n").unwrap();
+    std::fs::write(&sibling, "class B{int y;}\n").unwrap();
+    let options = FmtOptions { paths: vec![dir.path().to_path_buf()], organize_imports: true, ..Default::default() };
+    let result = vlied_format::run_fmt_with_analysis(&options, std::io::empty(), |_, _| {
+        std::fs::write(&file, "class Edited {}\n").unwrap();
+        vlie_analysis::DiagnosticReport::default()
+    });
+    assert!(matches!(result, Err(FmtError::Write(vlie_workspace_writes::write::WriteError::HashMismatch { .. }))), "{result:?}");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "class Edited {}\n");
+    assert_eq!(std::fs::read_to_string(sibling).unwrap(), "class B{int y;}\n");
+}
+
+#[test]
+fn formatting_refuses_a_file_with_an_unsaved_editor_buffer() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("A.java");
+    let text = "class A{int x;}\n";
+    std::fs::write(&file, text).unwrap();
+    let options = FmtOptions { paths: vec![file.clone()], ..Default::default() };
+    let result = vlied_format::run_fmt_with_buffers(&options, std::io::empty(), |paths| {
+        assert_eq!(paths, &[file.clone()]);
+        Ok(vec![vlie_workspace_writes::write::UnsavedBuffer { path: file.clone(), session: "editor".to_owned() }])
+    });
+    assert!(matches!(result, Err(FmtError::Write(vlie_workspace_writes::write::WriteError::UnsavedBuffers { .. }))), "{result:?}");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), text);
+}

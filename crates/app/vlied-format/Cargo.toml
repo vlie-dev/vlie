@@ -31,4 +31,5 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }

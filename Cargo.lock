@@ -9624,6 +9624,7 @@ dependencies = [
  "vlie-vfs",
  "vlie-workspace",
  "vlie-workspace-git",
+ "vlie-workspace-writes",
 ]
 
 [[package]]

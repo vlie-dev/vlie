@@ -73,9 +73,11 @@ ordering, `vlie-ide-edit` wrappers, `vlie fmt` CLI behavior, and
 
 In a confined daemon worker, the formatter reads each resolved file for
 editing through `Vfs::read_for_edit`, which authorizes the opened file
-handle under the workspace grant (SPC-0140). The formatter rewrites a
-changed file through one write handle on that grant, which refuses a
-symlink or a special file, and truncates it only after the type check.
+handle under the workspace grant (SPC-0140). The formatter sends each workspace's changed files to `vlie-workspace-writes`
+with their original decoded hashes and encodings. Its atomic transaction
+refuses a stale file, an unsaved editor buffer, a symlink or a special
+file before replacing sources, and records recovery data and rolls back
+on failure. Explicit formatting is allowed on an uncommitted file.
 File, directory and glob operands are examined and walked through
 authorized handles, so a linked operand or glob prefix is refused.
 Configuration discovery, owning-project discovery, `.gitignore` and

@@ -14,15 +14,17 @@
 mod options;
 pub mod organize;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 pub use options::{options_for, options_or_default};
 use rustc_hash::FxHashSet;
-use vlie_core::Language;
+use vlie_core::{ContentHash, Language};
 use vlie_salsa::VlieDatabase;
 use vlie_sync_dispatch::{ConfigError, FormatConfigs};
 use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace_writes::write::{self, FileReplacement, UnsavedBuffer, WriteBatch, WriteError, WriteOptions};
 
 /// Options driving a `vlie fmt` invocation.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -92,6 +94,9 @@ pub enum FmtError {
     /// carries the parser's cause, so the error reports no separate source.
     #[error("{0}")]
     Config(ConfigError),
+    /// Atomic workspace writer refused or could not commit the edit.
+    #[error("formatting write failed")]
+    Write(#[from] WriteError),
     /// Formatter rejected the file's language.
     #[error("formatting failed")]
     Format(#[from] vlie_formatter::FormatError),
@@ -108,9 +113,20 @@ pub fn run_fmt<R: std::io::Read>(
     options: &FmtOptions,
     stdin_reader: R,
 ) -> Result<FmtOutcome, FmtError> {
-    run_fmt_with_analysis(options, stdin_reader, |db, file| {
+    run_fmt_with_buffers(options, stdin_reader, |_| Ok(Vec::new()))
+}
+
+/// Execute formatting with the host's unsaved-editor-buffer query.
+/// # Errors
+/// Returns the same errors as [`run_fmt`], including a refused workspace write.
+pub fn run_fmt_with_buffers<R: std::io::Read>(
+    options: &FmtOptions,
+    stdin_reader: R,
+    unsaved_buffers: impl Fn(&[PathBuf]) -> std::io::Result<Vec<UnsavedBuffer>>,
+) -> Result<FmtOutcome, FmtError> {
+    format_with(options, stdin_reader, |db, file| {
         vlie_analysis::compute_file_diagnostics(db, file, vlie_salsa::AvailabilityLevel::FullSemantic)
-    })
+    }, unsaved_buffers)
 }
 
 /// Execute formatting using a caller-provided semantic diagnostic report.
@@ -120,8 +136,17 @@ pub fn run_fmt<R: std::io::Read>(
 /// Returns the same errors as [`run_fmt`].
 pub fn run_fmt_with_analysis<R: std::io::Read>(
     options: &FmtOptions,
+    stdin_reader: R,
+    analyze: impl Fn(&VlieDatabase, vlie_salsa::SourceFile) -> vlie_analysis::DiagnosticReport,
+) -> Result<FmtOutcome, FmtError> {
+    format_with(options, stdin_reader, analyze, |_| Ok(Vec::new()))
+}
+
+fn format_with<R: std::io::Read>(
+    options: &FmtOptions,
     mut stdin_reader: R,
     analyze: impl Fn(&VlieDatabase, vlie_salsa::SourceFile) -> vlie_analysis::DiagnosticReport,
+    unsaved_buffers: impl Fn(&[PathBuf]) -> std::io::Result<Vec<UnsavedBuffer>>,
 ) -> Result<FmtOutcome, FmtError> {
     let configs = FormatConfigs::new(options.config.as_deref()).map_err(FmtError::Config)?;
     if options.stdin {
@@ -184,6 +209,7 @@ pub fn run_fmt_with_analysis<R: std::io::Read>(
     };
     let cwd = std::env::current_dir().ok();
     let mut twins = None;
+    let mut batches = BTreeMap::<PathBuf, WriteBatch>::new();
 
     for (path, language) in targets {
         let io_error = |source| FmtError::Io {
@@ -229,12 +255,30 @@ pub fn run_fmt_with_analysis<R: std::io::Read>(
                 &printed.code,
             );
         } else if !options.check {
-            let bytes = content.encode(&printed.code).map_err(io_error)?;
-            vlie_runtime::filesystem::rewrite_workspace_file(&path, &bytes).map_err(io_error)?;
+            // The writer re-reads this file under its workspace lock and
+            // checks the hash before touching any source. It preserves the
+            // encoding and stages rollback data before replacing files.
+            let canonical = Vfs::canonical_path(&path);
+            let root = roots.iter().filter(|root| canonical.starts_with(root)).max_by_key(|root| root.components().count())
+                .cloned().or_else(|| canonical.parent().map(Path::to_path_buf))
+                .ok_or_else(|| FmtError::Usage(format!("no workspace for {}", path.display())))?;
+            let replacement = FileReplacement {
+                path: std::path::absolute(&path).map_err(io_error)?,
+                expected_hash: ContentHash::of(&content.text),
+                new_text: printed.code,
+                encoding: vfs.disk_reader().encoding_for(&canonical),
+            };
+            batches.entry(root).or_default().replacements.push(replacement);
         }
         outcome.files_changed.push(path);
     }
 
+    for (root, batch) in batches {
+        // Formatting is explicitly requested even for an uncommitted file;
+        // hash and unsaved-buffer checks still apply.
+        let write_options = WriteOptions { allow_dirty: true, trust_config_dir: None };
+        write::write_batch(&root, &batch, &write_options, &unsaved_buffers)?;
+    }
     outcome.warnings.extend(configs.daemon_warnings());
     outcome.exit_code = if options.check && !outcome.files_changed.is_empty() {
         1

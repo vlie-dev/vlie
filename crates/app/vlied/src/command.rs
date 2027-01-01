@@ -1033,7 +1033,9 @@ pub fn run_command(
                 language,
                 stdin_filepath,
             };
-            match vlied_format::run_fmt(&options, std::io::stdin().lock()) {
+            match vlied_format::run_fmt_with_buffers(&options, std::io::stdin().lock(), |paths| {
+                vlied_engine::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)
+            }) {
                 Ok(outcome) => {
                     for warning in &outcome.warnings {
                         report(format_args!("warning: {warning}"));
