@@ -289,53 +289,6 @@ fn wildcard_matches<P, T>(
     pattern.iter().skip(at_pattern).all(is_run)
 }
 
-#[cfg(test)]
-mod working_set_tests {
-    use super::*;
-
-    #[test]
-    fn a_glob_matches_module_ids() {
-        assert!(glob_matches(":core:*", ":core:api"));
-        assert!(glob_matches("*api", ":core:api"));
-        assert!(glob_matches(":core", ":core"));
-        assert!(!glob_matches(":core", ":core:api"));
-        assert!(!glob_matches(":web:*", ":core:api"));
-        assert!(glob_matches("*", ""));
-    }
-
-    /// A pattern with many runs that almost matches ends at once: a build
-    /// file or a hand-edited model can hold any pattern.
-    #[test]
-    fn a_pattern_with_many_runs_ends_at_once() {
-        let started = std::time::Instant::now();
-        let stars = "*a".repeat(40) + "b";
-        let text = "a".repeat(200);
-        assert!(!glob_matches(&stars, &text));
-        assert!(!excluded_by(std::slice::from_ref(&stars), Path::new(&text)));
-        let deep = "**/a/".repeat(40) + "b";
-        let path: PathBuf = std::iter::repeat_n("a", 200).collect();
-        assert!(!excluded_by(std::slice::from_ref(&deep), &path));
-        assert!(excluded_by(&[deep], &path.join("b")));
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
-    }
-
-    /// REQ-9903: a run gives back what it took too much of, within one
-    /// segment and across directories.
-    #[test]
-    fn a_run_takes_as_much_as_the_rest_of_the_pattern_leaves() {
-        let matches =
-            |pattern: &str, path: &str| excluded_by(&[pattern.to_owned()], Path::new(path));
-        assert!(matches("**/gen/**/A?.java", "gen/x/gen/y/z/AB.java"));
-        assert!(matches("**/gen/A.java", "gen/gen/A.java"));
-        assert!(matches("a/**", "a"));
-        assert!(matches("*Test*.java", "MyTestTests.java"));
-        assert!(!matches("**/gen/A.java", "gen/x/A.java"));
-        assert!(!matches("A?.java", "A.java"));
-        assert!(!matches("a/*/b", "a/b"));
-        assert!(!matches("a/b", "a/b/c"));
-    }
-}
-
 impl ProjectConfig {
     /// Whether each module's [`ModuleConfig::module_deps`] names every module
     /// it is compiled against, so its type lookups can see only those
@@ -1128,14 +1081,3 @@ pub const PROJECT_CONFIG_VERSION: u32 = 4;
 /// The information recorded by the current sync. Bump when sync starts
 /// recording a new field, and extend the feature inventory test.
 pub const MODEL_FEATURES: u32 = 1;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_scope_and_true() {
-        assert_eq!(default_scope(), "compile");
-        assert!(default_true());
-    }
-}

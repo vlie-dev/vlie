@@ -2455,7 +2455,6 @@ of its own.
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
-  crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   crates/tools/vlie-oracle/src/oracle/project.rs]
@@ -2539,8 +2538,7 @@ inner, reports setup lines.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/model.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
@@ -2581,7 +2579,6 @@ reported 1,345 setup lines across the three projects.
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
-  crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs]
 
@@ -2601,8 +2598,7 @@ although the build compiles it.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/model.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,

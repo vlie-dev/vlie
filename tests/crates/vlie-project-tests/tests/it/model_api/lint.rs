@@ -431,3 +431,11 @@ fn rejects_invalid_lint_baseline() {
         ConfigError::Toml { .. }
     ));
 }
+
+/// REQ-3424: the third level uses the Language Server Protocol spelling.
+#[test]
+fn rule_setting_accepts_information() {
+    let config = parse_str("[lint.rules]\nJ50001 = 'information'\n").unwrap();
+    assert_eq!(config.lint.rules.get("J50001"), Some(&RuleSetting::Severity(Severity::Information)));
+    assert!(parse_str("[lint.rules]\nJ50001 = 'suggestion'\n").is_err());
+}

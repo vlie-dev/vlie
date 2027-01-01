@@ -232,7 +232,7 @@ names, `"all"`, or other foreign-tool names.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/config/lint.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
   crates/app/vlie-lsp-session/src/server/project_config.rs,

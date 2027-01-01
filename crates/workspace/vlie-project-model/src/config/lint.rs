@@ -358,19 +358,3 @@ fn parse_levels(
         rule_params,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-3424: the third level is spelled `information`, as the Language
-    /// Server Protocol spells it.
-    #[test]
-    fn rule_setting_accepts_information() {
-        assert_eq!(
-            parse_setting("information"),
-            Some(RuleSetting::Severity(Severity::Information))
-        );
-        assert_eq!(parse_setting("suggestion"), None);
-    }
-}

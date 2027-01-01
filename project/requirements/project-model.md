@@ -215,7 +215,6 @@ NOT run `vlie sync` automatically after a build file changes.
 - revised: 2026-12-23
 - verification: static
 - tests: [crates/workspace/vlie-sync-bazel/src/incremental_tests.rs,
-  crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
@@ -707,7 +706,6 @@ reported `J11002` that javac doesn't.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
-  crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   crates/workspace/vlie-sync-core/src/options.rs,

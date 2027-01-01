@@ -833,7 +833,6 @@ the run has a warning and no error.
 - revised: 2026-12-01
 - verification: behavioural
 - tests: [crates/tools/vlie-oracle/src/oracle/project.rs,
-  crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/nested_builds.rs,

@@ -192,7 +192,7 @@ every declaration's comment whatever its access.
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
   crates/app/vlie-lsp-session/src/server/project_config.rs,
-  crates/workspace/vlie-project-model/src/config/lint.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
