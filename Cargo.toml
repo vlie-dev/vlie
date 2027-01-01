@@ -289,7 +289,6 @@ default-run = "vlie"
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
 test-tools = ["gradle", "jdk", "kotlinc", "maven"]
-test-binaries = ["vlied"]
 
 [[bin]]
 name = "vlie"

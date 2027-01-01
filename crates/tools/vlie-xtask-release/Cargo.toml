@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "Release packaging, PGO, user guide, and editor test tasks for Vlie xtask"
 
+[package.metadata.vlie]
+test-binaries = ["xtask-test-stub"]
+
 [lints]
 workspace = true
 

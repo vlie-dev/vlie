@@ -734,8 +734,8 @@ fn constants_that_read_each_other_have_no_value() {
 
 #[test]
 fn annotation_gold_fixture_verdict_hash_matches_source() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let path = root.join("tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt");
     let bytes = std::fs::read(&path).unwrap();
     let expected_hash = vlie_fixtures::fixture_source_hash(&bytes);
     let text = std::str::from_utf8(&bytes).unwrap();
@@ -746,10 +746,7 @@ fn annotation_gold_fixture_verdict_hash_matches_source() {
         .unwrap();
     let verdict = vlie_fixtures::Verdict::parse(verdict_line).unwrap();
     assert_eq!(verdict.compiler, "kotlinc");
-    let pins = vlie_fixtures::ReferencePins::load(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
-    )
-    .unwrap();
+    let pins = vlie_fixtures::ReferencePins::load(&root).unwrap();
     assert_eq!(
         verdict.version,
         pins.version_for(vlie_fixtures::FixtureCompiler::Kotlinc(None))

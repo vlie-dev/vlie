@@ -12,7 +12,7 @@
 //! build is taken only from a run that GitHub reports for the same commit, in
 //! this repository, and from an event as trusted as the current one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -26,7 +26,8 @@ use sha2::{Digest as _, Sha256};
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
 use vlie_xtask_core::workspace::workspace_root;
-use vlie_xtask_verify::verify::jobs::{TestJobsArgs, plan};
+use vlie_xtask_verify::verify::graph::WorkspaceGraph;
+use vlie_xtask_verify::verify::jobs::{TestJobsArgs, plan_with_programs};
 
 const PREFIX: &str = "debug-build-v2-";
 /// What describes a build, in the artifact with its programs and in the one
@@ -37,7 +38,8 @@ const OLDEST: SignedDuration = SignedDuration::from_hours(18);
 const PROGRAMS: [&str; 3] = ["vlie", "vlied", "xtask"];
 /// What a build with the tests adds: the gold runners, and the program that
 /// prepares the project of the determinism check.
-const TEST_PROGRAMS: [&str; 3] = ["vlie-corpus", "layers", "diagnostics"];
+const TEST_PROGRAMS: [&str; 1] = ["vlie-corpus"];
+const GOLD_RUNNERS: [&str; 2] = ["layers", "diagnostics"];
 
 #[derive(Args)]
 pub(crate) struct ExactBuildArgs {
@@ -287,44 +289,106 @@ fn make_executable(_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `cargo test` builds test harnesses. Build the ordinary executables that
+/// front ends, gold runners, and the separate integration test crates need.
+fn program_build_args(root: &Path, tests: bool) -> Result<Vec<String>> {
+    let mut packages = BTreeSet::from([
+        "vlie".to_owned(),
+        "vlied".to_owned(),
+        "vlie-xtask".to_owned(),
+    ]);
+    if tests {
+        // The determinism job starts vlie-corpus even without a test archive.
+        packages.insert("vlie-corpus".to_owned());
+        let graph = WorkspaceGraph::load(root)?;
+        for krate in &graph.all_packages {
+            packages.extend(graph.test_programs(krate)?.into_values().map(str::to_owned));
+        }
+    }
+    let mut args = vec![
+        "build".to_owned(),
+        "--locked".to_owned(),
+        "--bins".to_owned(),
+    ];
+    for package in packages {
+        args.extend(["-p".to_owned(), package]);
+    }
+    Ok(args)
+}
+
+/// Builds the external executables needed by a separately instrumented test
+/// crate, leaving the measured crate's instrumentation to cargo llvm-cov.
+pub(in crate::ci) fn build_test_programs(
+    root: &Path,
+    programs: &BTreeMap<&str, &str>,
+) -> Result<BTreeMap<String, PathBuf>> {
+    let mut paths = BTreeMap::new();
+    for (&name, &package) in programs {
+        let mut cargo = Command::new("cargo");
+        cargo.args([
+            "build",
+            "--locked",
+            "-p",
+            package,
+            "--bin",
+            name,
+            "--message-format=json-render-diagnostics",
+        ]);
+        let built = Built::parse(&captured(cargo, root, "cargo build")?)?;
+        let path = built
+            .programs
+            .get(name)
+            .with_context(|| format!("the build made no {name}"))?;
+        paths.insert(name.to_owned(), path.clone());
+    }
+    Ok(paths)
+}
+
 fn make(args: &MakeArgs) -> Result<()> {
     let root = workspace_root()?;
     std::fs::create_dir_all(&args.directory)
         .with_context(|| format!("creating {}", args.directory.display()))?;
     let mut cargo = Command::new("cargo");
-    let mut names = PROGRAMS.to_vec();
-    if args.tests {
-        cargo.args(["test", "--locked", "--workspace", "--no-run"]);
-        names.extend(TEST_PROGRAMS);
-    } else {
-        cargo.args([
-            "build",
-            "--locked",
-            "-p",
-            "vlie",
-            "-p",
-            "vlied",
-            "-p",
-            "vlie-xtask",
-        ]);
-    }
+    cargo.args(program_build_args(&root, args.tests)?);
     cargo.arg("--message-format=json-render-diagnostics");
-    let messages = captured(cargo, &root, "cargo")?;
-    let built = Built::parse(&messages)?;
-    for name in &names {
-        let program = built
-            .programs
-            .get(*name)
+    let mut built = Built::parse(&captured(cargo, &root, "cargo build")?)?;
+    if args.tests {
+        let mut cargo = Command::new("cargo");
+        cargo.args([
+            "test",
+            "--locked",
+            "--workspace",
+            "--no-run",
+            "--message-format=json-render-diagnostics",
+        ]);
+        built.extend(Built::parse(&captured(cargo, &root, "cargo test")?)?);
+    }
+    let mut files = Vec::new();
+    let mut copy = |name: &str, paths: &BTreeMap<String, PathBuf>| -> Result<()> {
+        let program = paths
+            .get(name)
             .with_context(|| format!("the build made no {name}"))?;
         std::fs::copy(program, args.directory.join(name))
             .with_context(|| format!("copying {}", program.display()))?;
+        files.push(name.to_owned());
+        Ok(())
+    };
+    for name in PROGRAMS {
+        copy(name, &built.programs)?;
+    }
+    if args.tests {
+        for name in TEST_PROGRAMS {
+            copy(name, &built.programs)?;
+        }
+        for name in GOLD_RUNNERS {
+            copy(name, &built.runners)?;
+        }
     }
     actions::summary(&format!(
         "Workspace targets built, including compiler cache hits: {}; up to date: {}.",
         built.compiled, built.fresh
     ))?;
 
-    let mut files: Vec<String> = names.into_iter().map(str::to_owned).collect();
     if args.tests {
         let mut nextest = Command::new("cargo");
         nextest.args(["nextest", "list", "--locked", "--workspace"]);
@@ -333,12 +397,15 @@ fn make(args: &MakeArgs) -> Result<()> {
         std::fs::write(list.path(), captured(nextest, &root, "cargo nextest")?)
             .context("writing the test list")?;
         let jobs = args.directory.join("test-jobs");
-        let outputs = plan(&TestJobsArgs {
-            tests: list.path().to_owned(),
-            base: (!args.full).then(|| args.base.clone()),
-            gold: jobs.join("gold"),
-            archives: Some(args.archives.clone()),
-        })?;
+        let outputs = plan_with_programs(
+            &TestJobsArgs {
+                tests: list.path().to_owned(),
+                base: (!args.full).then(|| args.base.clone()),
+                gold: jobs.join("gold"),
+                archives: Some(args.archives.clone()),
+            },
+            &built.programs,
+        )?;
         print!("{outputs}");
         std::fs::write(jobs.join("outputs"), outputs).context("writing the test jobs")?;
         files.push("test-jobs/outputs".to_owned());
@@ -369,8 +436,10 @@ fn captured(mut command: Command, root: &Path, name: &str) -> Result<Vec<u8>> {
 /// What Cargo says it built.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Built {
-    /// The binaries, and the test binaries that are run by their name.
+    /// Normal binaries, distinct from their test harnesses.
     programs: BTreeMap<String, PathBuf>,
+    /// Integration-test binaries, including the gold runners.
+    runners: BTreeMap<String, PathBuf>,
     compiled: usize,
     fresh: usize,
 }
@@ -417,13 +486,22 @@ impl Built {
             }
             let kind = |kind: &str| target.kind.iter().any(|k| k == kind);
             // A program is also built as the harness of its unit tests.
-            if let Some(executable) = message.executable
-                && (kind("test") || (kind("bin") && !profile.test))
-            {
-                built.programs.insert(target.name, executable);
+            if let Some(executable) = message.executable {
+                if kind("test") {
+                    built.runners.insert(target.name, executable);
+                } else if kind("bin") && !profile.test {
+                    built.programs.insert(target.name, executable);
+                }
             }
         }
         Ok(built)
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.programs.extend(other.programs);
+        self.runners.extend(other.runners);
+        self.compiled += other.compiled;
+        self.fresh += other.fresh;
     }
 }
 
@@ -579,6 +657,8 @@ mod tests {
             message("vlie", "bin", false, false),
             message("vlie", "bin", true, false),
             message("layers", "test", true, true),
+            message("vlie", "test", true, false),
+            message("xtask-test-stub", "bin", false, false),
             message("tool", "example", false, false),
             json!({"reason": "build-script-executed", "package_id": "registry+x#1"}),
             json!({
@@ -590,16 +670,57 @@ mod tests {
         ];
         let text: String = messages.iter().map(|m| format!("{m}\n")).collect();
         let built = Built::parse(text.as_bytes()).expect("Cargo's messages");
-        assert_eq!((built.compiled, built.fresh), (3, 1));
+        assert_eq!((built.compiled, built.fresh), (5, 1));
         assert_eq!(
             built.programs,
             BTreeMap::from([
-                (
-                    "layers".to_owned(),
-                    PathBuf::from("/target/layers-test-true")
-                ),
                 ("vlie".to_owned(), PathBuf::from("/target/vlie-bin-false")),
+                (
+                    "xtask-test-stub".to_owned(),
+                    PathBuf::from("/target/xtask-test-stub-bin-false")
+                ),
             ])
+        );
+        assert_eq!(
+            built.runners["layers"],
+            PathBuf::from("/target/layers-test-true")
+        );
+        assert_eq!(
+            built.runners["vlie"],
+            PathBuf::from("/target/vlie-test-true")
+        );
+        let root = workspace_root().expect("the workspace");
+        assert_eq!(
+            program_build_args(&root, false).expect("ordinary build"),
+            [
+                "build",
+                "--locked",
+                "--bins",
+                "-p",
+                "vlie",
+                "-p",
+                "vlie-xtask",
+                "-p",
+                "vlied"
+            ]
+        );
+        assert_eq!(
+            program_build_args(&root, true).expect("test build"),
+            [
+                "build",
+                "--locked",
+                "--bins",
+                "-p",
+                "vlie",
+                "-p",
+                "vlie-corpus",
+                "-p",
+                "vlie-oracle",
+                "-p",
+                "vlie-xtask",
+                "-p",
+                "vlied"
+            ]
         );
     }
 }

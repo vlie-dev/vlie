@@ -81,8 +81,8 @@ impl Ast {
     pub(super) fn module(&self, grammar_path: &str) -> String {
         let mut out = header(grammar_path);
         out += "use vlie_syntax_kind::SyntaxKind;\n\n";
-        out += "use crate::parser::support::{self, Slot};\n";
-        out += "use crate::parser::{AstNode, SyntaxNode, SyntaxToken};\n\n";
+        out += "use vlie_syntax::parser::support::{self, Slot};\n";
+        out += "use vlie_syntax::parser::{AstNode, SyntaxNode, SyntaxToken};\n\n";
         for (signature, name) in &self.traits {
             out += &trait_source(name, signature);
         }

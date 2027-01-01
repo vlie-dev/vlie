@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, anyhow, bail};
 use regex::{Captures, Regex};
 
-use ranges::{LSP, RANGES, SERVICE, ranges_of};
+use ranges::{LEGACY_LSP, LEGACY_PROTOCOL, LSP_ROOTS, PROTOCOL, RANGES};
 
 use vlie_xtask_core::universal_newlines;
 use vlie_xtask_core::workspace::workspace_root;
@@ -25,11 +25,24 @@ use vlie_xtask_core::workspace::workspace_root;
 static VERSION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"pub const EDITOR_PROTOCOL: u32 = (\d+);"));
 static CUSTOM: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"Lsp(?:Request|Notification)Method::Custom\("));
+    LazyLock::new(|| pattern(r"Lsp(?:Request|Notification)Method::Custom\(\s*(?:[^_\s)]|_\w)"));
 static METHOD: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"Lsp(?:Request|Notification)Method::Custom\(\s*("[^"\n]+")"#));
+static STRING_CONST: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?m)^pub const (\w+): &str = ("[^"\n]+");"#));
+static IDENT_OR_STRING: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"\b[A-Z][A-Z_0-9]*\b|"(?:\\.|[^"\\])*""#));
+static COMMAND_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?m)^\s*name: ([^,\n]+),"));
+static OWNER_ALIAS_OR_STRING: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r#""(?:\\.|[^"\\])*"|crate::actions::EXPLAIN_KIND|crate::workspace::settings::SETTINGS|crate::commands::options\(\)\.commands|pubfnoptions\("#,
+    )
+});
+static RUNTIME_OWNER_OR_STRING: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#""(?:\\.|[^"\\])*"|vlie_common::(?:memory|phase_spans)::"#));
 static COMMENT_LINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?m)^\s*//[^\n]*"));
-static SPACE_OR_STRING: LazyLock<Regex> = LazyLock::new(|| pattern(r#"\s+|"(?:\\.|[^"\\])*""#));
+static SPACE_OR_STRING: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"\s+|"(?:\\.|[^"\\])*"|\bpub\((?:crate|super|self)\)"#));
 static DECLARATION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^pub(?:\([^)]*\))? (?:struct|enum) "));
 
@@ -63,7 +76,7 @@ type Sources = BTreeMap<String, String>;
 #[derive(PartialEq, Eq)]
 enum Surface {
     /// A file that declares a custom method outside the listed ranges.
-    Whole(String),
+    Whole(Vec<String>),
     /// The listed ranges of a file, `None` where the start marker is absent.
     Ranges(Vec<Option<String>>),
     Methods(Vec<(String, String)>),
@@ -90,6 +103,8 @@ fn normalize(source: &str) -> String {
         .replace_all(&code, |token: &Captures| {
             if token[0].starts_with('"') {
                 token[0].to_owned()
+            } else if token[0].starts_with("pub(") {
+                "pub".to_owned()
             } else {
                 String::new()
             }
@@ -138,8 +153,9 @@ fn production(source: &str) -> String {
 /// Whether `path` holds only a test module, whose methods no client sees:
 /// `tests.rs`, `*_tests.rs` or a file under `tests/`.
 fn test_module(path: &str) -> bool {
-    path.split('/')
-        .any(|part| matches!(part, "tests" | "tests.rs") || part.ends_with("_tests.rs"))
+    path.split('/').any(|part| {
+        matches!(part, "tests" | "tests.rs" | "wire_tests") || part.ends_with("_tests.rs")
+    })
 }
 
 fn range(source: &str, start: &str, end: &str) -> Option<String> {
@@ -156,29 +172,193 @@ fn range(source: &str, start: &str, end: &str) -> Option<String> {
     Some(unversioned(&source[index..stop]))
 }
 
-fn surface(files: &Sources) -> BTreeMap<String, Surface> {
+/// A catalog can spell its method names as literals or as local string
+/// constants shared with other handlers. Compare the values advertised on
+/// the wire in either representation, retaining the rest of the source.
+fn protocol_catalog(source: &str) -> String {
+    let names: BTreeMap<&str, &str> = STRING_CONST
+        .captures_iter(source)
+        .map(|found| {
+            let (_, [name, value]) = found.extract();
+            (name, value)
+        })
+        .collect();
+    IDENT_OR_STRING
+        .replace_all(source, |found: &Captures| {
+            names
+                .get(&found[0])
+                .copied()
+                .unwrap_or(&found[0])
+                .to_owned()
+        })
+        .into_owned()
+}
+
+/// Internal names whose owners moved while the wire values stayed the same.
+/// Their declarations and encoders are still compared by the listed ranges.
+fn canonical_wire_range(owner: &str, value: String) -> String {
+    let replaced = OWNER_ALIAS_OR_STRING.replace_all(&value, |found: &Captures| {
+        match (&found[0], owner) {
+            ("crate::actions::EXPLAIN_KIND", PROTOCOL) => {
+                "crate::registration_features::EXPLAIN_KIND"
+            }
+            ("crate::workspace::settings::SETTINGS", PROTOCOL) => "crate::settings::SETTINGS",
+            ("crate::commands::options().commands", PROTOCOL) => {
+                "execute_command_options().commands"
+            }
+            ("pubfnoptions(", "crates/app/vlie-lsp-proto/src/registration_features.rs") => {
+                "pubfnactions_options("
+            }
+            (other, _) => other,
+        }
+        .to_owned()
+    });
+    match replaced {
+        std::borrow::Cow::Borrowed(_) => value,
+        std::borrow::Cow::Owned(replaced) => replaced,
+    }
+}
+
+fn canonical_custom_source(source: &str, migration: bool) -> String {
+    let value = unversioned(source);
+    if migration {
+        RUNTIME_OWNER_OR_STRING
+            .replace_all(&value, |found: &Captures| {
+                found[0].strip_prefix("vlie_common::").map_or_else(
+                    || found[0].to_owned(),
+                    |module| format!("vlie_runtime::{module}"),
+                )
+            })
+            .into_owned()
+    } else {
+        value
+    }
+}
+
+/// Compare the advertised command names even when the catalog and its
+/// registry live in separate crates. Resolve the names from the declarations
+/// rather than accepting a new catalog simply because the registry moved.
+fn command_catalog(files: &Sources, legacy: bool) -> Option<Vec<String>> {
+    let registry = files.get(if legacy {
+        "crates/vlie-lsp/src/commands.rs"
+    } else {
+        "crates/app/vlie-lsp/src/commands.rs"
+    });
+    let declarations: Vec<_> = files
+        .values()
+        .flat_map(|source| STRING_CONST.captures_iter(source))
+        .map(|found| {
+            let (_, [name, value]) = found.extract();
+            (name, value)
+        })
+        .collect();
+    let name = |expression: &str| {
+        let expression = expression.trim();
+        if expression.starts_with('"') && expression.ends_with('"') {
+            return Some(expression.to_owned());
+        }
+        let key = expression.rsplit("::").next()?;
+        let mut values = declarations
+            .iter()
+            .filter(|(candidate, _)| *candidate == key)
+            .map(|(_, value)| *value);
+        let value = values.next()?;
+        values.all(|other| other == value).then(|| value.to_owned())
+    };
+    let registry = registry.and_then(|source| {
+        let (_, source) = source.split_once("static COMMANDS")?;
+        let (source, _) = source.split_once("\n];")?;
+        COMMAND_NAME
+            .captures_iter(source)
+            .map(|found| name(&found[1]))
+            .collect::<Option<Vec<_>>>()
+    });
+    if legacy {
+        return registry;
+    }
+    let source = files.get(PROTOCOL)?;
+    let (_, source) = source.split_once("pub const COMMAND_NAMES")?;
+    let (_, source) = source.split_once("= [")?;
+    let (source, _) = source.split_once("];")?;
+    let catalog: Vec<_> = source
+        .split(',')
+        .filter(|item| !item.trim().is_empty())
+        .map(name)
+        .collect::<Option<_>>()?;
+    (registry.as_ref() == Some(&catalog)).then_some(catalog)
+}
+
+fn surface(files: &Sources, migration: bool) -> BTreeMap<String, Surface> {
     let mut result = BTreeMap::new();
     let mut methods = Vec::new();
+    let legacy = files.contains_key(LEGACY_PROTOCOL) && !files.contains_key(PROTOCOL);
     for (path, source) in files.iter().filter(|(path, _)| !test_module(path)) {
         let source = &production(source);
+        let logical = LSP_ROOTS
+            .iter()
+            .copied()
+            .chain(std::iter::once(LEGACY_LSP))
+            .find_map(|prefix| path.strip_prefix(prefix))
+            .unwrap_or(path);
         methods.extend(
             METHOD
                 .captures_iter(source)
-                .map(|found| (path.clone(), found[1].to_owned())),
+                .map(|found| (logical.to_owned(), found[1].to_owned())),
         );
-        match ranges_of(path) {
-            Some(ranges) => {
-                let ranges = ranges
+        let mut listed = false;
+        for owner in RANGES
+            .iter()
+            .filter(|owner| path == if legacy { owner.legacy } else { owner.path })
+        {
+            listed = true;
+            let catalog;
+            let source = if owner.path == PROTOCOL {
+                catalog = protocol_catalog(source);
+                &catalog
+            } else {
+                source
+            };
+            let ranges = if migration && owner.path == PROTOCOL {
+                // The command options builder and standard workspace capability
+                // moved into the protocol module. Compare the custom catalog,
+                // experimental payload and registry independently of that move.
+                [
+                    ("pub const CUSTOM_REQUESTS", "];"),
+                    ("pub const SERVER_REQUESTS", "];"),
+                    ("pub fn experimental()", "#[cfg(test)]"),
+                ]
+                .into_iter()
+                .map(|(start, end)| {
+                    range(source, start, end).map(|value| canonical_wire_range(owner.path, value))
+                })
+                .collect()
+            } else {
+                owner
+                    .ranges
                     .iter()
-                    .map(|(start, end)| range(source, start, end))
-                    .collect();
-                result.insert(path.clone(), Surface::Ranges(ranges));
+                    .map(|markers| {
+                        let (start, end) = if legacy {
+                            markers.legacy
+                        } else {
+                            markers.current
+                        };
+                        range(source, start, end)
+                            .map(|value| canonical_wire_range(owner.path, value))
+                    })
+                    .collect()
+            };
+            result.insert(owner.path.to_owned(), Surface::Ranges(ranges));
+        }
+        // Includes serde declarations and the wire-facing implementation.
+        if !listed && CUSTOM.is_match(source) {
+            let key = format!("custom method file {logical}");
+            let entry = result
+                .entry(key)
+                .or_insert_with(|| Surface::Whole(Vec::new()));
+            if let Surface::Whole(sources) = entry {
+                sources.push(canonical_custom_source(source, migration));
+                sources.sort();
             }
-            // Includes serde declarations and the wire-facing implementation.
-            None if CUSTOM.is_match(source) => {
-                result.insert(path.clone(), Surface::Whole(unversioned(source)));
-            }
-            None => {}
         }
     }
     methods.sort();
@@ -186,6 +366,16 @@ fn surface(files: &Sources) -> BTreeMap<String, Surface> {
         "custom method declarations".to_owned(),
         Surface::Methods(methods),
     );
+    if migration {
+        result.insert(
+            "advertised command names".to_owned(),
+            Surface::Ranges(
+                command_catalog(files, legacy)
+                    .map(|names| names.into_iter().map(Some).collect())
+                    .unwrap_or_else(|| vec![None]),
+            ),
+        );
+    }
     result
 }
 
@@ -194,11 +384,13 @@ fn version(source: &str) -> Option<u64> {
 }
 
 fn check(base: &Sources, current: &Sources) -> Result<()> {
-    let protocol = format!("{LSP}protocol.rs");
-    let old = base.get(&protocol).and_then(|source| version(source));
+    let old = base
+        .get(PROTOCOL)
+        .or_else(|| base.get(LEGACY_PROTOCOL))
+        .and_then(|source| version(source));
     let source = current
-        .get(&protocol)
-        .ok_or_else(|| anyhow!("Missing {protocol}"))?;
+        .get(PROTOCOL)
+        .ok_or_else(|| anyhow!("Missing {PROTOCOL}"))?;
     let new = version(source)
         .filter(|&new| new >= 1)
         .ok_or_else(|| anyhow!("Missing positive editor protocol version"))?;
@@ -208,8 +400,15 @@ fn check(base: &Sources, current: &Sources) -> Result<()> {
     if new < old {
         bail!("Editor protocol version decreased");
     }
-    let previous = surface(base);
-    let candidate = surface(current);
+    let migration = base.contains_key(LEGACY_PROTOCOL) && !base.contains_key(PROTOCOL);
+    if migration
+        && command_catalog(base, true).is_some()
+        && command_catalog(current, false).is_none()
+    {
+        bail!("The advertised command names must match the dispatch registry");
+    }
+    let previous = surface(base, migration);
+    let candidate = surface(current, migration);
     let changed: BTreeSet<&str> = previous
         .keys()
         .chain(candidate.keys())
@@ -230,10 +429,13 @@ fn check(base: &Sources, current: &Sources) -> Result<()> {
 fn files_now(root: &Path) -> Result<Sources> {
     let mut paths: Vec<String> = RANGES
         .iter()
-        .map(|(path, _)| (*path).to_owned())
-        .filter(|path| path.starts_with(SERVICE))
+        .map(|owner| owner.path.to_owned())
+        .filter(|path| !LSP_ROOTS.iter().any(|prefix| path.starts_with(prefix)))
         .collect();
-    let mut directories = vec![LSP.trim_end_matches('/').to_owned()];
+    let mut directories: Vec<String> = LSP_ROOTS
+        .iter()
+        .map(|root| root.trim_end_matches('/').to_owned())
+        .collect();
     while let Some(directory) = directories.pop() {
         let listing = || format!("listing {directory}");
         for entry in std::fs::read_dir(root.join(&directory)).with_context(listing)? {
@@ -274,15 +476,16 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
 }
 
 fn files_at(root: &Path, revision: &str) -> Result<Sources> {
-    let listed = git(
-        root,
-        &["ls-tree", "-r", "--name-only", revision, LSP, SERVICE],
-    )?;
+    let mut args = vec!["ls-tree", "-r", "--name-only", revision];
+    args.extend(LSP_ROOTS);
+    args.push(LEGACY_LSP);
+    for owner in RANGES {
+        args.extend([owner.path, owner.legacy]);
+    }
+    let listed = git(root, &args)?;
     listed
         .lines()
-        .filter(|path| {
-            path.ends_with(".rs") && (path.starts_with(LSP) || ranges_of(path).is_some())
-        })
+        .filter(|path| path.ends_with(".rs"))
         .map(|path| {
             let source = git(root, &["show", &format!("{revision}:{path}")])?;
             Ok((path.to_owned(), source))

@@ -73,7 +73,7 @@ enum Command {
     Release(release::ReleaseArgs),
     /// Check the Zed extension against the grammar pins and the server version.
     CheckZed(check_zed::CheckZedArgs),
-    /// Prepare a read-only Gradle store of derived caches for `vlie-project` tests.
+    /// Prepare a read-only Gradle store of derived caches for Gradle sync tests.
     GradleTestStore(gradle_store::GradleTestStoreArgs),
     /// Run the verified shell blocks of the user guide on a Maven and a Gradle
     /// project.

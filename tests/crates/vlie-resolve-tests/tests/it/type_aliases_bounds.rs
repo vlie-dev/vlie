@@ -136,7 +136,7 @@ fn generic_doubling_chain_node_budget_and_legacy_arg_clone_bounds() {
 #[test]
 fn oversized_typealias_recovery_fixture_verdict_hash_is_fresh() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt");
+        .join("../../../tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt");
     let bytes = std::fs::read(&path).expect("read OversizedTypeAliasRecovery.kt");
     let expected_hash = vlie_fixtures::fixture_source_hash(&bytes);
     let text = String::from_utf8(bytes).expect("utf-8 fixture");

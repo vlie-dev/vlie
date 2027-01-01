@@ -189,7 +189,7 @@ fn macos_and_windows_run_the_same_file_operation_tests() -> Result<()> {
     assert!(steps(jobs["macos-lsp"]).any(|step| {
         step["run"]
             .as_str()
-            .is_some_and(|run| run.contains("--test it path_map::"))
+            .is_some_and(|run| run.contains("-p vlie-project-tests --test it path_map::"))
     }));
     Ok(())
 }

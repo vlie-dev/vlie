@@ -232,7 +232,25 @@ mod tests {
     #[test]
     fn an_archive_adds_the_programs_its_tests_start() {
         let (_, graph) = workspace();
-        let list = listing(&graph);
+        let target = std::env::temp_dir().join("vlie-target");
+        let mut list: TestList = serde_json::from_value(serde_json::json!({
+            "rust-suites": {}, "rust-build-meta": {"target-directory": target},
+        }))
+        .expect("a nextest list without normal binaries");
+        let programs = [
+            "vlie",
+            "vlied",
+            "vlie-corpus",
+            "vlie-oracle",
+            "xtask",
+            "xtask-test-stub",
+        ]
+        .into_iter()
+        .map(|name| (name.to_owned(), target.join("debug").join(name)))
+        .collect();
+        assert!(include_config(&list, &graph, "vlie-tests").is_err());
+        list.record_programs(&programs)
+            .expect("ordinary binaries built by Cargo");
         let paths = |krate: &str| -> Vec<String> {
             let config = include_config(&list, &graph, krate).expect("a configuration");
             let config: toml::Table = toml::from_str(&config).expect("valid TOML");
@@ -242,15 +260,27 @@ mod tests {
                 .map(|entry| {
                     assert_eq!(entry["relative-to"].as_str(), Some("target"));
                     assert_eq!(entry["on-missing"].as_str(), Some("error"));
-                    entry["path"].as_str().expect("a path").to_owned()
+                    entry["path"].as_str().expect("a path").replace('\\', "/")
                 })
                 .collect()
         };
-        assert_eq!(paths("vlie"), ["debug/vlied"]);
-        assert_eq!(paths("vlie-oracle"), ["debug/vlie", "debug/vlied"]);
+        assert!(paths("vlie").is_empty());
+        assert_eq!(paths("vlie-tests"), ["debug/vlie", "debug/vlied"]);
+        assert_eq!(paths("vlied-tests"), ["debug/vlied"]);
+        assert!(paths("vlie-oracle").is_empty());
+        assert_eq!(
+            paths("vlie-oracle-tests"),
+            ["debug/vlie", "debug/vlied", "debug/vlie-oracle"]
+        );
+        assert_eq!(paths("vlie-corpus-tests"), ["debug/vlie-corpus"]);
+        assert_eq!(
+            paths("vlie-xtask-tests"),
+            ["debug/xtask", "debug/xtask-test-stub"]
+        );
+        assert_eq!(paths("vlie-xtask-release"), ["debug/xtask-test-stub"]);
         assert!(paths("vlie-config").is_empty());
 
         let empty = serde_json::from_str(r#"{"rust-suites": {}}"#).expect("a test list");
-        assert!(include_config(&empty, &graph, "vlie").is_err());
+        assert!(include_config(&empty, &graph, "vlie-tests").is_err());
     }
 }

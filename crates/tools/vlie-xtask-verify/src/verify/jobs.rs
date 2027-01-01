@@ -135,12 +135,16 @@ pub(super) struct TestList {
     suites: BTreeMap<String, Suite>,
     #[serde(rename = "rust-build-meta", default)]
     build: BuildMeta,
+    #[serde(skip)]
+    explicit_programs: BTreeMap<String, PathBuf>,
 }
 
 #[derive(Default, Deserialize)]
 struct BuildMeta {
+    #[serde(rename = "target-directory", default)]
+    target_directory: PathBuf,
     /// The programs of each package, by the package's id.
-    #[serde(rename = "non-test-binaries")]
+    #[serde(rename = "non-test-binaries", default)]
     programs: BTreeMap<String, Vec<Program>>,
 }
 
@@ -197,8 +201,33 @@ impl TestList {
             .collect()
     }
 
+    /// Add the executable paths Cargo reported when building the regular
+    /// binaries separately from the tests.
+    pub(super) fn record_programs(&mut self, programs: &BTreeMap<String, PathBuf>) -> Result<()> {
+        ensure!(
+            programs.is_empty() || self.build.target_directory.is_absolute(),
+            "nextest listed no target directory"
+        );
+        for (name, path) in programs {
+            let relative = path
+                .strip_prefix(&self.build.target_directory)
+                .with_context(|| {
+                    format!(
+                        "{name} is outside the nextest target directory: {}",
+                        path.display()
+                    )
+                })?;
+            self.explicit_programs
+                .insert(name.clone(), relative.to_owned());
+        }
+        Ok(())
+    }
+
     /// The path of the built program `name` from the target directory.
     pub(super) fn program(&self, name: &str) -> Option<&str> {
+        if let Some(path) = self.explicit_programs.get(name) {
+            return path.to_str();
+        }
         let mut programs = self.build.programs.values().flatten();
         let program = programs.find(|program| program.name == name)?;
         Some(&program.path)
@@ -292,12 +321,27 @@ pub fn run(args: &TestJobsArgs) -> Result<()> {
 /// Lists the jobs as `name=value` lines, and writes the fixture lists and the
 /// archives that `args` names.
 pub fn plan(args: &TestJobsArgs) -> Result<String> {
+    plan_with_programs(args, &BTreeMap::new())
+}
+
+/// Plans the jobs using the executable paths from the separate Cargo build
+/// of the normal programs, which nextest's test build may not report.
+///
+/// # Errors
+///
+/// Workspace metadata, test listing, executable paths, or archive generation
+/// are invalid or cannot be read or written.
+pub fn plan_with_programs(
+    args: &TestJobsArgs,
+    programs: &BTreeMap<String, PathBuf>,
+) -> Result<String> {
     let root = workspace_root()?;
     let graph = WorkspaceGraph::load(&root)?.with_inputs(&root)?;
     let text = std::fs::read_to_string(&args.tests)
         .with_context(|| format!("reading {}", args.tests.display()))?;
-    let list: TestList =
+    let mut list: TestList =
         serde_json::from_str(&text).with_context(|| format!("parsing {}", args.tests.display()))?;
+    list.record_programs(programs)?;
     ensure!(
         !list.crates().is_empty(),
         "{} lists no test",
@@ -462,17 +506,43 @@ pub(super) mod tests {
             names(&tested).into_iter().map(str::to_owned).collect()
         };
         // The client and the engine start each other.
-        assert_eq!(selected(&["src/main.rs"]), ["vlie", "vlied"]);
+        assert_eq!(
+            selected(&["src/main.rs"]),
+            [
+                "vlie",
+                "vlie-oracle-tests",
+                "vlied",
+                "vlied-engine",
+                "vlied-output",
+                "vlied-tests"
+            ]
+        );
         // The benchmarks start the engine through its library.
         assert_eq!(
             selected(&["crates/app/vlied/src/lib.rs"]),
-            ["vlie", "vlie-bench", "vlied", "vlied-tests"]
+            [
+                "vlie",
+                "vlie-bench",
+                "vlie-oracle-tests",
+                "vlie-test-mocks",
+                "vlied",
+                "vlied-tests"
+            ]
         );
         assert_eq!(
             selected(&[".github/actions/upload-files/upload.mjs"]),
-            ["vlie-xtask", "vlie-xtask-tests"]
+            ["vlie-xtask", "vlie-xtask-release", "vlie-xtask-tests"]
         );
         assert!(selected(&["guide/src/index.md"]).is_empty());
+        let xtask = selected(&["crates/tools/vlie-xtask/src/main.rs"]);
+        assert!(
+            xtask.iter().any(|name| name == "vlie-xtask-tests"),
+            "{xtask:?}"
+        );
+        assert!(
+            xtask.iter().any(|name| name == "vlie-xtask-release"),
+            "{xtask:?}"
+        );
         // The crates that use an analysis crate, and the suite over its
         // diagnostics, but not those whose tests run builds.
         let def = selected(&["crates/frontend/vlie-def/src/lib.rs"]);

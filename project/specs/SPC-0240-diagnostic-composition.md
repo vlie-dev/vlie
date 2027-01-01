@@ -166,8 +166,8 @@ and source-path-only requests before measuring a full parse.
    `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`,
    `module_diagnostics`, and `external::file_diagnostics` in fixed
    order. No stage reads another stage's diagnostics.
-3. **Range trimming (`trim_ranges`)**: Trims every diagnostic range and
-   same-file related range to significant tokens
+3. **Range trimming (`vlie_analysis_nav::trim_ranges`)**: Trims every
+   diagnostic range and same-file related range to significant tokens
    (`vlie_parser::positioning::significant_range`), debug-asserts
    `is_significant`, and sorts the syntax prefix by
    `(range.start, code)` so lexer errors precede parser errors at the

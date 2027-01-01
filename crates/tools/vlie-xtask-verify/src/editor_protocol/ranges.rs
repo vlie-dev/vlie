@@ -3,115 +3,192 @@
 
 //! The source ranges that own a wire contract.
 
-pub(super) const LSP: &str = "crates/app/vlie-lsp";
-pub(super) const SERVICE: &str = "crates/ide/vlie-";
+pub(super) const LSP: &str = "crates/app/vlie-lsp/src/";
+pub(super) const LSP_PROTO: &str = "crates/app/vlie-lsp-proto/src/";
+pub(super) const LSP_RUNTIME: &str = "crates/app/vlie-lsp-runtime/src/";
+pub(super) const LEGACY_LSP: &str = "crates/vlie-lsp/src/";
+pub(super) const PROTOCOL: &str = "crates/app/vlie-lsp-proto/src/protocol.rs";
+pub(super) const LEGACY_PROTOCOL: &str = "crates/vlie-lsp/src/protocol.rs";
+pub(super) const LSP_ROOTS: [&str; 3] = [LSP, LSP_PROTO, LSP_RUNTIME];
+
+/// The same wire contract can move between crates without a new protocol.
+/// Keep its current and former source locations and the markers of each.
+pub(super) struct WireSource {
+    pub path: &'static str,
+    pub legacy: &'static str,
+    pub ranges: &'static [WireRange],
+}
+
+pub(super) struct WireRange {
+    pub current: (&'static str, &'static str),
+    pub legacy: (&'static str, &'static str),
+}
+
+const fn same(start: &'static str, end: &'static str) -> WireRange {
+    WireRange {
+        current: (start, end),
+        legacy: (start, end),
+    }
+}
+
+const fn moved(
+    start: &'static str,
+    end: &'static str,
+    old_start: &'static str,
+    old_end: &'static str,
+) -> WireRange {
+    WireRange {
+        current: (start, end),
+        legacy: (old_start, old_end),
+    }
+}
 
 /// Besides the files defining custom methods, these ranges own the other wire
 /// contracts, including the transitive types of command arguments. Each range
 /// runs from its first marker up to its second.
-pub(super) const RANGES: &[(&str, &[(&str, &str)])] = &[
-    (
-        "crates/app/vlie-lsp-proto/src/protocol.rs",
-        &[("pub const CUSTOM_REQUESTS", "#[cfg(test)]")],
-    ),
-    (
-        "crates/app/vlie-lsp-runtime/src/sync.rs",
-        &[("pub(crate) struct SyncStatusNotification", "impl Syncs")],
-    ),
-    (
-        "crates/app/vlie-lsp/src/commands.rs",
-        &[("static COMMANDS", "#[cfg(test)]")],
-    ),
-    (
-        "crates/app/vlie-lsp-runtime/src/workspace/settings.rs",
-        &[("pub enum SyncMode", "pub(super) struct SettingsArrived")],
-    ),
-    (
-        "crates/app/vlie-lsp-proto/src/protocol/initialization.rs",
-        &[("pub(crate) struct Options", "#[cfg(test)]")],
-    ),
-    (
-        "crates/app/vlie-lsp-runtime/src/server.rs",
-        &[(
+pub(super) const RANGES: &[WireSource] = &[
+    WireSource {
+        path: PROTOCOL,
+        legacy: LEGACY_PROTOCOL,
+        ranges: &[same("pub const CUSTOM_REQUESTS", "#[cfg(test)]")],
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-runtime/src/sync.rs",
+        legacy: "crates/vlie-lsp/src/sync.rs",
+        ranges: &[moved(
+            "pub struct SyncStatusNotification",
+            "impl Syncs",
+            "pub(crate) struct SyncStatusNotification",
+            "impl Syncs",
+        )],
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp/src/commands.rs",
+        legacy: "crates/vlie-lsp/src/commands.rs",
+        ranges: &[same("static COMMANDS", "#[cfg(test)]")],
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-proto/src/settings.rs",
+        legacy: "crates/vlie-lsp/src/workspace/settings.rs",
+        ranges: &[moved(
+            "pub enum SyncMode",
+            "#[cfg(test)]",
+            "pub enum SyncMode",
+            "pub(super) struct SettingsArrived",
+        )],
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-proto/src/protocol/initialization.rs",
+        legacy: "crates/vlie-lsp/src/protocol/initialization.rs",
+        ranges: &[moved(
+            "pub struct Options",
+            "#[cfg(test)]",
+            "pub(crate) struct Options",
+            "#[cfg(test)]",
+        )],
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-runtime/src/server.rs",
+        legacy: "crates/vlie-lsp/src/server.rs",
+        ranges: &[same(
             "crate::protocol::initialization::Options::read",
             "let mut capabilities",
         )],
-    ),
-    (
-        "crates/app/vlie-lsp-proto/src/uri.rs",
-        &[
-            ("pub const LIBRARY_SCHEME", "const DIAGNOSTIC_DOCS"),
-            ("fn escape_into", "#[cfg(test)]"),
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-proto/src/uri.rs",
+        legacy: "crates/vlie-lsp/src/uri.rs",
+        ranges: &[
+            same("pub const LIBRARY_SCHEME", "const DIAGNOSTIC_DOCS"),
+            same("fn escape_into", "#[cfg(test)]"),
         ],
-    ),
-    (
-        "crates/app/vlie-lsp/src/completion/list.rs",
-        &[
-            ("let accepted =", "let is_stub ="),
-            ("command: accepted,", "insert_text_mode:"),
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp/src/completion/list.rs",
+        legacy: "crates/vlie-lsp/src/completion/list.rs",
+        ranges: &[
+            same("let accepted =", "let is_stub ="),
+            same("command: accepted,", "insert_text_mode:"),
         ],
-    ),
-    (
-        "crates/app/vlie-lsp/src/actions.rs",
-        &[
-            ("pub const EXPLAIN_KIND", "fn wanted"),
-            ("pub const APPLY_ACTION", "struct ActionEdit"),
-            ("Delivery::Command => {", "Delivery::Eager => {"),
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-proto/src/registration_features.rs",
+        legacy: "crates/vlie-lsp/src/actions.rs",
+        ranges: &[moved(
+            "pub const EXPLAIN_KIND",
+            "pub struct Feature",
+            "pub const EXPLAIN_KIND",
+            "fn explanation",
+        )],
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp/src/actions.rs",
+        legacy: "crates/vlie-lsp/src/actions.rs",
+        ranges: &[
+            same("fn explanation", "fn wanted"),
+            same("pub const APPLY_ACTION", "struct ActionEdit"),
+            same("Delivery::Command => {", "Delivery::Eager => {"),
         ],
-    ),
+    },
     // Target enumeration is an internal query. Guard the command name,
     // serialized location conversion, count and argument mapping.
-    (
-        "crates/app/vlie-lsp/src/lenses.rs",
-        &[
-            ("pub const SHOW_REFERENCES", "let locations:"),
-            ("let locations:", " ="),
-            ("match cx.range(", "fn resolves_commands"),
+    WireSource {
+        path: "crates/app/vlie-lsp/src/lenses.rs",
+        legacy: "crates/vlie-lsp/src/lenses.rs",
+        ranges: &[
+            same("pub const SHOW_REFERENCES", "let locations:"),
+            same("let locations:", " ="),
+            same("match cx.range(", "fn resolves_commands"),
         ],
-    ),
-    (
-        "crates/app/vlie-lsp-proto/src/recency.rs",
-        &[("pub const ACCEPTED", "pub struct Recency")],
-    ),
-    (
-        "crates/app/vlie-lsp-proto/src/resolve.rs",
-        &[("const VERSION", "#[cfg(test)]")],
-    ),
-    (
-        "crates/ide/vlie-ide-core/src/symbol.rs",
-        &[("pub struct SymbolId", "impl SymbolId")],
-    ),
-    (
-        "crates/ide/vlie-ide-refactor/src/fixes.rs",
-        &[
-            ("pub enum ActionKind", "impl ActionKind"),
-            ("pub fn as_str", "pub fn is_refactoring"),
-            ("pub trait FixProvider", "fn codes"),
-            ("static PROVIDERS", "\n];"),
-            ("impl FixProvider for OrganizeImports", "fn languages"),
-            ("impl FixProvider for FixAll", "fn languages"),
-            ("pub enum FixData", "impl FixData"),
-            ("pub struct ActionAnchor", "impl ActionAnchor"),
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-proto/src/recency.rs",
+        legacy: "crates/vlie-lsp/src/recency.rs",
+        ranges: &[same("pub const ACCEPTED", "pub struct Recency")],
+    },
+    WireSource {
+        path: "crates/app/vlie-lsp-proto/src/resolve.rs",
+        legacy: "crates/vlie-lsp/src/resolve.rs",
+        ranges: &[same("const VERSION", "#[cfg(test)]")],
+    },
+    WireSource {
+        path: "crates/ide/vlie-ide-core/src/symbol.rs",
+        legacy: "crates/vlie-service/src/symbol.rs",
+        ranges: &[same("pub struct SymbolId", "impl SymbolId")],
+    },
+    WireSource {
+        path: "crates/ide/vlie-ide-edit/src/fix_api.rs",
+        legacy: "crates/vlie-service/src/fixes.rs",
+        ranges: &[
+            same("pub enum ActionKind", "impl ActionKind"),
+            same("pub fn as_str", "pub fn is_refactoring"),
+            same("pub trait FixProvider", "fn codes"),
+            same("pub enum FixData", "impl FixData"),
+            same("pub struct ActionAnchor", "impl ActionAnchor"),
         ],
-    ),
-    (
-        "crates/ide/vlie-ide-refactor/src/fixes/registry.rs",
-        &[("pub fn offered_kinds", "pub fn code_actions")],
-    ),
-    (
-        "crates/ide/vlie-ide-edit/src/add_override.rs",
-        &[("impl FixProvider for AddOverride", "fn languages")],
-    ),
-    (
-        "crates/ide/vlie-ide-view/src/lenses.rs",
-        &[("pub enum LensKind", "pub struct Lens")],
-    ),
+    },
+    WireSource {
+        path: "crates/ide/vlie-ide-refactor/src/fixes.rs",
+        legacy: "crates/vlie-service/src/fixes.rs",
+        ranges: &[
+            same("static PROVIDERS", "\n];"),
+            same("impl FixProvider for OrganizeImports", "fn languages"),
+            same("impl FixProvider for FixAll", "fn languages"),
+        ],
+    },
+    WireSource {
+        path: "crates/ide/vlie-ide-refactor/src/fixes/registry.rs",
+        legacy: "crates/vlie-service/src/fixes/registry.rs",
+        ranges: &[same("pub fn offered_kinds", "pub fn code_actions")],
+    },
+    WireSource {
+        path: "crates/ide/vlie-ide-edit/src/add_override.rs",
+        legacy: "crates/vlie-service/src/add_override.rs",
+        ranges: &[same("impl FixProvider for AddOverride", "fn languages")],
+    },
+    WireSource {
+        path: "crates/ide/vlie-ide-view/src/lenses.rs",
+        legacy: "crates/vlie-service/src/lenses.rs",
+        ranges: &[same("pub enum LensKind", "pub struct Lens")],
+    },
 ];
-
-/// The ranges listed for `path`.
-pub(super) fn ranges_of(path: &str) -> Option<&'static [(&'static str, &'static str)]> {
-    RANGES
-        .iter()
-        .find(|(listed, _)| *listed == path)
-        .map(|&(_, ranges)| ranges)
-}

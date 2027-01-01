@@ -3,8 +3,8 @@
 
 //! Exercises the guard against changes to the live surface.
 
-use super::ranges::{LSP, RANGES, SERVICE};
-use super::{Sources, VERSION, check, files_now, production, range, version};
+use super::ranges::{LEGACY_LSP, LEGACY_PROTOCOL, LSP, LSP_PROTO, LSP_RUNTIME, PROTOCOL, RANGES};
+use super::{Sources, VERSION, check, command_catalog, files_now, production, range, version};
 use vlie_xtask_core::workspace::workspace_root;
 
 fn live() -> Sources {
@@ -36,107 +36,120 @@ fn with_version(source: &str, version: u64) -> String {
 #[test]
 fn wire_changes_require_a_bump() {
     let base = live();
-    let protocol = format!("{LSP}protocol.rs");
+    let protocol = PROTOCOL;
     let cases = [
         (
-            "vlie-lsp/src/debug.rs",
+            "app/vlie-lsp/src/debug.rs",
             r#""vlie/syntaxTree""#,
             r#""vlie/tree""#,
         ),
         (
-            "vlie-lsp/src/commands.rs",
+            "app/vlie-lsp-proto/src/protocol.rs",
+            r#""vlie/syntaxTree""#,
+            r#""vlie/tree""#,
+        ),
+        (
+            "app/vlie-lsp/src/commands.rs",
             r#""vlie.sync""#,
             r#""vlie.refresh""#,
         ),
         (
-            "vlie-lsp/src/workspace/settings.rs",
+            "app/vlie-lsp-proto/src/settings.rs",
             r#"key: "telemetry""#,
             r#"key: "metrics""#,
         ),
         (
-            "vlie-lsp/src/text_search.rs",
+            "app/vlie-lsp/src/text_search.rs",
             "pub pattern: String",
             "pub pattern: Vec<String>",
         ),
-        ("vlie-lsp/src/sync.rs", "    Incomplete,", "    Partial,"),
         (
-            "vlie-lsp/src/protocol/initialization.rs",
+            "app/vlie-lsp-runtime/src/sync.rs",
+            "    Incomplete,",
+            "    Partial,",
+        ),
+        (
+            "app/vlie-lsp-proto/src/protocol/initialization.rs",
             r#"key: "jobs""#,
             r#"key: "threads""#,
         ),
         (
-            "vlie-service/src/fixes.rs",
+            "ide/vlie-ide-edit/src/fix_api.rs",
             r#"ActionKind::QuickFix => "quickfix""#,
             r#"ActionKind::QuickFix => "quickFix""#,
         ),
         (
-            "vlie-lsp/src/actions.rs",
+            "app/vlie-lsp-proto/src/registration_features.rs",
             r#""arguments": [kind.as_str()]"#,
             r#""arguments": ["other"]"#,
         ),
         (
-            "vlie-lsp/src/completion/list.rs",
+            "app/vlie-lsp/src/completion/list.rs",
             "command: crate::recency::ACCEPTED.to_owned()",
             r#"command: "vlie.completion.other".to_owned()"#,
         ),
         (
-            "vlie-lsp/src/completion/list.rs",
+            "app/vlie-lsp/src/completion/list.rs",
             "arguments: Some(vec![serde_json::to_value(symbol).ok()?])",
             "arguments: Some(vec![])",
         ),
         (
-            "vlie-lsp/src/completion/list.rs",
+            "app/vlie-lsp/src/completion/list.rs",
             "command: accepted,",
             "command: None,",
         ),
         (
-            "vlie-lsp/src/lenses.rs",
+            "app/vlie-lsp/src/lenses.rs",
             r#""vlie.showReferences""#,
             r#""vlie.showUsages""#,
         ),
         (
-            "vlie-lsp/src/lenses.rs",
+            "app/vlie-lsp/src/lenses.rs",
             "arguments: Some(vec![json!(uri), json!(lens.range.start), json!(locations)])",
             "arguments: Some(vec![json!(uri), json!(locations)])",
         ),
         (
-            "vlie-lsp/src/lenses.rs",
+            "app/vlie-lsp/src/lenses.rs",
             "Ok(location) => Some(location)",
             "Ok(location) => None",
         ),
         (
-            "vlie-lsp/src/lenses.rs",
+            "app/vlie-lsp/src/lenses.rs",
             "let locations: Vec<Location>",
             "let locations: Vec<String>",
         ),
         (
-            "vlie-service/src/add_override.rs",
+            "ide/vlie-ide-edit/src/add_override.rs",
             "ActionKind::Rewrite",
             "ActionKind::QuickFix",
         ),
         (
-            "vlie-lsp/src/server.rs",
+            "app/vlie-lsp-runtime/src/server.rs",
             "self.client_trust = options.trust",
             "self.client_trust = vlie_project::TrustPolicy::UserList",
         ),
         (
-            "vlie-lsp/src/resolve.rs",
+            "app/vlie-lsp-proto/src/resolve.rs",
             "found.version == VERSION",
             "found.version <= VERSION",
         ),
         (
-            "vlie-lsp/src/resolve.rs",
+            "app/vlie-lsp-proto/src/resolve.rs",
             "serde_json::to_value(self).ok()",
             "Some(Value::Null)",
         ),
-        ("vlie-lsp/src/uri.rs", r#""vlie-lib";"#, r#""vlie-source";"#),
         (
-            "vlie-service/src/fixes/registry.rs",
+            "app/vlie-lsp-proto/src/uri.rs",
+            r#""vlie-lib";"#,
+            r#""vlie-source";"#,
+        ),
+        (
+            "ide/vlie-ide-refactor/src/fixes/registry.rs",
             "kinds.push(provider.kind())",
             "kinds.push(ActionKind::QuickFix)",
         ),
         (
-            "vlie-service/src/symbol.rs",
+            "ide/vlie-ide-core/src/symbol.rs",
             "pub key: SmolStr",
             "pub key: u64",
         ),
@@ -146,9 +159,9 @@ fn wire_changes_require_a_bump() {
         let mut changed = replaced(&base, &path, old, new);
         let error = rejection(&base, &changed);
         assert!(error.contains("Raise EDITOR_PROTOCOL"), "{path}: {error}");
-        let next = version(&changed[&protocol]).unwrap() + 1;
-        let bumped = with_version(&changed[&protocol], next);
-        changed.insert(protocol.clone(), bumped);
+        let next = version(&changed[protocol]).unwrap() + 1;
+        let bumped = with_version(&changed[protocol], next);
+        changed.insert(protocol.to_owned(), bumped);
         check(&base, &changed).unwrap();
     }
 }
@@ -158,13 +171,15 @@ fn every_range_marker_exists() {
     // A missing marker silently widens or empties its range. A range that
     // ends at the test module may run to the end of the file.
     let base = live();
-    for (path, ranges) in RANGES {
-        let source = production(&base[*path]);
-        for (start, end) in *ranges {
+    for owner in RANGES {
+        let path = owner.path;
+        let source = production(&base[path]);
+        for markers in owner.ranges {
+            let (start, end) = markers.current;
             let (_, after) = source
                 .split_once(start)
                 .unwrap_or_else(|| panic!("{path}: no {start:?}"));
-            if *end != "#[cfg(test)]" {
+            if end != "#[cfg(test)]" {
                 assert!(after.contains(end), "{path}: no {end:?} after {start:?}");
             }
         }
@@ -203,9 +218,64 @@ fn a_test_module_method_does_not_require_a_bump() {
 fn version_cannot_decrease() {
     let base = live();
     let mut changed = base.clone();
-    let protocol = format!("{LSP}protocol.rs");
-    changed.insert(protocol.clone(), with_version(&base[&protocol], 0));
+    let protocol = PROTOCOL;
+    changed.insert(protocol.to_owned(), with_version(&base[protocol], 0));
     assert!(rejection(&base, &changed).contains("Missing positive editor protocol version"));
+}
+
+#[test]
+fn protocol_version_and_wire_ranges_survive_a_crate_move() {
+    let protocol = "pub const EDITOR_PROTOCOL: u32 = 13;";
+    let before = format!("pub const CUSTOM_REQUESTS: [&str; 1] = [\"vlie/tree\"];\n{protocol}");
+    let after = format!(
+        "pub const TREE: &str = \"vlie/tree\";\npub const CUSTOM_REQUESTS: [&str; 1] = [TREE];\npub const COMMAND_NAMES: [&str; 1] = [\"vlie.sync\"];\n{protocol}"
+    );
+    let registry = "static COMMANDS: &[Command] = &[\n    Command {\n        name: \"vlie.sync\",\n        run: sync,\n    },\n];";
+    let old = Sources::from([
+        (LEGACY_PROTOCOL.to_owned(), before),
+        (format!("{LEGACY_LSP}commands.rs"), registry.to_owned()),
+    ]);
+    let mut current = Sources::from([
+        (PROTOCOL.to_owned(), after),
+        (format!("{LSP}commands.rs"), registry.to_owned()),
+    ]);
+    check(&old, &current).unwrap();
+    let mismatched = replaced(&current, PROTOCOL, "vlie.sync", "vlie.other");
+    assert!(rejection(&old, &mismatched).contains("advertised command names"));
+    let old_request = format!("{LEGACY_LSP}request.rs");
+    let new_request = format!("{LSP_RUNTIME}request.rs");
+    let request = "LspRequestMethod::Custom(\"vlie/tree\")";
+    let mut old = old;
+    old.insert(old_request, request.to_owned());
+    current.insert(new_request.clone(), request.to_owned());
+    check(&old, &current).unwrap();
+    let actions = "pub const EXPLAIN_KIND: &str = \"vlie.explain\";\npub fn options() { send(\"argument\"); }\n";
+    old.insert(
+        "crates/vlie-lsp/src/actions.rs".to_owned(),
+        actions.to_owned(),
+    );
+    current.insert(
+        "crates/app/vlie-lsp-proto/src/registration_features.rs".to_owned(),
+        actions.replace("fn options", "fn actions_options"),
+    );
+    // The remaining ranges of actions.rs still exist at their old owner.
+    let actions_body = "fn explanation() {}\nfn wanted() {}\npub const APPLY_ACTION: &str = \"vlie.apply\";\nstruct ActionEdit;\nDelivery::Command => {}\nDelivery::Eager => {}";
+    old.get_mut("crates/vlie-lsp/src/actions.rs")
+        .unwrap()
+        .push_str(actions_body);
+    current.insert(format!("{LSP}actions.rs"), actions_body.to_owned());
+    check(&old, &current).unwrap();
+    current.insert(
+        new_request,
+        "LspRequestMethod::Custom(\"vlie/other\")".to_owned(),
+    );
+    // A changed wire contract still requires a bump when the owner moved.
+    let failure = rejection(&old, &current);
+    assert!(failure.contains("Raise EDITOR_PROTOCOL"), "{failure}");
+    current.insert(PROTOCOL.to_owned(), with_version(&current[PROTOCOL], 12));
+    assert!(rejection(&old, &current).contains("version decreased"));
+    current.insert(PROTOCOL.to_owned(), with_version(&current[PROTOCOL], 14));
+    check(&old, &current).unwrap();
 }
 
 #[test]
@@ -213,7 +283,7 @@ fn standard_lsp_change_does_not_require_a_bump() {
     let base = live();
     let mut changed = replaced(
         &base,
-        &format!("{LSP}server.rs"),
+        &format!("{LSP_RUNTIME}server.rs"),
         "position_encoding: Some(self.encoding.kind())",
         "position_encoding: None",
     );
@@ -251,7 +321,7 @@ fn completion_candidate_iteration_does_not_require_a_bump() {
 #[test]
 fn documentation_change_does_not_require_a_bump() {
     let base = live();
-    let settings = format!("{LSP}workspace/settings.rs");
+    let settings = format!("{LSP_PROTO}settings.rs");
     let changed = replaced(
         &base,
         &settings,
@@ -264,10 +334,11 @@ fn documentation_change_does_not_require_a_bump() {
 #[test]
 fn listed_service_files_exist() {
     let base = live();
-    for (path, _) in RANGES {
-        assert!(base.contains_key(*path), "{path}");
+    for owner in RANGES {
+        assert!(base.contains_key(owner.path), "{}", owner.path);
     }
-    assert!(base.keys().any(|path| path.starts_with(SERVICE)));
+    assert!(base.keys().any(|path| path.starts_with("crates/ide/")));
+    assert!(command_catalog(&base, false).is_some_and(|names| !names.is_empty()));
 }
 
 #[test]

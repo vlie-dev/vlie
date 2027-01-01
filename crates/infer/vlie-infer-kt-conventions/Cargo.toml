@@ -11,6 +11,9 @@ description = "Kotlin operators, assignments, delegates, loops, callable referen
 [lints]
 workspace = true
 
+[features]
+test-utils = ["vlie-infer-ctx/test-utils"]
+
 [dependencies]
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }

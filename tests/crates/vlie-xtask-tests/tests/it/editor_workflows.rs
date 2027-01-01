@@ -258,7 +258,7 @@ fn the_vscode_tasks_test_the_preparation_of_the_end_to_end_project() -> Result<(
         let run = manifest["tasks"][task]["run"]
             .as_array()
             .context("the commands")?;
-        let command = "cargo test --locked -p vlie-xtask editor_test::prepare";
+        let command = "cargo test --locked -p vlie-xtask-release editor_test::prepare";
         assert!(
             run.iter().any(|run| run.as_str() == Some(command)),
             "{task}: {run:?}"

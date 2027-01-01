@@ -6,9 +6,9 @@
 //! likeliest to break:
 //!
 //! 1. the fixtures the change adds or edits, and those named in
-//!    [`EXTRA_VAR`];
+//!    `VLIE_VERIFY_GOLD_EXTRA`;
 //! 2. fixtures whose gold reports a diagnostic the changed Rust lines name;
-//! 3. the themes of the changed modules ([`MODULE_THEMES`]);
+//! 3. the themes of the changed modules (`MODULE_THEMES`);
 //! 4. when a crate all diagnostics rest on changed, a fixed sample of every
 //!    theme and all of `tests/pipeline/`, whose golds render every layer and
 //!    so catch most changes made by accident.
@@ -71,7 +71,7 @@ const MODULE_THEMES: &[(&str, &[&str])] = &[
     ("when", &["22-exhaustiveness"]),
 ];
 
-/// Whether `krate` is an analysis crate whose source paths [`MODULE_THEMES`]
+/// Whether `krate` is an analysis crate whose source paths `MODULE_THEMES`
 /// maps to diagnostic themes.
 fn is_analysis_crate(krate: &str) -> bool {
     matches!(krate, "vlie-resolve" | "vlie-types")

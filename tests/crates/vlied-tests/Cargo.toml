@@ -9,6 +9,7 @@ publish = false
 description = "Integration tests for vlied"
 
 [package.metadata.vlie]
+test-binaries = ["vlied"]
 test-tools = ["jdk"]
 
 [lints]

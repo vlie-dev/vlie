@@ -276,7 +276,7 @@ mod tests {
         for line in [
             "# python3 isn't installed here",
             "run: mise run check-python",
-            "run: cargo test --locked -p vlie-xtask check_python",
+            "run: cargo test --locked -p vlie-xtask-verify -p vlie-xtask-tests check_python",
             "name: Test Python file policy",
             "path: tools/pythonic.sh",
         ] {

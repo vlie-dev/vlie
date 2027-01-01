@@ -10,7 +10,7 @@ description = "Integration tests for vlie"
 
 [package.metadata.vlie]
 test-tools = ["gradle", "jdk", "kotlinc", "maven"]
-test-binaries = ["vlied"]
+test-binaries = ["vlie", "vlied"]
 
 [lints]
 workspace = true

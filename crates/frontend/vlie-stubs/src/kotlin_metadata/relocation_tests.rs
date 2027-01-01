@@ -140,7 +140,7 @@ fn kt_prop(name: &str, var: bool, getter_desc: &str) -> KotlinProperty {
 
 fn read_jar_class(jar_name: &str, entry_path: &str) -> ClassStub {
     let jar_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures")
         .join(jar_name);
     let file = std::fs::File::open(&jar_path).expect("fixture jar");
     let mut archive = zip::ZipArchive::new(file).expect("zip archive");

@@ -53,7 +53,7 @@ jobs:
       - name: Check the daemon upgrade integration test
         env:
           VLIE_TEST_UPGRADE_BUILD: "1"
-        run: cargo check --locked -p vlie --test it
+        run: cargo check --locked -p vlie-tests --test it
       # Every other job leaves the `alloc-stats` feature off.
       - name: Check the alloc-stats feature
         if: ${{ !cancelled() }}

@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use vlie_analysis_nav::trim_ranges;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, DiagnosticReport, Severity};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
@@ -256,41 +257,6 @@ fn reports_missing_import_target(kind: DiagnosticKind) -> bool {
             | StaticImportNotFromClassOrInterface
             | KUnresolvedImport
     )
-}
-
-/// Trim every range in `out` to significant tokens, then order its first
-/// `syntax_len` entries, the syntax stage's, on the trimmed ranges.
-///
-/// A range marks significant tokens only, because the tree attaches trivia
-/// to the following node and a node's range would otherwise start on the
-/// line above (REQ-3419). It runs before anything compares positions,
-/// because a recovery node that starts in trivia otherwise sorts ahead of
-/// the diagnostic it shares a position with.
-fn trim_ranges(db: &dyn Db, file: SourceFile, out: &mut [Diagnostic], syntax_len: usize) {
-    if out.is_empty() {
-        return;
-    }
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    let file_id = file.file_id(db);
-    for d in out.iter_mut() {
-        d.range = vlie_parser::positioning::significant_range(&root, d.range);
-        // A related range in another file comes from that file's
-        // `decl_name_ranges`, which trims it there.
-        if let Some(context) = d.context.as_mut() {
-            for r in context.related.iter_mut().filter(|r| r.file == file_id) {
-                r.range = vlie_parser::positioning::significant_range(&root, r.range);
-            }
-        }
-        debug_assert!(
-            vlie_parser::positioning::is_significant(&root, d.range),
-            "{} range {:?} starts or ends in trivia",
-            d.code(),
-            d.range
-        );
-    }
-    // Lexer codes before parser codes at one position, so the
-    // one-Error-per-position rule in `finish` keeps the first stage's report.
-    out[..syntax_len].sort_by_key(|d| (d.range.start(), d.code()));
 }
 
 /// Apply the configuration, then source suppression, then, in Java, javac's

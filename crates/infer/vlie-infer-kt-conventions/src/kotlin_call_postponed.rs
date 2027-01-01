@@ -955,14 +955,14 @@ fn clone_call_contract_narrowings<'db>(
 
 #[derive(Default)]
 struct RollbackCounter {
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     entries: usize,
 }
 
 impl RollbackCounter {
     #[inline]
     fn tick(&mut self) {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         {
             self.entries += 1;
         }
@@ -970,11 +970,11 @@ impl RollbackCounter {
 
     #[inline]
     fn commit(self, ctx: &mut InferenceContext<'_>) {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         {
             ctx.speculative_rollback_entries += self.entries;
         }
-        #[cfg(not(test))]
+        #[cfg(not(feature = "test-utils"))]
         let _ = ctx;
     }
 }

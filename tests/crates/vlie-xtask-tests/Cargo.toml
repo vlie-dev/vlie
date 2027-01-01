@@ -9,6 +9,7 @@ publish = false
 description = "Integration tests for vlie-xtask"
 
 [package.metadata.vlie]
+test-binaries = ["xtask", "xtask-test-stub"]
 test-tools = ["rust"]
 
 # No analysis crate, not even vlie-common: the code generator must build while

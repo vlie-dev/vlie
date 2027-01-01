@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - &toolchain
         run: tools/attempt.sh "Rust toolchain" rustup toolchain install
-      - run: cargo test --locked -p vlie-ipc
+      - run: cargo test --locked -p vlie-ipc -p vlie-ipc-tests
 
   # The crate jobs of `ci.yml` run these on Linux.
   windows-daemon:
@@ -59,9 +59,9 @@ jobs:
       - *toolchain
       # `vlie` runs the `vlied` beside it.
       - run: cargo build --locked -p vlie -p vlied
-      - run: cargo test --locked -p vlied --test it
+      - run: cargo test --locked -p vlied-tests --test it
       - run: |
-          cargo test --locked -p vlie --test it -- daemon:: engine:: lsp_process:: windows_engine::
+          cargo test --locked -p vlie-tests --test it -- daemon:: engine:: lsp_process:: windows_engine::
 
   windows-lsp:
     name: LSP file operations (Windows)
@@ -73,26 +73,28 @@ jobs:
       - *checkout
       - *toolchain
       - run: |
-          cargo test --locked -p vlie-common --lib path::
+          cargo test --locked -p vlie-core --lib path::
       - run: |
-          cargo test --locked -p vlie-common --lib filesystem::
-      - run: cargo test --locked -p vlie-vfs --test confined_reader
-      - run: cargo test --locked -p vlie-workspace --test confined_writer
+          cargo test --locked -p vlie-runtime --lib filesystem::
+      - run: cargo test --locked -p vlie-vfs-tests --test confined_reader
+      - run: cargo test --locked -p vlie-workspace-tests --test confined_writer
       - run: |
-          cargo test --locked -p vlie-project --test it path_map::
+          cargo test --locked -p vlie-project-tests --test it path_map::
       - run: |
-          cargo test --locked -p vlie-analysis --lib configuration::
-      - run: cargo test --locked -p vlied --lib path_translation
+          cargo test --locked -p vlie-analysis-jpms --lib configuration::
+      - run: cargo test --locked -p vlied-output --lib path_translation
       - run: |
-          cargo test --locked -p vlie-service --lib transaction::
-      - run: cargo test --locked -p vlie-script --test it -- staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin
-      - run: cargo test --locked -p vlie-lsp --lib uri_mapper
+          cargo test --locked -p vlie-ide-edit --lib transaction::
+      - run: cargo test --locked -p vlie-script-tests --test it -- staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin
+      - run: cargo test --locked -p vlie-lsp-runtime --lib uri_mapper
       - run: |
-          cargo test --locked -p vlie-lsp --lib workspace::file_ops::
+          cargo test --locked -p vlie-lsp --lib file_ops::
       - run: |
-          cargo test --locked -p vlie-lsp --lib diagnostics::tests::related_information_maps_locations_through_uri_mapper
+          cargo test --locked -p vlie-lsp-proto --lib file_ops_guard::
       - run: |
-          cargo test --locked -p vlie-lsp --test it -- session::file_ops::
+          cargo test --locked -p vlie-lsp-runtime --lib diagnostics_tests::related_information_maps_locations_through_uri_mapper
+      - run: |
+          cargo test --locked -p vlie-lsp-tests --test it -- session::file_ops::
 
   # The file system of a Mac ignores case and reaches a temporary folder through
   # a link.
@@ -136,7 +138,7 @@ jobs:
           VLIE_TEST_UPGRADE_BUILD: "1"
         run: |
           cargo build --locked -p vlie -p vlied
-          cargo test --locked -p vlie --test it -- daemon::upgrade::daemon_upgrade_coexistence daemon::mcp::daemon_management_stops_open_mcp --exact
+          cargo test --locked -p vlie-tests --test it -- daemon::upgrade::daemon_upgrade_coexistence daemon::mcp::daemon_management_stops_open_mcp --exact
 
   # An editor, an agent and the command line on one daemon. CI runs these on
   # Linux.
@@ -160,7 +162,7 @@ jobs:
       # `vlie` runs the `vlied` beside it.
       - run: cargo build --locked -p vlie -p vlied
       - run: |
-          cargo test --locked -p vlie --test it -- daemon_e2e::
+          cargo test --locked -p vlie-tests --test it -- daemon_e2e::
 
   # `binaries.yml` builds for x64 Linux, ARM64 macOS, and x64 Windows. These are
   # the other architectures, on the runners and with the settings of

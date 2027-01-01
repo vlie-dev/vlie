@@ -4,6 +4,7 @@
 //! Runs one job of the plan under `cargo llvm-cov`, which builds an
 //! instrumented copy in a target folder of its own.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,6 +16,7 @@ use super::export;
 use super::model::{Files, Measured, Part};
 use super::plan::{Job, Plan, Suite, Work, fixtures};
 use super::source::Counted;
+use crate::ci::exact_build::build_test_programs;
 use vlie_xtask_core::workspace::workspace_root;
 use vlie_xtask_verify::verify::TESTSUITE;
 use vlie_xtask_verify::verify::graph::WorkspaceGraph;
@@ -97,6 +99,14 @@ fn nextest(root: &Path, krate: &str) -> Command {
     command.args(["nextest", "--locked", "--no-report", "--profile"]);
     command.args([PROFILE, "--no-tests=pass", "--package", krate]);
     command
+}
+
+/// The external programs of a test crate are outside its instrumented
+/// build. Give its tests the paths of the ordinary programs Cargo built.
+fn test_program_environment(command: &mut Command, programs: &BTreeMap<String, PathBuf>) {
+    for (name, path) in programs {
+        command.env(format!("CARGO_BIN_EXE_{name}"), path);
+    }
 }
 
 /// Removes what earlier runs of this job measured, so a part holds its own
@@ -219,6 +229,7 @@ fn unit(
     let scratch = tempfile::tempdir().context("creating a folder")?;
     let mut failed = Vec::new();
     let junit = junit_path(root)?;
+    let graph = WorkspaceGraph::load(root)?;
     for krate in crates {
         let info = plan.crates.get(krate).context("an unknown crate")?;
         println!("::group::{krate}");
@@ -229,6 +240,11 @@ fn unit(
         // The tests of the libraries and binaries run alone.
         let mut command = nextest(root, krate);
         command.args(["--filterset", "kind(lib) | kind(bin)"]);
+        let has_tests = counted.has_tests(&info.prefix());
+        if has_tests {
+            let programs = build_test_programs(root, &graph.test_programs(krate)?)?;
+            test_program_environment(&mut command, &programs);
+        }
         let passed = succeed(command, "cargo llvm-cov nextest");
         println!("::endgroup::");
         if let Err(error) = passed {
@@ -236,7 +252,6 @@ fn unit(
             failed.push(krate.as_str());
             continue;
         }
-        let has_tests = counted.has_tests(&info.prefix());
         let (tests, seconds) = verified_times(&junit, krate, has_tests)?;
         let mut files = report(root, &[krate.as_str()], counted, scratch.path())?;
         files.retain(|path, _| crate_of(plan, path) == Some(krate.as_str()));
@@ -350,5 +365,17 @@ mod tests {
         let root = workspace_root().expect("the root");
         let path = junit_path(&root).expect("a path");
         assert_eq!(path, root.join("target/nextest/coverage/junit.xml"));
+        let mut command = nextest(&root, "vlie-xtask-release");
+        let path = root.join("target/debug/xtask-test-stub");
+        test_program_environment(
+            &mut command,
+            &BTreeMap::from([("xtask-test-stub".to_owned(), path.clone())]),
+        );
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == "CARGO_BIN_EXE_xtask-test-stub"
+                    && value == Some(path.as_os_str()))
+        );
     }
 }

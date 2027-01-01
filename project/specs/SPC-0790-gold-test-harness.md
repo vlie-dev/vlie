@@ -222,9 +222,9 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   the oracle, whose integration test launches both executables. Missing
   sibling executables fail immediately in CI and relocated test
   archives. Only a local developer run can build them inside the test.
-  Gradle model tests in `vlie-project` run offline on Gradle 5.5.1 with
-  JDK 11 and on the current Gradle toolchain. Each Gradle test runs with
-  its own writable `GRADLE_USER_HOME` and never reads the user's home or
+  Gradle model tests run offline on Gradle 5.5.1 with JDK 11 and on the
+  current Gradle toolchain. Each Gradle test runs with its own writable
+  `GRADLE_USER_HOME` and never reads the user's home or
   `GRADLE_RO_DEP_CACHE`; before running tests, CI prepares one read-only
   Gradle store (`xtask gradle-test-store`, exported as
   `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
@@ -334,7 +334,10 @@ crates or fixtures is kept by hand.
   (`crates/tools/vlie-xtask/src/ci/exact_build.rs`) gives each commit
   one debug build. The name of a build is a hash of the commit, the
   toolchain, the runner image, the flags, and whether it holds the
-  tests, and all of them or those of a change. A run that builds uploads
+  tests, and all of them or those of a change. The build explicitly
+  compiles the ordinary executables before the workspace test harnesses,
+  because integration tests in separate packages do not request the
+  executable targets of their dependencies. A run that builds uploads
   the programs, the job list and the test archives, and then an artifact
   of that name, which so proves that the others are there. A later run
   of the same commit finds it and compiles nothing. It takes a build
@@ -359,11 +362,15 @@ crates or fixtures is kept by hand.
   archives are cut from the one build, four at a time, so nothing is
   compiled again. An archive holds the test binaries and the programs of
   its crate, and the programs of other crates that the manifest names as
-  `test-binaries` under `[package.metadata.vlie]`: `vlied` for `vlie`,
-  and both for `vlie-oracle`. The command reads back what each archive
-  holds and fails unless together they hold each test binary of the
-  crates with a job exactly once. `.github/actions/upload-files` uploads
-  each archive as an artifact.
+  `test-binaries` under `[package.metadata.vlie]`. Each executable's
+  owning package is a dependency for test selection as well. The client
+  tests name `vlie` and `vlied`, the oracle tests name their executable
+  and the pair, and the task tests name `xtask` and its test stub. The
+  archive planner takes their paths from Cargo's executable artifacts
+  even when nextest's test build did not list them. The command reads
+  back what each archive holds and fails unless together they hold each
+  test binary of the crates with a job exactly once.
+  `.github/actions/upload-files` uploads each archive as an artifact.
 - **Test environment** — what several jobs read is kept in three caches:
   `runner` holds `cargo-nextest`, `jdk` the default JDK and the Kotlin
   libraries, and `gold` the JDKs of the explicit releases that fixtures
@@ -416,8 +423,10 @@ stable compiler can't measure them.
   stands beside it. The tool crates have a section of their own and no
   part in the total, and module tables, an LCOV file and pages of their
   own. Integration tests are in neither report, which names the number
-  of them in each measured crate, as their test programs list them. A
-  crate with tests must leave their number and time.
+  of them in each measured crate, as their test programs list them. Unit
+  tests that start executables from another package receive the paths of
+  their ordinary builds, recorded by Cargo before the instrumented tests
+  run. A crate with tests must leave their number and time.
 - **Gold fixtures** — the product code that the fixtures of
   `tests/diagnostics/`, `tests/layers/` and `tests/pipeline/` reach, in
   total, for each of these kinds and for Java and Kotlin, each by crate

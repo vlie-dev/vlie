@@ -79,7 +79,7 @@ jobs:
         if: ${{ !cancelled() }}
       - name: Test editor protocol guard
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask editor_protocol
+        run: cargo test --locked -p vlie-xtask-verify editor_protocol
       - name: Check editor protocol changes
         if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         run: |
@@ -90,18 +90,22 @@ jobs:
             BASE=$(git merge-base origin/main HEAD)
           fi
           "$VLIE_XTASK" check-editor-protocol --base "$BASE"
+      # The release and installer tests start the ordinary xtask programs.
+      - name: Build the release test helpers
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p vlie-xtask --bins
       - name: Test release commands and first-use benchmark
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask release
+        run: cargo test --locked -p vlie-xtask -p vlie-xtask-release -p vlie-xtask-tests release
       - name: Test installers
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask installers
+        run: cargo test --locked -p vlie-xtask-tests --test it installers
       - name: Check SPDX headers
         if: ${{ !cancelled() }}
         run: mise run license-headers
       - name: Test Python file policy
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask check_python
+        run: cargo test --locked -p vlie-xtask-verify -p vlie-xtask-tests check_python
       - name: Check tracked Python files
         if: ${{ !cancelled() }}
         run: mise run check-python

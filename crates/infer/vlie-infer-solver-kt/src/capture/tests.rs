@@ -807,23 +807,23 @@ fn approximate_captures_handles_depth_28_diamond_dag() {
 fn captured_type_gold_fixture_verdicts_match_source() {
     let fixtures = [
         (
-            "../../tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_star-projected-receiver-satisfies-bound.kt",
+            "tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_star-projected-receiver-satisfies-bound.kt",
             true,
         ),
         (
-            "../../tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt",
+            "tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt",
             false,
         ),
         (
-            "../../tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_joined-captured-arguments-distinct.kt",
+            "tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_joined-captured-arguments-distinct.kt",
             false,
         ),
     ];
-    let crate_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let pins = vlie_fixtures::ReferencePins::load(&crate_root.join("../..")).expect("pins");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let pins = vlie_fixtures::ReferencePins::load(&root).expect("pins");
     let mut stale = Vec::new();
     for (rel, expected_accepts) in fixtures {
-        let bytes = std::fs::read(crate_root.join(rel)).expect("fixture exists");
+        let bytes = std::fs::read(root.join(rel)).expect("fixture exists");
         let text = std::str::from_utf8(&bytes).expect("utf-8 fixture");
         let header = |key: &str| {
             text.lines()

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use toml::{Table, Value};
 
@@ -36,6 +36,8 @@ pub(super) struct Package {
     pub(super) library_dependencies: Vec<String>,
     /// The names of its integration tests.
     pub(super) test_targets: Vec<String>,
+    /// The executable targets it owns.
+    binary_targets: Vec<String>,
     pub(super) tests: TestNeeds,
 }
 
@@ -98,27 +100,50 @@ impl Package {
         let mut package =
             Self::parse(dir, &text).with_context(|| format!("parsing {}", path.display()))?;
         let manifest: Table = toml::from_str(&text)?;
-        let named: Vec<_> = manifest
-            .get("test")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|test| Some(test.get("path")?.as_str()?.to_owned()))
-            .collect();
-        package.find_tests(&root.join(dir), &named)?;
+        let named_paths = |kind: &str| -> Vec<String> {
+            manifest
+                .get(kind)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|target| Some(target.get("path")?.as_str()?.to_owned()))
+                .collect()
+        };
+        let dir = root.join(dir);
+        Self::find_targets(
+            &dir,
+            "tests",
+            &named_paths("test"),
+            &mut package.test_targets,
+        )?;
+        let auto_bins = manifest["package"].get("autobins").and_then(Value::as_bool) != Some(false);
+        if auto_bins {
+            let named = named_paths("bin");
+            if dir.join("src/main.rs").is_file()
+                && !named.iter().any(|path| path == "src/main.rs")
+                && !package.binary_targets.contains(&package.name)
+            {
+                package.binary_targets.push(package.name.clone());
+            }
+            Self::find_targets(&dir, "src/bin", &named, &mut package.binary_targets)?;
+        }
         Ok(package)
     }
 
-    /// Adds the tests that Cargo finds in `tests/` without an entry in the
-    /// manifest: a file, or a folder with a `main.rs`. `named` are the paths
-    /// that entries of the manifest give.
-    fn find_tests(&mut self, dir: &Path, named: &[String]) -> Result<()> {
-        let tests = dir.join("tests");
-        if !tests.is_dir() {
+    /// Adds Cargo's automatically discovered targets in `folder`: a file,
+    /// or a folder with a `main.rs`. `named` are the explicitly named paths.
+    fn find_targets(
+        dir: &Path,
+        folder: &str,
+        named: &[String],
+        targets: &mut Vec<String>,
+    ) -> Result<()> {
+        let folder = dir.join(folder);
+        if !folder.is_dir() {
             return Ok(());
         }
         let entries =
-            std::fs::read_dir(&tests).with_context(|| format!("listing {}", tests.display()))?;
+            std::fs::read_dir(&folder).with_context(|| format!("listing {}", folder.display()))?;
         for entry in entries {
             let path = entry?.path();
             let main = path.join("main.rs");
@@ -130,13 +155,13 @@ impl Package {
                 continue;
             };
             if let Some(name) = stem.and_then(|name| name.to_str())
-                && self.test_targets.iter().all(|known| known != name)
+                && targets.iter().all(|known| known != name)
                 && !named.iter().any(|named| dir.join(named) == source)
             {
-                self.test_targets.push(name.to_owned());
+                targets.push(name.to_owned());
             }
         }
-        self.test_targets.sort_unstable();
+        targets.sort_unstable();
         Ok(())
     }
 
@@ -172,19 +197,22 @@ impl Package {
         library_dependencies.extend(dependencies("build-dependencies"));
         let mut all_dependencies = library_dependencies.clone();
         all_dependencies.extend(dependencies("dev-dependencies"));
-        let test_targets = manifest
-            .get("test")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|test| Some(test.get("name")?.as_str()?.to_owned()))
-            .collect();
+        let targets = |kind: &str| {
+            manifest
+                .get(kind)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|test| Some(test.get("name")?.as_str()?.to_owned()))
+                .collect()
+        };
         Ok(Self {
             name: name.context("the package has no name")?.to_owned(),
             dir: dir.to_owned(),
             dependencies: all_dependencies,
             library_dependencies,
-            test_targets,
+            test_targets: targets("test"),
+            binary_targets: targets("bin"),
             tests,
         })
     }
@@ -204,17 +232,19 @@ pub struct WorkspaceGraph {
     /// The programs of other packages each package's tests start, for those
     /// that name any.
     pub(super) test_binaries: BTreeMap<String, Vec<String>>,
+    /// Workspace packages that own each executable target.
+    binary_owners: BTreeMap<String, BTreeSet<String>>,
     /// How the tests of a package are spread over several jobs, for those whose
     /// tests are.
     pub(super) test_splits: BTreeMap<String, TestSplit>,
     /// The packages whose code the gold runners render a fixture with.
     pub gold_crates: BTreeSet<String>,
-    /// The integration tests of [`TESTSUITE`] besides [`GOLD_RUNNERS`].
+    /// The integration tests of [`TESTSUITE`] besides `GOLD_RUNNERS`.
     pub(super) testsuite_tests: Vec<String>,
     /// The packages that their manifest names as `test-crate`.
     pub test_crates: BTreeSet<String>,
     /// The integration test targets of each package that has some, besides
-    /// [`GOLD_RUNNERS`].
+    /// `GOLD_RUNNERS`.
     pub integration_targets: BTreeMap<String, Vec<String>>,
     /// What each package reads outside its own directory. Empty until
     /// [`Self::with_inputs`].
@@ -233,7 +263,11 @@ impl WorkspaceGraph {
             .chain(workspace.workspace.members.iter().map(String::as_str))
             .map(|dir| Package::read(root, dir))
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self::new(packages))
+        let graph = Self::new(packages);
+        for krate in graph.test_binaries.keys() {
+            graph.test_programs(krate)?;
+        }
+        Ok(graph)
     }
 
     /// Adds the files that each package's sources name.
@@ -253,6 +287,15 @@ impl WorkspaceGraph {
         let mut library_dependencies = BTreeMap::new();
         let mut test_crates = BTreeSet::new();
         let mut integration_targets = BTreeMap::new();
+        let mut binary_owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for package in &packages {
+            for name in &package.binary_targets {
+                binary_owners
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(package.name.clone());
+            }
+        }
 
         for package in packages {
             if package.tests.test_crate {
@@ -285,6 +328,16 @@ impl WorkspaceGraph {
                 test_splits.insert(package.name.clone(), split);
             }
             if !package.tests.test_binaries.is_empty() {
+                for name in &package.tests.test_binaries {
+                    for owner in binary_owners.get(name).into_iter().flatten() {
+                        if owner != &package.name {
+                            reverse_deps
+                                .entry(owner.clone())
+                                .or_default()
+                                .insert(package.name.clone());
+                        }
+                    }
+                }
                 test_binaries.insert(package.name.clone(), package.tests.test_binaries);
             }
             for dependency in package.dependencies {
@@ -312,12 +365,36 @@ impl WorkspaceGraph {
             test_tools,
             test_splits,
             test_binaries,
+            binary_owners,
             gold_crates,
             testsuite_tests,
             test_crates,
             integration_targets,
             inputs: Inputs::default(),
         }
+    }
+
+    /// The ordinary executables that the tests of `krate` start, by target
+    /// name, with the package that owns each one.
+    ///
+    /// # Errors
+    ///
+    /// A named executable has no owner or more than one owner.
+    pub fn test_programs(&self, krate: &str) -> Result<BTreeMap<&str, &str>> {
+        let mut programs = BTreeMap::new();
+        for name in self.test_binaries.get(krate).into_iter().flatten() {
+            let owners = self
+                .binary_owners
+                .get(name)
+                .with_context(|| format!("{krate} names the unknown executable {name}"))?;
+            ensure!(
+                owners.len() == 1,
+                "{krate} names the ambiguous executable {name}: {owners:?}"
+            );
+            let owner = owners.first().context("an executable owner")?;
+            programs.insert(name.as_str(), owner.as_str());
+        }
+        Ok(programs)
     }
 
     /// The folder from the workspace root and the name of every package.
@@ -411,6 +488,7 @@ pub(super) mod tests {
             library_dependencies: dependencies.clone(),
             dependencies,
             test_targets: Vec::new(),
+            binary_targets: Vec::new(),
             tests: TestNeeds::default(),
         }
     }
@@ -453,6 +531,27 @@ pub(super) mod tests {
         assert_eq!(
             graph.direct_dependents(&seeds),
             names(&["vlie-def", "vlie-project"])
+        );
+
+        let owner = Package {
+            binary_targets: vec!["tool".to_owned()],
+            ..package("tool-package", &[])
+        };
+        let consumer = Package {
+            tests: TestNeeds {
+                test_binaries: vec!["tool".to_owned()],
+                ..TestNeeds::default()
+            },
+            ..package("tool-tests", &[])
+        };
+        let graph = WorkspaceGraph::new(vec![owner, consumer]);
+        assert_eq!(
+            graph.direct_dependents(&names(&["tool-package"])),
+            names(&["tool-tests"])
+        );
+        assert_eq!(
+            graph.test_programs("tool-tests").expect("a named binary"),
+            BTreeMap::from([("tool", "tool-package")])
         );
     }
 
@@ -527,6 +626,19 @@ path = "tests/it/main.rs"
         std::fs::write(root.path().join("Cargo.toml"), manifest).expect("a manifest");
         let package = Package::read(root.path(), "").expect("a package");
         assert_eq!(package.test_targets, ["counts", "layers", "meta", "nested"]);
+
+        let src = root.path().join("src");
+        std::fs::create_dir_all(src.join("bin")).expect("the source directory");
+        std::fs::write(src.join("main.rs"), "").expect("the main program");
+        std::fs::write(src.join("bin/auto.rs"), "").expect("an automatic binary");
+        std::fs::write(src.join("bin/custom.rs"), "").expect("an explicitly named binary");
+        std::fs::write(
+            root.path().join("Cargo.toml"),
+            format!("{manifest}\n[[bin]]\nname = \"named\"\npath = \"src/bin/custom.rs\"\n"),
+        )
+        .expect("a manifest");
+        let package = Package::read(root.path(), "").expect("a package");
+        assert_eq!(package.binary_targets, ["a", "auto", "named"]);
     }
 
     #[test]

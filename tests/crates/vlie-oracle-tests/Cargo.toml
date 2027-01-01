@@ -10,7 +10,7 @@ description = "Integration tests for vlie-oracle"
 
 [package.metadata.vlie]
 test-tools = ["jdk", "kotlinc"]
-test-binaries = ["vlie", "vlied"]
+test-binaries = ["vlie", "vlied", "vlie-oracle"]
 
 [lints]
 workspace = true

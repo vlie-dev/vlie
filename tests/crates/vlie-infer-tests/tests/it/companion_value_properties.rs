@@ -167,7 +167,7 @@ fun javaFields() {
 
 #[test]
 fn value_class_companion_fixtures_record_matching_verdict_hashes() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     for rel in [
         "tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_value-class-companion-property.kt",
         "tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_unsigned-companion-constants.kt",

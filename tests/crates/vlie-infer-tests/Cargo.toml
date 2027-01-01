@@ -36,7 +36,7 @@ vlie-infer-flow = { path = "../../../crates/infer/vlie-infer-flow" }
 vlie-infer-java-call = { path = "../../../crates/infer/vlie-infer-java-call" }
 vlie-infer-java-func = { path = "../../../crates/infer/vlie-infer-java-func" }
 vlie-infer-kt-call = { path = "../../../crates/infer/vlie-infer-kt-call" }
-vlie-infer-kt-conventions = { path = "../../../crates/infer/vlie-infer-kt-conventions" }
+vlie-infer-kt-conventions = { path = "../../../crates/infer/vlie-infer-kt-conventions", features = ["test-utils"] }
 vlie-infer-kt-dispatch = { path = "../../../crates/infer/vlie-infer-kt-dispatch" }
 vlie-infer-kt-lookup = { path = "../../../crates/infer/vlie-infer-kt-lookup" }
 vlie-infer-kt-plugins = { path = "../../../crates/infer/vlie-infer-kt-plugins" }

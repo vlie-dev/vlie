@@ -320,6 +320,43 @@ fn cargo_uses_the_lock_file() -> Result<()> {
     })
 }
 
+/// A command naming a test target must keep following it when its package
+/// is divided. Cargo only rejects missing targets when their workflow runs.
+#[test]
+fn cargo_test_commands_name_existing_packages_and_targets() -> Result<()> {
+    use vlie_xtask_verify::verify::graph::WorkspaceGraph;
+
+    let root = repo_root()?;
+    let graph = WorkspaceGraph::load(&root)?;
+    let package = Regex::new(r"(?:^|\s)(?:-p|--package)(?:=|\s+)([a-zA-Z0-9_-]+)\b")?;
+    let target = Regex::new(r"(?:^|\s)--test(?:=|\s+)([a-zA-Z0-9_-]+)\b")?;
+    let command = Regex::new(r"\bcargo (?:\+\S+ )?(?:test|check|nextest (?:run|list|archive))\b")?;
+    every_command(
+        "cargo names a missing test package or target",
+        |_, script| {
+            if !command.is_match(script) {
+                return false;
+            }
+            // Arguments after `--` are test filters, never Cargo targets.
+            let cargo = script.split(" -- ").next().unwrap_or(script);
+            let targets: Vec<_> = target
+                .captures_iter(cargo)
+                .map(|name| name[1].to_owned())
+                .collect();
+            package.captures_iter(cargo).any(|name| {
+                let name = &name[1];
+                !graph.all_packages.contains(name)
+                    || targets.iter().any(|target| {
+                        !graph
+                            .integration_targets
+                            .get(name)
+                            .is_some_and(|targets| targets.contains(target))
+                    })
+            })
+        },
+    )
+}
+
 /// The action gives each install its token and its time limit.
 #[test]
 fn only_one_action_installs_mise_and_its_tools() -> Result<()> {

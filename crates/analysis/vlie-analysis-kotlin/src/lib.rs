@@ -16,7 +16,8 @@ use vlie_analysis_nav::{navigation, reference_types};
 pub(crate) mod semantic_bridge {}
 
 /// Test-only Kotlin diagnostic pipeline combining syntax, resolution, typing,
-/// flow, Kotlin semantic, and Kotlin HIR checks with source suppression.
+/// flow, Kotlin semantic, and Kotlin HIR checks with shared range trimming
+/// and source suppression.
 #[cfg(test)]
 pub(crate) fn all_diagnostics(
     db: &dyn vlie_salsa::Db,
@@ -28,6 +29,7 @@ pub(crate) fn all_diagnostics(
             .iter()
             .cloned(),
     );
+    let syntax_len = out.len();
     out.extend(
         vlie_resolve::resolution_diagnostics(db, file)
             .iter()
@@ -45,14 +47,10 @@ pub(crate) fn all_diagnostics(
             .iter()
             .cloned(),
     );
+    vlie_analysis_nav::trim_ranges(db, file, &mut out, syntax_len);
     let suppressions = vlie_analysis_nav::suppression::suppressions(db, file);
     out.retain(|d| {
-        !vlie_analysis_nav::suppression::silenced_at(
-            &suppressions,
-            d.kind,
-            d.range.start(),
-            d.kind.default_severity(),
-        )
+        !vlie_analysis_nav::suppression::is_suppressed(&suppressions, d, d.kind.default_severity())
     });
     out.sort_by_key(|d| (d.range.start(), d.range.end()));
     std::sync::Arc::from(out)

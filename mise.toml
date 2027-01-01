@@ -183,7 +183,7 @@ description = "Download the Maven plugins the offline Maven sync tests of vlie-p
 [tasks.gradle-test-store]
 usage = 'arg "<output>" help="Directory to populate with the prepared read-only Gradle store"'
 run = '{{vars.xtask}} gradle-test-store "$usage_output"'
-description = "Prepare a read-only Gradle store of derived caches for vlie-project tests"
+description = "Prepare a read-only Gradle store of derived caches for Gradle sync tests"
 
 [tasks.doc]
 run = "cargo doc --locked --workspace --no-deps"

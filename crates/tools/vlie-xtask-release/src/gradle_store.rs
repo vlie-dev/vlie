@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Prepares a read-only Gradle store of derived native libraries and compiled
-//! init-script caches for `vlie-project` tests.
+//! init-script caches for Gradle sync tests.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use crate::editor_test::find_on_path;
 const INIT_SCRIPT_PATH: &str = "crates/workspace/vlie-sync-gradle/src/vlie-gradle-init.gradle";
 
 /// Source file declaring `PROJECT_CONFIG_VERSION` for `@SCHEMA@` substitution.
-const CONFIG_RS_PATH: &str = "crates/workspace/vlie-sync-core/src/config.rs";
+const PROJECT_MODEL_PATH: &str = "crates/workspace/vlie-project-model/src/model.rs";
 
 /// Versioned cache subdirectories inside `caches/<gradle-version>/` that are
 /// path-independent and reused across separate `GRADLE_USER_HOME` directories.
@@ -38,12 +38,9 @@ pub struct GradleTestStoreArgs {
     pub(crate) output: PathBuf,
 }
 
-/// Populates a read-only Gradle cache store for `vlie-project` tests.
+/// Populates a read-only Gradle cache store for Gradle sync tests.
 pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
-    let schema = parse_project_config_version(&root.join(CONFIG_RS_PATH))?;
-    let init_template = fs::read_to_string(root.join(INIT_SCRIPT_PATH))
-        .with_context(|| format!("reading {INIT_SCRIPT_PATH}"))?;
-    let init_script = init_template.replace("@SCHEMA@", &schema.to_string());
+    let init_script = read_init_script(root)?;
 
     let scratch = tempfile::Builder::new()
         .prefix("vlie-gradle-store-")
@@ -131,7 +128,15 @@ fn prepare_output_dir(output: &Path) -> Result<()> {
     )
 }
 
-/// Extract `pub const PROJECT_CONFIG_VERSION: u32 = <N>;` from `config.rs`.
+/// Read the runtime's bundled init script and substitute its model schema.
+fn read_init_script(root: &Path) -> Result<String> {
+    let schema = parse_project_config_version(&root.join(PROJECT_MODEL_PATH))?;
+    let init_template = fs::read_to_string(root.join(INIT_SCRIPT_PATH))
+        .with_context(|| format!("reading {INIT_SCRIPT_PATH}"))?;
+    Ok(init_template.replace("@SCHEMA@", &schema.to_string()))
+}
+
+/// Extract `pub const PROJECT_CONFIG_VERSION: u32 = <N>;` from `model.rs`.
 fn parse_project_config_version(path: &Path) -> Result<u32> {
     let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     for line in text.lines() {
@@ -295,8 +300,12 @@ mod tests {
     #[test]
     fn parses_project_config_version_from_workspace() {
         let root = vlie_xtask_core::workspace::workspace_root().expect("workspace root");
-        let version = parse_project_config_version(&root.join(CONFIG_RS_PATH)).expect("version");
+        let version =
+            parse_project_config_version(&root.join(PROJECT_MODEL_PATH)).expect("version");
         assert!(version >= 1);
+        let script = read_init_script(&root).expect("bundled Gradle init script");
+        assert!(script.contains(&format!("version: {version}, build_system: 'gradle'")));
+        assert!(!script.contains("@SCHEMA@"));
     }
 
     #[test]

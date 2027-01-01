@@ -355,7 +355,7 @@ A diagnostic's range starts at the first character of a significant
 token and ends at the last character of one, never inside whitespace or
 a comment (REQ-3419). The CST retains its leading-trivia attachment, and
 `all_diagnostics` runs `trim_ranges`
-(`crates/analysis/vlie-analysis/src/composition.rs`) using
+(`crates/analysis/vlie-analysis-nav/src/lib.rs`) using
 `vlie_parser::positioning::significant_range` against the file's
 memoized `full_cst`:
 
@@ -366,11 +366,9 @@ memoized `full_cst`:
   `Diagnostic::of_compilation`) are returned unchanged.
 - A debug assertion (`is_significant`) rejects any range that starts or
   ends in trivia.
-- Trimming runs in `all_diagnostics` (`trim_ranges`) rather than
-  changing Rowan's trivia-attachment rule in the parser, because
-  changing parser trivia attachment breaks the parser contract and
-  rewrites every CST gold file while leaving emitters to pick construct
-  spans.
+- Composition trims ranges after collecting stage diagnostics, keeping
+  Rowan's trivia-attachment rule and the CST gold files intact. Kotlin's
+  crate-local diagnostic tests call the same trimming function.
 
 Stage emitters also apply construct-specific positioning helpers from
 `crates/syntax/vlie-syntax/src/positioning.rs` so Java ranges cover the
