@@ -34,4 +34,5 @@ mod library_directory_indexes;
 mod library_prefetch;
 mod kotlin_builtins_public;
 mod kotlin_metadata_public;
+mod metadata_wire;
 mod kotlin_relocated_classes;

@@ -282,6 +282,7 @@ MUST change and the queries downstream of it re-run.
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]

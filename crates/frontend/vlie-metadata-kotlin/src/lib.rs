@@ -12,16 +12,16 @@
 //! | A member budget failure propagates to the container. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_member_budget_exhaustion_fails_the_container` |
 //! | Overload lookup reuses parsed descriptors. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_overloads_parse_descriptors_once` |
 //! | Discarded annotations belong to a single declaration. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_discarded_annotations_are_linked_once` |
-//! | Qualified names require valid parent indices. | bytecode decoding | REQ-3103 | `kotlin_builtins::tests::metadata_qualified_names_require_valid_parent_indices` |
+//! | Qualified names require valid parent indices. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs::metadata_qualified_names_require_valid_parent_indices` |
 //! | Qualified names share resolved prefixes. | bytecode decoding | REQ-3103 | `kotlin_builtins::tests::metadata_shared_qualified_names_resolve_once` |
 //! | Invalid package and part names invalidate a module mapping. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/kotlin_module_mapping.rs::metadata_module_rejects_malformed_package_and_part_names` |
 //! | Nested scopes share inherited tables. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_nested_scopes_share_inherited_tables` |
-//! | Wire field numbers must be in range. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_rejects_out_of_range_field_numbers` |
-//! | Generic arrays box elements and fields cannot be void. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_uses_reference_array_elements_and_nonvoid_fields` |
-//! | Repeated type messages share a byte limit. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_repeated_type_messages_have_a_byte_limit` |
-//! | Wire field counts are bounded. | bytecode decoding | REQ-3103 | `kotlin_proto::tests::metadata_field_counts_are_bounded` |
+//! | Wire field numbers must be in range. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs::metadata_rejects_out_of_range_field_numbers` |
+//! | Generic arrays box elements and fields cannot be void. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs::metadata_uses_reference_array_elements_and_nonvoid_fields` |
+//! | Repeated type messages share a byte limit. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs::metadata_repeated_type_messages_have_a_byte_limit` |
+//! | Wire field counts are bounded. | bytecode decoding | REQ-3103 | `tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs::metadata_field_counts_are_bounded` |
 //! | Repeated JVM names share storage. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_repeated_jvm_names_share_storage` |
-//! | Substring offsets count UTF-16 code units. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_substrings_count_utf16_code_units` |
+//! | Substring offsets count UTF-16 code units. | bytecode decoding | REQ-3102 | `tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs::metadata_substrings_count_utf16_code_units` |
 //! | A unique arity match retains the structural descriptor. | bytecode decoding | REQ-3102 | `kotlin_metadata::tests::metadata_unique_arity_records_the_structural_signature` |
 //! | Deprecated synthetic Kotlin declarations retain their versioned annotation facts. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::tests::discarded_deprecated_method_keeps_versioned_kotlin_annotations` |
 //! | Ambiguous arity matching retains structural candidates without claiming any. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::tests::ambiguous_arity_claims_nothing` |

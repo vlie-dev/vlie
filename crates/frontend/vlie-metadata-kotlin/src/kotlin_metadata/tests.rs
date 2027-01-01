@@ -34,42 +34,6 @@ fn class_ids_convert_to_the_stub_convention() {
     assert_eq!(class_id_to_stub("a/B.C.D"), "a.B$C$D");
 }
 
-fn record(msg: &mut Vec<u8>, fields: &[(u32, u64)]) {
-    let mut body = Vec::new();
-    for (f, v) in fields {
-        body.push((f << 3) as u8);
-        body.push(*v as u8);
-    }
-    msg.push(0x0a);
-    msg.push(body.len() as u8);
-    msg.extend(body);
-}
-
-/// A predefined index names a core class without a pool entry, and
-/// `INTERNAL_TO_CLASS_ID` turns `$` into `.`; a range repeats one record.
-#[test]
-fn the_jvm_name_resolver_applies_records() {
-    let mut types = Vec::new();
-    record(&mut types, &[(2, 8)]); // predefined kotlin/Int
-    record(&mut types, &[(1, 2), (3, 1)]); // range 2, INTERNAL_TO_CLASS_ID
-    let pool = vec![
-        String::new(),
-        "a/Outer$Inner".to_string(),
-        "b/X$Y".to_string(),
-    ];
-    let names = JvmNames::parse(&types, &pool).unwrap();
-    assert_eq!(names.class_name(0).as_deref(), Some("kotlin.Int"));
-    assert_eq!(names.class_name(1).as_deref(), Some("a.Outer$Inner"));
-    assert_eq!(names.class_name(2).as_deref(), Some("b.X$Y"));
-    let mut transforms = Vec::new();
-    record(&mut transforms, &[(4, 1), (4, 8), (5, 58), (5, 47), (3, 2)]);
-    let pool2 = vec!["!La:B$C;!".to_owned()];
-    let transformed = JvmNames::parse(&transforms, &pool2).unwrap();
-    assert_eq!(transformed.class_name(0).as_deref(), Some("a.B$C"));
-    let plain = JvmNames::parse(&[], &pool).unwrap();
-    assert_eq!(plain.string(2).as_deref(), Some("b/X$Y"));
-}
-
 #[test]
 fn metadata_substring_budget_counts_the_source() {
     fn varint(mut v: usize, out: &mut Vec<u8>) {
@@ -124,23 +88,6 @@ fn metadata_repeated_jvm_names_share_storage() {
     names.resolved.borrow_mut().bytes = MAX_RESOLVED_NAME_BYTES - pool[0].len();
     assert!(names.string(0).is_some());
     assert_eq!(names.class_name(0), None);
-}
-
-#[test]
-fn metadata_substrings_count_utf16_code_units() {
-    let mut types = Vec::new();
-    record(&mut types, &[(4, 2), (4, 5)]);
-    let pool = vec!["𐐀p/C!".to_string()];
-    let names = JvmNames::parse(&types, &pool).unwrap();
-    assert_eq!(names.class_name(0).as_deref(), Some("p.C"));
-}
-
-#[test]
-fn a_hostile_range_is_rejected() {
-    let mut types = vec![0x0a, 0x06, 0x08, 0xff, 0xff, 0xff, 0xff, 0x0f];
-    types.truncate(8);
-    let pool: Vec<String> = Vec::new();
-    assert!(JvmNames::parse(&types, &pool).is_err());
 }
 
 #[test]
