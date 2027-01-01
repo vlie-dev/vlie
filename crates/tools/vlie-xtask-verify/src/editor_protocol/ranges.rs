@@ -160,7 +160,7 @@ pub const RANGES: &[WireSource] = &[
         ranges: &[same("pub const ACCEPTED", "pub struct Recency")],
     },
     WireSource {
-        path: "crates/app/vlie-lsp-protocol/src/resolve.rs",
+        path: "crates/app/vlie-lsp/src/resolve.rs",
         legacy: "crates/vlie-lsp/src/resolve.rs",
         ranges: &[same("const VERSION", "#[cfg(test)]")],
     },

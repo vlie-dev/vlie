@@ -83,7 +83,7 @@ fn wire_changes_require_a_bump() {
         ),
         (
             "app/vlie-lsp-protocol/src/registration_features.rs",
-            r#""arguments": [kind.as_str()]"#,
+            r#""arguments": [kind]"#,
             r#""arguments": ["other"]"#,
         ),
         (
@@ -132,12 +132,12 @@ fn wire_changes_require_a_bump() {
             "self.client_trust = vlie_sync_dispatch::TrustPolicy::UserList",
         ),
         (
-            "app/vlie-lsp-protocol/src/resolve.rs",
+            "app/vlie-lsp/src/resolve.rs",
             "found.version == VERSION",
             "found.version <= VERSION",
         ),
         (
-            "app/vlie-lsp-protocol/src/resolve.rs",
+            "app/vlie-lsp/src/resolve.rs",
             "serde_json::to_value(self).ok()",
             "Some(Value::Null)",
         ),
