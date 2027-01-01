@@ -7,6 +7,7 @@
 //! is a subcommand here, which the workflow runs as the `mise` task `ci:<name>`.
 
 mod caches;
+mod coverage;
 mod exact_build;
 mod fuzz;
 mod gate;
@@ -50,6 +51,8 @@ enum CiCommand {
     Fuzz(fuzz::FuzzArgs),
     /// List the shards of a compiler oracle run.
     OracleMatrix(oracle::OracleMatrixArgs),
+    /// Measure and report what the tests cover.
+    Coverage(coverage::CoverageArgs),
     /// Write the report of a CI run.
     Report(report::CiReportArgs),
 }
@@ -65,6 +68,7 @@ pub(crate) fn run(args: CiArgs) -> Result<ExitCode> {
         CiCommand::PrepareHikaricp(args) => hikaricp::run(&args)?,
         CiCommand::Fuzz(args) => fuzz::run(&args)?,
         CiCommand::OracleMatrix(args) => oracle::run(&args)?,
+        CiCommand::Coverage(args) => coverage::run(&args)?,
         CiCommand::Report(args) => report::ci(&args)?,
     }
     Ok(ExitCode::SUCCESS)

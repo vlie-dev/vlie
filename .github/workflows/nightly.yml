@@ -6,8 +6,8 @@
 # `binaries.yml` builds every program once, and the parts behind it download
 # them. On `main`, the release builds are packaged and published as the
 # pre-release `nightly-YYYYMMDD`, unless a part failed that has to pass. The
-# comparisons with the compilers, the performance measurements and the fuzzing
-# may fail, and the text of the release names them. `mise run nightly:decide` holds the list
+# comparisons with the compilers, the performance measurements, the coverage
+# reports and the fuzzing may fail, and the text of the release names them. `mise run nightly:decide` holds the list
 # (`crates/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
 # open.
 name: Nightly
@@ -104,6 +104,18 @@ jobs:
       systems: all
       neovim-nightly: true
 
+  # Everything is measured, and compared with the last night.
+  coverage:
+    name: Coverage
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/coverage.yml
+    with:
+      mode: full
+      baseline: coverage-nightly
+      baseline-event: schedule
+      keep: coverage-nightly
+
   grammars:
     name: Grammars
     needs: [gate]
@@ -167,6 +179,7 @@ jobs:
       - gate
       - policies
       - code-checks
+      - coverage
       - fuzz
       - binaries
       - build-and-test
@@ -193,7 +206,7 @@ jobs:
       - name: Download what the parts measured
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{corpus-report-*,oracle-*,lsp-ubuntu-*,kotlin-probes-*,memory-*,first-use-timings,release-binaries-*,cache-use*}"
+          pattern: "{corpus-report-*,oracle-*,lsp-ubuntu-*,kotlin-probes-*,memory-*,first-use-timings,release-binaries-*,cache-use*,coverage-report}"
           path: ${{ runner.temp }}/artifacts
       # The figures of the last published night, or without one of the latest
       # release, to compare with.
@@ -237,6 +250,7 @@ jobs:
       - gate
       - policies
       - code-checks
+      - coverage
       - fuzz
       - binaries
       - build-and-test
@@ -392,6 +406,7 @@ jobs:
       - gate
       - policies
       - code-checks
+      - coverage
       - fuzz
       - binaries
       - build-and-test

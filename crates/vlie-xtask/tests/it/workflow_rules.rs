@@ -227,6 +227,8 @@ fn retention(name: &str) -> Option<&'static [u64]> {
             &[7],
             &[
                 "binary-",
+                "coverage-part-",
+                "coverage-plan",
                 "build-info",
                 "debug-binaries",
                 "linux-packages",
@@ -246,6 +248,8 @@ fn retention(name: &str) -> Option<&'static [u64]> {
             &[
                 "ci-report",
                 "corpus-",
+                "coverage-group-",
+                "coverage-report",
                 "fuzz-crash-",
                 "kotlin-probes-",
                 "lsp-",
@@ -254,7 +258,8 @@ fn retention(name: &str) -> Option<&'static [u64]> {
                 "oracle-",
             ],
         ),
-        (&[90], &["release-report", "verification-"]),
+        // The reports that later runs compare with.
+        (&[90], &["${{ inputs.keep }}", "release-report", "verification-"]),
         // A night, and a release.
         (&[14, 90], &["first-use-timings"]),
     ];
@@ -766,5 +771,34 @@ fn locked_tools_have_checksums() -> Result<()> {
         }
     }
     assert!(checked > 50, "only {checked} archives");
+    Ok(())
+}
+
+/// The coverage jobs run beside the required check, and the instrumented build
+/// stays on the runner: only the plan, the parts and the reports are uploaded.
+#[test]
+fn coverage_holds_up_no_merge_and_uploads_no_binary() -> Result<()> {
+    let definitions = definitions()?;
+    let find = |path: &str| {
+        definitions
+            .iter()
+            .find(|definition| definition.path.ends_with(path))
+            .context("a workflow")
+    };
+    let required = &find("workflows/ci.yml")?.value["jobs"]["ci"]["needs"];
+    let required = required.as_array().context("needs")?;
+    assert!(!required.iter().any(|job| job == "coverage"), "{required:?}");
+    let uploads: BTreeSet<_> = find("workflows/coverage.yml")?
+        .steps()
+        .iter()
+        .filter(|step| step.uses("actions/upload-artifact"))
+        .filter_map(|step| step.value["with"]["path"].as_str())
+        .collect();
+    let allowed = BTreeSet::from([
+        "${{ runner.temp }}/parts/",
+        "${{ runner.temp }}/plan.json",
+        "${{ runner.temp }}/report/",
+    ]);
+    assert_eq!(uploads, allowed);
     Ok(())
 }

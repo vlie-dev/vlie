@@ -16,9 +16,11 @@ use super::{jobs, needs, parse};
 use crate::support::{prepend_path, sha256_hex};
 
 /// The parts whose failure doesn't stop the publication: the comparisons with
-/// the compilers, the performance measurements and the fuzzing.
-const MAY_FAIL: [&str; 7] = [
+/// the compilers, the performance measurements, the coverage reports and the
+/// fuzzing.
+const MAY_FAIL: [&str; 8] = [
     "corpora",
+    "coverage",
     "oracle",
     "lsp-budgets",
     "kotlin-probes",
@@ -295,7 +297,7 @@ fn a_broken_report_stops_the_publication_and_a_missed_budget_does_not() -> Resul
         let results = [&failed[..], &[("report", "failure")]].concat();
         Ok((github.decide(&results, &from)?.0, from))
     };
-    let parts = "corpora first-use fuzz kotlin-probes lsp-budgets memory oracle";
+    let parts = "corpora coverage first-use fuzz kotlin-probes lsp-budgets memory oracle";
     let sound = |_: &Path| Ok(());
     assert_eq!(
         decide(&night, &sound)?,
@@ -325,7 +327,7 @@ fn a_broken_report_stops_the_publication_and_a_missed_budget_does_not() -> Resul
         fs::remove_dir_all(artifacts)?;
         Ok(fs::write(artifacts, "")?)
     };
-    let others = "corpora first-use fuzz kotlin-probes lsp-budgets oracle report";
+    let others = "corpora coverage first-use fuzz kotlin-probes lsp-budgets oracle report";
     for spoil in [
         &malformed as &dyn Fn(&Path) -> Result<()>,
         &missing,

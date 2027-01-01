@@ -98,7 +98,7 @@ pub(super) fn select(root: &Path, scope: &ChangeScope, diff: &str) -> Result<BTr
 }
 
 /// Every fixture of the diagnostics runner.
-pub(super) fn all(root: &Path) -> Result<BTreeSet<String>> {
+pub(crate) fn all(root: &Path) -> Result<BTreeSet<String>> {
     Ok(fixtures(root)?
         .into_iter()
         .map(|fixture| fixture.path)

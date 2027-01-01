@@ -69,21 +69,21 @@ struct FindArgs {
 
 /// The run that looks for a build.
 #[derive(Args)]
-struct Current {
+pub(super) struct Current {
     #[arg(long, env = "GITHUB_RUN_ID")]
-    run: u64,
+    pub(super) run: u64,
     #[arg(long, env = "GITHUB_EVENT_NAME")]
-    event: String,
+    pub(super) event: String,
     #[arg(long, env = "GITHUB_REF")]
-    reference: String,
+    pub(super) reference: String,
     /// The commit the run is about: the head of a pull request, not its merge.
     #[arg(long, env = "HEAD_SHA")]
-    commit: String,
+    pub(super) commit: String,
     #[arg(long, env = "HEAD_BRANCH")]
-    branch: String,
+    pub(super) branch: String,
     /// The id of the repository that has the branch.
     #[arg(long, env = "HEAD_REPO")]
-    repository: u64,
+    pub(super) repository: u64,
 }
 
 #[derive(Args)]
@@ -187,8 +187,22 @@ fn find(args: &FindArgs) -> Result<()> {
 /// The run with the newest build `name` that `current` may take.
 fn newest(github: &GitHub, name: &str, current: &Current, time: Timestamp) -> Result<Option<u64>> {
     let endpoint = format!("actions/artifacts?name={name}&per_page=100");
-    let mut artifacts = github.list(&endpoint, Some("artifacts"))?;
-    artifacts.retain(|artifact| artifact["name"] == name && is_fresh(artifact, time));
+    let artifacts = github.list(&endpoint, Some("artifacts"))?;
+    newest_of(artifacts, name, time, OLDEST, |id| {
+        current.accepts(id, || github.get(&format!("actions/runs/{id}")))
+    })
+}
+
+/// The run of the newest of `artifacts` that is named `name`, younger than
+/// `oldest`, and whose run `accepts` takes.
+pub(super) fn newest_of(
+    mut artifacts: Vec<Value>,
+    name: &str,
+    time: Timestamp,
+    oldest: SignedDuration,
+    mut accepts: impl FnMut(u64) -> Result<bool>,
+) -> Result<Option<u64>> {
+    artifacts.retain(|artifact| artifact["name"] == name && is_fresh(artifact, time, oldest));
     artifacts.sort_by_key(|artifact| {
         std::cmp::Reverse(artifact["created_at"].as_str().map(str::to_owned))
     });
@@ -196,22 +210,31 @@ fn newest(github: &GitHub, name: &str, current: &Current, time: Timestamp) -> Re
         let Some(id) = artifact["workflow_run"]["id"].as_u64() else {
             continue;
         };
-        if id == current.run || current.trusts(&github.get(&format!("actions/runs/{id}"))?) {
+        if accepts(id)? {
             return Ok(Some(id));
         }
     }
     Ok(None)
 }
 
-fn is_fresh(artifact: &Value, time: Timestamp) -> bool {
+fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bool {
     let created = artifact["created_at"]
         .as_str()
         .and_then(|created| created.parse::<Timestamp>().ok());
     artifact["expired"] == false
-        && created.is_some_and(|created| time.duration_since(created) < OLDEST)
+        && created.is_some_and(|created| time.duration_since(created) < oldest)
 }
 
 impl Current {
+    /// Whether this run takes what the run `id` made, which `describe` reads.
+    pub(super) fn accepts(
+        &self,
+        id: u64,
+        describe: impl FnOnce() -> Result<Value>,
+    ) -> Result<bool> {
+        Ok(id == self.run || self.trusts(&describe()?))
+    }
+
     /// Whether `run`, as GitHub's API describes it, built the same commit for
     /// an event that this run trusts. A pull request can upload anything under
     /// any name, so only a run of the same request takes its builds.
@@ -471,10 +494,10 @@ mod tests {
         let time: Timestamp = "2026-12-30T20:00:00Z".parse().expect("a time");
         let artifact =
             |created: &str, expired: bool| json!({"created_at": created, "expired": expired});
-        assert!(is_fresh(&artifact("2026-12-30T03:00:00Z", false), time));
-        assert!(!is_fresh(&artifact("2026-12-30T01:00:00Z", false), time));
-        assert!(!is_fresh(&artifact("2026-12-30T19:00:00Z", true), time));
-        assert!(!is_fresh(&json!({"expired": false}), time));
+        assert!(is_fresh(&artifact("2026-12-30T03:00:00Z", false), time, OLDEST));
+        assert!(!is_fresh(&artifact("2026-12-30T01:00:00Z", false), time, OLDEST));
+        assert!(!is_fresh(&artifact("2026-12-30T19:00:00Z", true), time, OLDEST));
+        assert!(!is_fresh(&json!({"expired": false}), time, OLDEST));
     }
 
     /// The queue and `main` agree on the name, so it can't hold the reference.

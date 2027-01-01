@@ -1,0 +1,260 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runs one job of the plan under `cargo llvm-cov`, which builds an
+//! instrumented copy in a target folder of its own.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, ensure};
+use clap::Args;
+use regex::Regex;
+
+use super::export;
+use super::model::{Files, Measured, Part};
+use super::plan::{Job, Plan, Suite, Work, fixtures};
+use super::source::Counted;
+use crate::verify::TESTSUITE;
+use crate::workspace::workspace_root;
+
+/// Where nextest's `coverage` profile writes its results.
+const JUNIT: &str = "target/nextest/coverage/junit.xml";
+
+#[derive(Args)]
+pub(super) struct MeasureArgs {
+    /// The plan that `plan` wrote.
+    #[arg(long)]
+    plan: PathBuf,
+    /// The name of the job of the plan.
+    #[arg(long, env = "COVERAGE_JOB")]
+    job: String,
+    /// The folder for the parts.
+    #[arg(long)]
+    out: PathBuf,
+}
+
+pub(super) fn run(args: &MeasureArgs) -> Result<()> {
+    let root = workspace_root()?;
+    let plan = read_plan(&args.plan)?;
+    let job = plan
+        .jobs
+        .iter()
+        .find(|job| job.name == args.job)
+        .with_context(|| format!("the plan has no job {}", args.job))?;
+    std::fs::create_dir_all(&args.out)
+        .with_context(|| format!("creating {}", args.out.display()))?;
+    let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
+    let counted = Counted::read(&root, &dirs)?;
+    match &job.work {
+        Work::Unit { crates } => unit(&root, &plan, job, crates, &counted, &args.out),
+        Work::Gold { .. } => gold(&root, &plan, job, &counted, &args.out),
+    }
+}
+
+pub(super) fn read_plan(path: &Path) -> Result<Plan> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+fn llvm_cov(root: &Path) -> Command {
+    let mut command = Command::new("cargo");
+    command.arg("llvm-cov").current_dir(root);
+    command
+}
+
+fn succeed(mut command: Command, what: &str) -> Result<()> {
+    let status = command
+        .status()
+        .with_context(|| format!("running {what}"))?;
+    ensure!(status.success(), "{what} failed");
+    Ok(())
+}
+
+/// Removes what earlier runs of this job measured, so a part holds its own
+/// run alone. The build stays.
+fn clean(root: &Path) -> Result<()> {
+    let mut command = llvm_cov(root);
+    command.args(["clean", "--profraw-only"]);
+    succeed(command, "cargo llvm-cov clean")
+}
+
+/// The counted files of the packages, as the last runs covered them.
+fn report<'a>(
+    root: &Path,
+    packages: impl Iterator<Item = &'a str> + Clone,
+    counted: &Counted,
+    scratch: &Path,
+) -> Result<Files> {
+    for (format, file) in [("--json", "export.json"), ("--lcov", "export.lcov")] {
+        let mut command = llvm_cov(root);
+        command.args(["report", "--locked", format, "--output-path"]);
+        command.arg(scratch.join(file));
+        for package in packages.clone() {
+            command.args(["--package", package]);
+        }
+        succeed(command, "cargo llvm-cov report")?;
+    }
+    let json = std::fs::read(scratch.join("export.json")).context("reading the JSON export")?;
+    let lcov =
+        std::fs::read_to_string(scratch.join("export.lcov")).context("reading the LCOV export")?;
+    let mut files = export::read(root, &json, &lcov)?;
+    counted.filter(&mut files);
+    Ok(files)
+}
+
+fn write_part(out: &Path, name: &str, part: &Part) -> Result<()> {
+    let path = out.join(format!("{name}.json"));
+    std::fs::write(&path, serde_json::to_string(part)?)
+        .with_context(|| format!("writing {}", path.display()))
+}
+
+/// The tests that ran and the seconds they took, of nextest's `JUnit` file.
+fn times(junit: &str) -> Result<(u64, f64)> {
+    let head = Regex::new(r"<testsuites\b[^>]*>")?
+        .find(junit)
+        .context("the test results have no `testsuites`")?
+        .as_str();
+    let value = |name: &str| -> Result<&str> {
+        let found = Regex::new(&format!(r#"\s{name}="([^"]*)""#))?.captures(head);
+        let found = found.with_context(|| format!("the test results have no `{name}`"))?;
+        Ok(found.get(1).map_or("", |value| value.as_str()))
+    };
+    Ok((value("tests")?.parse()?, value("time")?.parse()?))
+}
+
+fn unit(
+    root: &Path,
+    plan: &Plan,
+    job: &Job,
+    crates: &[String],
+    counted: &Counted,
+    out: &Path,
+) -> Result<()> {
+    let scratch = tempfile::tempdir().context("creating a folder")?;
+    let mut failed = Vec::new();
+    for krate in crates {
+        println!("::group::{krate}");
+        clean(root)?;
+        let junit = root.join(JUNIT);
+        if junit.is_file() {
+            std::fs::remove_file(&junit).context("removing the earlier test results")?;
+        }
+        // Every target is built, so a unit test finds the programs of its
+        // crate, and the tests of the libraries and binaries run alone.
+        let mut command = llvm_cov(root);
+        command.args(["nextest", "--locked", "--no-report", "--profile"]);
+        command.args(["coverage", "--no-tests=pass", "--package", krate]);
+        command.args(["--filterset", "kind(lib) | kind(bin)"]);
+        let passed = succeed(command, "cargo llvm-cov nextest");
+        println!("::endgroup::");
+        if let Err(error) = passed {
+            println!("::error::the unit tests of {krate}: {error:#}");
+            failed.push(krate.as_str());
+            continue;
+        }
+        let (tests, seconds) = match std::fs::read_to_string(&junit) {
+            Ok(junit) => times(&junit)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (0, 0.0),
+            Err(error) => return Err(error).context("reading the test results"),
+        };
+        let mut files = report(root, std::iter::once(krate.as_str()), counted, scratch.path())?;
+        files.retain(|path, _| crate_of(plan, path) == Some(krate.as_str()));
+        let part = Part {
+            commit: plan.commit.clone(),
+            tree: plan.tree.clone(),
+            job: job.name.clone(),
+            measured: Measured::Unit {
+                krate: krate.clone(),
+                tests,
+                seconds,
+            },
+            files,
+        };
+        write_part(out, &format!("{}-{krate}", job.name), &part)?;
+    }
+    ensure!(failed.is_empty(), "not measured: {}", failed.join(", "));
+    Ok(())
+}
+
+/// The crate that a file belongs to: the one with the longest folder that
+/// holds it.
+pub(super) fn crate_of<'a>(plan: &'a Plan, path: &str) -> Option<&'a str> {
+    plan.crates
+        .iter()
+        .filter(|(_, info)| {
+            info.dir.is_empty()
+                || path
+                    .strip_prefix(&info.dir)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .max_by_key(|(_, info)| info.dir.len())
+        .map(|(name, _)| name.as_str())
+}
+
+fn gold(root: &Path, plan: &Plan, job: &Job, counted: &Counted, out: &Path) -> Result<()> {
+    let Work::Gold {
+        suite,
+        ref language,
+        shard,
+        shards,
+    } = job.work
+    else {
+        anyhow::bail!("{} is no gold job", job.name);
+    };
+    // Fixtures that follow each other cost about the same, so they are dealt
+    // out in turn.
+    let share: Vec<_> = fixtures(root, suite, language)?
+        .into_iter()
+        .skip(shard - 1)
+        .step_by(shards)
+        .collect();
+    ensure!(!share.is_empty(), "{} has no fixture", job.name);
+    let scratch = tempfile::tempdir().context("creating a folder")?;
+    clean(root)?;
+    let mut command = llvm_cov(root);
+    command.args(["test", "--locked", "--no-report", "--package", TESTSUITE]);
+    if suite == Suite::Layers {
+        command.args(["--test", "layers", "--"]);
+        for other in ["java", "kotlin"].iter().filter(|other| *other != language) {
+            command.args(["--skip", &format!("/{other}/")]);
+        }
+    } else {
+        let list = scratch.path().join("fixtures.txt");
+        std::fs::write(&list, share.join("\n") + "\n").context("writing the fixtures")?;
+        command.env("VLIE_GOLD_ONLY", &list);
+        command.args(["--test", "diagnostics"]);
+    }
+    succeed(command, "cargo llvm-cov test")?;
+    let packages = plan.crates.keys().map(String::as_str);
+    let mut files = report(root, packages, counted, scratch.path())?;
+    files.retain(|path, _| {
+        crate_of(plan, path)
+            .and_then(|krate| plan.crates.get(krate))
+            .is_some_and(|info| !info.test_crate)
+    });
+    let part = Part {
+        commit: plan.commit.clone(),
+        tree: plan.tree.clone(),
+        job: job.name.clone(),
+        measured: Measured::Gold {
+            fixtures: share.len() as u64,
+        },
+        files,
+    };
+    write_part(out, &job.name, &part)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_times_are_read_from_the_head_of_the_results() {
+        let junit = "<?xml version=\"1.0\"?>\n<testsuites name=\"nextest-run\" tests=\"12\" \
+                     failures=\"0\" time=\"3.25\">\n<testsuite tests=\"1\" time=\"9\"/>\n";
+        assert_eq!(times(junit).expect("times"), (12, 3.25));
+        assert!(times("<testsuite/>").is_err());
+    }
+}

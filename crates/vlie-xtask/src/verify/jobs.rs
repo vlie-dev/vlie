@@ -57,7 +57,7 @@ pub(crate) struct TestJobsArgs {
 /// A tool only some crates' tests start, which their jobs install.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub(super) enum TestTool {
+pub(crate) enum TestTool {
     /// The Android fixture of the Bazel tests, built ahead of them.
     Android,
     Bazel,
@@ -81,7 +81,7 @@ pub(super) enum TestTool {
 
 impl TestTool {
     /// Whether tests that start it run builds, which take minutes.
-    pub(super) fn is_build_tool(self) -> bool {
+    pub(crate) fn is_build_tool(self) -> bool {
         match self {
             Self::Android | Self::Bazel | Self::Gradle | Self::Gradle5 | Self::Maven => true,
             Self::Gold | Self::Jdk | Self::Jdk11 | Self::Kotlinc | Self::Rust => false,
@@ -89,7 +89,7 @@ impl TestTool {
     }
 
     /// The name of its pin in the root `mise.toml`, for one that has a pin.
-    fn mise(self) -> Option<&'static str> {
+    pub(crate) fn mise(self) -> Option<&'static str> {
         match self {
             Self::Bazel => Some("bazel"),
             Self::Gradle => Some("gradle"),
@@ -102,7 +102,7 @@ impl TestTool {
     }
 
     /// The name of its pin in `tests/toolchains/sync/mise.toml`.
-    fn sync_toolchain(self) -> Option<&'static str> {
+    pub(crate) fn sync_toolchain(self) -> Option<&'static str> {
         match self {
             Self::Gradle5 => Some("gradle"),
             Self::Jdk11 => Some("java"),

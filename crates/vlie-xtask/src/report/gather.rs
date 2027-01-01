@@ -43,6 +43,8 @@ pub(super) struct Gathered {
     pub(super) cache: Option<CacheUse>,
     pub(super) sections: Sections,
     pub(super) measured: Vec<Measured>,
+    /// The short Markdown of the coverage reports, if the run has them.
+    pub(super) coverage: Option<String>,
 }
 
 /// Reads the artifacts in `directory` of a run of `pipeline` with these `jobs`.
@@ -170,6 +172,16 @@ impl Gathered {
                 this.add_record(name, section, record);
                 Ok(())
             });
+        } else if name == "coverage-report" {
+            let file = folder.join("brief.md");
+            match fs::read_to_string(&file) {
+                Ok(brief) => self.coverage = Some(brief),
+                Err(error) => {
+                    let message = format!("the coverage report can't be read: {error}");
+                    self.findings
+                        .push(Finding::fail(Section::Coverage, message));
+                }
+            }
         } else if name == "first-use-timings" {
             let files = Ok(vec![folder.join("first-use.json")]);
             self.read(name, Section::FirstUse, files, |this, _, trials| {

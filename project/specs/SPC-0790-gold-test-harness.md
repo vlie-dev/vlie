@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-01
 states:
   [
     REQ-0518,
@@ -58,6 +58,7 @@ states:
     REQ-9441,
     REQ-9442,
     REQ-9443,
+    REQ-9969,
     REQ-9444,
     REQ-9445,
     REQ-9464,
@@ -384,6 +385,66 @@ crates or fixtures is kept by hand.
   from the ones the run selected. It fails when one of them fails or is
   cancelled, and when a selected one was skipped, as after a failed
   build.
+
+### Coverage reports
+
+`cargo xtask ci coverage` (`crates/vlie-xtask/src/ci/coverage.rs`)
+reports what the unit tests cover and what the gold fixtures cover, as
+two reports that are never added up. `coverage.yml` runs it with the
+`cargo-llvm-cov` that `mise.toml` pins. The figures are lines, regions
+and functions for the workspace, each crate and each module, where a
+module is a source file. Branches aren't measured, because the pinned
+stable compiler can't measure them.
+
+- **What is counted** — `.config/coverage.toml` lists the files that are
+  left out, each with its reason. Every item that only a test build
+  compiles is left out too, and so is the file of a module that such an
+  item declares. The crates and their folders come from the workspace. A
+  crate with the tools for tests says `test-crate = true` under
+  `[package.metadata.vlie]`.
+- **Unit tests** — a crate's figure is what the tests of its own
+  libraries and binaries reach, never what a fixture, an integration
+  test or the tests of another crate reach. The time of those tests
+  stands beside it. The tool crates have a section of their own and no
+  part in the total. Integration tests are in neither report, which
+  names their number and crates.
+- **Gold fixtures** — the product code that the fixtures of
+  `tests/diagnostics/`, `tests/layers/` and `tests/pipeline/` reach, in
+  total, for each of these kinds and for Java and Kotlin, each by crate
+  and module. It lists the modules of the analysis crates, those that
+  the gold runners render fixtures with, that no fixture reaches.
+- **Jobs** — `plan` derives them from the workspace and the gold trees:
+  one job for the unit tests of the crates whose tests run no build, one
+  for each other crate, and a job for each kind and language of fixtures,
+  split at 150 fixtures into at most eight (`layers` isn't split). Each
+  `measure` job writes parts that hold every instrumented line, region
+  and function and which of them ran, and `combine` merges them as the
+  union.
+- **Failures** — `combine` fails when a planned part is missing, there
+  twice, of another commit or unreadable, when a gold part is empty, when
+  a full run plans no unit or no gold job, and when a crate that has code
+  has no figure.
+- **Comparison** — a pull request measures the unit tests of the crates
+  it changes, shows each before and after, and names the changed lines
+  that no unit test reaches. It and the merge queue compare with the
+  reports of the last push to `main`, and the nightly run with those of
+  the last night. A lower figure is said at the top of the report and
+  fails nothing.
+- **Where** — `ci.yml` measures a pull request that changes Rust, every
+  merge group and every manual run. A push to `main` takes the reports
+  of its merge group, found by an artifact named after the Git tree, from
+  a run of the same commit that the exact build would trust too. When
+  there is none, because the group was cancelled or is still running, the
+  push measures itself. The release preparation does the same, and the
+  nightly run always measures.
+- **No waiting** — the required check `CI` doesn't need the coverage
+  jobs.
+- **Form** — the figures are on the summary page of the run, and the
+  report of a CI, nightly or preparation run holds them without the
+  tables by module. The artifact `coverage-report` has `report.json`,
+  the Markdown, `unit.lcov`, `gold.lcov` and pages to browse. The
+  instrumented build stays on its runner, and has a compiler cache of its
+  own. Nothing is sent to another service.
 
 ## Applied quick fixes
 

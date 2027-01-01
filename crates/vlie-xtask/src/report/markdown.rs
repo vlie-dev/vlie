@@ -63,6 +63,11 @@ pub(super) fn render(report: &Report) -> String {
         &["Artifact", "Section", "Status"],
         absent,
     );
+    if let Some(coverage) = &report.coverage {
+        // It has its own headings and tables, and is escaped where it is made.
+        out.push('\n');
+        out.push_str(coverage);
+    }
     out
 }
 

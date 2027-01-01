@@ -71,6 +71,10 @@ pub(super) struct Report {
     pub(super) cache: Option<CacheUse>,
     pub(super) sections: Sections,
     pub(super) performance: Performance,
+    /// The figures of the coverage reports, as Markdown. The artifact
+    /// `coverage-report` has them in full.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) coverage: Option<String>,
 }
 
 /// How a figure or a whole run stands. The order is the order of severity.
@@ -99,6 +103,7 @@ pub(super) enum Section {
     BuildInfo,
     Signing,
     Performance,
+    Coverage,
 }
 
 impl fmt::Display for Section {
@@ -118,6 +123,7 @@ impl fmt::Display for Section {
             Self::BuildInfo => "build-info",
             Self::Signing => "signing",
             Self::Performance => "performance",
+            Self::Coverage => "coverage",
         })
     }
 }

@@ -49,6 +49,14 @@ filter = "(package(vlie-project) and (test(/^sync::gradle::/) or test(sync::jdk_
 test-group = "real-jvm"
 priority = 50
 
+# The coverage jobs run the unit tests with this profile, and read the number
+# of tests and their time from the file it writes.
+[profile.coverage]
+fail-fast = false
+
+[profile.coverage.junit]
+path = "junit.xml"
+
 # CI's Test job runs this profile. It inherits the limits above and runs every
 # test past a failure so one failure never hides the rest.
 [profile.ci]

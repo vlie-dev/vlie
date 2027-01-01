@@ -48,11 +48,11 @@ mod inputs;
 pub(crate) mod jobs;
 mod runner;
 pub(crate) mod scope;
-mod selection;
+pub(crate) mod selection;
 
 /// The crate of the gold runners and the record checks, which `verify` runs in
 /// steps of their own.
-const TESTSUITE: &str = "vlie-testsuite";
+pub(crate) const TESTSUITE: &str = "vlie-testsuite";
 
 /// Edit-test scope forwarded to `VLIE_GOLD_EDITS`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, ValueEnum)]

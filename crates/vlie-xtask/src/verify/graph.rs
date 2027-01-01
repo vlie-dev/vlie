@@ -46,6 +46,10 @@ pub(super) struct TestNeeds {
     /// What the crate's tests start besides the JDK and nextest.
     #[serde(default)]
     test_tools: Vec<TestTool>,
+    /// A crate with the tools for tests, which the coverage of the product
+    /// doesn't count.
+    #[serde(default)]
+    test_crate: bool,
     /// The programs of other workspace crates that the crate's tests start.
     #[serde(default)]
     test_binaries: Vec<String>,
@@ -177,9 +181,9 @@ pub(crate) struct WorkspaceGraph {
     /// `dep_name -> set of direct dependent workspace crate names`.
     reverse_deps: BTreeMap<String, BTreeSet<String>>,
     /// All workspace package names.
-    pub(super) all_packages: BTreeSet<String>,
+    pub(crate) all_packages: BTreeSet<String>,
     /// The tools each package's tests start, for those that name any.
-    pub(super) test_tools: BTreeMap<String, Vec<TestTool>>,
+    pub(crate) test_tools: BTreeMap<String, Vec<TestTool>>,
     /// The programs of other packages each package's tests start, for those
     /// that name any.
     pub(super) test_binaries: BTreeMap<String, Vec<String>>,
@@ -187,9 +191,14 @@ pub(crate) struct WorkspaceGraph {
     /// tests are.
     pub(super) test_splits: BTreeMap<String, TestSplit>,
     /// The packages whose code the gold runners render a fixture with.
-    pub(super) gold_crates: BTreeSet<String>,
+    pub(crate) gold_crates: BTreeSet<String>,
     /// The integration tests of [`TESTSUITE`] besides [`GOLD_RUNNERS`].
     pub(super) testsuite_tests: Vec<String>,
+    /// The packages that their manifest names as `test-crate`.
+    pub(crate) test_crates: BTreeSet<String>,
+    /// The number of integration tests of each package that has some, besides
+    /// [`GOLD_RUNNERS`].
+    pub(crate) integration_tests: BTreeMap<String, usize>,
     /// What each package reads outside its own directory. Empty until
     /// [`Self::with_inputs`].
     pub(super) inputs: Inputs,
@@ -211,7 +220,7 @@ impl WorkspaceGraph {
     }
 
     /// Adds the files that each package's sources name.
-    pub(super) fn with_inputs(mut self, root: &Path) -> Result<Self> {
+    pub(crate) fn with_inputs(mut self, root: &Path) -> Result<Self> {
         self.inputs = Inputs::scan(root, &self.crate_dirs)?;
         Ok(self)
     }
@@ -225,8 +234,26 @@ impl WorkspaceGraph {
         let mut test_splits = BTreeMap::new();
         let mut testsuite_tests = Vec::new();
         let mut library_dependencies = BTreeMap::new();
+        let mut test_crates = BTreeSet::new();
+        let mut integration_tests = BTreeMap::new();
 
         for package in packages {
+            if package.tests.test_crate {
+                test_crates.insert(package.name.clone());
+            }
+            let gold_runners: &[&str] = if package.name == TESTSUITE {
+                &GOLD_RUNNERS
+            } else {
+                &[]
+            };
+            let integration = package
+                .test_targets
+                .iter()
+                .filter(|name| !gold_runners.contains(&name.as_str()))
+                .count();
+            if integration > 0 {
+                integration_tests.insert(package.name.clone(), integration);
+            }
             if package.name == TESTSUITE {
                 testsuite_tests = package.test_targets;
                 testsuite_tests.retain(|name| !GOLD_RUNNERS.contains(&name.as_str()));
@@ -269,8 +296,17 @@ impl WorkspaceGraph {
             test_binaries,
             gold_crates,
             testsuite_tests,
+            test_crates,
+            integration_tests,
             inputs: Inputs::default(),
         }
+    }
+
+    /// The folder from the workspace root and the name of every package.
+    pub(crate) fn crate_dirs(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.crate_dirs
+            .iter()
+            .map(|(dir, name)| (dir.as_str(), name.as_str()))
     }
 
     /// Map a workspace-relative path to its owning crate, if it belongs to one.

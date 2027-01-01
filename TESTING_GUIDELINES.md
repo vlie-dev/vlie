@@ -341,6 +341,16 @@ same change.
   you name the checks you ran, because a skipped check nobody mentions
   reads as a pass.
 
+## Coverage
+
+CI reports what the unit tests cover and, apart from it, what the gold
+fixtures cover (`REQ-9969`, `SPC-0790`). The two are never added up: a
+line that only a fixture reaches isn't covered by a unit test. A pull
+request shows the changed lines that no unit test reaches. A lower figure
+fails nothing, and the report says so at its top. To leave a file out of
+the figures, add it to `.config/coverage.toml` with its reason; test code
+inside a source file needs no entry.
+
 ## What a change ships with
 
 | Change                                      | Ships with                                                   |

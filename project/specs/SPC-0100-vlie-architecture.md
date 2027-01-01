@@ -724,8 +724,8 @@ parts:
   addresses that answers, and keeps it only when its SHA-256 matches.
 
 `cargo xtask ci` holds the logic of the CI run: which jobs a change
-needs, the exact build, the test environment, the caches to retire, and
-the verdict. `cargo xtask nightly`, `release` and `pgo` do the same for
+needs, the exact build, the test environment, the coverage reports, the
+caches to retire, and the verdict. `cargo xtask nightly`, `release` and `pgo` do the same for
 the other pipelines. The caches of the repository have a budget of 10
 GB, and `ci retire-caches` keeps the newest of each family of keys after
 a push to `main`. `crates/vlie-xtask/tests/it/workflow_rules.rs` holds
