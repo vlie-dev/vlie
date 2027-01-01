@@ -718,6 +718,3 @@ fn code(text: &str) -> String {
     };
     format!("{ticks}{pad}{text}{pad}{ticks}")
 }
-
-#[cfg(test)]
-mod tests;

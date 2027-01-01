@@ -11,4 +11,5 @@ mod compare_contract;
 mod corpus_check;
 mod project_catalog;
 mod project_report_contract;
+mod project_report_output;
 mod support;
