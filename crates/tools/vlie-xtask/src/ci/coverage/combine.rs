@@ -20,7 +20,7 @@ use vlie_xtask_core::actions;
 use vlie_xtask_core::workspace::{git, workspace_root};
 use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan, Work};
 
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 
 #[derive(Args)]
 pub(super) struct CombineArgs {
@@ -47,7 +47,7 @@ pub(super) struct Report {
     pub(super) unit: Unit,
     /// Only a full run measures the gold fixtures.
     pub(super) gold: Option<Gold>,
-    /// The integration tests of each crate, which neither report counts.
+    /// Tests run from integration-test targets, included in unit coverage.
     pub(super) integration_tests: BTreeMap<String, u64>,
 }
 
@@ -215,17 +215,19 @@ fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
             "the part of {job} ran code of {path} that isn't instrumented"
         );
         let owned = match &part.measured {
-            Measured::Unit { krate, .. } => crate_of(plan, path) == Some(krate.as_str()),
+            Measured::Unit { krate, .. } => crate_of(plan, path).is_some_and(|owner| {
+                owner == krate || is_product(plan, path) && plan.crates[krate].test_dependencies.contains(owner)
+            }),
             Measured::Gold { .. } => is_product(plan, path),
         };
         ensure!(owned, "the part of {job} has {path}, which isn't its own");
         total.add(coverage.figures());
     }
     match &part.measured {
-        Measured::Unit { krate, .. } => {
+        Measured::Unit { krate, tests, .. } => {
             let info = plan.crates.get(krate).context("an unknown crate")?;
             ensure!(
-                total.is_measured() || !counted.has_code(&info.prefix()),
+                total.is_measured() || part.files.is_empty() && *tests == 0 || !counted.has_code(&info.prefix()),
                 "{krate} has code and no figure"
             );
         }
@@ -297,7 +299,7 @@ fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merg
                 integration,
             } => {
                 if *integration > 0 {
-                    integration_tests.insert(krate.clone(), *integration);
+                    *integration_tests.entry(krate.clone()).or_default() += integration;
                 }
                 let times = unit_crates.entry(krate).or_default();
                 times.0 += tests;
@@ -514,6 +516,8 @@ mod tests {
             mise: String::new(),
             sync: String::new(),
             tools: BTreeSet::new(),
+            filter: String::new(),
+            partition: String::new(),
             save_cache: false,
         }
     }
@@ -534,6 +538,7 @@ mod tests {
             test_crate,
             analysis,
             integration_targets: vec!["it".to_owned()],
+            test_dependencies: BTreeSet::new(),
         };
         let crates = ["a", "tools"].map(str::to_owned).to_vec();
         Plan {

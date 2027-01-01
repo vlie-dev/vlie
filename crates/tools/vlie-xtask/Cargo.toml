@@ -36,6 +36,7 @@ oneyaml = "1.4"
 # The coverage report finds the code that only a test build compiles.
 proc-macro2 = { version = "1", features = ["span-locations"] }
 regex = "1"
+roxmltree = "0.21.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = "0.10"

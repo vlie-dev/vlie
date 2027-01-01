@@ -506,6 +506,8 @@ mod tests {
                 mise: String::new(),
                 sync: String::new(),
                 tools: BTreeSet::new(),
+                filter: String::new(),
+                partition: String::new(),
                 save_cache: false,
             }],
             crates: BTreeMap::from([("a".to_owned(), info), ("t".to_owned(), tools)]),
@@ -528,7 +530,7 @@ mod tests {
             BTreeMap::from([(name.to_owned(), report)])
         };
         let report = Report {
-            schema: 1,
+            schema: 2,
             commit: "c".to_owned(),
             tree: "t".to_owned(),
             mode: Mode::Full,

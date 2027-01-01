@@ -59,6 +59,9 @@ pub struct CrateInfo {
     /// The gold runners render their fixtures with its code.
     pub analysis: bool,
     pub integration_targets: Vec<String>,
+    /// Production dependencies exercised by this package’s tests.
+    #[serde(default)]
+    pub test_dependencies: BTreeSet<String>,
 }
 
 impl CrateInfo {
@@ -83,6 +86,11 @@ pub struct Job {
     /// The tools to install from `tests/toolchains/sync`.
     pub sync: String,
     pub tools: BTreeSet<TestTool>,
+    /// The same filter and partition used by the ordinary crate test jobs.
+    #[serde(default)]
+    pub filter: String,
+    #[serde(default)]
+    pub partition: String,
     /// The job whose compiler cache `main` keeps for the gold runners.
     #[serde(rename = "save-cache")]
     pub save_cache: bool,
@@ -136,6 +144,8 @@ impl Job {
             mise: named(TestTool::mise),
             sync: named(TestTool::sync_toolchain),
             tools,
+            filter: String::new(),
+            partition: String::new(),
             save_cache: false,
         }
     }
@@ -149,7 +159,7 @@ fn unit_jobs(selected: &BTreeSet<String>, graph: &WorkspaceGraph) -> Result<Vec<
     let (slow, quick): (Vec<_>, Vec<_>) = selected
         .iter()
         .cloned()
-        .partition(|krate| tools(krate).any(TestTool::is_build_tool));
+        .partition(|krate| graph.test_splits.contains_key(krate) || tools(krate).any(TestTool::is_build_tool));
     let shards = quick.len().div_ceil(CRATES_PER_JOB).min(UNIT_JOBS);
     let weights = quick
         .into_iter()
@@ -166,16 +176,32 @@ fn unit_jobs(selected: &BTreeSet<String>, graph: &WorkspaceGraph) -> Result<Vec<
         .into_iter()
         .enumerate()
         .map(|(index, share)| (format!("unit-{}-of-{shards}", index + 1), share));
-    let own = slow
-        .into_iter()
-        .map(|krate| (format!("unit-{krate}"), vec![krate]));
-    Ok(shared
-        .chain(own)
-        .map(|(name, crates)| {
-            let tools = crates.iter().flat_map(|krate| tools(krate)).collect();
-            Job::new(name, Work::Unit { crates }, tools)
-        })
-        .collect())
+    let mut jobs: Vec<_> = shared.map(|(name, crates)| {
+        let tools = crates.iter().flat_map(|krate| tools(krate)).collect();
+        Job::new(name, Work::Unit { crates }, tools)
+    }).collect();
+    for krate in slow {
+        let work = || Work::Unit { crates: vec![krate.clone()] };
+        if let Some(split) = graph.test_splits.get(&krate) {
+            let mut rest = String::new();
+            if let Some(group) = &split.group {
+                rest = format!("not ({})", group.filter);
+                let mut job = Job::new(format!("unit-{krate}-{}", group.name), work(), group.test_tools.iter().copied().collect());
+                job.filter = group.filter.clone();
+                jobs.push(job);
+            }
+            let count = split.jobs.get();
+            for part in 1..=count {
+                let mut job = Job::new(format!("unit-{krate}-{part}-of-{count}"), work(), split.tools.iter().copied().collect());
+                job.filter = rest.clone();
+                if count > 1 { job.partition = format!("slice:{part}/{count}"); }
+                jobs.push(job);
+            }
+        } else {
+            jobs.push(Job::new(format!("unit-{krate}"), work(), tools(&krate).collect()));
+        }
+    }
+    Ok(jobs)
 }
 
 fn balance_unit_jobs(mut weights: Vec<(String, usize)>, shards: usize) -> Vec<Vec<String>> {
@@ -271,17 +297,18 @@ fn make(
         .map(|(dir, name)| {
             let info = CrateInfo {
                 dir: dir.to_owned(),
-                test_crate: graph.test_crates.contains(name),
+                test_crate: dir.starts_with("tests/crates/") || graph.test_crates.contains(name),
                 analysis: graph.gold_crates.contains(name),
+                test_dependencies: graph.tested_dependency_closure(&BTreeSet::from([name.to_owned()]))?,
                 integration_targets: graph
                     .integration_targets
                     .get(name)
                     .cloned()
                     .unwrap_or_default(),
             };
-            (name.to_owned(), info)
+            Ok((name.to_owned(), info))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let selected = changed.unwrap_or(&graph.all_packages);
     let mut jobs = unit_jobs(selected, graph)?;
     let planned: Vec<_> = jobs
@@ -293,9 +320,8 @@ fn make(
         .cloned()
         .collect();
     ensure!(
-        planned.len() == selected.len()
-            && planned.into_iter().collect::<BTreeSet<_>>() == *selected,
-        "unit coverage jobs must measure every selected package exactly once"
+        planned.into_iter().collect::<BTreeSet<_>>() == *selected,
+        "unit coverage jobs must cover every selected package"
     );
     if changed.is_none() {
         jobs.extend(gold_jobs(root)?);

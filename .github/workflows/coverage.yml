@@ -2,17 +2,10 @@
 # that are never added up (`cargo xtask ci coverage`). `ci.yml`, `nightly.yml`
 # and `release-prepare.yml` call it. No required check waits for it.
 #
-# `plan` lists the jobs from the workspace and the gold trees, each `measure`
-# job runs its share under `cargo llvm-cov`, and `report` merges their parts.
-# With `reuse`, `plan` takes the reports that another run made for the same
-# commit, and waits for a run that is still making them. The other jobs are
-# then skipped. The instrumented build stays on the
-# runner: only figures and reports are uploaded.
-#
-# With `fill-cache`, the `cache` job also builds what the unit jobs build and
-# saves their compiler cache. A push to `main` that changes Rust asks for it: no
-# pull request can read a cache that a merge group saved, and the unit jobs of a
-# push that has to measure save none.
+# `plan` lists the jobs. One instrumented workspace build supplies the unit
+# test archive and the gold executables. The measure jobs only run tests and
+# export their figures; `report` merges those parts. A reused report skips
+# both the build and the measurements.
 name: "Check: Coverage"
 
 on:
@@ -43,7 +36,7 @@ on:
         type: boolean
         default: false
       fill-cache:
-        description: "Fill the compiler cache of the unit jobs"
+        description: "Keep the shared instrumented compiler cache on main"
         type: boolean
         default: false
   workflow_dispatch:
@@ -154,7 +147,7 @@ jobs:
 
   measure:
     name: ${{ matrix.name }}
-    needs: [plan, test-environment]
+    needs: [plan, test-environment, build]
     if: >-
       !failure() && !cancelled() && needs.plan.outputs.hit != 'true' &&
       needs.plan.outputs.jobs != '[]'
@@ -164,18 +157,13 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
-    env: &build-env
-      CARGO_INCREMENTAL: "0"
-      SCCACHE_CACHE_SIZE: 2G
-      SCCACHE_GHA_ENABLED: "false"
-      SCCACHE_CACHE_PROC_MACROS: "1"
     steps:
       - *checkout
       - name: Install the tools
         uses: ./.github/actions/setup-mise
         with:
           tools: >-
-            github:taiki-e/cargo-llvm-cov github:nextest-rs/nextest sccache
+            github:taiki-e/cargo-llvm-cov github:nextest-rs/nextest
             ${{ matrix.mise }}
       - *xtask
       - name: Set up the test environment
@@ -189,24 +177,18 @@ jobs:
         run: |
           tools/attempt.sh "Rust toolchain" rustup toolchain install
           tools/attempt.sh "LLVM tools" rustup component add llvm-tools-preview
-      - &use-cache
-        name: Use the compiler cache
-        run: |
-          {
-            echo "RUSTC_WRAPPER=$(mise which sccache)"
-            echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
-          } >> "$GITHUB_ENV"
-      # Instrumented objects have a cache of their own.
-      - name: Restore the compiler cache
-        id: compiler-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/sccache
-          key: coverage-sccache-v1-${{ matrix.kind }}-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
-          restore-keys: coverage-sccache-v1-${{ matrix.kind }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - &packages
-        name: Download the Rust packages
+      - name: Download the Rust packages needed by tool-building tests
+        if: contains(matrix.tools, 'rust')
         run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Download the shared instrumented build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-${{ matrix.kind }}-build
+          path: ${{ runner.temp }}/shared
+      - name: Unpack the instrumented build
+        env:
+          KIND: ${{ matrix.kind }}
+        run: tar -xf "$RUNNER_TEMP/shared/$KIND.tar" -C "$RUNNER_TEMP/shared"
       # What the tests of some crates start, as their manifests name it.
       - name: Prepare the Gradle test store
         if: contains(matrix.tools, 'gradle')
@@ -238,22 +220,13 @@ jobs:
           name: coverage-plan
           path: ${{ runner.temp }}
       - name: Measure
-        run: mise run ci:coverage measure --plan "$RUNNER_TEMP/plan.json" --out "$RUNNER_TEMP/parts"
+        run: >-
+          mise run ci:coverage measure --plan "$RUNNER_TEMP/plan.json"
+          --archive "$RUNNER_TEMP/shared/$KIND" --out "$RUNNER_TEMP/parts"
         env:
           COVERAGE_JOB: ${{ matrix.name }}
+          KIND: ${{ matrix.kind }}
           XDG_CONFIG_HOME: ${{ runner.temp }}/coverage-test-config
-      # In the log too: the summary page is all that no API returns.
-      - &statistics
-        name: Compiler cache statistics
-        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
-        shell: bash
-        run: |
-          {
-            echo '### Compiler cache (rustc calls)'
-            echo '```'
-            "$RUSTC_WRAPPER" --show-stats
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-part-${{ matrix.name }}
@@ -261,21 +234,18 @@ jobs:
           overwrite: true
           retention-days: 7
           if-no-files-found: error
-      - name: Save the compiler cache
-        if: github.ref == 'refs/heads/main' && matrix.save-cache && steps.compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/sccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
-
-  # Beside the other jobs, which no run waits for. It builds crate by crate, as
-  # the unit jobs do, so that the features of the dependencies are theirs.
-  cache:
-    name: Fill the compiler cache
-    if: inputs.fill-cache
+  # The instrumented build is the only compiling job in coverage.
+  build:
+    name: Build instrumented tests
+    needs: plan
+    if: needs.plan.outputs.hit != 'true' && needs.plan.outputs.jobs != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    env: *build-env
+    env:
+      CARGO_INCREMENTAL: "0"
+      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_GHA_ENABLED: "false"
+      SCCACHE_CACHE_PROC_MACROS: "1"
     steps:
       - *checkout
       - name: Install the tools
@@ -284,20 +254,66 @@ jobs:
           tools: github:taiki-e/cargo-llvm-cov github:nextest-rs/nextest sccache
       - *xtask
       - *rust
-      - *use-cache
+      - name: Use the compiler cache
+        run: |
+          {
+            echo "RUSTC_WRAPPER=$(mise which sccache)"
+            echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
+          } >> "$GITHUB_ENV"
       - name: Restore the compiler cache
         id: compiler-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sccache
-          key: coverage-sccache-v1-unit-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
-          restore-keys: coverage-sccache-v1-unit-${{ hashFiles('rust-toolchain.toml') }}-
-      - *packages
-      - name: Build what the unit jobs build
-        run: mise run ci:coverage build
-      - *statistics
+          key: coverage-sccache-v2-shared-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: |
+            coverage-sccache-v2-shared-${{ hashFiles('rust-toolchain.toml') }}-
+            coverage-sccache-v1-unit-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Download the Rust packages
+        run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Download the plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-plan
+          path: ${{ runner.temp }}
+      - name: Build instrumented test executables once
+        run: >-
+          mise run ci:coverage build --plan "$RUNNER_TEMP/plan.json"
+          --out "$RUNNER_TEMP/coverage-build"
+      - name: Package unit and gold executables
+        run: |
+          tar -cf "$RUNNER_TEMP/unit.tar" -C "$RUNNER_TEMP/coverage-build" unit
+          if [ -d "$RUNNER_TEMP/coverage-build/gold" ]; then
+            tar -cf "$RUNNER_TEMP/gold.tar" -C "$RUNNER_TEMP/coverage-build" gold
+          fi
+      - name: Upload the instrumented unit tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-unit-build
+          path: ${{ runner.temp }}/unit.tar
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload the instrumented gold tests
+        if: inputs.mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-gold-build
+          path: ${{ runner.temp }}/gold.tar
+          retention-days: 7
+          if-no-files-found: error
+      - name: Compiler cache statistics
+        shell: bash
+        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
+        run: |
+          {
+            echo '### Compiler cache (rustc calls)'
+            echo '```'
+            "$RUSTC_WRAPPER" --show-stats
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save the compiler cache
-        if: github.ref == 'refs/heads/main' && steps.compiler-cache.outputs.cache-hit != 'true'
+        if: inputs.fill-cache && github.ref == 'refs/heads/main' && steps.compiler-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sccache

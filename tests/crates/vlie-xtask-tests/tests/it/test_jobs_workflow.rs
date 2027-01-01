@@ -554,47 +554,35 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
     Ok(())
 }
 
-/// A pull request restores the instrumented objects that a push to `main`
-/// built, as the unit jobs build them.
+/// The shared instrumented build keeps the cache on main, and each measure
+/// job downloads the exact build rather than recompiling its own crates.
 #[test]
 fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
     let coverage = jobs(COVERAGE)?;
-    let (cache, measure) = (&coverage["cache"], &coverage["measure"]);
-    assert_eq!(cache["if"], "inputs.fill-cache");
-    assert!(cache["needs"].is_null(), "it waits for no job");
-    assert_eq!(cache["env"], measure["env"]);
-    let restore = using(cache, "actions/cache/restore@")?;
-    let save = using(cache, "actions/cache/save@")?;
-    let build = running(cache, "ci:coverage build")?;
-    let all = steps(cache)?;
+    let (build, measure) = (&coverage["build"], &coverage["measure"]);
+    assert!(text(build, "if").contains("needs.plan.outputs.hit != 'true'"));
+    assert_eq!(build["needs"], "plan");
+    assert!(measure["needs"].as_array().context("coverage dependencies")?.contains(&Value::from("build")));
+    let restore = using(build, "actions/cache/restore@")?;
+    let save = using(build, "actions/cache/save@")?;
+    let compile = running(build, "ci:coverage build")?;
+    let all = steps(build)?;
     let position = |found: &Value| all.iter().position(|step| step == found);
-    assert!(position(restore) < position(build) && position(build) < position(save));
-    // The key that a unit job restores, whose matrix names its kind.
-    let measured = text(
-        &using(measure, "actions/cache/restore@")?["with"],
-        "restore-keys",
-    );
-    assert_eq!(
-        text(&restore["with"], "restore-keys"),
-        measured.replace("${{ matrix.kind }}", "unit")
-    );
+    assert!(position(restore) < position(compile) && position(compile) < position(save));
+    assert!(using(measure, "actions/cache/restore@").is_err());
+    assert!(using(measure, "actions/cache/save@").is_err());
+    assert!(running(measure, "ci:coverage build").is_err());
+    assert!(steps(measure)?.iter().any(|step| step["with"]["name"] == "coverage-${{ matrix.kind }}-build"));
+    assert!(text(running(measure, "ci:coverage measure")?, "run").contains("--archive"));
     assert!(text(save, "if").contains("github.ref == 'refs/heads/main'"));
-    // The hits of a run are read from its log, and a failed count fails.
-    for job in [cache, measure] {
-        let statistics = running(job, "--show-stats")?;
-        assert_eq!(statistics["shell"], "bash");
-        assert!(text(statistics, "run").contains("| tee -a \"$GITHUB_STEP_SUMMARY\""));
-    }
+    assert!(text(save, "if").contains("inputs.fill-cache"));
+    let statistics = running(build, "--show-stats")?;
+    assert_eq!(statistics["shell"], "bash");
+    assert!(text(statistics, "run").contains("| tee -a \"$GITHUB_STEP_SUMMARY\""));
 
     let ci = jobs(".github/workflows/ci.yml")?;
-    assert_eq!(
-        ci["changes"]["outputs"]["coverage-cache"],
-        "${{ steps.select.outputs.coverage-cache }}"
-    );
-    assert_eq!(
-        ci["coverage"]["with"]["fill-cache"],
-        "${{ needs.changes.outputs.coverage-cache == 'true' }}"
-    );
+    assert_eq!(ci["changes"]["outputs"]["coverage-cache"], "${{ steps.select.outputs.coverage-cache }}");
+    assert_eq!(ci["coverage"]["with"]["fill-cache"], "${{ needs.changes.outputs.coverage-cache == 'true' }}");
     Ok(())
 }
 

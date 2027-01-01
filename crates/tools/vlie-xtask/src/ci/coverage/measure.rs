@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Runs one job of the plan under `cargo llvm-cov`, which builds an
-//! instrumented copy in a target folder of its own.
+//! Builds instrumented test executables once and runs the plan from them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,6 +9,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+#[cfg(test)]
 use regex::Regex;
 
 use super::export;
@@ -32,6 +32,9 @@ pub(super) struct MeasureArgs {
     /// The name of the job of the plan.
     #[arg(long, env = "COVERAGE_JOB")]
     job: String,
+    /// The directory containing the shared instrumented build.
+    #[arg(long)]
+    archive: PathBuf,
     /// The folder for the parts.
     #[arg(long)]
     out: PathBuf,
@@ -51,22 +54,64 @@ pub(super) fn run(args: &MeasureArgs) -> Result<()> {
     let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
     let counted = Counted::read(&root, &dirs)?;
     match &job.work {
-        Work::Unit { crates } => unit(&root, &plan, job, crates, &counted, &args.out),
-        Work::Gold { .. } => gold(&root, &plan, job, &counted, &args.out),
+        Work::Unit { crates } => unit(&root, &plan, job, crates, &counted, &args.archive, &args.out),
+        Work::Gold { .. } => gold(&root, &plan, job, &counted, &args.archive, &args.out),
     }
 }
 
-/// Builds what the unit jobs build and runs no test, so that a run on `main`
-/// can fill their compiler cache.
-pub(super) fn build() -> Result<()> {
+#[derive(Args)]
+pub(super) struct BuildArgs {
+    /// The exact plan for the jobs that will consume this build.
+    #[arg(long)]
+    plan: PathBuf,
+    /// Directory for the instrumented archive and its supporting programs.
+    #[arg(long)]
+    out: PathBuf,
+}
+
+/// One workspace build supplies the binaries of every job. The archive is
+/// filtered once for the unit jobs. Gold runs keep their two harness binaries
+/// separately, since they share the database inside each harness process.
+pub(super) fn build(args: &BuildArgs) -> Result<()> {
     let root = workspace_root()?;
-    for krate in &WorkspaceGraph::load(&root)?.all_packages {
-        println!("::group::{krate}");
-        let mut command = nextest(&root, krate);
-        command.args(["--filterset", "none()"]);
-        let built = succeed(command, "cargo llvm-cov nextest");
-        println!("::endgroup::");
-        built.with_context(|| format!("building the unit tests of {krate}"))?;
+    let plan = read_plan(&args.plan)?;
+    super::ensure_checked_out(&plan)?;
+    let unit_dir = args.out.join("unit");
+    std::fs::create_dir_all(&unit_dir)?;
+    let graph = WorkspaceGraph::load(&root)?;
+    let mut programs = BTreeMap::new();
+    for job in &plan.jobs {
+        if let Work::Unit { crates } = &job.work {
+            for krate in crates {
+                programs.extend(graph.test_programs(krate)?);
+            }
+        }
+    }
+    let program_dir = unit_dir.join("programs");
+    std::fs::create_dir_all(&program_dir)?;
+    for (name, path) in build_test_programs(&root, &programs)? {
+        std::fs::copy(path, program_dir.join(name))?;
+    }
+    let archive = unit_dir.join("tests.tar.zst");
+    let mut command = llvm_cov(&root);
+    command.args(["nextest-archive", "--locked", "--workspace", "--remap-path-prefix"]);
+    command.arg("--archive-file").arg(&archive);
+    succeed(command, "archiving the instrumented workspace")?;
+    if plan.jobs.iter().any(|job| matches!(job.work, Work::Gold { .. })) {
+        let gold_dir = args.out.join("gold");
+        std::fs::create_dir_all(&gold_dir)?;
+        let metadata = Command::new("tar")
+            .args(["-xOf"]).arg(&archive)
+            .arg("target/nextest/binaries-metadata.json").output()?;
+        ensure!(metadata.status.success(), "reading the gold runner paths");
+        let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout)?;
+        let binaries = metadata["rust-binaries"].as_object().context("missing test binaries")?;
+        for name in ["diagnostics", "layers"] {
+            let id = format!("{TESTSUITE}::{name}");
+            let path = binaries.get(&id).and_then(|b| b["binary-path"].as_str())
+                .with_context(|| format!("missing gold runner {id}"))?;
+            std::fs::copy(path, gold_dir.join(name))?;
+        }
     }
     Ok(())
 }
@@ -91,13 +136,15 @@ fn succeed(mut command: Command, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// The instrumented build of the unit tests of `krate` and the run of those
-/// that the caller selects. Every target is built, so a unit test finds the
-/// programs of its crate.
-fn nextest(root: &Path, krate: &str) -> Command {
+/// Run the selected tests using the instrumented archive and the same source
+/// checkout. The archive fixes the features and binaries of the shared build.
+fn nextest(root: &Path, archive: &Path, filter: &str) -> Command {
     let mut command = llvm_cov(root);
-    command.args(["nextest", "--locked", "--no-report", "--profile"]);
-    command.args([PROFILE, "--no-tests=pass", "--package", krate]);
+    command.args(["nextest", "--no-report", "--profile", PROFILE, "--no-tests=pass",
+        "--remap-path-prefix", "--workspace-remap"]);
+    command.arg(root).arg("--archive-file").arg(archive);
+    command.args(["--filterset", filter]);
+    command.env("LLVM_PROFILE_FILE_NAME", "unit-%p-%m.profraw");
     command
 }
 
@@ -118,13 +165,16 @@ fn clean(root: &Path) -> Result<()> {
 }
 
 /// The counted files of the packages, as the last runs covered them.
-fn report(root: &Path, packages: &[&str], counted: &Counted, scratch: &Path) -> Result<Files> {
+fn report(root: &Path, counted: &Counted, scratch: &Path, archive: Option<&Path>, object: Option<&Path>) -> Result<Files> {
     for (format, file) in [("--json", "export.json"), ("--lcov", "export.lcov")] {
         let mut command = llvm_cov(root);
-        command.args(["report", "--locked", format, "--output-path"]);
+        command.args(["report", "--locked", "--workspace", "--remap-path-prefix", format, "--output-path"]);
         command.arg(scratch.join(file));
-        for package in packages {
-            command.args(["--package", package]);
+        if let Some(archive) = archive {
+            command.arg("--nextest-archive-file").arg(archive);
+        }
+        if let Some(object) = object {
+            command.arg("--object").arg(object);
         }
         succeed(command, "cargo llvm-cov report")?;
     }
@@ -143,6 +193,7 @@ fn write_part(out: &Path, name: &str, part: &Part) -> Result<()> {
 }
 
 /// The tests that ran and the seconds they took, of nextest's `JUnit` file.
+#[cfg(test)]
 fn times(junit: &str) -> Result<(u64, f64)> {
     let head = Regex::new(r"<testsuites\b[^>]*>")?
         .find(junit)
@@ -178,6 +229,7 @@ fn junit_path(root: &Path) -> Result<PathBuf> {
 
 /// The tests and seconds that the run of `krate` left at `junit`. A crate that
 /// has tests must have both.
+#[cfg(test)]
 fn verified_times(junit: &Path, krate: &str, has_tests: bool) -> Result<(u64, f64)> {
     let (tests, seconds) = match std::fs::read_to_string(junit) {
         Ok(text) => times(&text)?,
@@ -191,31 +243,26 @@ fn verified_times(junit: &Path, krate: &str, has_tests: bool) -> Result<(u64, f6
     Ok((tests, seconds))
 }
 
-/// The tests of the integration test targets of `krate`, as their harnesses
-/// list them. The instrumented build of the unit tests has them already.
-fn integration_tests(root: &Path, krate: &str, targets: &[String]) -> Result<u64> {
-    if targets.is_empty() {
-        return Ok(0);
+/// Results are grouped by nextest's binary ID (`package::target`), not
+/// by the executable file name. Count integration test targets as well: the
+/// relocated unit tests live in companion integration-test targets.
+fn unit_times(junit: &str, plan: &Plan, crates: &[String]) -> Result<BTreeMap<String, (u64, f64, u64)>> {
+    let doc = roxmltree::Document::parse(junit)?;
+    let mut results: BTreeMap<String, (u64, f64, u64)> = crates.iter()
+        .map(|name| (name.clone(), (0, 0.0, 0))).collect();
+    for suite in doc.root_element().children().filter(|n| n.has_tag_name("testsuite")) {
+        let id = suite.attribute("name").context("test suite has no name")?;
+        let (package, target) = id.split_once("::").unwrap_or((id, ""));
+        let entry = results.get_mut(package).with_context(|| format!("unplanned suite {id}"))?;
+        let integration = plan.crates[package].integration_targets.iter().any(|name| name == target);
+        for case in suite.children().filter(|n| n.has_tag_name("testcase")) {
+            if case.children().any(|n| n.has_tag_name("skipped")) { continue; }
+            entry.0 += 1;
+            entry.1 += case.attribute("time").context("test has no time")?.parse::<f64>()?;
+            entry.2 += u64::from(integration);
+        }
     }
-    let mut command = llvm_cov(root);
-    command.args(["test", "--locked", "--no-report", "--package", krate]);
-    for target in targets {
-        command.args(["--test", target]);
-    }
-    command.args(["--", "--list"]);
-    let output = command
-        .stderr(std::process::Stdio::inherit())
-        .output()
-        .context("listing the integration tests")?;
-    ensure!(
-        output.status.success(),
-        "listing the integration tests failed"
-    );
-    let listed = String::from_utf8_lossy(&output.stdout);
-    Ok(listed
-        .lines()
-        .filter(|line| line.ends_with(": test"))
-        .count() as u64)
+    Ok(results)
 }
 
 fn unit(
@@ -224,53 +271,58 @@ fn unit(
     job: &Job,
     crates: &[String],
     counted: &Counted,
+    archive: &Path,
     out: &Path,
 ) -> Result<()> {
     let scratch = tempfile::tempdir().context("creating a folder")?;
-    let mut failed = Vec::new();
     let junit = junit_path(root)?;
     let graph = WorkspaceGraph::load(root)?;
+    let filters: Vec<_> = crates.iter().map(|name| format!("package(={name})")).collect();
+    let mut filter = format!("({}) and not (package(={TESTSUITE}) and (binary(=diagnostics) or binary(=layers)))", filters.join(" or "));
+    if !job.filter.is_empty() { filter = format!("({filter}) and ({})", job.filter); }
+    let archive_file = archive.join("tests.tar.zst");
+    let mut command = nextest(root, &archive_file, &filter);
+    if !job.partition.is_empty() { command.args(["--partition", &job.partition]); }
+    let mut programs = BTreeMap::new();
     for krate in crates {
-        let info = plan.crates.get(krate).context("an unknown crate")?;
-        println!("::group::{krate}");
-        clean(root)?;
-        if junit.is_file() {
-            std::fs::remove_file(&junit).context("removing the earlier test results")?;
+        for (name, _) in graph.test_programs(krate)? {
+            let path = archive.join("programs").join(name);
+            ensure!(path.is_file(), "the shared build has no {name}");
+            programs.insert(name.to_owned(), path);
         }
-        // The tests of the libraries and binaries run alone.
-        let mut command = nextest(root, krate);
-        command.args(["--filterset", "kind(lib) | kind(bin)"]);
-        let has_tests = counted.has_tests(&info.prefix());
-        if has_tests {
-            let programs = build_test_programs(root, &graph.test_programs(krate)?)?;
-            test_program_environment(&mut command, &programs);
-        }
-        let passed = succeed(command, "cargo llvm-cov nextest");
-        println!("::endgroup::");
-        if let Err(error) = passed {
-            println!("::error::the unit tests of {krate}: {error:#}");
-            failed.push(krate.as_str());
-            continue;
-        }
-        let (tests, seconds) = verified_times(&junit, krate, has_tests)?;
-        let mut files = report(root, &[krate.as_str()], counted, scratch.path())?;
-        files.retain(|path, _| crate_of(plan, path) == Some(krate.as_str()));
-        let integration = integration_tests(root, krate, &info.integration_targets)?;
+    }
+    test_program_environment(&mut command, &programs);
+    clean(root)?;
+    if junit.is_file() { std::fs::remove_file(&junit)?; }
+    succeed(command, "running the archived unit tests")?;
+    let counts = match std::fs::read_to_string(&junit) {
+        Ok(text) => unit_times(&text, plan, crates)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => crates.iter().map(|name| (name.clone(), (0, 0.0, 0))).collect(),
+        Err(error) => return Err(error.into()),
+    };
+    for krate in crates {
+        let (tests, _, _) = counts[krate];
+        let info = &plan.crates[krate];
+        ensure!(tests > 0 || !job.partition.is_empty() || !job.filter.is_empty() || (!counted.has_tests(&info.prefix()) && info.integration_targets.is_empty()), "no test of {krate} ran");
+    }
+    let total: u64 = counts.values().map(|(tests, _, _)| tests).sum();
+    let files = if total > 0 { report(root, counted, scratch.path(), Some(&archive_file), None)? } else { Files::new() };
+    let mut divided: BTreeMap<String, Files> = BTreeMap::new();
+    for (path, coverage) in files {
+        let Some(owner) = crate_of(plan, &path) else { continue; };
+        if plan.crates[owner].test_crate && !crates.iter().any(|name| name == owner) { continue; }
+        let recipient = crates.iter().find(|name| name.as_str() == owner)
+            .or_else(|| crates.iter().find(|name| plan.crates[*name].test_dependencies.contains(owner)));
+        if let Some(recipient) = recipient { divided.entry(recipient.clone()).or_default().insert(path, coverage); }
+    }
+    for (krate, (tests, seconds, integration)) in counts {
         let part = Part {
-            commit: plan.commit.clone(),
-            tree: plan.tree.clone(),
-            job: job.name.clone(),
-            measured: Measured::Unit {
-                krate: krate.clone(),
-                tests,
-                seconds,
-                integration,
-            },
-            files,
+            commit: plan.commit.clone(), tree: plan.tree.clone(), job: job.name.clone(),
+            measured: Measured::Unit { krate: krate.clone(), tests, seconds, integration },
+            files: divided.remove(&krate).unwrap_or_default(),
         };
         write_part(out, &format!("{}-{krate}", job.name), &part)?;
     }
-    ensure!(failed.is_empty(), "not measured: {}", failed.join(", "));
     Ok(())
 }
 
@@ -284,7 +336,7 @@ pub(super) fn crate_of<'a>(plan: &'a Plan, path: &str) -> Option<&'a str> {
         .map(|(name, _)| name.as_str())
 }
 
-fn gold(root: &Path, plan: &Plan, job: &Job, counted: &Counted, out: &Path) -> Result<()> {
+fn gold(root: &Path, plan: &Plan, job: &Job, counted: &Counted, archive: &Path, out: &Path) -> Result<()> {
     let Work::Gold {
         suite,
         ref language,
@@ -304,10 +356,12 @@ fn gold(root: &Path, plan: &Plan, job: &Job, counted: &Counted, out: &Path) -> R
     ensure!(!share.is_empty(), "{} has no fixture", job.name);
     let scratch = tempfile::tempdir().context("creating a folder")?;
     clean(root)?;
-    let mut command = llvm_cov(root);
-    command.args(["test", "--locked", "--no-report", "--package", TESTSUITE]);
+    let runner = archive.join(if suite == Suite::Layers { "layers" } else { "diagnostics" });
+    let target = root.join("target/llvm-cov-target");
+    std::fs::create_dir_all(&target)?;
+    let mut command = Command::new(&runner);
+    command.current_dir(root).env("LLVM_PROFILE_FILE", target.join("gold-%p-%m.profraw"));
     if suite == Suite::Layers {
-        command.args(["--test", "layers", "--"]);
         for other in ["java", "kotlin"].iter().filter(|other| *other != language) {
             command.args(["--skip", &format!("/{other}/")]);
         }
@@ -315,11 +369,9 @@ fn gold(root: &Path, plan: &Plan, job: &Job, counted: &Counted, out: &Path) -> R
         let list = scratch.path().join("fixtures.txt");
         std::fs::write(&list, share.join("\n") + "\n").context("writing the fixtures")?;
         command.env("VLIE_GOLD_ONLY", &list);
-        command.args(["--test", "diagnostics"]);
     }
-    succeed(command, "cargo llvm-cov test")?;
-    let packages: Vec<_> = plan.crates.keys().map(String::as_str).collect();
-    let mut files = report(root, &packages, counted, scratch.path())?;
+    succeed(command, "running the archived gold harness")?;
+    let mut files = report(root, counted, scratch.path(), None, Some(&runner))?;
     files.retain(|path, _| {
         crate_of(plan, path)
             .and_then(|krate| plan.crates.get(krate))
@@ -340,6 +392,31 @@ fn gold(root: &Path, plan: &Plan, job: &Job, counted: &Counted, out: &Path) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archived_companion_tests_count_toward_their_package() {
+        use vlie_xtask_verify::verify::coverage_plan::{CrateInfo, Mode};
+        let plan = Plan {
+            commit: String::new(), tree: String::new(), mode: Mode::Changed,
+            jobs: Vec::new(), crates: BTreeMap::from([
+                ("owner".to_owned(), CrateInfo::default()),
+                ("owner-tests".to_owned(), CrateInfo {
+                    test_crate: true, integration_targets: vec!["it".to_owned()],
+                    ..CrateInfo::default()
+                }),
+            ]),
+        };
+        let crates = ["owner".to_owned(), "owner-tests".to_owned()];
+        let junit = r#"<testsuites tests="3"><testsuite name="owner-tests::it">
+            <testcase name="a" time="0.25"/><testcase name="b" time="0.5"/>
+            <testcase name="c" time="0"><skipped/></testcase>
+            </testsuite></testsuites>"#;
+        let counts = unit_times(junit, &plan, &crates).expect("the archive results");
+        assert_eq!(counts["owner"], (0, 0.0, 0));
+        assert_eq!(counts["owner-tests"], (2, 0.75, 2));
+        let wrong = junit.replace("owner-tests::it", "different::it");
+        assert!(unit_times(&wrong, &plan, &crates).is_err());
+    }
 
     #[test]
     fn the_times_are_read_from_the_head_of_the_results() {
@@ -365,7 +442,7 @@ mod tests {
         let root = workspace_root().expect("the root");
         let path = junit_path(&root).expect("a path");
         assert_eq!(path, root.join("target/nextest/coverage/junit.xml"));
-        let mut command = nextest(&root, "vlie-xtask-release");
+        let mut command = nextest(&root, Path::new("tests.tar.zst"), "package(=vlie-xtask-release)");
         let path = root.join("target/debug/xtask-test-stub");
         test_program_environment(
             &mut command,

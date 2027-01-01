@@ -170,7 +170,7 @@ pub(super) enum Measured {
         krate: String,
         tests: u64,
         seconds: f64,
-        /// The tests of its integration test targets, which didn't run.
+        /// The tests run from its integration test targets.
         integration: u64,
     },
     /// A share of the gold fixtures of one kind and language.

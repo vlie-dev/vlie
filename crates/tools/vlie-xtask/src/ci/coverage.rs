@@ -39,7 +39,7 @@ enum CoverageCommand {
     /// Run one job of the plan and write its parts.
     Measure(measure::MeasureArgs),
     /// Build what the unit jobs build, and run no test.
-    Build,
+    Build(measure::BuildArgs),
     /// Merge the parts into the reports.
     Combine(combine::CombineArgs),
     /// Find an earlier run with the reports of this content.
@@ -54,7 +54,7 @@ pub(super) fn run(args: &CoverageArgs) -> Result<()> {
     match &args.command {
         CoverageCommand::Plan(args) => plan::run(args),
         CoverageCommand::Measure(args) => measure::run(args),
-        CoverageCommand::Build => measure::build(),
+        CoverageCommand::Build(args) => measure::build(args),
         CoverageCommand::Combine(args) => combine::run(args),
         CoverageCommand::Find(args) => reuse::find(args),
         CoverageCommand::Restore(args) => reuse::restore(args),
