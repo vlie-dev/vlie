@@ -431,7 +431,7 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   crates/frontend/vlie-name-resolution/src/import_map.rs,
   tests/crates/vlie-service-tests/tests/core/access_tests.rs,
   tests/crates/vlie-service-tests/tests/it/completion_members.rs]
@@ -651,8 +651,9 @@ boundary.
   tests/crates/vlie-salsa-tests/tests/it/declaring.rs,
   tests/crates/vlie-salsa-tests/tests/it/refinement.rs,
   crates/frontend/vlie-declaration-index/src/actuals.rs,
+  tests/crates/vlie-declaration-tests/tests/it/actual_views.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
-  crates/ide/vlie-service/src/multiplatform_tests.rs]
+  tests/crates/vlie-service-tests/tests/it/multiplatform_contract.rs]
 
 A declaration in a Kotlin multiplatform source set MUST have one
 identity in every compilation that refines the source set. A compilation

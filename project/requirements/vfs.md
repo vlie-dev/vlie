@@ -13,6 +13,7 @@ revised: 2026-12-31
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem.rs,
+  tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
@@ -313,6 +314,7 @@ checkout cause no redundant work.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem.rs,
+  tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   crates/base/vlie-runtime/src/filesystem/publish.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs,
@@ -325,6 +327,7 @@ checkout cause no redundant work.
   tests/crates/vlie-workspace-git-tests/tests/it/snapshot_identity.rs,
   crates/app/vlied-engine/src/watch/session.rs,
   crates/app/vlied-engine/src/watch/tests.rs,
+  tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
 

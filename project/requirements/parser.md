@@ -415,6 +415,7 @@ Two independent parses of the same source text MUST produce equal
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-core/src/declarations.rs,
+  tests/crates/vlie-service-tests/tests/it/core_declaration_hashes.rs,
   crates/frontend/vlie-source-index/src/subtype_edges.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
   crates/syntax/vlie-parser-kotlin/src/stubs.rs]
@@ -464,10 +465,10 @@ diagnostics of a file sorted by `(range.start(), code)`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [ crates/syntax/vlie-parse-queries/src/queries.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-service/src/diagnostics.rs, ]
+  tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs]
 
 `syntax_diagnostics` MUST run only for open or explicitly requested
 files, never for every file during background indexing.
@@ -478,10 +479,10 @@ files, never for every file during background indexing.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [ crates/syntax/vlie-parse-queries/src/queries.rs,
+- tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-service/src/diagnostics.rs, ]
+  tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs]
 
 `syntax_check_diagnostics` MUST run only for open or explicitly
 requested files.
@@ -1713,7 +1714,7 @@ other function bodies and property initializers.
   tests/layers/cst/kotlin/unit_kotlin_diet_preserves_class_structure.kt,
   tests/layers/items/kotlin/AnnotatedAccessor.kt,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
-  crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/layers/items/java/OpenMethodBody.java,
   tests/layers/items/java/AnnotatedOpenMethodBody.java]
 
@@ -2194,7 +2195,7 @@ undefined behavior.
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
   tests/crates/vlie-service-tests/tests/it/view_hover.rs,
-  crates/ide/vlie-ide-core/src/structure.rs,
+  tests/crates/vlie-service-tests/tests/it/core_structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,

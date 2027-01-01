@@ -155,7 +155,7 @@ retain unresolved-name diagnostics on complete sibling compilations.
 - verification: behavioural
 - tests: [crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs,
   crates/tools/vlie-project-corpus/src/check_corpus/sync.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/projects/mod.rs]
+  tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 `check-corpus` MUST NOT download or sync two projects at the same time,
 because both mutate shared caches; only the checks run concurrently. A
@@ -351,7 +351,7 @@ as javac's alone.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/corpus/compare.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/it/compare_contract.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs]
 
 `corpus compare` MUST read two `corpus-report.json` files, print the net
@@ -473,6 +473,7 @@ the same project from another source root SHOULD be analyzed once.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/tools/vlie-project-corpus/src/check_corpus/report/tests.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
   crates/tools/vlie-project-corpus/src/check_corpus/mod.rs]
 
 The harness report MUST state for each project whether it was checked
@@ -502,6 +503,7 @@ A machine with no environment identity MUST NOT reuse a cached result.
   crates/tools/vlie-project-corpus/src/check_corpus/cache.rs,
   crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs,
   crates/tools/vlie-project-corpus/src/check_corpus/report/tests.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs]
 
 Each harness run MUST write one JSON artifact giving, per project, wall
@@ -542,7 +544,8 @@ most diagnostics.
 - verification: behavioural
 - tests: [crates/tools/vlie-project-corpus/src/check_corpus/artifact.rs,
   crates/tools/vlie-project-corpus/src/check_corpus/mod.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/report/tests.rs]
+  crates/tools/vlie-project-corpus/src/check_corpus/report/tests.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs]
 
 The harness MUST report the implemented diagnostic codes, the codes
 observed at least once across the corpus, and the implemented codes
@@ -913,7 +916,7 @@ Vlie-only).
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-project-corpus/src/check_corpus/projects/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 `check-corpus` MUST check the OpenJDK source tree of every long-term
 support release from Java 8 on, each at the commit of a general
@@ -967,7 +970,7 @@ names the version tells the reader which JDK to install.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/tools/vlie-project-corpus/src/check_corpus/projects/mod.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 `check-corpus` MUST organize its projects into three disjoint language
 categories — `java`, `kotlin`, and `mixed` — with 100 projects in each
@@ -1013,6 +1016,7 @@ run and queue independently.
 - verification: behavioural
 - tests: [crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs,
   crates/tools/vlie-project-corpus/src/check_corpus/report/tests.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
   crates/tools/vlie-project-corpus/src/check_corpus/sync.rs]
 
 When a corpus project has no project model, `check-corpus` MUST mark its

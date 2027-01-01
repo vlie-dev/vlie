@@ -417,6 +417,7 @@ persisted index.
   tests/crates/vlie-service-tests/tests/it/usage_freshness.rs,
   tests/crates/vlie-service-tests/tests/scale.rs,
   crates/ide/vlie-ide-core/src/declarations.rs,
+  tests/crates/vlie-service-tests/tests/it/core_declaration_hashes.rs,
   crates/ide/vlie-ide-core/src/dependencies/graph.rs,
   crates/frontend/vlie-class-file/src/class_references.rs,
   crates/frontend/vlie-source-index/src/subtype_edges.rs,
@@ -466,7 +467,6 @@ backdating.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
-  crates/app/vlie-lsp-session/src/executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/requests.rs]
 

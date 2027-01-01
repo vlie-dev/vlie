@@ -713,7 +713,7 @@ the changed file.
   tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs,
   tests/crates/vlie-service-tests/tests/it/splice.rs,
   tests/crates/vlie-service-tests/tests/it/edit_types.rs,
-  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs]
+  tests/crates/vlie-service-tests/tests/it/extract_local.rs]
 
 A refactoring MUST produce its edit as CST nodes built from HIR analysis
 and spliced into the tree, with the formatter normalizing the result.
@@ -767,7 +767,8 @@ loops, `catch` clauses, try resources, `when` branches, and blocks.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
-  crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs]
+  crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs]
 
 The type system MUST normalize `org.jetbrains.annotations`, JSR-305,
 Lombok, and Spring nullability annotations to the same nullability
@@ -1179,6 +1180,7 @@ check narrows regardless of unrelated assignments in the loop.
 - verification: behavioural
 - tests:
   [crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs,
   crates/frontend/vlie-item-tree/src/queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
@@ -1844,7 +1846,9 @@ Salsa input, re-queries, and compares the result with a fresh database.
 - revised: 2026-12-24
 - verification: evaluation
 - tests: [tests/crates/vlie-salsa-tests/tests/it/declaring.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 The analysis pool SHOULD NOT make any benchmark project slower than a
 serial run.
@@ -1861,7 +1865,7 @@ minimum and run-to-run spread for each probe.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
-  crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
   crates/analysis/vlie-analysis/src/lib.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs]
@@ -1878,7 +1882,9 @@ report identical diagnostics.
 - tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   tests/crates/vlie-testsuite/tests/it/workspace_lints.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 Analysis code MUST NOT iterate a `std::collections::HashMap` or
 `HashSet` seeded with `RandomState` where the order reaches output; it
@@ -1911,7 +1917,7 @@ and every member call on that parameter.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-service/src/semantic_tokens/tests.rs]
+  tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs]
 
 A range semantic tokens request MUST return every line of a multi-line
 token that overlaps the requested range, including tokens that start

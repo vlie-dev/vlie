@@ -16,7 +16,9 @@ revised: 2026-12-30
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/cache_writer.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs]
 
 When a JAR's content hash changes, the cache MUST remove the old hash's
 class stubs and archive indexes unless another registered path still
@@ -88,6 +90,8 @@ verified by hash.
 - tests: [crates/base/vlie-store/src/tests.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 When two Vlie builds whose value formats differ open the same store,
@@ -106,7 +110,8 @@ declaration MUST fail integrity validation before it can erase entries.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   crates/base/vlie-store/src/tests.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  crates/frontend/vlie-library-index/src/disk_cache.rs]
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
 The CLI SHOULD offer `cache status` (location, size, file count, last
 compaction, staleness), `cache clear`, `cache rebuild`, and
@@ -133,7 +138,8 @@ unless `--force` is given.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   crates/base/vlie-store/src/tests.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
-  crates/frontend/vlie-library-index/src/disk_cache.rs]
+  crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
 When the cache directory does not exist or is locked, a cache subcommand
 MUST print a clear message rather than fail with an internal error.
@@ -157,7 +163,9 @@ from `JAVA_HOME`, common install paths, or the `java` launcher on
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 The parsed stub of each class that a lookup requests MUST persist in a
@@ -300,7 +308,7 @@ path identify the same files.
 - status: approved
 - revised: 2026-12-30
 - verification: evaluation
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,

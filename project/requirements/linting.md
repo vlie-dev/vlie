@@ -197,7 +197,7 @@ every declaration's comment whatever its access.
   crates/workspace/vlie-project-model/src/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-salsa-tests/tests/it/lint_scope.rs,
-  crates/ide/vlie-service/src/diagnostics.rs,
+  tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlie-tests/tests/it/list_groups.rs]

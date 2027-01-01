@@ -64,7 +64,7 @@ conflict and shadowing validation.
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/semantic.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests/gate.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/gate.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_gates.rs]
 
 Vlie MUST refuse a Starlark script's edits when applying them would
@@ -252,7 +252,7 @@ editing existing ones.
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
-  crates/workspace/vlie-workspace-extensions/src/scripts.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A Starlark script MUST be able to declare file-selection preconditions
@@ -351,6 +351,7 @@ preview a proposed change.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem.rs,
+  tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs]
 
@@ -434,9 +435,10 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
   tests/crates/vlie-service-tests/tests/it/parameter_edits/default_values.rs,
   tests/crates/vlie-service-tests/tests/it/edit_placeholders.rs,
   tests/crates/vlie-service-tests/tests/it/edit_types.rs,
-  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/extract_local.rs,
   crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/constants.rs,
-  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/movement.rs,
+  tests/crates/vlie-service-tests/tests/it/extract_local/constants.rs,
+  tests/crates/vlie-service-tests/tests/it/extract_local/movement.rs,
   tests/crates/vlie-service-tests/tests/it/parameter_edits/refusals.rs,
   crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/defaults.rs,
   tests/crates/vlie-service-tests/tests/it/parameter_edits/defaults.rs,
@@ -470,7 +472,7 @@ A refactoring MUST produce the same edits given the same semantic state.
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/it/edit_import_comments.rs,
   tests/crates/vlie-service-tests/tests/it/splice.rs,
-  crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/extract_local.rs,
   tests/crates/vlie-service-tests/tests/it/change_signature_public/callers.rs,
   tests/crates/vlie-service-tests/tests/it/parameter_edits/layout.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs]

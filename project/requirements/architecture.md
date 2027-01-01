@@ -203,6 +203,7 @@ engine hosted by `vlied`.
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/memory.rs,
   crates/tools/vlie-bench-harness/src/lsp_client/process.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
@@ -397,8 +398,11 @@ duplicate import resolution or cyclic optional features.
   crates/app/vlied-transport/src/path_stream.rs,
   crates/app/vlied-output/src/output/path_translation.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
+  tests/crates/vlied-tests/tests/it/editor_script.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
   crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
@@ -444,10 +448,13 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   crates/app/vlied-engine/src/load/tests.rs,
+  tests/crates/vlied-tests/tests/it/load_engine.rs,
   crates/app/vlied-engine/src/watch/tests.rs,
+  tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
@@ -492,6 +499,7 @@ replacing descriptor facts.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_proto.rs]
 
@@ -506,8 +514,8 @@ pass.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
-  crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs]
+- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs]
 
 Every JAR listed in `.vlie/project.json` MUST be on the classpath when
 `vlie check` starts, with its types resolving lazily through

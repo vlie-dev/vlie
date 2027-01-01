@@ -27,7 +27,7 @@ such as `Uri`, `Position`, or LSP `TextEdit`.
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-service-tests/tests/it/completion_public.rs,
   tests/crates/vlie-service-tests/tests/it/view_hover.rs,
-  crates/ide/vlie-service/src/semantic_tokens/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
@@ -44,7 +44,7 @@ level; it degrades to what the current level supports.
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-service-tests/tests/it/completion_public.rs,
   tests/crates/vlie-service-tests/tests/it/view_hover.rs,
-  crates/ide/vlie-service/src/semantic_tokens/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
@@ -64,6 +64,7 @@ requests, cancellation, and internal failures.
   crates/app/vlie-lsp-session/src/delivery/push.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/ide/vlie-service/src/diagnostics/cache.rs,
+  tests/crates/vlie-service-tests/tests/it/diagnostic_cache_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
   crates/app/vlied-format/src/organize.rs,
@@ -155,7 +156,7 @@ to the semantic queries and formatter.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-core/src/structure.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/core_structure.rs]
 
 Document symbols MUST be returned as a hierarchical tree built from the
 file's ItemTree.

@@ -396,7 +396,7 @@ same code went away. The owner set the false-positive tolerance to 0 on
 - revised: 2026-11-02
 - verification: behavioural
 - tests: [crates/tools/vlie-project-corpus/src/check_corpus/download.rs,
-  crates/tools/vlie-project-corpus/src/check_corpus/projects/mod.rs]
+  tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 Every `check-corpus` project MUST be fetched at a recorded upstream
 commit.
@@ -548,7 +548,9 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/NiaReceiverPlatformOverloadInvalid.kt,
   tests/crates/vlie-service-tests/tests/it/mapped_member_completion.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-testsuite/tests/it/compilation_views.rs,
@@ -1934,6 +1936,7 @@ library is source and nothing when the same library is a jar.
 - tests: [tests/crates/vlie-core-tests/tests/versions.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs]
 
@@ -2491,7 +2494,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   crates/tools/vlie-oracle/src/oracle/project.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   crates/workspace/vlie-sync-maven/src/toolchain.rs,

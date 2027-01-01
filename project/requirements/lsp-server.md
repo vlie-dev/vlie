@@ -46,7 +46,6 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/concurrency_tests.rs,
-  crates/app/vlie-lsp-session/src/executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/jobs.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
@@ -154,8 +153,7 @@ on cross-file writes and memory reclamation.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/app/vlie-lsp-session/src/executor.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/jobs.rs,
   crates/app/vlie-lsp-session/src/staleness.rs,
   crates/app/vlie-lsp-session/src/window/build_sync.rs,
@@ -394,7 +392,6 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-scheduling-tests/tests/it/snapshots.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
   tests/crates/vlie-lsp-scheduling-tests/tests/it/budget.rs,
-  crates/app/vlie-lsp-session/src/executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   crates/app/vlie-lsp-session/src/server.rs,
@@ -506,8 +503,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-core/src/structure/folding.rs,
-  crates/ide/vlie-ide-core/src/structure.rs]
+  tests/crates/vlie-service-tests/tests/it/core_folding.rs,
+  tests/crates/vlie-service-tests/tests/it/core_structure.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
@@ -605,7 +602,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-service/src/semantic_tokens/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs]
 
 `textDocument/semanticTokens/full` MUST classify class names as `class`,
 methods as `method`, and locals as `variable` in Java and Kotlin files,
@@ -1167,7 +1164,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/delivery/documents.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
@@ -1413,7 +1410,7 @@ LSP 3.18 sections:
   crates/ide/vlie-ide-view/src/structure_links.rs,
   tests/crates/vlie-service-tests/tests/it/view_document_links.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
-  crates/ide/vlie-service/src/multiplatform_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/multiplatform_contract.rs,
   tests/crates/vlie-service-tests/tests/it/view_hover.rs,
   crates/ide/vlie-ide-view/src/hover/documentation/tests.rs,
   tests/crates/vlie-service-tests/tests/it/view_documentation.rs,
@@ -1470,7 +1467,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-core/src/structure/selection.rs]
+- tests: [crates/ide/vlie-ide-core/src/structure/selection.rs,
+  tests/crates/vlie-service-tests/tests/it/core_selection.rs]
 
 `textDocument/selectionRange` MUST return, for each requested position,
 the ranges of the syntax nodes that enclose it, from the innermost token
@@ -1556,7 +1554,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-core/src/structure/labels.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/core_labels.rs]
 
 `textDocument/linkedEditingRange` MUST link a Java statement label with
 every `break` and `continue` that names it, and a Kotlin `label@` with
@@ -1578,8 +1576,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests:
   [tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
-  crates/ide/vlie-ide-core/src/moniker.rs,
-  crates/ide/vlie-ide-core/src/moniker/compiled_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/core_moniker.rs,
+  tests/crates/vlie-service-tests/tests/it/core_moniker_compiled.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `textDocument/moniker` MUST return, for the declaration at or referenced
@@ -2373,8 +2371,10 @@ LSP 3.18 sections:
   tests/crates/vlie-tests/tests/it/check_cli.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/working_set.rs,
   crates/app/vlied-engine/src/scope.rs,
+  tests/crates/vlied-tests/tests/it/scope_engine.rs,
   crates/app/vlied-engine/src/watch/session.rs,
   crates/workspace/vlie-workspace-git/src/attach.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/sibling_attach.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_working_set_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-project-model/src/model.rs,
@@ -2467,7 +2467,7 @@ diet-parses the whole file even when the full parse is incremental.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]
@@ -2567,6 +2567,7 @@ a false K06004 error.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-core/src/symbol.rs,
+  tests/crates/vlie-service-tests/tests/it/core_symbol_ids.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs,
   crates/ide/vlie-ide-view/src/library/copy_tests.rs]
 
@@ -3070,7 +3071,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/ide/vlie-service/src/semantic_tokens/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-service-tests/tests/it/semantic_tokens.rs,
   tests/crates/vlie-service-tests/tests/it/semantic_token_modifiers.rs]
 
@@ -3111,7 +3112,7 @@ the first folder's configuration doesn't decide every other folder's.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/ide/vlie-service/src/semantic_tokens/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-service-tests/tests/it/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST mark each use of a Kotlin name that a

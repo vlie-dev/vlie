@@ -107,7 +107,7 @@ how long and for whom each result may be cached.
   tests/crates/vlied-tests/tests/it/overlay_engine.rs,
   crates/app/vlied-engine/src/overlay/staged.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests/gate.rs]
+  tests/crates/vlied-tests/tests/it/editor_script/gate.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
 diagnostics a source file would produce for caller-supplied text without
@@ -478,10 +478,10 @@ without an extra round trip to discover available fixes.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/workspace/vlie-workspace-git/src/git_scope/tests.rs,
-  crates/ide/vlie-ide-core/src/declarations/each/tests.rs,
-  crates/ide/vlie-ide-core/src/dependents.rs,
-  crates/ide/vlie-ide-core/src/dependents/tests/spellings.rs,
-  crates/ide/vlie-ide-core/src/dependents/tests/widening.rs,
+  tests/crates/vlie-service-tests/tests/it/core_each_declaration.rs,
+  tests/crates/vlie-service-tests/tests/it/core_dependents.rs,
+  tests/crates/vlie-service-tests/tests/it/core_dependents/spellings.rs,
+  tests/crates/vlie-service-tests/tests/it/core_dependents/widening.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -775,7 +775,7 @@ decide whether to apply them without re-reading the target source files.
 - verification: judgement
 - verifier: person
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  crates/ide/vlie-service/src/diagnostics.rs,
+  tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1110,8 +1110,10 @@ exit codes of file-based mode.
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   crates/app/vlied-engine/src/load/tests.rs,
   tests/crates/vlied-tests/tests/it/load_engine.rs,
-  crates/app/vlied/src/main.rs, tests/crates/vlied-tests/tests/it/output_streams.rs,
+  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/output_streams.rs,
   crates/app/vlied-engine/src/watch/tests.rs,
+  tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/exit_codes.rs,
@@ -1176,6 +1178,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   crates/app/vlied-engine/src/script/transaction.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
+  tests/crates/vlied-tests/tests/it/editor_script.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
   tests/crates/vlied-tests/tests/it/transaction_engine.rs,
   crates/base/vlie-core/src/path.rs,
@@ -1186,7 +1189,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/app/vlied-engine/src/script/analysis.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests/gate.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/gate.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
@@ -1206,10 +1209,11 @@ changes under `--check` and `--diff`.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   crates/app/vlie-agent-setup/src/patch/tests.rs,
-  crates/app/vlie-agent-setup/src/record.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs,
+  crates/app/vlie-agent-setup/src/record.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/adapter_contract.rs,
   crates/app/vlie-agent-setup/src/command.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs,
@@ -1222,7 +1226,8 @@ changes under `--check` and `--diff`.
   tests/crates/vlie-tests/tests/it/agent_daemon.rs,
   tests/crates/vlie-tests/tests/it/agent_daemon_status.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs, src/hook.rs]
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  src/hook.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
@@ -1330,7 +1335,8 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
   crates/app/vlie-lsp-session/src/watch.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
   crates/app/vlied/src/rename_cli.rs,
-  crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs]
+  crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/sharing.rs]
 
 The CLI MUST find its configuration by searching the workspace root,
 then parent directories, then the user configuration file, unless

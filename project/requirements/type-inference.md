@@ -1507,7 +1507,7 @@ decides.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/view_queries.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,

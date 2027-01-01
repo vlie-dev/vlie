@@ -848,6 +848,7 @@ flicker.
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
   tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,

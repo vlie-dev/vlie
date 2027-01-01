@@ -210,6 +210,7 @@ tower, the type inference MUST report K06004 UnresolvedReference.
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_bare_companion_value.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   crates/frontend/vlie-declaration-index/src/decl_provider.rs]
 
 When a Kotlin name in bare value position resolves only to a classifier
@@ -504,6 +505,7 @@ type inference MUST report K06017 AmbiguousContextArgument.
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_nested_class_static_chain.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_nested_class_via_type_name.kt,

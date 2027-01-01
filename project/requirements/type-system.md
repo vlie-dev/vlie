@@ -64,7 +64,8 @@ null pointer exception.
   [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
   tests/crates/vlie-inference-tests/tests/restored/java_nullability_checks.rs,
   tests/crates/vlie-inference-tests/tests/restored/java_nullability.rs,
-  crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs]
+  crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs]
 
 The analyzer MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, AndroidX,
@@ -733,6 +734,7 @@ the types' structure.
 - verification: behavioural
 - tests:
   [crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_builtins.rs,
+  tests/crates/vlie-declaration-tests/tests/it/kotlin_builtins.rs,
   tests/crates/vlie-inference-tests/tests/restored/kotlin_view.rs,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_java-primitive-result.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt]

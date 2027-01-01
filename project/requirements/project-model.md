@@ -540,7 +540,7 @@ error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java,
@@ -603,7 +603,7 @@ diagnostics.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   crates/frontend/vlie-binary-archives/src/jar.rs,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,

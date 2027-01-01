@@ -37,6 +37,7 @@ unsupported or incomplete initializers without inferred facts.
   crates/frontend/vlie-class-file/src/nullability.rs,
   tests/crates/vlie-analysis-tests/tests/it/java_nullability.rs,
   crates/frontend/vlie-declaration-index/src/decl_provider/tests/bytecode.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_provider/bytecode.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt]
 
@@ -59,7 +60,9 @@ a scope default.
   crates/frontend/vlie-declaration-index/src/decl_queries.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/relocation_tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_relocated_classes.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_proto.rs,
   crates/frontend/vlie-library-index/src/library_callables.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
@@ -90,7 +93,9 @@ lookup.
 - tests: [crates/frontend/vlie-binary-archives/src/jar.rs,
   crates/frontend/vlie-binary-archives/src/klib.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_module.rs,
   crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_proto.rs,
@@ -163,6 +168,8 @@ or from a specification. An earlier guess of 1/2/3 for
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 A classpath entry that is a directory of `.class` files MUST be indexed,
@@ -182,6 +189,8 @@ a build's own output tree resolve.
   crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
   crates/frontend/vlie-binary-archives/src/jimage.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   crates/workspace/vlie-workspace/src/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs]
@@ -222,11 +231,14 @@ to a classpath made only of JARs.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   crates/frontend/vlie-binary-archives/src/automatic_module.rs,
   crates/frontend/vlie-binary-archives/src/jar.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
 
@@ -248,7 +260,9 @@ NOT fall back to a filename-derived name.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/frontend/vlie-binary-archives/src/jar.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 A stub's origin MUST record the selected multi-release entry path, so
 diagnostics and navigation can name the class version used.
@@ -283,7 +297,9 @@ the current format version, every cache read MUST behave as a miss.
 - verification: judgement
 - verifier: person
 - tests: [crates/frontend/vlie-library-index/src/cache_writer.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 Stub cache writes MUST happen outside Salsa queries, so that
 `lookup_class_stub` stays pure. Pending writes MUST be bounded and a
@@ -327,7 +343,9 @@ different one.
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/archive_memo.rs,
   tests/crates/vlie-runtime-tests/tests/it/archive_memo.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 When an archive index build unwinds, by a panic or a Salsa cancellation,
 the archive index memo MUST stay usable and the next caller for that
@@ -341,7 +359,9 @@ build.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 When two classpath archives hold a class with the same fully qualified
 name, class lookup MUST return the one in the earlier archive, as JVM
@@ -368,7 +388,10 @@ value.
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/frontend/vlie-library-index/src/prefetch.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 Analysis results MUST NOT depend on whether classpath prefetch has
 reached an archive; prefetch decides only whether a later lookup blocks.
@@ -380,7 +403,9 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/frontend/vlie-library-index/src/prefetch.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs]
 
 Classpath prefetch MUST be capped at `min(4, jobs)` workers, so a run
@@ -437,7 +462,9 @@ stubs come from the project's own dependencies.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-library-index/src/queries.rs]
+- tests: [crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 Stub loading MUST parse a `.class` file only when a lookup first needs
 it, because most dependencies are never touched in a given session.
@@ -509,7 +536,9 @@ concurrently, the stub cache MUST NOT hold a corrupt entry afterwards.
 - verification: behavioural
 - tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
-  crates/frontend/vlie-library-index/src/queries.rs]
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
 
 A per-archive index SHOULD be reused by every project on the machine
 that depends on the same archive.

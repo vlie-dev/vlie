@@ -206,6 +206,7 @@ exposes it.
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/check.rs,
   crates/tools/vlie-bench-harness/src/compare.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
   tests/crates/vlie-runtime-tests/tests/it/phase_spans.rs]
 
 A comparison of phase timings MUST use runs at `--jobs 1`, which leaves
@@ -223,6 +224,7 @@ scheduling, not its cost.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/tools/vlie-bench-harness/src/compare.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
   crates/tools/vlie-bench-harness/src/record.rs,
   tests/crates/vlie-bench-harness-tests/tests/record_api.rs,
   crates/tools/vlie-xtask-core/src/report/tests.rs]
@@ -275,7 +277,7 @@ on 2026-11-07 is a rise no change can be blamed for.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-harness/src/lsp_client/framing.rs,
-  crates/tools/vlie-bench-harness/src/lsp_client.rs]
+  tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
 A server-comparison latency sample MUST start when the request's first
 byte is written to the server's input and stop when the response's first
@@ -307,7 +309,7 @@ it names the edit it starts at and the message it ends at.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  crates/tools/vlie-bench-harness/src/lsp_client.rs]
+  tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
 For a request whose result is a list, such as document symbols, semantic
 tokens, references or workspace symbols, a server comparison MUST also
@@ -514,7 +516,7 @@ that gave up first.
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/mod.rs,
-  crates/tools/vlie-bench-harness/src/lsp_client.rs]
+  tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
 When a request times out, the server crashes or the server answers with
 an error, the server comparison MUST record the outcome as counted in
@@ -634,7 +636,8 @@ distribution and is pooled instead.
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/record.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/mod.rs,
-  crates/tools/vlie-bench-harness/src/facts/mod.rs]
+  crates/tools/vlie-bench-harness/src/facts/mod.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_parse_api.rs]
 
 A server comparison MUST choose every request position from the
 project's source bytes by a recorded rule per position category, so the
@@ -930,6 +933,7 @@ several times a day.
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/milestones.rs,
   crates/tools/vlie-bench-harness/src/sampler.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs,
   crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
@@ -948,6 +952,7 @@ at exit misses the import entirely.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-harness/src/sampler.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs,
   crates/tools/vlie-bench-servers/src/servers/session.rs]
 
 A server comparison MUST report each server's resident memory once it
@@ -962,7 +967,8 @@ the rest of the machine for the rest of the day.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/sampler.rs]
+- tests: [crates/tools/vlie-bench-harness/src/sampler.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs]
 
 A server comparison MUST report the user and system CPU time of each
 server's process tree for each scenario group.
@@ -1076,7 +1082,8 @@ in it.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-harness/src/lsp_client/process.rs,
-  crates/tools/vlie-bench-harness/src/lsp_client.rs]
+  tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
 When a compared server speaks the protocol over a socket rather than
 standard input and output, a server comparison MUST time it at the
@@ -1263,6 +1270,7 @@ those dynamically registered features as not offered.
   comparison scenario
 - tests: [tests/crates/vlie-bench-harness-tests/tests/judge_api.rs,
   crates/tools/vlie-bench-harness/src/facts/check/tests.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_checks_api.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
 
 A server comparison MUST accept an `isIncomplete` completion list that
@@ -1282,7 +1290,7 @@ server that never offers the expected name to record a false pass.
   comparison scenario
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
-  crates/tools/vlie-bench-harness/src/facts/edits.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_edits_api.rs,
   crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs]
 
 A server comparison MUST expect a diagnostic error after a method
@@ -1327,7 +1335,7 @@ rather than its own disk watcher behaves correctly by waiting for them.
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/requests/refactoring.rs,
   crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs,
-  crates/tools/vlie-bench-harness/src/facts/rename.rs]
+  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_rename_api.rs]
 
 A server comparison MUST require rename edits to match complete Java
 rename semantics: renaming a method updates the entire override
@@ -1389,7 +1397,7 @@ failing an extraction refactoring it never claimed to support.
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/requests/formatting.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/hints.rs,
-  crates/tools/vlie-bench-harness/src/facts/documents.rs]
+  tests/crates/vlie-bench-harness-tests/tests/public_api/facts_documents_api.rs]
 
 A server comparison MUST judge on-type formatting after a newline by the
 indentation applied to the newly inserted line alone, and inline values
@@ -1409,7 +1417,7 @@ values outside the active debug stop.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/tools/vlie-bench-harness/src/facts/positions/tests.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
 
 A server comparison MUST fail a completion scenario check only for
@@ -1429,7 +1437,7 @@ ranking behavior.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/tools/vlie-bench-harness/src/facts/positions/tests.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
   crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs]
 
 A server comparison MUST request linked editing ranges
@@ -1525,7 +1533,8 @@ corpus project alone.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-harness/src/compare.rs]
+- tests: [crates/tools/vlie-bench-harness/src/compare.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs]
 
 When a local benchmark run shows a regression, the developer measuring
 it SHOULD capture a flamegraph of the regressed run and attach it to the

@@ -279,9 +279,11 @@ MUST change and the queries downstream of it re-run.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   crates/frontend/vlie-metadata-kotlin/src/kotlin_builtins.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/kotlin_builtins_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 A Kotlin property read from a library class file MUST reach the

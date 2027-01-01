@@ -83,6 +83,7 @@ under 2 s.
 - verification: behavioural
 - tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   crates/frontend/vlie-library-index/src/library_symbols.rs,
   crates/frontend/vlie-library-index/src/symbol_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_symbols.rs,
@@ -406,7 +407,6 @@ MUST rank compatible expected types using semantic types.
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/completion.rs,
   tests/crates/vlie-lsp-scheduling-tests/tests/it/superseding.rs,
-  crates/app/vlie-lsp-session/src/executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/middleware.rs]
 
@@ -578,7 +578,7 @@ A cached semantic-token delta request MUST complete within 5 ms at p95.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-service/src/semantic_tokens/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs]
 
 When a semantic token and a lexical token start at the same offset, the
 semantic token MUST win.
@@ -601,7 +601,7 @@ When availability advances, the server MUST send
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/ide/vlie-service/src/semantic_tokens/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The server MUST serve lexical semantic tokens for an open file before
@@ -630,6 +630,7 @@ on any of them.
 - tests: [tests/crates/vlie-service-tests/tests/scale.rs,
   crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   crates/frontend/vlie-library-index/src/symbol_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_symbols.rs]
 
@@ -698,8 +699,8 @@ rebuilt, leaving library symbol indexes untouched.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-core/src/implementation/compiled_parameter_tests.rs,
-  crates/ide/vlie-ide-core/src/implementation/signature_tests.rs,
+  [tests/crates/vlie-service-tests/tests/it/core_implementation_parameters.rs,
+  tests/crates/vlie-service-tests/tests/it/core_implementation_signatures.rs,
   tests/crates/vlie-service-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs,
   tests/crates/vlie-service-tests/tests/core/references_tests.rs,
@@ -747,12 +748,12 @@ type of the expression at the cursor.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-core/src/implementation/compiled_parameter_tests.rs,
-  crates/ide/vlie-ide-core/src/implementation/signature_tests.rs,
+  [tests/crates/vlie-service-tests/tests/it/core_implementation_parameters.rs,
+  tests/crates/vlie-service-tests/tests/it/core_implementation_signatures.rs,
   tests/crates/vlie-service-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
   crates/ide/vlie-ide-view/src/library/copy_tests.rs,
-  crates/ide/vlie-service/src/multiplatform_tests.rs]
+  tests/crates/vlie-service-tests/tests/it/multiplatform_contract.rs]
 
 Go-to-implementation MUST return every implementing type of an interface
 or abstract class and every overriding method of a method. On a Kotlin

@@ -29,14 +29,14 @@
 //! | Failed indexes remain transient while the warning is shared per path and caller context. | error path that no source file can reach | REQ-3108 | `queries::tests::transient_index_failures_share_the_warning_for_one_path` |
 //! | Service descriptor changes select a new class-directory identity, including restored-mtime replacement. | incremental recomputation | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs::directory_service_changes_select_a_new_jar_identity` |
 //! | Vacated workers count against the cap until completion. | concurrency or cancellation | REQ-3121 | `prefetch::tests::replacement_does_not_stack_workers_that_have_vacated_but_not_exited` |
-//! | A saturated joiner runs its own prefetch and checks cancellation between archives. | concurrency or cancellation | REQ-3121 | `prefetch::tests::a_scheduler_worker_can_join_when_its_other_workers_are_occupied` |
-//! | A runtime join avoids blocking receives. | concurrency or cancellation | REQ-3121 | `prefetch::tests::joining_shared_prefetch_in_runtime_context_does_not_panic` |
-//! | A stopped join abandons unclaimed archives. | concurrency or cancellation | REQ-3121 | `prefetch::tests::a_stopped_join_abandons_its_unclaimed_queue` |
+//! | A saturated joiner runs its own prefetch and checks cancellation between archives. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs::a_scheduler_worker_can_join_when_its_other_workers_are_occupied` |
+//! | A runtime join avoids blocking receives. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs::joining_shared_prefetch_in_runtime_context_does_not_panic` |
+//! | A stopped join abandons unclaimed archives. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs::a_stopped_join_abandons_its_unclaimed_queue` |
 //! | Library cache leases keep the shared store open for readers and retire it when dropped. | concurrency or cancellation | REQ-6214 | `disk_cache::tests::library_cache_lease_retires_when_dropped_and_reopens_cleanly` |
 //! | Delayed queued publishers keep retired archive stubs rejected and prune markers on commit. | concurrency or cancellation | REQ-1155 | `cache_writer::tests::delayed_queued_stub_stays_retired_and_prunes_marker_on_commit` |
 //! | A stale `JarId` lookup after archive retirement and marker pruning stores nothing under the old hash. | concurrency or cancellation | REQ-1155, REQ-3108 | `queries::tests::stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash` |
 //! | Prefetch holds a library cache lease only while workers are active and releases it on cancel or unwind. | concurrency or cancellation | REQ-3121 | `prefetch::tests::prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind` |
-//! | A class directory without a hash is read by each database. | configuration, project-model or command-line parsing | REQ-3108 | `queries::class_directory::a_class_directory_without_a_hash_is_not_remembered` |
+//! | A class directory without a hash is read by each database. | configuration, project-model or command-line parsing | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs::a_class_directory_without_a_hash_is_not_remembered` |
 
 #[cfg(test)]
 use vlie_test_support as _;

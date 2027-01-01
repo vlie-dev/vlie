@@ -84,8 +84,8 @@ continue to report them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
-  crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   crates/workspace/vlie-workspace/src/lib.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -141,6 +141,7 @@ dropping an identical descriptor would hide both diagnostics.
 - verification: behavioural
 - tests:
   [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
@@ -161,6 +162,7 @@ errors on standard platform classes.
 - verification: behavioural
 - tests:
   [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
   crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
@@ -202,6 +204,7 @@ class into an error.
   tests/crates/vlie-project-tests/tests/it/template.rs,
   crates/workspace/vlie-vfs/src/watcher.rs,
   crates/workspace/vlie-workspace-git/src/attach.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/sibling_attach.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/interner.rs,
   crates/workspace/vlie-workspace/src/interner.rs,
   crates/workspace/vlie-workspace-git/src/ref_overlay/tests.rs,

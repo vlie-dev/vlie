@@ -70,7 +70,8 @@ write.
 - revised: 2026-12-20
 - verification: judgement
 - verifier: person
-- tests: [crates/frontend/vlie-library-index/src/disk_cache.rs]
+- tests: [crates/frontend/vlie-library-index/src/disk_cache.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs]
 
 A change to the stored layout of either a class stub or an archive index
 MUST bump the shared `CACHE_FORMAT_VERSION` and update its wire snapshot
@@ -347,6 +348,7 @@ diagnostics, regenerated with `UPDATE_EXPECT=1`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-harness/src/compare.rs,
+  tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
   crates/tools/vlie-bench/src/bench/check.rs]
 
 When a cold benchmark result is faster than the warm one or lands within

@@ -56,6 +56,8 @@ down the daemon cleanly without manually locating and killing processes.
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   crates/analysis/vlie-analysis/src/driver/longest_first.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   crates/app/vlied/src/daemon/mcp/stream.rs]
 
@@ -78,9 +80,13 @@ resolve every candidate file from scratch.
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
   src/daemon.rs,
-  tests/crates/vlie-tests/tests/it/daemon_public.rs, src/client/relay/lsp.rs, src/client/relay/mirror.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs,
+  src/client/relay/lsp.rs,
+  src/client/relay/mirror.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
-  crates/app/vlied/src/daemon.rs, crates/app/vlied-transport/src/listen.rs,
+  crates/app/vlied/src/daemon.rs,
+  tests/crates/vlied-tests/tests/it/logging_contract.rs,
+  crates/app/vlied-transport/src/listen.rs,
   tests/crates/vlied-tests/tests/it/transport_listen.rs,
   crates/app/vlied/src/invocation.rs,
   tests/crates/vlied-tests/tests/it/main.rs,
@@ -171,7 +177,8 @@ are loaded and consuming resources.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon/memory.rs,
   crates/app/vlied/src/daemon/pressure.rs,
-  crates/app/vlied/src/daemon.rs]
+  crates/app/vlied/src/daemon.rs,
+  tests/crates/vlied-tests/tests/it/logging_contract.rs]
 
 On Linux and macOS, an idle daemon (`vlied`) MUST exit when the
 operating system reports memory pressure; a daemon actively serving a
@@ -191,8 +198,10 @@ requests.
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   crates/app/vlied-engine/src/workspace_session.rs,
   crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
+  tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   crates/app/vlie-lsp-session/src/session/tests/refresh.rs]

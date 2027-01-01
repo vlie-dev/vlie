@@ -38,6 +38,7 @@ restarts.
   crates/app/vlied-engine/src/overlay/staged.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
+  tests/crates/vlied-tests/tests/it/editor_script.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
 Every read performed during a script run MUST answer from the single
@@ -330,9 +331,11 @@ round trips to every query.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   crates/app/vlie-lsp-session/src/watch.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs,
-  crates/workspace/vlie-workspace-extensions/src/scripts.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   crates/app/vlied-engine/src/workspace_session.rs,
@@ -1271,7 +1274,8 @@ memory, or analysis cost for that library's pack.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ext/vlie-extension-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs]
 
 A WebAssembly pack MUST give the same diagnostics, fixes and synthetic
 members on every run with the same inputs, a stopped call included.
@@ -1286,6 +1290,7 @@ on two runs gives a stale or a wrong answer after the next edit.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs]
 
 When a WebAssembly pack's call exceeds its step budget or its memory
@@ -1303,6 +1308,7 @@ stages and extensions.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs]
 
 Vlie MUST refuse to load a WebAssembly pack that imports anything
@@ -1358,7 +1364,7 @@ rebuild at once.
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/rules.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_rules.rs,
-  crates/workspace/vlie-workspace-extensions/src/rules.rs]
+  tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs]
 
 Vlie MUST load a repository's own rules from Starlark source in the
 repository, with no build step.
@@ -1538,6 +1544,8 @@ which one and why, instead of failing inside the plugin.
 - tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs]
 
 `vlie check` and the language server MUST load the same set of
@@ -1578,6 +1586,8 @@ edited after the lock was written can't change what runs.
   crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1699,6 +1709,8 @@ method `String get(int)` so `del.get(0)` resolves.
 - verification: behavioural
 - tests: [tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
 
 A plugin MUST receive the text of each configuration file named in its
@@ -1913,6 +1925,8 @@ javac with Lombok reports `cant.assign.val.to.var` on
   crates/app/vlie-lsp-session/src/workspace.rs,
   crates/app/vlie-lsp-session/src/watch.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 When a configuration file an enabled extension's manifest names, or a
@@ -1933,6 +1947,8 @@ notices.
 - verification: behavioural
 - tests: [tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
 
 A configuration file's import line, as the extension's manifest names
@@ -2082,7 +2098,7 @@ restart.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/starlark.rs,
-  crates/workspace/vlie-workspace-extensions/src/rules.rs]
+  tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs]
 
 The engine MUST discover Starlark rules from the directories listed in
 `[starlark].rule_dirs` of `.vlie.toml`.
@@ -2150,7 +2166,10 @@ remediation, which produces a `TextEdit`.
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
-  crates/ext/vlie-extension-wasm/src/tests.rs]
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
+  crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs]
 
 Code that an extension kind runs MUST read only the declaration and
 semantic views the host passes it and the configuration files the host
@@ -2176,7 +2195,8 @@ itself pass in.
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
-  crates/ext/vlie-extension-wasm/src/tests.rs]
+  crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs]
 
 Extension code MUST NOT read or change any state that outlives one call:
 not a value an earlier call, another file, another workspace, or another
@@ -2195,7 +2215,8 @@ workspace read another's.
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
-  crates/ext/vlie-extension-wasm/src/tests.rs]
+  crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs]
 
 Extension code MUST NOT load a second source file, module, or component
 at run time, so the code the host admitted is the only code that runs.
@@ -2210,7 +2231,8 @@ at run time, so the code the host admitted is the only code that runs.
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-script-tests/tests/it/limits.rs,
-  crates/ext/vlie-extension-wasm/src/tests.rs]
+  crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs]
 
 Every extension call MUST run under limits on statements or fuel
 (including loop iterations inside expressions), heap or linear memory,
@@ -2227,9 +2249,12 @@ extension cannot starve the analysis of other files.
 - tests: [tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs]
 
 When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST
@@ -2248,6 +2273,7 @@ continue unchanged.
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,
   crates/ext/vlie-extension-wasm/src/imports.rs,
   tests/crates/vlie-extension-abi-tests/tests/it/wit.rs]
 
@@ -2261,7 +2287,8 @@ reach a resource outside the call's inputs.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/ext/vlie-extension-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs]
 
 An extension artifact that the host executes from a package, a download,
 or a cache MUST match its pinned SHA-256 digest before it runs, and a
@@ -2277,6 +2304,7 @@ privileges and defeats the sandbox before it starts.
 - revised: 2026-12-23
 - verification: static
 - tests: [crates/ext/vlie-extension-wasm/src/tests.rs,
+  tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs]
 
 A single `vlied` serving several workspaces MUST keep each workspace's
