@@ -4,7 +4,7 @@
 //! K2 captured-type approximation inside the Kotlin constraint solver.
 //!
 //! Mirrors K2's `AbstractTypeApproximator` and `ResultTypeResolver`:
-//! approximates [`TypeKind::Captured`] values in a resolved variable's type
+//! approximates [`TypeKind::Captured`](vlie_type_model::TypeKind::Captured) values in a resolved variable's type
 //! to their approximating supertype or subtype by position, keeping the
 //! captured type whenever approximation would introduce a contradiction on
 //! the variable's bounds, dependent constraints, or pending fork points.

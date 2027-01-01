@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Sibling worktree delta attach backed by [`ContentInterner`].
+//! Sibling worktree delta attach backed by
+//! [`ContentInterner`](vlie_workspace::interner::ContentInterner).
 //!
 //! When a worktree attaches to a repository group that already has a warm
 //! sibling, [`attach_sibling_workspace`] computes the worktree delta

@@ -4,7 +4,7 @@
 //! The one dispatcher of the refresh requests the server sends (ADR-0461).
 //!
 //! A refresh asks the client to request a feature again, because something
-//! other than the document it shows changed the answer. Each [`Cause`]
+//! other than the document it shows changed the answer. Each [`Cause`](vlie_lsp_delivery::refresh::Cause)
 //! names the features it can stale, and the dispatcher sends one refresh
 //! per stale feature to a client that declares the feature's refresh,
 //! collecting a burst of causes, such as typing that changes a declaration

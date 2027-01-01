@@ -4,7 +4,7 @@
 //! The type and call hierarchies and monikers, adapted from
 //! `vlie-ide-navigation-targets` (ADR-0446).
 //!
-//! A hierarchy item's [`ResolveData`] carries its declaration's `SymbolId`,
+//! A hierarchy item's [`ResolveData`](crate::resolve::ResolveData) carries its declaration's `SymbolId`,
 //! so a later `supertypes` or `incomingCalls` resolves the symbol from the
 //! item alone, in a workspace file or a library, on any text (ADR-0448,
 //! ADR-0455, ADR-0456). An anonymous class has no name to resolve, so its

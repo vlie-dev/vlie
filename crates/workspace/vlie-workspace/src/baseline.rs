@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reading JSON-lines baseline reports into [`Baseline`].
+//! Reading JSON-lines baseline reports into [`Baseline`](vlie_salsa::Baseline).
 
 use std::io;
 use std::path::{Path, PathBuf};

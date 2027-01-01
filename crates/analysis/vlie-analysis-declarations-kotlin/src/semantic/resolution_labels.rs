@@ -9,7 +9,7 @@
 //! - **K19009 `KReturnNotAllowed`** — the label names a function that another
 //!   function or a class body separates from the `return`.
 //!
-//! [`return_target`] decides both. A label that names a loop or a call is
+//! [`return_target`](vlie_parse_queries::ast::kotlin::labels::return_target) decides both. A label that names a loop or a call is
 //! K19006, which the syntax analysis reports.
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};

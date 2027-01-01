@@ -4,8 +4,8 @@
 //! Protocol-agnostic document and range formatting backed by `vlie-formatter`
 //! (`SPC-0220`, `SPC-0340`, `REQ-8751`).
 //!
-//! Functions take a Salsa database snapshot, a [`SyntaxDocument`], byte
-//! ranges, and [`FormatOptions`], returning plain [`TextEdit`] values with no
+//! Functions take a Salsa database snapshot, a [`SyntaxDocument`](vlie_ide_symbol_queries::document::SyntaxDocument), byte
+//! ranges, and [`FormatOptions`](vlie_formatter::FormatOptions), returning plain [`TextEdit`](vlie_formatter::TextEdit) values with no
 //! LSP or CLI types (`REQ-1225`, `REQ-1229`). Read-only library documents and
 //! already-formatted documents return `None`.
 

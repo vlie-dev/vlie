@@ -6,10 +6,10 @@
 //!
 //! Validation captures event identities on the VFS owner, then does the
 //! directory walks and file reads away from that thread when needed.
-//! [`Vfs::prepare_disk_stage`] canonicalizes event paths and captures which
+//! [`Vfs::prepare_disk_stage`](crate::Vfs::prepare_disk_stage) canonicalizes event paths and captures which
 //! of them are held. [`DiskStagePlan::read`] walks each created directory
 //! and reads admitted or already-held files the events name.
-//! [`Vfs::apply_disk_stage`] then reads nothing: it expands the events to
+//! [`Vfs::apply_disk_stage`](crate::Vfs::apply_disk_stage) then reads nothing: it expands the events to
 //! the files they affect (an excluded path or a file over the size limit is
 //! never interned), coalesces them to one per canonical path, drops those
 //! for a file an editor overlay holds, and compares what was read with what

@@ -1187,8 +1187,8 @@ impl SyntaxCheck for DataClassOwnMemberConflict {
 
 /// K14022 — a `value`/inline class carrying an `abstract` or `open` modifier,
 /// which is never valid: value classes are always implicitly final. Mirrors
-/// [`AbstractOrOpenModifierOnEnum`]'s `has_abstract_or_open` check, for
-/// [`is_value_class`] instead of [`is_enum_class`]. Dispatched on
+/// `ClassDeclCheck`'s `has_abstract_or_open` check, for
+/// `is_value_class` instead of `is_enum_class`. Dispatched on
 /// `KT_CLASS_DECL`.
 pub(super) struct ValueClassNotFinal;
 

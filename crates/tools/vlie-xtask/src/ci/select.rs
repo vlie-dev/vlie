@@ -3,7 +3,7 @@
 
 //! `cargo xtask ci select`: the jobs of a CI run.
 //!
-//! What a path affects is decided by [`ChangeScope::classify`], as for
+//! What a path affects is decided by [`ChangeScope::classify`](vlie_xtask_verify::verify::scope::ChangeScope::classify), as for
 //! `cargo xtask verify`. This module adds what depends on the event: a pull
 //! request gets quick feedback, the merge queue runs the full gate of what
 //! changed, and a push that the queue has verified runs nothing again.

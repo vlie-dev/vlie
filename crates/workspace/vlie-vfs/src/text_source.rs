@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! On-demand source file text loading verified against a known [`ContentHash`].
+//! On-demand source file text loading verified against a known [`ContentHash`](vlie_core::ContentHash).
 //!
 //! [`DiskTextSource`] reads and decodes a file through a [`DiskReader`] when a
 //! consumer first asks for its text, verifies the decoded hash against the
-//! expected [`ContentHash`], and reports mismatches or failures through a
+//! expected [`ContentHash`](vlie_core::ContentHash), and reports mismatches or failures through a
 //! [`DiskSender`] into the VFS change pipeline (`SPC-0140`).
 
 use std::path::PathBuf;

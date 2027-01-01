@@ -225,7 +225,7 @@ impl<'a> NamePool<'a> {
     }
 
     /// The names of the `CONSTANT_Class` entries that name a class and not
-    /// an array, whose descriptor [`Collector::text`] reads.
+    /// an array, whose descriptor `Collector::text` reads.
     /// Referenced text slots, each occurring once.
     pub fn class_names(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
         self.classes

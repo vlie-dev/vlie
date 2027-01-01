@@ -391,7 +391,7 @@ pub fn formal_at<'db>(
 
 /// The type of the Java call `call` through a receiver, typed `typed`
 /// through the method its recorded selection types it by
-/// ([`vlie_inference_context::state::CallSelection::invocation_type`]).
+/// ([`CallSelectionOps::invocation_type`](vlie_inference_overload_applicability::overload_selection::CallSelectionOps::invocation_type)).
 pub fn invocation_type<'db>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,

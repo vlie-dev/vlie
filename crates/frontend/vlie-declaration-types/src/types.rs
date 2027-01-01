@@ -225,7 +225,7 @@ pub enum MemberDeclKind {
 }
 
 /// One resolved type argument supplied to a supertype in an extends/implements
-/// clause — see [`DeclProvider::supertype_type_args`].
+/// clause — see `DeclProvider::supertype_type_args` in the declaration index.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SupertypeTypeArg<'db> {
     /// A bare reference to this declaration's own type parameter at this index.

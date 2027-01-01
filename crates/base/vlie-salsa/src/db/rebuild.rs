@@ -5,7 +5,7 @@
 //!
 //! Salsa never evicts an interned value or a fixpoint memo, so a long-lived
 //! database keeps every type it ever interned. The rebuild copies the inputs,
-//! which are plain data keyed by [`FileId`], into a fresh database, and the
+//! which are plain data keyed by [`FileId`](vlie_core::FileId), into a fresh database, and the
 //! caller drops the old one with everything Salsa held for it.
 
 use std::sync::Arc;

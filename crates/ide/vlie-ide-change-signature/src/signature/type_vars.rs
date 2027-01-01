@@ -3,7 +3,7 @@
 
 //! Whether a type that names type variables fits another.
 //!
-//! [`SubtypeChecker`] takes a type argument that names a type variable for
+//! [`SubtypeChecker`](vlie_inference_bodies::SubtypeChecker) takes a type argument that names a type variable for
 //! any other, since a diagnostic may only report what it knows. A change of
 //! types needs the opposite: it may only make what is known to compile.
 

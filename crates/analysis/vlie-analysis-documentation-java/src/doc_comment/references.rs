@@ -6,7 +6,7 @@
 //! the declaration it documents, as `Checker` in `jdk.javadoc` reads them.
 //!
 //! The references are resolved once a file, by
-//! [`doc_reference_targets`].
+//! [`doc_reference_targets`](vlie_analysis_documentation::documentation::java::doc_reference_targets).
 
 use std::sync::Arc;
 

@@ -9,7 +9,7 @@
 //! sequence the charset can't map at the U+FFFD it puts in its place
 //! (`BaseFileManager.decode`). A [`SourceEncoding`] does the same for one
 //! source root: it decodes with the charset javac would use and records the
-//! sequences it reports in an [`Undecodable`]. On disk read:
+//! sequences it reports in an [`Undecodable`](vlie_core::Undecodable). On disk read:
 //!
 //! 1. Binary detection: a NUL in the first 8 KiB of an encoding that keeps
 //!    ASCII bytes as ASCII leaves the file empty (REQ-1092).

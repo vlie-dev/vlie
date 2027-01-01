@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Translate aspect-extracted Bazel Java, Kotlin, and Android JVM target
-//! metadata into Vlie's [`ProjectConfig`] (REQ-9519, REQ-9522).
+//! metadata into Vlie's [`ProjectConfig`](vlie_sync_core::config::ProjectConfig) (REQ-9519, REQ-9522).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

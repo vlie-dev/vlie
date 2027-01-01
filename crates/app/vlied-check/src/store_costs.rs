@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! LMDB-backed [`CostLedger`] adapter keeping measured file and body analysis
+//! LMDB-backed [`CostLedger`](vlie_analysis::CostLedger) adapter keeping measured file and body analysis
 //! costs in the workspace store outside `vlie-analysis`.
 
 use std::sync::Arc;

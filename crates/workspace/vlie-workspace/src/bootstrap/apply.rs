@@ -6,7 +6,7 @@
 use super::*;
 
 /// Intern a scan's files into `vfs` and `db` and populate the Salsa
-/// [`Workspace`] input, merged with what earlier roots put there.
+/// [`Workspace`](vlie_salsa::Workspace) input, merged with what earlier roots put there.
 pub fn apply_workspace_scan(
     db: &mut VlieDatabase,
     vfs: &mut Vfs,

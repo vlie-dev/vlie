@@ -5,7 +5,7 @@
 //!
 //! A [`SourceFile`](crate::SourceFile) can hold either eager text
 //! ([`SourceText::Loaded`]) or an on-demand loader behind a known
-//! [`ContentHash`] ([`SourceText::Lazy`]). On first text read, [`LazyText`]
+//! [`ContentHash`](vlie_core::ContentHash) ([`SourceText::Lazy`]). On first text read, [`LazyText`]
 //! synchronizes its cold disk load so concurrent readers invoke the
 //! [`TextLoader`] at most once, verifies the decoded hash matches the file's
 //! `content_hash`, and caches the verified text and undecodable record in a

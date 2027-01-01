@@ -57,7 +57,8 @@ pub fn declaration_for_target<'db>(db: &'db VlieDatabase, nav: &NavTarget) -> Op
 }
 
 /// Every type and member declaration of `file` by the range of its name, as
-/// [`declared_here`] finds one, in one walk over the file.
+/// [`declared_here`](vlie_analysis_symbols::navigation::declared_here) finds one,
+/// in one walk over the file.
 pub fn declared_names<'db>(
     db: &'db dyn Db,
     file: SourceFile,

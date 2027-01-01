@@ -492,7 +492,7 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
         if !runner.run_cmd(
             "rustdoc (-D warnings)",
             cargo,
-            &strs(&["doc", "--workspace", "--no-deps"]),
+            &strs(&["doc", "--workspace", "--no-deps", "--keep-going"]),
             &doc_env,
             true,
         )? {

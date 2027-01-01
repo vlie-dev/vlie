@@ -19,7 +19,8 @@ pub(crate) fn parse_expr(p: &mut Parser) -> Option<CompletedMarker> {
 /// after `=`, `by`, or an assignment operator).
 ///
 /// When no expression starts at the current token, restores the caller's
-/// `context_error_code`, emits [`DiagnosticKind::KUnexpectedInExpression`]
+/// `context_error_code`, emits
+/// [`DiagnosticKind::KUnexpectedInExpression`](vlie_diagnostics::DiagnosticKind::KUnexpectedInExpression)
 /// with expression-start hints, and completes an empty `SyntaxKind::ERROR`
 /// node without consuming any delimiter or following declaration.
 pub(crate) fn parse_required_expr(p: &mut Parser) -> Option<CompletedMarker> {

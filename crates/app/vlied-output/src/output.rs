@@ -4,7 +4,7 @@
 //! Diagnostic output formatters for `vlie check` — text, compact, JSON
 //! (NDJSON), SARIF 2.1.0, agent (NDJSON), GitHub Actions, and GitLab Code
 //! Quality. Each formatter is a pure `&[FileDiagnostic] -> String` function;
-//! [`render`] picks among them by the `--format` flag's [`OutputFormat`].
+//! [`render`] picks among them by the `--format` flag's [`OutputFormat`](vlie::cli::OutputFormat).
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 

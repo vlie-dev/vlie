@@ -3,7 +3,7 @@
 
 //! Salsa tracked queries for parsing and diagnostics.
 //!
-//! Provides [`ParseResult`], [`diet_cst`], [`full_cst`],
+//! Provides [`ParseResult`](vlie_syntax::ParseResult), [`diet_cst`], [`full_cst`],
 //! and the diagnostic phase queries [`lexer_diagnostics`], [`parser_diagnostics`],
 //! [`full_parser_diagnostics`], [`syntax_check_diagnostics`], and
 //! [`syntax_diagnostics`].

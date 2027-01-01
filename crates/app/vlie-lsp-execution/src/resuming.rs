@@ -9,7 +9,7 @@
 //! through the loopback, holding none. The main loop answers after the write
 //! that cancelled the run, so the ask never adds to the snapshots that write
 //! waited on. It hands over a snapshot of its current revision only when the
-//! run's [`Reruns`] let it go on after the changes since the last one, and
+//! run's [`Reruns`](vlie_lsp_scheduling::revisions::Reruns) let it go on after the changes since the last one, and
 //! it hands it over through the snapshot guard's claim (REQ-8796). The run
 //! keeps its background permit across the snapshots it takes (REQ-1300). A
 //! reload or storage rebuild refuses every ask, because the work can

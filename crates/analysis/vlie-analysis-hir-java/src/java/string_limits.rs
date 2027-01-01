@@ -431,7 +431,7 @@ impl<'a, 'db> BodyStrings<'a, 'db> {
 
 #[cfg(feature = "test-utils")]
 thread_local! {
-    /// How many operands [`BodyStrings::operands`] read.
+    /// How many operands `BodyStrings::operands` read.
     pub static OPERAND_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 

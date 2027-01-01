@@ -8,7 +8,7 @@
 //! writes the store, and the thread commits every stub that waits in one
 //! write transaction.
 //!
-//! Every queued write carries a mandatory [`PublisherLease`] acquired before
+//! Every queued write carries a mandatory [`PublisherLease`](vlie_store::PublisherLease) acquired before
 //! producing its content, keeping the underlying store open and preventing
 //! premature pruning of archive retirement markers until the write commits or
 //! is abandoned. Archive writes also carry the archive's location identity so

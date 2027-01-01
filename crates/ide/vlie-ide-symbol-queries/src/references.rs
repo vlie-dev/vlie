@@ -6,7 +6,7 @@
 //! Each file's references come from what the analysis already resolved:
 //! inference's resolution of every call, path, field access and method
 //! reference in a body, and the type each type reference and import names.
-//! [`file_references`] indexes them by symbol once per file revision. A
+//! [`file_references`](vlie_analysis::references::file_references) indexes them by symbol once per file revision. A
 //! search reads it only in the files its visibility allows and whose
 //! identifiers contain the symbol's name (REQ-7431), so every result is a
 //! resolution, never a text match alone (REQ-7433).

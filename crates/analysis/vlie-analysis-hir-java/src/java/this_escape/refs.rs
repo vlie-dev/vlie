@@ -4,7 +4,7 @@
 //! Reference-tracking lattice for Java `this`-escape analysis (`J24011`).
 //!
 //! Mirrors javac's `ThisEscapeAnalyzer` reference model: each tracked
-//! reference records the concrete [`TypeId`] it is known to hold (when it
+//! reference records the concrete [`TypeId`](vlie_salsa::TypeId) it is known to hold (when it
 //! refers to a class or interface) together with an [`Indirection`] bitset
 //! describing whether it refers to the instance under construction directly,
 //! via an immediately enclosing outer instance, or indirectly (through an

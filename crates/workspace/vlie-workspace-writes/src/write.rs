@@ -4,7 +4,7 @@
 //! Shared atomic disk writer for refactoring edits (`SPC-0350`).
 //!
 //! Takes owned triples of path, expected hash, and new text, plus files to
-//! create, delete, and move (each carrying its [`SourceEncoding`]). Enforces
+//! create, delete, and move (each carrying its [`SourceEncoding`](vlie_vfs::SourceEncoding)). Enforces
 //! pre-flight refusals (hash mismatch on every existing touched file,
 //! uncommitted changes, unsaved editor buffers, symlinks, occupied
 //! create/move targets, unfinished runs), serializes concurrent writers/recovery

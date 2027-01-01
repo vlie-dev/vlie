@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The rewrites of a [`TypeRef`] and bounded [`ExpandedAliasType`] projection
+//! The rewrites of a [`TypeRef`](vlie_item_tree::item_tree::TypeRef) and bounded [`ExpandedAliasType`] projection
 //! that expanding a typealias makes.
 
 use std::sync::Arc;

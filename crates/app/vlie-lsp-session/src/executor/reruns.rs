@@ -4,7 +4,7 @@
 //! When a cancelled run goes on, and on what (SPC-0260).
 //!
 //! A cancelled run asks the main loop for a snapshot of its current
-//! revision through the loopback, and [`Reruns`] decides from the changes
+//! revision through the loopback, and [`Reruns`](vlie_lsp_scheduling::revisions::Reruns) decides from the changes
 //! the revision took since the run started whether the run goes on. The
 //! main loop handles the ask after the write that cancelled the run, so a
 //! rerun never adds to the snapshots that write waited on (REQ-8796). A run

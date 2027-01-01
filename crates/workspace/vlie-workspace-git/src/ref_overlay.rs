@@ -3,11 +3,11 @@
 
 //! Read-only Git ref overlays over a workspace without a physical worktree.
 //!
-//! Resolves a Git ref via [`GitScope`], refuses refs whose build or
+//! Resolves a Git ref via [`GitScope`](crate::GitScope), refuses refs whose build or
 //! configuration files differ from the working tree, and populates a separate
-//! read-only [`Vfs`] and Salsa [`Db`] view:
+//! read-only [`Vfs`](vlie_vfs::Vfs) and Salsa [`Db`](vlie_salsa::Db) view:
 //! - Unchanged files share their decoded `Arc<str>` (and any `SharedContent`
-//!   handle) with the working tree when a [`WorkingTreeSnapshot`] is provided.
+//!   handle) with the working tree when a [`WorkingTreeSnapshot`](vlie_workspace::WorkingTreeSnapshot) is provided.
 //! - Files modified at the ref or deleted in the working tree take the ref's
 //!   raw Git blob bytes, decoded with their source root's encoding.
 //! - Files absent at the ref (added or untracked in the working tree) are

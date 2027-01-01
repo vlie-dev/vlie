@@ -4,7 +4,7 @@
 //! Code lenses, adapted from `vlie_ide_decorations::lenses` (SPC-0268, ADR-0447).
 //!
 //! `textDocument/codeLens` lists one lens per counted declaration with its
-//! range and a [`ResolveData`] naming the declaration, and
+//! range and a [`ResolveData`](crate::resolve::ResolveData) naming the declaration, and
 //! `codeLens/resolve` counts it and gives it its command, which opens the
 //! counted places in the client's references view. A moved or deleted
 //! declaration makes its listed lens stale (REQ-9942). A client that doesn't

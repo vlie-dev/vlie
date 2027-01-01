@@ -5,7 +5,7 @@
 
 use super::eval::*;
 
-/// Run the post-child step [`eval_one`] scheduled for `expr_id` once the
+/// Run the post-child step [`eval_one`](crate::expr::eval_one) scheduled for `expr_id` once the
 /// children it scheduled are recorded: read their types, check the
 /// expression, and record its type, or schedule the next stage of a staged
 /// expression. Every field it needs it reads from the expression's HIR node,

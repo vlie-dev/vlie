@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Applies a parsed `.vlie.toml` ([`vlie_project_model::Config`]) to the Salsa
-//! workspace: turns `[project]` into a [`LanguageVersions`] default override
-//! and `[lint]` into a [`DiagnosticsConfig`].
+//! workspace: turns `[project]` into a [`LanguageVersions`](vlie_salsa::LanguageVersions) default override
+//! and `[lint]` into a [`DiagnosticsConfig`](vlie_salsa::DiagnosticsConfig).
 //!
 //! Parsing is Salsa-free (`vlie_project_model::config`); this module is the
 //! Salsa-aware "application" half of the split documented in

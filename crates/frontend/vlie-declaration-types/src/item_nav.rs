@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Navigation and iterative depth-first walks over [`ItemTree`] class hierarchies.
+//! Navigation and iterative depth-first walks over [`ItemTree`](vlie_item_tree::item_tree::ItemTree) class hierarchies.
 
 use std::sync::Arc;
 
