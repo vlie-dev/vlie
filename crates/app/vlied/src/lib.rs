@@ -45,9 +45,9 @@
 //! | An edit on disk restarts a script on the whole new state. | incremental recomputation | REQ-0665 | `tests/it/script.rs::an_edit_on_disk_restarts_the_run_on_the_new_state` |
 //! | A script cancelled in its parallel analysis leaves the workspace usable. | concurrency or cancellation | REQ-0788 | `tests/it/script.rs::a_run_cancelled_during_its_diagnostics_leaves_the_workspace_usable` |
 //! | Cancelling a load gives no workspace. | concurrency or cancellation | REQ-0788 | `tests/it/script.rs::a_cancelled_load_gives_no_workspace` |
-//! | Organizing omitted formatter copies indexes language and content hash once and confirms text equality. | a pure data structure or algorithm | REQ-7029, REQ-9931 | `crates/app/vlied-engine/src/fmt/organize.rs::omitted_formatter_copies_check_only_matching_content` |
-//! | Organizing imports leaves Java and Kotlin files with parse findings untouched. | configuration, project-model or command-line parsing | REQ-9931 | `crates/app/vlied-engine/src/fmt/organize.rs::organizing_imports_leaves_malformed_source_untouched` |
-//! | Import organization leaves a file with a partial report untouched. | an error path that no source file can reach | REQ-9931 | `crates/app/vlied-engine/src/fmt/organize.rs::formatter_leaves_file_untouched_on_a_partial_report` |
+//! | Organizing omitted formatter copies indexes language and content hash once and confirms text equality. | a pure data structure or algorithm | REQ-7029, REQ-9931 | `crates/app/vlied-format/src/organize.rs::omitted_formatter_copies_check_only_matching_content` |
+//! | Organizing imports leaves Java and Kotlin files with parse findings untouched. | configuration, project-model or command-line parsing | REQ-9931 | `tests/crates/vlied-tests/tests/it/fmt_engine.rs::organizing_imports_leaves_malformed_source_untouched` |
+//! | Import organization leaves a file with a partial report untouched. | an error path that no source file can reach | REQ-9931 | `crates/app/vlied-format/src/organize.rs::formatter_leaves_file_untouched_on_a_partial_report` |
 //! | Inactive trace recording keeps max level OFF and records allowlisted spans when toggled on. | concurrency or cancellation | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::inactive_trace_layer_keeps_max_level_off_and_records_when_active` |
 //! | In-flight requests clamp cleanly across recordings and emit unfinished spans on stop. | concurrency or cancellation | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop` |
 //! | Stopping recording and finishing a request preserve each lifecycle span exactly once. | concurrency or cancellation | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::stopping_and_finishing_a_request_share_one_recording_boundary` |
@@ -73,7 +73,7 @@
 //! | Equal quick fixes across independent compilation views stage one physical-file edit. | a pure data structure or algorithm | REQ-6221 | `crates/app/vlied-engine/src/script/analysis.rs::script_fix_collapses_equal_edits_from_independent_compilation_views` |
 //! | A capped or partial compilation view suppresses quick fixes offered and resolved for the shared source. | an error path that no source file can reach | REQ-6221 | `crates/app/vlied-engine/src/script/analysis.rs::script_fix_refuses_a_physical_file_with_any_incomplete_view` |
 //! | Exit-three refactoring guidance retains supplied options recognized by each offered provider. | configuration, project-model or command-line parsing | REQ-6221, REQ-0729 | `crates/app/vlied-engine/src/refactor/tests.rs::exit_three_guidance_retains_options_of_each_offered_provider` |
-//! | Organizing imports leaves Java and Kotlin files with capped analysis untouched. | an error path that no source file can reach | REQ-9931 | `crates/app/vlied-engine/src/fmt/organize.rs::formatter_leaves_java_and_kotlin_untouched_on_capped_analysis` |
+//! | Organizing imports leaves Java and Kotlin files with capped analysis untouched. | an error path that no source file can reach | REQ-9931 | `crates/app/vlied-format/src/organize.rs::formatter_leaves_java_and_kotlin_untouched_on_capped_analysis` |
 //! | Single-fix requests refuse capped Java and Kotlin analysis. | configuration, project-model or command-line parsing | REQ-6221 | `tests/crates/vlied-tests/tests/it/single_fix_engine.rs::single_fix_refuses_capped_java_and_kotlin_analysis` |
 //! | Capped compilation views are incomplete inputs to the batch fixpoint. | configuration, project-model or command-line parsing | REQ-8881, REQ-8882 | `crates/app/vlied-engine/src/check_fix/tests.rs::capped_views_are_incomplete_for_the_fixpoint` |
 //! | Offered fix guidance keeps the first ID and position with one membership lookup per candidate. | a pure data structure or algorithm | REQ-0732 | `crates/app/vlied-engine/src/fix/tests.rs::offered_fix_deduplication_preserves_order_and_uses_one_lookup_per_candidate` |
@@ -390,7 +390,7 @@ pub use vlied_engine::{
     CheckScope, CheckScopeReport, CheckTimings, EditorRun, FileDiagnostic, FileTiming, Measure,
     QueryError, QueryResult, RelatedLocation, RunSource, STDIN_NAME, Session, SharingContext,
     SourceStats, Surroundings, TextInput, WatchError, WatchOptions, WatchScope, WorkspaceSession,
-    agent, check_fix, cst_dump, editor_session, fix, fmt, init, navigation, open_store, output,
+    agent, check_fix, cst_dump, editor_session, fix, init, navigation, open_store, output,
     read_overlays, read_source, refactor, relativize, run_check, run_check_for_output,
     run_check_scoped, run_check_watch, run_script_with_editor, script, stale_model_diagnostic,
     transaction, version, worker_editor_buffers, worker_text_sources,

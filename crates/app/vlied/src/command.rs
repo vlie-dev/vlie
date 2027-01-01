@@ -1016,7 +1016,7 @@ pub(crate) fn run_command(
             language,
             stdin_filepath,
         }) => {
-            let options = vlied::fmt::FmtOptions {
+            let options = vlied_format::FmtOptions {
                 paths,
                 config,
                 check,
@@ -1028,7 +1028,7 @@ pub(crate) fn run_command(
                 language,
                 stdin_filepath,
             };
-            match vlied::fmt::run_fmt(&options, std::io::stdin().lock()) {
+            match vlied_format::run_fmt(&options, std::io::stdin().lock()) {
                 Ok(outcome) => {
                     for warning in &outcome.warnings {
                         report(format_args!("warning: {warning}"));
@@ -1045,7 +1045,7 @@ pub(crate) fn run_command(
                     }
                     outcome.exit_code
                 }
-                Err(vlied::fmt::FmtError::Usage(message)) => {
+                Err(vlied_format::FmtError::Usage(message)) => {
                     vlie::cli::report_usage_error(args, message)
                 }
                 Err(e) => {

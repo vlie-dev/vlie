@@ -36,7 +36,7 @@ pub fn options_or_default(
 ) -> FormatOptions {
     options_for(configs, path, language).unwrap_or_else(|error| {
         let config = configs.config_path_for(path);
-        tracing::warn!(%error, config = %config.as_deref().unwrap_or(path).display(), "laying out fixes without the malformed configuration");
+        tracing::warn!(target: "vlied_engine::fmt::options", %error, config = %config.as_deref().unwrap_or(path).display(), "laying out fixes without the malformed configuration");
         let settings = FormatSection::default().resolve(language, path, FormatOverrides::default());
         options_of(settings)
     })

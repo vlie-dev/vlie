@@ -25,7 +25,7 @@ use vlie_service::transaction::{
 use vlie_vfs::{DiskReader, Vfs};
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
 
-use crate::fmt::{options_for, write_unified_diff};
+use vlied_format::{options_for, write_unified_diff};
 use crate::transaction::{ConvertError, to_write_batch_with_reader, write_batch};
 
 /// Exit code when a range offers no matching refactoring or multiple
@@ -247,7 +247,7 @@ pub fn run_refactor(
     let configs = FormatConfigs::new(request.config_path)?;
     let format_options = match options_for(&configs, &canonical_file, file.language(&loaded.db)) {
         Ok(options) => options,
-        Err(crate::fmt::FmtError::Config(err)) => return Err(RefactorError::Config(err)),
+        Err(vlied_format::FmtError::Config(err)) => return Err(RefactorError::Config(err)),
         Err(err) => {
             return Err(RefactorError::TargetFile(err.to_string()));
         }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::PathBuf;
-use vlied_engine::fmt::{FmtError, FmtOptions, run_fmt, write_unified_diff};
+use vlied_format::{FmtError, FmtOptions, run_fmt, write_unified_diff};
 
 /// REQ-8661: formatting over an incomplete model says what it lacks.
 #[test]
@@ -264,4 +264,31 @@ fn stdin_language_flag_overrides_the_path_extension() {
     };
     let out = run_fmt(&options, "class A{int x;}\n".as_bytes()).unwrap();
     assert_eq!(out.stdout, "class A {\n  int x;\n}\n");
+}
+
+#[test]
+fn organizing_imports_leaves_malformed_source_untouched() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    for (name, text) in [
+        (
+            "A.java",
+            "import java.util.List;\nclass A{int x; void f( { }}\n",
+        ),
+        (
+            "A.kt",
+            "import kotlin.collections.List\nclass A{val x=1; fun f( { }}\n",
+        ),
+    ] {
+        let path = tmp.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let options = FmtOptions {
+            paths: vec![path.clone()],
+            organize_imports: true,
+            ..Default::default()
+        };
+        let outcome = run_fmt(&options, std::io::empty()).unwrap();
+        assert_eq!(outcome.files_checked, 1);
+        assert!(outcome.files_changed.is_empty(), "{outcome:?}");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+    }
 }

@@ -19,7 +19,7 @@ use vlie_workspace_writes::write::{
 };
 
 use crate::editor_session::unsaved_buffers;
-use crate::fmt::{write_unified_diff, write_unified_diff_headers};
+use vlied_format::{write_unified_diff, write_unified_diff_headers};
 
 /// Apply `batch` to disk under `workspace_root`, as
 /// [`vlie_workspace_writes::write::write_batch`] does, refusing a file an editor

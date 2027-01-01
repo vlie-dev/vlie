@@ -26,7 +26,7 @@ use vlie_workspace_writes::write::{FileReplacement, WriteBatch, WriteError, Writ
 use crate::{
     CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded,
     PrefetchPolicy, RebuildCeiling, Sources, Waves, WorkspaceSession, analyze_beside_prefetch,
-    check_snapshot, checks_since, collect_with_timings_sweeping, fmt as fmt_cli,
+    check_snapshot, checks_since, collect_with_timings_sweeping,
     installed_diagnostics_config, relativize, workspace_session,
 };
 
@@ -349,7 +349,7 @@ impl WorkspaceSession {
                 continue;
             };
             let abs = vfs.file_path(first_id);
-            let format_opts = fmt_cli::options_or_default(&formats, abs, sf0.language(db));
+            let format_opts = vlied_format::options_or_default(&formats, abs, sf0.language(db));
             originals.push((views.clone(), sf0.content(db).clone()));
             fix_targets.push(FixpointTarget {
                 views: views.clone(),
@@ -434,7 +434,7 @@ impl WorkspaceSession {
                 let abs = vfs.file_path(fixed.file);
                 let rel = relativize(abs, project_root);
                 let label = rel.to_string_lossy();
-                fmt_cli::write_unified_diff(
+                vlied_format::write_unified_diff(
                     &mut diff,
                     &label,
                     &fixed.original_text,

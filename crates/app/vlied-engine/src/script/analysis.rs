@@ -221,7 +221,7 @@ impl Analysis for CheckAnalysis {
     ) -> vlie_service::formatting::FormatOptions {
         db.lookup_file(file)
             .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
-                crate::fmt::options_or_default(
+                vlied_format::options_or_default(
                     &self.settings.formats,
                     &vlie_core::path_from_logical(file.path(db).as_str()),
                     file.language(db),

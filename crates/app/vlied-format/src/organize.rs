@@ -160,7 +160,7 @@ fn organized_text_with(
             if payload.is::<vlie_salsa::Cancelled>() {
                 std::panic::resume_unwind(payload);
             }
-            tracing::warn!("analysis panicked while organizing imports; the file is left as it is");
+            tracing::warn!(target: "vlied_engine::fmt::organize", "analysis panicked while organizing imports; the file is left as it is");
             Err(IncompleteAnalysis)
         }
     }
@@ -216,33 +216,6 @@ mod tests {
             ) == outside
         );
         TWIN_CONTENT_CHECKS.with(|checks| assert_eq!(checks.get(), 129));
-    }
-
-    #[test]
-    fn organizing_imports_leaves_malformed_source_untouched() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        for (name, text) in [
-            (
-                "A.java",
-                "import java.util.List;\nclass A{int x; void f( { }}\n",
-            ),
-            (
-                "A.kt",
-                "import kotlin.collections.List\nclass A{val x=1; fun f( { }}\n",
-            ),
-        ] {
-            let path = tmp.path().join(name);
-            std::fs::write(&path, text).unwrap();
-            let options = super::super::FmtOptions {
-                paths: vec![path.clone()],
-                organize_imports: true,
-                ..Default::default()
-            };
-            let outcome = super::super::run_fmt(&options, std::io::empty()).unwrap();
-            assert_eq!(outcome.files_checked, 1);
-            assert!(outcome.files_changed.is_empty(), "{outcome:?}");
-            assert_eq!(std::fs::read_to_string(path).unwrap(), text);
-        }
     }
 
     #[test]

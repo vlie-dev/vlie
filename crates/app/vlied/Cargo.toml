@@ -67,6 +67,7 @@ vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
 vlied-engine = { path = "../vlied-engine" }
+vlied-format = { path = "../vlied-format" }
 vlied-output = { path = "../vlied-output" }
 vlied-logging = { path = "../vlied-logging" }
 xxhash-rust = { workspace = true }

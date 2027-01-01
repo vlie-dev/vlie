@@ -12,7 +12,7 @@ use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
-use crate::{fmt, output};
+use crate::output;
 pub use vlied_output::{
     FileDiagnostic, RelatedLocation, STDIN_NAME, relativize, stale_model_diagnostic,
 };
@@ -171,7 +171,7 @@ impl Reporter<'_> {
         let shown = &mut out[start..];
         if self.fixes && !report.partial && !report.capped && !shown.is_empty() {
             let options =
-                fmt::options_or_default(self.formats, self.vfs.file_path(file_id), language);
+                vlied_format::options_or_default(self.formats, self.vfs.file_path(file_id), language);
             let fixes = output::quick_fixes(
                 self.db,
                 sf,

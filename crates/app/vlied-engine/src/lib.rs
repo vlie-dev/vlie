@@ -14,7 +14,6 @@ pub mod cst_dump;
 pub mod diagnostics;
 pub mod editor_session;
 pub mod fix;
-pub mod fmt;
 pub mod load;
 pub mod navigation;
 pub mod overlay;

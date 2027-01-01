@@ -345,7 +345,7 @@ pub fn render_introduced_diagnostics(
         let path = relativize(&file_path, project_root);
         let source = sf.content(db).clone();
         let language = sf.language(db);
-        let options = crate::fmt::options_or_default(formats, &file_path, language);
+        let options = vlied_format::options_or_default(formats, &file_path, language);
         let fixes = output::quick_fixes(db, sf, diagnostics.iter().copied(), &options);
         for (diagnostic, fixes) in diagnostics.into_iter().zip(fixes) {
             let related = diagnostic

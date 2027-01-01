@@ -20,7 +20,7 @@ use vlie_workspace_writes::write::{RestoreOutcome, WriteError, WriteOptions, Wri
 
 use crate::output::line_col_utf16;
 use crate::transaction::{ConvertError, render_unified_diff, to_write_batch_with_reader};
-use crate::{fmt as fmt_cli, load, relativize};
+use crate::{load, relativize};
 
 /// Parsed `<target>` argument of `vlie fix`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -479,7 +479,7 @@ fn select_view_action(
     for view in views {
         let abs_path = vfs.file_path(view.file_id);
         let language = view.sf.language(db);
-        let options = fmt_cli::options_or_default(formats, abs_path, language);
+        let options = vlied_format::options_or_default(formats, abs_path, language);
         let layout = || options.imports;
         let shown_diags: Vec<Diagnostic> = view.shown.iter().map(|(d, _)| d.clone()).collect();
 

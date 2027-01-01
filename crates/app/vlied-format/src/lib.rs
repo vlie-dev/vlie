@@ -9,6 +9,9 @@
 //! `.gitignore`), filters by `--changed-since <REF>` when requested, and runs
 //! per-file formatting outside Salsa (`SPC-0110`) through `vlie-formatter`.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod options;
 mod organize;
 
@@ -376,7 +379,7 @@ fn discover_targets(
                 if projects.insert(root.to_path_buf()) {
                     roots.push(root.to_path_buf());
                     let report = vlie_workspace::bootstrap_workspace(db, vfs, root);
-                    tracing::debug!(files = report.files_indexed.len(), root = %root.display(),
+                    tracing::debug!(target: "vlied_engine::fmt", files = report.files_indexed.len(), root = %root.display(),
                         "populated the workspace before formatting");
                     warnings.extend(report.model_warning);
                 }

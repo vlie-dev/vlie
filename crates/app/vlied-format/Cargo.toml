@@ -1,0 +1,39 @@
+[package]
+name = "vlied-format"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "CLI workspace formatting, import organization, and unified diff rendering"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+globset = "0.4"
+rustc-hash = { workspace = true }
+similar = "3"
+thiserror = "2"
+tracing = { workspace = true }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-service = { path = "../../ide/vlie-service" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
+
+[dev-dependencies]
+rowan = "0.17"
+tempfile = "3"
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
