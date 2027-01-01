@@ -5,8 +5,8 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::TestDb;
 use vlie_type_model::{CaptureSite, InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
-use super::{ApproxDirection, approximate_type};
-use crate::KotlinPolicy;
+use vlie_inference_constraints_kotlin::capture::{approximate_captures, contains_captured};
+use vlie_inference_constraints_kotlin::KotlinPolicy;
 use vlie_inference_constraints::bounds::{Bound, BoundSource};
 use vlie_inference_constraints::{CompletionMode, InferenceSession, KotlinCompletionMode};
 
@@ -102,7 +102,7 @@ fn captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_l
         deep_expected = applied(db, producer_id, vec![TypeArg::Invariant(deep_expected)]);
     }
     assert_eq!(
-        approximate_type(db, view, deep_in, ApproxDirection::ToSupertype),
+        approximate_captures(db, view, deep_in, true),
         deep_expected,
         "300-deep Producer<...<CAP>...> must approximate iteratively"
     );
@@ -115,9 +115,9 @@ fn captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_l
         let cap = captured(db, owner, 0, chain, None, Nullability::NotNull, slot as u16);
         chain = applied(db, owner, vec![TypeArg::Invariant(cap)]);
     }
-    let approx = approximate_type(db, view, chain, ApproxDirection::ToSupertype);
+    let approx = approximate_captures(db, view, chain, true);
     assert!(
-        !super::contains_captured(db, approx),
+        !contains_captured(db, approx),
         "approximated chain must be capture-free"
     );
     let mut expected = applied(db, box_ids[4], vec![TypeArg::Star]);
@@ -133,7 +133,7 @@ fn captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_l
         let self_bound = applied(db, owner, vec![TypeArg::Invariant(self_placeholder)]);
         let f_cap = captured(db, owner, 0, self_bound, None, Nullability::NotNull, 7);
         assert_eq!(
-            approximate_type(db, view, f_cap, ApproxDirection::ToSupertype),
+            approximate_captures(db, view, f_cap, true),
             applied(db, owner, vec![TypeArg::Star])
         );
     }
@@ -175,7 +175,7 @@ fn approximate_captures_handles_depth_28_diamond_dag() {
             vec![TypeArg::Invariant(expected), TypeArg::Invariant(expected)],
         );
     }
-    assert_eq!(super::approximate_captures(db, view, dag, true), expected);
+    assert_eq!(approximate_captures(db, view, dag, true), expected);
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn dependent_captured_upper_bound_keeps_a_proper_result() {
         1,
     );
     assert!(checker.is_subtype(intersection, lower_capture));
-    assert!(approximate_type(db, view, intersection, ApproxDirection::ToSubtype).is_nothing(db));
+    assert!(approximate_captures(db, view, intersection, false).is_nothing(db));
 
     let mut sess = InferenceSession::new(view);
     sess.nullable_occurrences = true;
@@ -300,7 +300,7 @@ fn definitely_non_null_captured_intersection_approximates_to_non_null_upper() {
         let cap = captured(db, box_id, 0, upper, None, Nullability::NotNull, slot);
         let dnn = vlie_type_hierarchy::kotlin_nullability::definitely_non_null(db, view, cap);
         assert_eq!(
-            approximate_type(db, view, dnn, ApproxDirection::ToSupertype),
+            approximate_captures(db, view, dnn, true),
             expected
         );
     }

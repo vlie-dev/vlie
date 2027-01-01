@@ -331,7 +331,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
         {
             continue;
         }
-        let read = supertype_members(db, SupertypeKey::new(db, view, ty));
+        let read = resolved_supertype_members(db, view, ty);
         complete &= read.complete;
         java_superclass |= read.java && !read.interface;
         let above = ancestors.entry(base).or_default();
@@ -366,7 +366,7 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
                             == Some(Language::Java)
                     }),
             );
-            let read = supertype_members(db, SupertypeKey::new(db, view, java_type));
+            let read = resolved_supertype_members(db, view, java_type);
             complete &= read.complete;
             inherited.extend(
                 read.members
@@ -687,12 +687,38 @@ struct SupertypeMembers<'db> {
 /// which delegated members had an undecided comparison so subclasses mark
 /// those inherited slots uncertain too.
 #[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
-struct ResolvedSupertypeMembers<'db> {
+pub struct ResolvedSupertypeMembers<'db> {
     members: Vec<TableMember<'db>>,
     uncertain_members: Vec<usize>,
     complete: bool,
     java: bool,
     interface: bool,
+}
+
+impl<'db> ResolvedSupertypeMembers<'db> {
+    /// The declared and delegated members of this supertype, with its type arguments.
+    pub fn members(&self) -> &[TableMember<'db>] {
+        &self.members
+    }
+
+    /// Positions of members whose delegated signature comparison remains undecided.
+    pub fn uncertain_members(&self) -> &[usize] {
+        &self.uncertain_members
+    }
+
+    /// Whether the member list is complete.
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+}
+
+/// The declared and delegated members of a supertype with its applied arguments.
+pub fn resolved_supertype_members<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Arc<ResolvedSupertypeMembers<'db>> {
+    supertype_members(db, SupertypeKey::new(db, view, ty))
 }
 
 #[salsa::tracked(lru = 2048, returns(clone))]
@@ -768,87 +794,5 @@ fn supertype_arguments<'db>(
         vec![Type::new_error(db); parameters]
     } else {
         arguments
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_declaration_index::resolve_type_id_in_view;
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    #[test]
-    fn uncertain_delegated_conflict_propagates_to_slot_and_subclass() {
-        let (mut db, sf) = TestDb::single_kotlin(
-            "interface A {\n\
-                 fun f(s: String)\n\
-             }\n\
-             interface B {\n\
-                 fun f(s: String)\n\
-             }\n\
-             open class C(a: A, b: B) : A by a, B by b {\n\
-                 fun f(s: Missing) {}\n\
-             }\n\
-             class Sub(a: A, b: B) : C(a, b)",
-        );
-        db.seal_workspace();
-        let db = db.db();
-        let view = ClassViewKey::of_file(db, sf.file_id(db));
-
-        let c_id = resolve_type_id_in_view(db, view, "", "C").expect("C");
-        let c_table = override_table(db, view, c_id);
-        assert!(c_table.complete);
-        let delegated_f = c_table
-            .delegated
-            .iter()
-            .find(|d| d.member.name.as_str() == "f")
-            .expect("delegated f on C");
-        assert!(delegated_f.ambiguous);
-        assert!(
-            delegated_f.uncertain,
-            "unresolved own overload must mark delegated conflict uncertain"
-        );
-        let c_f_slot = c_table
-            .slots
-            .iter()
-            .find(|s| {
-                s.members
-                    .iter()
-                    .any(|&p| c_table.inherited[p].name.as_str() == "f")
-            })
-            .expect("inherited f slot on C");
-        assert!(
-            c_f_slot.uncertain,
-            "uncertain delegated member must mark the matching slot uncertain on C"
-        );
-
-        let c_super = supertype_members(
-            db,
-            SupertypeKey::new(db, view, declared_type(db, view, c_id)),
-        );
-        assert!(
-            !c_super.uncertain_members.is_empty(),
-            "supertype_members must preserve uncertain delegated members for subclasses"
-        );
-
-        let sub_id = resolve_type_id_in_view(db, view, "", "Sub").expect("Sub");
-        let sub_table = override_table(db, view, sub_id);
-        assert!(sub_table.complete);
-        let sub_f_slot = sub_table
-            .slots
-            .iter()
-            .find(|s| {
-                s.members.iter().any(|&p| {
-                    let m = &sub_table.inherited[p];
-                    m.name.as_str() == "f"
-                        && m.parameters.first().is_some_and(|param| param.ty.is_some())
-                })
-            })
-            .expect("inherited f(String) slot on Sub");
-        assert!(
-            sub_f_slot.uncertain,
-            "uncertain delegated member inherited from C must mark Sub's slot uncertain"
-        );
     }
 }

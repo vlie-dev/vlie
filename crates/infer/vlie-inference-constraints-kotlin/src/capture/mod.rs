@@ -15,8 +15,6 @@
 
 mod contradiction;
 mod step;
-#[cfg(test)]
-mod tests;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_declaration_index::ClassViewKey;
@@ -107,7 +105,7 @@ pub(super) fn approximate_captured_type<'db>(
 /// Approximates any [`TypeKind::Captured`] occurrences in `ty` unconditionally
 /// toward its supertype (`approx_to_super == true`) or subtype (`false`), used
 /// at call exit and when inspecting `@OnlyInputTypes` bounds.
-pub(super) fn approximate_captures<'db>(
+pub fn approximate_captures<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     ty: Type<'db>,
@@ -156,7 +154,7 @@ fn approximation_direction<'db>(
 
 /// Whether `ty` is or contains a [`TypeKind::Captured`] at any depth, checked
 /// iteratively for stack safety (`REQ-9889`).
-pub(super) fn contains_captured<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+pub fn contains_captured<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
     let mut visited = FxHashSet::default();
     let mut work = vec![ty];
     while let Some(current) = work.pop() {

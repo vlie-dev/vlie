@@ -16,7 +16,7 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use crate::supertypes::direct_supertypes;
 
-mod workspace;
+pub mod workspace;
 
 pub use workspace::workspace_named_subtypes_in_view;
 pub use workspace::{file_named_types, warm_subtypes, workspace_subtypes};

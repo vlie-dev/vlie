@@ -161,7 +161,7 @@ fn is_implicit_root(fqn: &FqName) -> bool {
 /// another alias, by the simple name the alias's type spells. The match is
 /// by name, so it can take in an alias of another type of that name; the
 /// edges read from the files it selects still compare resolved types.
-fn spellings_through_aliases(spelled: &SpelledSubtypes, name: SmolStr) -> Vec<SmolStr> {
+pub fn spellings_through_aliases(spelled: &SpelledSubtypes, name: SmolStr) -> Vec<SmolStr> {
     let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
     seen.insert(name.clone());
     let mut names = vec![name];
@@ -180,7 +180,7 @@ fn spellings_through_aliases(spelled: &SpelledSubtypes, name: SmolStr) -> Vec<Sm
 /// The workspace's subtype edges by the simple name each supertype is
 /// spelled with.
 #[derive(Default, PartialEq, Eq)]
-struct SpelledSubtypes {
+pub struct SpelledSubtypes {
     /// The workspace's files, in its order.
     sources: Vec<SourceFile>,
     /// The positions in `sources` of the files with a named type that spells
@@ -192,7 +192,7 @@ struct SpelledSubtypes {
 
 /// Join every file's subtype edges by supertype, reading no body.
 #[salsa::tracked(returns(clone))]
-fn workspace_spelled_subtypes(db: &dyn Db) -> Arc<SpelledSubtypes> {
+pub fn workspace_spelled_subtypes(db: &dyn Db) -> Arc<SpelledSubtypes> {
     let mut spelled = SpelledSubtypes {
         sources: db
             .workspace()
@@ -353,25 +353,4 @@ fn workspace_named_subtypes<'db>(db: &'db dyn Db) -> Arc<FxHashMap<TypeId<'db>, 
         }
     }
     Arc::new(index)
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_salsa::{Language, TestDb};
-
-    use super::*;
-
-    /// A Kotlin typealias of a name spells it too.
-    #[test]
-    fn a_typealias_spells_its_type() {
-        let mut db = TestDb::new();
-        let text = "package p\ninterface Callback\ntypealias Handler = Callback\n";
-        db.add_file_at("src/p/Decl.kt", text, Language::Kotlin);
-        db.seal_workspace();
-        let spelled = workspace_spelled_subtypes(db.db());
-        assert_eq!(
-            spellings_through_aliases(&spelled, "Callback".into()),
-            ["Callback", "Handler"]
-        );
-    }
 }

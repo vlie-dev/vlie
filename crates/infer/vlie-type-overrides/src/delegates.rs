@@ -61,7 +61,7 @@ fn argument_type<'db>(
 
 /// The public instance methods of `ty`'s class and its supertypes, `Object`'s
 /// left out, each with its parameters' erasures read with `ty`'s arguments.
-fn methods_of<'db>(db: &'db dyn Db, from: FileId, ty: Type<'db>) -> Vec<DelegatedMethod<'db>> {
+pub fn delegated_type_methods<'db>(db: &'db dyn Db, from: FileId, ty: Type<'db>) -> Vec<DelegatedMethod<'db>> {
     let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
         return Vec::new();
     };
@@ -243,13 +243,13 @@ pub fn delegates<'db>(db: &'db dyn Db, from: FileId, class: TypeId<'db>) -> Vec<
         };
         let mut excluded: FxHashMap<Name, FxHashSet<Box<[String]>>> = FxHashMap::default();
         for tr in excludes {
-            for m in methods_of(db, from, resolve(tr)) {
+            for m in delegated_type_methods(db, from, resolve(tr)) {
                 excluded.entry(m.name).or_default().insert(m.erasures);
             }
         }
         for ty in delegated {
             let mut methods = Vec::new();
-            for m in methods_of(db, from, ty) {
+            for m in delegated_type_methods(db, from, ty) {
                 let is_excluded = excluded
                     .get(&m.name)
                     .is_some_and(|sigs| sigs.contains(m.erasures.as_ref()));
@@ -269,74 +269,4 @@ pub fn delegates<'db>(db: &'db dyn Db, from: FileId, class: TypeId<'db>) -> Vec<
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
-    use vlie_salsa::TestDb;
-    use vlie_type_model::Nullability;
-
-    use super::*;
-
-    #[test]
-    fn methods_of_erases_raw_delegate_and_substitutes_parameterized_and_wildcard_args() {
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Object {}");
-        db.add_java("package java.lang; public class String {}");
-        let (_, file) = db.add_java(
-            "public class Box<T> {\n\
-                 public void put(T item) {}\n\
-             }\n",
-        );
-        db.seal_workspace();
-        let db = db.db();
-        let view = ClassViewKey::of_file(db, file);
-        let box_id = resolve_type_id_in_view(db, view, "", "Box").expect("Box");
-        let string_ty = Type::new(
-            db,
-            TypeKind::Applied {
-                base: resolve_type_id_in_view(db, view, "java.lang", "String").expect("String"),
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        );
-        let mk_box = |args: Box<[_]>| {
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base: box_id,
-                    args,
-                    outer: None,
-                },
-                Nullability::NotNull,
-            )
-        };
-        let put_erasure = |ty| {
-            methods_of(db, file, ty)
-                .into_iter()
-                .find(|m| m.name.as_str() == "put")
-                .expect("put method")
-                .erasures
-        };
-
-        assert_eq!(
-            put_erasure(mk_box(Box::new([TypeArg::Invariant(string_ty)]))).as_ref(),
-            &["java.lang.String".to_owned()]
-        );
-        assert_eq!(
-            put_erasure(mk_box(Box::new([]))).as_ref(),
-            &["java.lang.Object".to_owned()],
-            "raw delegate must erase supertype type arguments"
-        );
-        assert_eq!(
-            put_erasure(mk_box(Box::new([TypeArg::Star]))).as_ref(),
-            &["java.lang.Object".to_owned()]
-        );
-        assert_eq!(
-            put_erasure(mk_box(Box::new([TypeArg::Covariant(string_ty)]))).as_ref(),
-            &["java.lang.String".to_owned()]
-        );
-    }
 }

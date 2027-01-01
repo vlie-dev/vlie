@@ -1151,7 +1151,7 @@ compiler's code nor its structure.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-constraints-kotlin/src/tests.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   tests/diagnostics/kotlin/10-type-inference/KandyOrdinaryReceiversScales.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,

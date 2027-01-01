@@ -97,15 +97,15 @@ pub fn visible_names_at<'db>(
     }
 }
 
-/// How many scopes' candidate lists [`visible_names_in_scope`] keeps: two
+/// How many scopes' candidate lists `visible_names_in_scope` keeps: two
 /// per worker for every file a long editing session has open would never
 /// be reached, and a list is cheap to rebuild from the memoized body, import
 /// map and member closures, so the cap bounds a long session's memory
 /// without costing a keystroke more than one rebuild.
 const VISIBLE_NAMES_LRU: usize = 256;
 
-/// Size [`visible_names_in_scope`]'s memos for `budget`, from its declared
-/// `lru` of [`VISIBLE_NAMES_LRU`].
+/// Size `visible_names_in_scope`'s memos for `budget`, from its declared
+/// `lru` of `VISIBLE_NAMES_LRU`.
 pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) {
     if let Some(cap) = budget.capacity(VISIBLE_NAMES_LRU, 16) {
         visible_names_in_scope::set_lru_capacity(db, cap);
@@ -160,7 +160,7 @@ fn visible_names_in_scope<'db>(
     ))
 }
 
-/// The candidates of [`visible_names_in_scope`], computed.
+/// The candidates of `visible_names_in_scope`, computed.
 fn visible_names_uncached<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,

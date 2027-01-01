@@ -1654,7 +1654,7 @@ extension called on the wrong receiver type.
   tests/diagnostics/kotlin/11-call-application/OverrideDefaultsStdlibExtremaAndLowPriorityOverloadIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/PlusAssignNullListPlusDatasetConsumerAndMapDelegateIsClean.kt,
   tests/crates/vlie-inference-tests/tests/it/kotlin_upper_glb.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/direction.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_direction_calculation.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_direction.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs]
 

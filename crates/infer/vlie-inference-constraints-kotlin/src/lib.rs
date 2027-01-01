@@ -68,9 +68,6 @@ use vlie_inference_constraints::{
     StepSet,
 };
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Bounds check.
 pub mod bounds_check;
 /// Capture.
@@ -1274,6 +1271,3 @@ fn kotlin_nullable<'db>(
         kind => Type::new(db, kind.clone(), Nullability::Nullable),
     }
 }
-
-#[cfg(test)]
-mod tests;

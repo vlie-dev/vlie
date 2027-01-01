@@ -54,7 +54,7 @@
 //! | `KotlinCompletionMode::PclaPostponedCall` commits fork points, fixes constrained variables, and leaves unconstrained or declared-bound-only variables open. | pure data structure or algorithm | REQ-6053, REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs::kotlin_pcla_postponed_call_mode_resolves_forks_fixes_constrained_and_leaves_unconstrained_open` |
 //! | K2's completion-mode calculator selects `Full` versus `Partial` by return-type variance and integer-literal bounds. | pure data structure or algorithm | REQ-6053, REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs::completion_mode_calculator_follows_k2_variance_and_ilt_rules` |
 //! | A diamond gives a thrown class parameter the `throws` bound for a class read from a class file and not for one read from source or the source path. | configuration, project-model or command-line parsing | REQ-5888 | `tests/crates/vlie-inference-tests/tests/it/java_diamonds.rs::a_source_path_class_is_source_only_to_the_compilation_that_reads_it_there` |
-//! | K2's direction calculator classifies contravariant-only, covariant, mixed, and transitive return-type positions deterministically. | pure data structure or algorithm | REQ-2403, REQ-8499 | `crates/infer/vlie-inference-constraints-kotlin/src/direction.rs::resolve_direction_classifies_contravariant_covariant_mixed_and_transitive_positions` |
+//! | K2's direction calculator classifies contravariant-only, covariant, mixed, and transitive return-type positions deterministically. | pure data structure or algorithm | REQ-2403, REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_direction_calculation.rs::resolve_direction_classifies_contravariant_covariant_mixed_and_transitive_positions` |
 //! | A Kotlin type variable occurring only contravariantly in the return type resolves from its upper bounds first. | pure data structure or algorithm | REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_direction.rs::contravariant_only_variable_resolves_from_upper_bounds_first` |
 //! | An unknown upper bound leaves the known ones to decide, wherever it stands among them. | pure data structure or algorithm | REQ-2403, REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs::an_unknown_upper_bound_leaves_the_known_ones_to_decide` |
 //! | A definitely non-null variable reduces to bounds of its variable and never equals a nullable type. | pure data structure or algorithm | REQ-2403, REQ-8499 | `tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs::a_definitely_non_null_variable_reduces_to_bounds_of_its_variable` |
@@ -74,7 +74,7 @@
 //! | Kotlin captured types approximate to their subtype in contravariant positions. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs::captured_type_approximates_in_contravariant_positions` |
 //! | Kotlin captured types in invariant arguments project to use-site `out`/`in` projections or star projections. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs::captured_type_approximates_in_invariant_positions` |
 //! | Kotlin captured-type approximation keeps the captured type when approximating would contradict a direct bound, cross-variable constraint, or pending fork point. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs::captured_type_is_kept_when_approximation_contradicts_a_bound` |
-//! | Structural captured-type approximation traverses deeply nested types iteratively on the heap while bounding nested capture-bound unfolding and recursive self-placeholders. | property over generated input | REQ-6055, REQ-9889 | `crates/infer/vlie-inference-constraints-kotlin/src/capture/tests.rs::captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_limit` |
+//! | Structural captured-type approximation traverses deeply nested types iteratively on the heap while bounding nested capture-bound unfolding and recursive self-placeholders. | property over generated input | REQ-6055, REQ-9889 | `tests/crates/vlie-inference-tests/tests/it/kotlin_capture_approximation.rs::captured_type_approximation_handles_deep_nesting_and_respects_capture_depth_limit` |
 //! | Post-solve declared-bound checking records each distinct violating type parameter at most once (`K10005`), respects intersection nullability, and skips unresolved bounds. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/it/kotlin_solved_bounds.rs::solved_approximated_argument_violating_declared_bound_is_flagged_as_declared_bound` |
 //! | Recorded `kotlinc` verdicts on the captured-type gold fixtures match their fixture source hashes. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs::captured_type_gold_fixture_verdicts_match_source` |
 //! | Star wildcard containment checks every component of an intersection supertype. | pure data structure or algorithm | REQ-6055 | `tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs::star_within_upper_bound_checks_every_intersection_component` |
@@ -86,10 +86,7 @@
 //! | A rejected speculative Kotlin call attempt restores all body inference tables with no residual trace and work bounded by the call subtree. | pure data structure or algorithm | REQ-6053, REQ-8499 | `tests/crates/vlie-inference-tests/tests/restored/walk_kotlin_call_postponed.rs::rejected_suspend_kotlin_call_restores_all_state_without_trace` |
 //! | `SavedCallState::snapshot` and `restore` revert every speculative field and preserve every preexisting in-scope and out-of-scope entry. | pure data structure or algorithm | REQ-6053, REQ-8499 | `tests/crates/vlie-inference-tests/tests/restored/walk_kotlin_call_postponed.rs::saved_call_state_snapshot_and_restore_preserves_and_reverts_all_fields` |
 //! | Shared SAM descriptor adaptation erases raw functional interface signatures and preserves partially resolved wildcard bounds. | pure data structure or algorithm | REQ-2401 | `tests/crates/vlie-inference-tests/tests/restored/lowering_facts.rs::sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_bounds` |
-//! | Uncertain delegated member conflicts propagate uncertainty to matching override slots and subclasses. | pure data structure or algorithm | — | `crates/infer/vlie-type-overrides/src/override_table/mod.rs::uncertain_delegated_conflict_propagates_to_slot_and_subclass` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | Uncertain delegated member conflicts propagate uncertainty to matching override slots and subclasses. | pure data structure or algorithm | — | `tests/crates/vlie-inference-tests/tests/it/override_delegation_uncertainty.rs::uncertain_delegated_conflict_propagates_to_slot_and_subclass` |
 
 pub mod call_entry;
 mod changed_signature;
@@ -349,12 +346,24 @@ fn infer_body_maybe_facts_cycle_initial<'db>(
 
 /// The omitted type of a Kotlin expression body.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
-struct ImplicitReturn<'db> {
+pub struct ImplicitReturn<'db> {
     ty: Option<vlie_type_model::Type<'db>>,
     source: ImplicitTypeSource<'db>,
     /// The body has a tail type and every dependency is proven acyclic.
     /// Neither a return seed nor an empty inference seed proves this.
     acyclic: bool,
+}
+
+impl<'db> ImplicitReturn<'db> {
+    /// The inferred type, when a type is available.
+    pub fn ty(&self) -> Option<vlie_type_model::Type<'db>> {
+        self.ty
+    }
+
+    /// Whether this return type and its dependencies are proven acyclic.
+    pub fn is_acyclic(&self) -> bool {
+        self.acyclic
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
@@ -411,7 +420,7 @@ fn implicit_return_cycle_initial<'db>(
 /// When a path may cycle, check membership from the recorded edges. A
 /// caller of a recursive function need not itself be recursive.
 #[salsa::tracked(cycle_initial = implicit_return_cycle_initial, returns(ref))]
-fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitReturn<'db> {
+pub fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitReturn<'db> {
     let bwsm = function_body(db, func);
     let Some(body_expr) = bwsm.body.body_expr else {
         return ImplicitReturn {
@@ -1060,7 +1069,7 @@ impl<'db> vlie_name_resolution::ResolutionFacts<'db> for InferredFacts {
 /// body itself infers, or the Kotlin body that gives a function or property
 /// with no declared type its own, which [`fn_inferred_return_type`] infers. A wrong answer costs a
 /// second memo for one body, never a cycle panic.
-fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
+pub fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
     let body = &function_body(db, func).body;
     if !body.anonymous_classes.is_empty() || !body.local_classes.is_empty() {
         return true;
@@ -2117,7 +2126,7 @@ fn poisoned_condition_diagnostics<'db>(
 }
 
 /// The name of the declaration whose body at `func` gives it its type.
-fn implicit_declaration_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_str::SmolStr> {
+pub fn implicit_declaration_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_str::SmolStr> {
     if func.inner_step(db).is_some() {
         if let Some(member) = vlie_hir_queries::inner_member_item(db, func) {
             return match member {
@@ -2167,164 +2176,4 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) {
     type_diagnostics::set_lru_capacity(db, cap);
     inference_acyclic::set_lru_capacity(db, cap);
     body_inference_with_facts::set_lru_capacity(db, cap);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    fn func_loc<'db>(db: &'db dyn Db, sf: vlie_salsa::SourceFile) -> FunctionLoc<'db> {
-        FunctionLoc::of_member(
-            db,
-            sf.file_id(db),
-            vlie_declaration_types::ItemLoc::top_level(0),
-            0,
-        )
-    }
-
-    #[test]
-    fn a_body_no_inference_reaches_is_acyclic() {
-        let (mut db, sf) = TestDb::single_java("class A { int m() { return 42; } }");
-        db.seal_workspace();
-        assert!(!body_may_cycle(db.db(), func_loc(db.db(), sf)));
-    }
-
-    #[test]
-    fn a_body_declaring_an_anonymous_class_may_cycle() {
-        let (mut db, sf) =
-            TestDb::single_java("class A { Object m() { return new Object() { }; } }");
-        db.seal_workspace();
-        assert!(body_may_cycle(db.db(), func_loc(db.db(), sf)));
-    }
-
-    #[test]
-    fn a_body_declaring_a_local_class_may_cycle() {
-        let (mut db, sf) = TestDb::single_java("class A { void m() { class L { } } }");
-        db.seal_workspace();
-        assert!(body_may_cycle(db.db(), func_loc(db.db(), sf)));
-    }
-
-    #[test]
-    fn a_kotlin_body_with_an_inferred_return_type_may_cycle() {
-        let (mut db, sf) = TestDb::single_kotlin("fun m() = 42");
-        db.seal_workspace();
-        assert!(body_may_cycle(db.db(), func_loc(db.db(), sf)));
-    }
-
-    #[test]
-    fn a_kotlin_body_with_a_declared_return_type_is_acyclic() {
-        let (mut db, sf) = TestDb::single_kotlin("fun m(): Int { return 42 }");
-        db.seal_workspace();
-        assert!(!body_may_cycle(db.db(), func_loc(db.db(), sf)));
-    }
-
-    #[test]
-    fn implicit_return_chain_retains_only_direct_edges() {
-        use std::fmt::Write;
-
-        // Warm from the leaf so the test measures retention independently
-        // of the stack needed for a cold chain of nested queries.
-        let mut source = String::from("fun f0() = 1\n");
-        for i in 1..128 {
-            writeln!(source, "fun f{i}() = f{}()", i - 1).unwrap();
-        }
-        let (mut db, sf) = TestDb::single_kotlin(&source);
-        db.seal_workspace();
-        let db = db.db();
-        let functions = file_functions(db, sf);
-        assert_eq!(functions.len(), 128);
-        let mut edges = 0;
-        for &func in functions.iter() {
-            assert!(fn_inferred_return_type(db, func).is_some());
-            edges += inference(db, func).implicit_returns_read().len();
-        }
-        assert_eq!(edges, 127);
-        // The uncapped return memo must own no additional heap storage.
-        assert!(!std::mem::needs_drop::<ImplicitReturn<'_>>());
-    }
-
-    /// A read of the property of a Java getter and a call of its value take
-    /// the inferred type of the Kotlin override they select, so each records
-    /// that body as read (SPC-1610). A getter that states its type adds none.
-    #[test]
-    fn a_java_property_records_the_implicit_return_of_its_getter() {
-        let java = "package p;\npublic class J { public interface Hook { int invoke(int a); } \
-                    public Hook getHook() { return null; } public Hook isReady() { return null; } \
-                    public void setHook(Hook h) {} }";
-        let kotlin = "package q\nimport p.J\n\
-             class Sub : J() {\n\
-             \x20   override fun getHook() = object : J.Hook { override fun invoke(a: Int): Int = a }\n\
-             \x20   override fun isReady() = getHook()\n\
-             \x20   fun bareCall() { hook(1) }\n}\n\
-             fun read(s: Sub) { s.hook }\n\
-             fun call(s: Sub) { s.hook(1) }\n\
-             fun safeCall(s: Sub?) { s?.hook(1) }\n\
-             fun isCall(s: Sub) { s.isReady(1) }\n\
-             fun none(s: J) { s.hook(1) }";
-        let mut db = TestDb::new();
-        db.add_file_at("src/p/J.java", java, vlie_salsa::Language::Java);
-        let (file, _) = db.add_file_at("src/q/F.kt", kotlin, vlie_salsa::Language::Kotlin);
-        db.seal_workspace();
-        let db = db.db();
-        let functions = file_functions(db, file);
-        let named = |name: &str| {
-            *functions
-                .iter()
-                .find(|f| implicit_declaration_name(db, **f).as_deref() == Some(name))
-                .unwrap_or_else(|| panic!("no function {name}"))
-        };
-        for (reader, read) in [
-            ("read", Some("getHook")),
-            ("call", Some("getHook")),
-            ("safeCall", Some("getHook")),
-            ("bareCall", Some("getHook")),
-            ("isCall", Some("isReady")),
-            ("none", None),
-        ] {
-            let inferred = inference(db, named(reader));
-            let names: Vec<_> = inferred
-                .implicit_returns_read()
-                .iter()
-                .filter_map(|f| implicit_declaration_name(db, *f))
-                .collect();
-            assert_eq!(names, Vec::from_iter(read), "{reader}");
-        }
-    }
-
-    #[test]
-    fn object_member_implicit_recursion_reports_member_name() {
-        let (db, file) = TestDb::single_kotlin(
-            "fun outer() {\n    val o = object {\n        fun m() = m()\n        val p = 1\n        val q get() = q\n    }\n}\n",
-        );
-        let funcs = file_functions(db.db(), file);
-        let mut inner_names: Vec<_> = funcs
-            .iter()
-            .filter(|func| func.inner_step(db.db()).is_some())
-            .filter_map(|func| implicit_declaration_name(db.db(), *func))
-            .collect();
-        for func in funcs.iter() {
-            for prop in vlie_hir_queries::class_init_property_values(db.db(), *func) {
-                if let Some(name) = implicit_declaration_name(db.db(), prop) {
-                    inner_names.push(name);
-                }
-            }
-        }
-        assert!(
-            inner_names.iter().any(|n| n.as_str() == "m"),
-            "expected inner method name `m`, got {inner_names:?}"
-        );
-        assert!(
-            inner_names.iter().any(|n| n.as_str() == "p"),
-            "expected inner property name `p`, got {inner_names:?}"
-        );
-        assert!(
-            inner_names.iter().any(|n| n.as_str() == "q"),
-            "expected inner getter name `q`, got {inner_names:?}"
-        );
-        assert!(
-            !inner_names.iter().any(|n| n.as_str() == "outer"),
-            "inner members must not report enclosing function name `outer`: {inner_names:?}"
-        );
-    }
 }

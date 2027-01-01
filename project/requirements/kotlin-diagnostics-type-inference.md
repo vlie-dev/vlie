@@ -153,7 +153,7 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/UnknownArgumentReportsNoMissingInformation.kt,
   tests/diagnostics/kotlin/10-type-inference/UnknownFunctionValueReportsNoMissingInformation.kt,
   tests/diagnostics/kotlin/11-call-application/ReviewReceiverCallFailures.kt,
-  crates/infer/vlie-inference-constraints-kotlin/src/tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
@@ -202,9 +202,9 @@ including compound generic vararg element types.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/readiness.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_fixation_readiness.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   tests/diagnostics/kotlin/11-call-application/CompilerExtensionReceiversRegistration.kt,
   tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
@@ -266,9 +266,9 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/diagnostics/kotlin/10-type-inference/NullableReceiverSelectsNullableTransformIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
   tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/capture/tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_capture_approximation.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_capture_constraints.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_solved_bounds.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs]

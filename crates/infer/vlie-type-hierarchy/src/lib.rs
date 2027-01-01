@@ -4,9 +4,6 @@
 //! Type-reference resolution, parameterized supertypes, declared
 //! bounds, known_subtypes, and body class signatures.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Declared upper-bound queries for type parameters.
 pub mod declared_bounds;
 /// Value-based and identity-requiring type predicates.

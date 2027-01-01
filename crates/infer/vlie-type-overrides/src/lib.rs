@@ -4,9 +4,6 @@
 //! Override tables, abstract inherited member closures, super-member
 //! lookup, and Kotlin interface delegation.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Inherited method closures, unimplemented abstracts, and parameterized collisions.
 pub mod abstract_members;
 /// Kotlin `by`-delegated method resolution.

@@ -40,7 +40,7 @@ fn supertypes_in_view_cycle_initial<'db>(
 /// ancestors, in declaration order, keeping the first occurrence of each
 /// parameterization. Other non-class types have no nominal supertypes.
 ///
-/// [`ClassViewKey::for_walk`] preserves the Kotlin source view. Within that
+/// `ClassViewKey::for_walk` preserves the Kotlin source view. Within that
 /// view, compilations share a walk when they select the same library copies
 /// for every class whose copies differ in the hierarchy. If resolving a
 /// name depends on the compilation's own modules, each compilation gets
