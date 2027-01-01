@@ -6,7 +6,15 @@
 use vlie_core::{AliasImports, StaticImports};
 use vlie_salsa::TestDb;
 
-use super::*;
+use smol_str::SmolStr;
+use vlie_core::Language;
+use vlie_ide_edit::{formatting::ImportLayout, transaction::RefactoringTransaction};
+use vlie_ide_rename::{file_moves::*, rename::RenameError};
+use vlie_salsa::SourceFile;
+
+mod effects_tests;
+mod joined_tests;
+mod physical_tests;
 
 /// The text of each of `files` once `transaction` is applied.
 pub(super) fn applied(
@@ -20,7 +28,7 @@ pub(super) fn applied(
             let id = file.file_id(db.db());
             let text = file.content(db.db());
             match transaction.file_edits.iter().find(|e| e.file == id) {
-                Some(edit) => crate::transaction::apply(text, &edit.edits),
+                Some(edit) => vlie_ide_edit::transaction::apply(text, &edit.edits),
                 None => text.to_string(),
             }
         })
@@ -538,7 +546,7 @@ fn organized(language: Language, text: &str, layout: ImportLayout) -> Option<Str
     let mut db = TestDb::new();
     let file = db.add_file_at("src/u/U", text, language).0;
     db.seal_workspace();
-    let block = crate::imports::ImportBlock::of(db.db(), file);
+    let block = vlie_ide_edit::imports::ImportBlock::of(db.db(), file);
     let (range, new_text) = block.organize(text, &[], layout)?;
     let mut out = text.to_owned();
     out.replace_range(std::ops::Range::<usize>::from(range), &new_text);

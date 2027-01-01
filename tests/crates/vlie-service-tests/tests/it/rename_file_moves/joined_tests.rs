@@ -4,7 +4,7 @@
 //! Tests of what a move brings into reach: the package-private declarations
 //! of the package it leads to, and the names that package gains.
 
-use super::tests::try_moved_texts_in;
+use super::try_moved_texts_in;
 use super::*;
 
 /// Whether the files of `moves` can go to the packages these name.

@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use vlie_core::{JavaVersion, TargetVersions};
 use vlie_salsa::{LanguageVersions, TestDb};
 
-use super::*;
+use rowan::TextSize;
+use vlie_core::Language;
+use vlie_ide_rename::rename::*;
 
 /// The files `sources` after the rename of the first `old` of the first one to
 /// `new`. Each source is given with its language and its Java release.

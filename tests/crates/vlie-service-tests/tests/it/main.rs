@@ -7,6 +7,12 @@
 
 use vlie_test_support as _;
 
+mod rename_file_moves;
+mod rename_java_names;
+mod rename_kotlin_spelling;
+mod rename_member_identity;
+mod rename_package_names;
+mod rename_public;
 mod change_signature_refusal;
 mod dataframe;
 mod editor_legend;

@@ -6,7 +6,11 @@
 
 use vlie_salsa::TestDb;
 
-use super::*;
+use rowan::TextSize;
+use vlie_core::Language;
+use vlie_ide_edit::transaction::RefactoringTransaction;
+use vlie_ide_rename::rename::*;
+use vlie_salsa::SourceFile;
 
 /// The database of the Kotlin files `sources`, each at its path, and the
 /// files in order.

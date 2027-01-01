@@ -694,10 +694,4 @@ pub use vlie_ide_core::identifier::{
 };
 
 #[cfg(test)]
-mod java_name_tests;
-#[cfg(test)]
-mod kotlin_spelling_tests;
-#[cfg(test)]
-mod member_identity_tests;
-#[cfg(test)]
 mod tests;
