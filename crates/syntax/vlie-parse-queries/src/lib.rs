@@ -80,8 +80,18 @@ pub mod ast;
 pub use vlie_documentation_comment as doc_comment;
 /// Work counters for lexing, parsing, and syntax checks.
 pub mod counters {
-    pub use vlie_lexing::counters::*;
-    pub use vlie_syntax::counters::*;
+    pub use vlie_lexing::counters::{FILES_LEXED, TOKENS_LEXED};
+    pub use vlie_syntax::counters::{
+        DIET_PARSES, EVENTS_DISCARDED, FULL_PARSES, PARSE_EVENTS, POSITION_STEPS, ROLLBACKS,
+        SYNTAX_CHECK_FILES, SYNTAX_CHECK_VISITS,
+    };
+
+    /// All lexing, parsing, and syntax-check work counters in pipeline order.
+    pub fn snapshot() -> Vec<vlie_runtime::counters::WorkCount> {
+        let mut counts = vlie_lexing::counters::snapshot();
+        counts.extend(vlie_syntax::counters::snapshot());
+        counts
+    }
 }
 pub use vlie_lexing::lexer;
 pub use vlie_syntax::line_index;
