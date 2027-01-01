@@ -4,15 +4,14 @@
 //! The semantic gate of a transform on the workspaces the daemon retains.
 
 use std::fmt::Write as _;
-use std::panic::AssertUnwindSafe;
 use std::sync::Barrier;
 
 use vlie::cli::OutputFormat;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 
 use super::*;
-use vlied_engine::workspace_session::editor::{Restarts, next_wave, snapshot_result};
-use vlied_engine::{CheckError, CheckReporting, CheckRequest, CheckScope, Measure, QueryError};
+use vlied_engine::workspace_session::editor::next_wave;
+use vlied_engine::{CheckReporting, CheckRequest, CheckScope, Measure};
 
 const A: &str = "package p; public class A { public static int value() { return 1; } }";
 
@@ -264,8 +263,7 @@ fn a_transform_on_a_command_session_is_gated() {
     assert_eq!(after.1.result.unwrap().text, before);
 }
 
-/// Gives the gate a turn that writes the texts it already has, which cancels
-/// every other snapshot as a proposed text does.
+/// Gives a gate a private draft of proposed source texts.
 fn gate(endpoint: &SessionEndpoint, root: &Path) {
     let revision = endpoint
         .call(root.to_path_buf(), &Arc::default(), |state| {
@@ -289,8 +287,9 @@ fn gate(endpoint: &SessionEndpoint, root: &Path) {
                         })
                     })
                     .collect();
+                let mut draft = vlie_salsa::AnalysisDraft::from_workspace(workspace.db);
                 vlie_workspace::with_temporary_sources(
-                    workspace.db,
+                    &mut draft,
                     workspace.vfs,
                     workspace.layout,
                     &changes,
@@ -303,50 +302,16 @@ fn gate(endpoint: &SessionEndpoint, root: &Path) {
         .unwrap();
 }
 
-/// Waits until some call reads a snapshot of the editor's database.
-fn wait_for_reader(endpoint: &SessionEndpoint, root: &Path) {
-    let deadline = Instant::now() + PATIENCE;
-    while is_read(endpoint, root) != Some(true) {
-        assert!(Instant::now() < deadline, "no call reads the workspace");
-        std::thread::sleep(Duration::from_millis(1));
-    }
-}
-
-/// Whether a call reads a snapshot of the editor's database, or `None` while
-/// indexing or the first usage collection has yet to publish its inputs.
-fn is_read(endpoint: &SessionEndpoint, root: &Path) -> Option<bool> {
-    endpoint
-        .call(root.to_path_buf(), &Arc::default(), |state| {
-            let snapshot = state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)?;
-            // A background usage collection can be between snapshots before
-            // publishing completion statistics and changing the revision.
-            if snapshot.db.availability() != vlie_salsa::AvailabilityLevel::FullSemantic
-                || snapshot.db.completion_stats().is_none()
-            {
-                return Ok(None);
-            }
-            let revision = snapshot.revision;
-            drop(snapshot);
-            match state.command_wave(revision) {
-                Ok(_) => Ok(Some(false)),
-                Err(SessionError::Busy) => Ok(Some(true)),
-                Err(error) => Err(error),
-            }
-        })
-        .ok()?
-        .ok()?
-}
-
-/// A `check` a gate cancels starts again, once for the one gate, and reports
-/// what it does alone: nothing of the proposed texts.
+/// A check concurrent with a gate reports exactly the same saved-text
+/// diagnostics as a check run alone.
 #[test]
-fn a_check_beside_a_gate_starts_again_and_succeeds() {
+fn a_check_beside_a_gate_succeeds_with_saved_text() {
     check_beside(|endpoint, root| gate(endpoint, root));
 }
 
 /// The same for a staged read of another script.
 #[test]
-fn a_check_beside_a_staged_read_starts_again_and_succeeds() {
+fn a_check_beside_a_staged_read_succeeds_with_saved_text() {
     check_beside(|endpoint, root| {
         let (output, sources) = stage(endpoint, root, CHECKS, &mut || {});
         assert_eq!(sources, [RunSource::Editor]);
@@ -354,10 +319,9 @@ fn a_check_beside_a_staged_read_starts_again_and_succeeds() {
     });
 }
 
-/// A staged `ws.diagnostics()` or `file.diagnostics()` is one turn, so a
-/// check beside it restarts once as well.
+/// Staged workspace diagnostics use a private draft too.
 #[test]
-fn a_check_beside_staged_diagnostics_starts_again_and_succeeds() {
+fn a_check_beside_staged_diagnostics_succeeds_with_saved_text() {
     check_beside(|endpoint, root| {
         let script = "tx.insert('p/B.java', 11, 'class Extra { Missing m; } ')
 len([d for d in ws.diagnostics(['p/B.java']).items if d.file == 'p/B.java'])";
@@ -419,100 +383,69 @@ fn check_beside(turn: impl FnOnce(&Arc<SessionEndpoint>, &Path)) {
                 .spawn_scoped(scope, check)
                 .unwrap()
         };
+        let (snapshot, mark) = next_wave(&editor.endpoint, &root, &Arc::default(), editor.revision(&root)).unwrap();
         let beside = spawn();
-        wait_for_reader(&editor.endpoint, &root);
         turn(&editor.endpoint, &root);
-        // The turn waited for the only snapshot of the first run to go, so
-        // this one is the second run's.
-        wait_for_reader(&editor.endpoint, &root);
+        salsa::Database::unwind_if_revision_cancelled(&snapshot);
+        assert_eq!(mark.cause(), None);
+        drop(snapshot);
         (beside.join().unwrap(), spawn().join().unwrap())
     });
     assert!(alone.len() >= 20, "{alone:?}");
     assert_eq!(beside, alone);
 }
 
-/// A gate that cancels a check's next wave before the check has read it is
-/// what the check restarts after.
+/// A held check wave remains live when a semantic gate analyzes a draft.
 #[test]
-fn a_gate_right_after_a_wave_counts_as_a_gate() {
+fn a_gate_right_after_a_wave_keeps_the_wave_live() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
     let revision = editor.revision(&root);
-    let ended = std::thread::scope(|scope| {
-        snapshot_result(None, |reads| -> Result<(), CheckError> {
-            let (db, mark) = next_wave(&editor.endpoint, &root, &Arc::default(), revision)?;
-            scope.spawn(|| gate(&editor.endpoint, &root));
-            let is_live = || salsa::Database::unwind_if_revision_cancelled(&db);
-            while salsa::Cancelled::catch(AssertUnwindSafe(is_live)).is_ok() {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            reads.snapshot(mark);
-            is_live();
-            unreachable!("the gate cancelled the wave");
-        })
-    });
-    assert!(
-        matches!(ended, Err(CheckError::Editor(SessionError::Gate))),
-        "{:?}",
-        ended.err().map(|error| error.to_string())
-    );
+    let (db, mark) = next_wave(&editor.endpoint, &root, &Arc::default(), revision).unwrap();
+    gate(&editor.endpoint, &root);
+    salsa::Database::unwind_if_revision_cancelled(&db);
+    assert_eq!(mark.cause(), None);
+    assert_eq!(editor.revision(&root), revision);
 }
 
-/// A call that a second gate cancels fails, and its error names the gate. An
-/// edit between them doesn't count.
+/// Two gates with a real editor change between them do not invalidate their
+/// corresponding workspace readers.
 #[test]
-fn a_call_two_gates_cancel_names_the_gate() {
-    let error = call_two_turns_cancel(|endpoint, root| gate(endpoint, root));
-    assert!(error.contains("semantic gate"), "{error}");
+fn a_reader_survives_each_gate_around_an_edit() {
+    readers_survive_two_turns(|endpoint, root| gate(endpoint, root));
 }
 
-/// The error of a call that staged reads cancel twice names them.
+/// The same holds for two staged reads.
 #[test]
-fn a_call_two_staged_reads_cancel_names_the_staged_read() {
-    let error = call_two_turns_cancel(|endpoint, root| {
+fn a_reader_survives_each_staged_read_around_an_edit() {
+    readers_survive_two_turns(|endpoint, root| {
         let (output, _) = stage(endpoint, root, CHECKS, &mut || {});
         assert_eq!(output.output.result.unwrap().text, CHECKED);
     });
-    assert!(error.contains("staged read"), "{error}");
 }
 
-/// The error of a call that `turn` cancels twice, with an edit in between.
-fn call_two_turns_cancel(turn: impl Fn(&Arc<SessionEndpoint>, &Path)) -> String {
+fn readers_survive_two_turns(turn: impl Fn(&Arc<SessionEndpoint>, &Path)) {
     let (_dir, root) = project();
     let a = root.join("p/A.java");
     let mut editor = Editor::open(&[&root]);
     let endpoint = Arc::clone(&editor.endpoint);
-    let (reading, wait_reading) = mpsc::channel();
-    let call = std::thread::spawn({
-        let (endpoint, root) = (Arc::clone(&endpoint), root.clone());
-        move || {
-            let mut restarts = Restarts::default();
-            loop {
-                let ended = snapshot_result(None, |reads| -> Result<(), QueryError> {
-                    let snapshot = endpoint.call(root.clone(), &Arc::default(), |state| {
-                        state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
-                    })??;
-                    reads.snapshot(snapshot.gate.clone());
-                    reading.send(()).unwrap();
-                    loop {
-                        salsa::Database::unwind_if_revision_cancelled(&snapshot.db);
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
-                });
-                match ended {
-                    Err(QueryError::Editor(error)) if restarts.allow(&error) => {}
-                    ended => return ended,
-                }
-            }
-        }
-    });
-    wait_reading.recv().unwrap();
+    let read = || endpoint.call(root.clone(), &Arc::default(), |state| {
+        state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+    }).unwrap().unwrap();
+    let before = read();
     turn(&endpoint, &root);
-    wait_reading.recv().unwrap();
-    editor.edit(&a, &format!("{A}\n"));
-    wait_reading.recv().unwrap();
+    salsa::Database::unwind_if_revision_cancelled(&before.db);
+    assert_eq!(before.gate.cause(), None);
+    let revision = before.revision;
+    drop(before);
+    let edited = format!("{A}\n");
+    editor.edit(&a, &edited);
+    editor.has_applied(&root, &a, &edited);
+    let after = read();
+    assert_ne!(after.revision, revision);
     turn(&endpoint, &root);
-    call.join().unwrap().unwrap_err().to_string()
+    salsa::Database::unwind_if_revision_cancelled(&after.db);
+    assert_eq!(after.gate.cause(), None);
 }
 
 /// Stages a use of an unknown type in Java and in Kotlin, and checks the
@@ -562,8 +495,8 @@ fn stage(
     (output, sources)
 }
 
-/// REQ-0668, REQ-6221: staged reads run in the write turn of the editor's
-/// workspace and of the retained command session. Both leave the workspace at
+/// REQ-0668, REQ-6221: staged reads use private drafts of the editor's
+/// workspace and the retained command session. Both leave the workspace at
 /// its revision with its own texts, and answer alike.
 #[test]
 fn staged_reads_take_a_turn_that_leaves_the_workspace_as_it_was() {
@@ -595,22 +528,13 @@ fn staged_reads_take_a_turn_that_leaves_the_workspace_as_it_was() {
     assert_eq!(std::fs::read_to_string(&b).unwrap(), saved);
 }
 
-/// Another call's write turn leaves every input as it was, so the staging run
-/// it cancels starts again instead of ending in a conflict.
+/// An independent semantic gate does not interrupt an active staging run.
 #[test]
-fn a_staging_run_a_turn_cancels_starts_again() {
+fn a_staging_run_beside_a_gate_completes_once() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
-    let endpoint = Arc::clone(&editor.endpoint);
-    let mut turn = None;
-    let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || {
-        let (endpoint, root) = (Arc::clone(&endpoint), root.clone());
-        turn = Some(std::thread::spawn(move || gate(&endpoint, &root)));
-        // The turn's write now waits for the snapshot the script holds.
-        std::thread::sleep(Duration::from_secs(1));
-    });
-    turn.unwrap().join().unwrap();
-    assert_eq!(sources, [RunSource::Editor, RunSource::EditorCopy]);
+    let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || gate(&editor.endpoint, &root));
+    assert_eq!(sources, [RunSource::Editor]);
     assert_eq!(output.output.result.unwrap().text, CHECKED);
 }
 

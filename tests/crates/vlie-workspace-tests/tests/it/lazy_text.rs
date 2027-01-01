@@ -819,8 +819,9 @@ fn temporary_sources_preserve_lazy_file_without_loading_from_disk() {
 
     let trial_text: Arc<str> = Arc::from("class A { int trial = 99; }");
     let layout = SourceLayout::default();
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&db);
     with_temporary_sources(
-        &mut db,
+        &mut draft,
         pipeline.vfs(),
         &layout,
         &[
@@ -832,7 +833,7 @@ fn temporary_sources_preserve_lazy_file_without_loading_from_disk() {
             TemporarySource::Delete(id_b),
         ],
         |trial_db, _, _| {
-            assert_eq!(sf_a.content(trial_db).as_ref(), trial_text.as_ref());
+            assert_eq!(trial_db.lookup_file(id_a).unwrap().content(trial_db).as_ref(), trial_text.as_ref());
             assert!(trial_db.lookup_file(id_b).is_none());
         },
     )
@@ -843,6 +844,12 @@ fn temporary_sources_preserve_lazy_file_without_loading_from_disk() {
     assert!(!sf_b.is_loaded(&db));
     assert_eq!(sf_a.content_hash(&db), hash_a);
     assert_eq!(sf_b.content_hash(&db), hash_b);
+    let restored = draft.database();
+    let restored_a = restored.lookup_file(id_a).unwrap();
+    let restored_b = restored.lookup_file(id_b).unwrap();
+    assert!(!restored_a.is_loaded(restored) && !restored_b.is_loaded(restored));
+    assert_eq!(restored_a.content_hash(restored), hash_a);
+    assert_eq!(restored_b.content_hash(restored), hash_b);
 }
 
 /// Deterministic concurrent `PropagatedPanic` during a stale lazy load:
@@ -1037,8 +1044,9 @@ fn temporary_sources_preserve_and_release_persisted_reader_leases() {
     let created_path = vlie_core::logical_path(&root.join("src/Temp.java"));
 
     // Normal return: edit, delete, and create restore original persisted handles.
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&db);
     with_temporary_sources(
-        &mut db,
+        &mut draft,
         &vfs,
         &report.layout,
         &[
@@ -1063,10 +1071,13 @@ fn temporary_sources_preserve_and_release_persisted_reader_leases() {
     assert!(db.lookup_file(id_a).unwrap().persisted(&db).is_some());
     assert!(db.lookup_file(id_b).unwrap().persisted(&db).is_some());
 
+    assert!(draft.database().lookup_file(id_a).unwrap().persisted(draft.database()).is_some());
+    assert!(draft.database().lookup_file(id_b).unwrap().persisted(draft.database()).is_some());
+
     // Unwind inside analyze still restores persisted handles without leaking leases.
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _ = with_temporary_sources(
-            &mut db,
+            &mut draft,
             &vfs,
             &report.layout,
             &[TemporarySource::Delete(id_a)],
@@ -1076,6 +1087,9 @@ fn temporary_sources_preserve_and_release_persisted_reader_leases() {
     assert!(unwound.is_err());
     assert!(db.lookup_file(id_a).unwrap().persisted(&db).is_some());
     assert!(weak.upgrade().is_some());
+
+    assert!(draft.database().lookup_file(id_a).unwrap().persisted(draft.database()).is_some());
+    drop(draft);
 
     // Dropping the database drops the last persisted reader leases and retires the store.
     drop(db);

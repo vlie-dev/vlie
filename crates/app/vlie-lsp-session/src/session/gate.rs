@@ -1,43 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The write turn of a script's semantic gate and of its staged reads
-//! (SPC-0350).
-//!
-//! Each analyzes proposed texts in the workspace's own database and puts
-//! every input back before its turn ends. The writer handles nothing else
-//! meanwhile, so no snapshot of the proposed revision leaves the turn and no
-//! diagnostics computed on it are published. The gate's writes cancel the
-//! snapshots other work reads. Because the inputs are the same afterwards,
-//! a gate counts apart from the changes of the workspace, and the work it
-//! cancelled runs again.
+//! Admission of a script's semantic draft or staged read at a validated
+//! workspace revision (SPC-0350). The proposed texts belong to independent
+//! Salsa storage and never invalidate a snapshot of the editor's workspace.
 
-use std::time::Instant;
-
-use vlie_lsp_scheduling::gates::{GateMark, TurnCause};
-use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
+use vlie_lsp_scheduling::gates::GateMark;
+use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
 use super::SessionError;
-use crate::guard::Update;
 use crate::server::ServerState;
 
-/// What a semantic gate or a staged read borrows for its turn. It must restore every input it
-/// changes, and drop every clone of the database, before it returns or
-/// unwinds.
+/// The immutable workspace revision that a semantic gate or staged read uses
+/// to create its own isolated draft.
 pub struct GateWorkspace<'a> {
-    /// The writable database.
-    pub db: &'a mut VlieDatabase,
+    /// The workspace's database, used only to copy its inputs.
+    pub db: &'a VlieDatabase,
     /// The workspace's file identities and texts.
     pub vfs: &'a Vfs,
     /// How the workspace places a created source.
     pub layout: &'a vlie_workspace::SourceLayout,
-    /// The workspace's diagnostic configuration.
-    pub config: DiagnosticsConfig,
 }
 
 impl ServerState {
-    /// Lend the writable workspace to `gate` for this turn, if it still
+    /// Lend the workspace revision to `gate` for this turn, if it still
     /// stands at `revision`, that of the [`CommandSnapshot`] the gate's
     /// transaction was made on.
     ///
@@ -54,7 +41,7 @@ impl ServerState {
         revision: u64,
         gate: impl FnOnce(GateWorkspace<'_>) -> T,
     ) -> Result<T, SessionError> {
-        self.write_turn(TurnCause::Gate, revision, gate)
+        self.admit_draft(revision, gate)
     }
 
     /// The mark of a snapshot taken in this turn of the writer.
@@ -62,7 +49,7 @@ impl ServerState {
         self.workspace.gates.mark()
     }
 
-    /// Lend the writable workspace to `read` for this turn, as
+    /// Lend the workspace revision to `read` for this turn, as
     /// [`gate_turn`](Self::gate_turn) does, for a script's read of the edits
     /// it has staged.
     ///
@@ -73,36 +60,25 @@ impl ServerState {
         revision: u64,
         read: impl FnOnce(GateWorkspace<'_>) -> T,
     ) -> Result<T, SessionError> {
-        self.write_turn(TurnCause::StagedRead, revision, read)
+        self.admit_draft(revision, read)
     }
 
-    fn write_turn<T>(
+    fn admit_draft<T>(
         &mut self,
-        cause: TurnCause,
         revision: u64,
         gate: impl FnOnce(GateWorkspace<'_>) -> T,
     ) -> Result<T, SessionError> {
         if self.workspace.db_mutations != revision {
             return Err(SessionError::RevisionChanged);
         }
-        let config = self
-            .workspace
-            .db
-            .diagnostics_config()
-            .ok_or(SessionError::Unavailable)?;
+        self.workspace.db.diagnostics_config().ok_or(SessionError::Unavailable)?;
         crate::idle::command_activity(self);
-        // The guard drops queued snapshots, so the turn counts before it.
-        self.workspace.gates.begin(cause);
-        self.guard_snapshots(Update::Gate, Instant::now());
-        let workspace = &mut self.workspace;
-        // The gate restores its inputs on an unwind too, and nothing else it
-        // captured is read again.
+        let workspace = &self.workspace;
         vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
             gate(GateWorkspace {
-                db: &mut workspace.db,
+                db: &workspace.db,
                 vfs: &workspace.vfs,
                 layout: &workspace.layout,
-                config,
             })
         }))
         .map_err(|panic| SessionError::of_unwind(panic.as_ref()))

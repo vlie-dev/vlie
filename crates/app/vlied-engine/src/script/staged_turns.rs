@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! A script's reads of staged edits in the write turn of the database that
-//! owns the workspace (SPC-0350): the daemon's retained command session, or
-//! an attached editor's language server.
+//! A script's private draft reads from a retained command or editor workspace revision (SPC-0350).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,20 +9,20 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use vlie_lsp::session::{SessionEndpoint, SessionError};
 use vlie_lsp_scheduling::gates::GateMark;
-use vlie_salsa::{CallCancellation, DiagnosticsConfig, VlieDatabase};
+use vlie_salsa::{CallCancellation, VlieDatabase};
 use vlie_script::{OverlayError, StagedChange, StagedSnapshot, StagedTurns};
 use vlie_vfs::Vfs;
 use vlie_workspace::SourceLayout;
 
 use super::analysis::{CheckAnalysis, map_overlay_error};
 use super::{CheckSettings, Gated};
-use crate::overlay::{CreatedFiles, LentStaged, with_staged_turn};
+use crate::overlay::{CreatedFiles, StagedLoaded, with_staged_turn};
 
 /// The script's view of staged state that a turn lent it.
 fn snapshot(
     settings: &CheckSettings,
     layout: Arc<SourceLayout>,
-    lent: LentStaged,
+    lent: StagedLoaded,
 ) -> StagedSnapshot {
     let analysis = CheckAnalysis::staged(settings.clone(), lent.vfs, layout, lent.config);
     StagedSnapshot {
@@ -38,11 +36,10 @@ fn snapshot(
 /// command session.
 pub struct SessionTurns {
     pub settings: CheckSettings,
-    /// The session's database, which the session takes back after the run.
+    /// An immutable handle on the retained session revision.
     pub db: Mutex<VlieDatabase>,
     pub vfs: Arc<Vfs>,
     pub layout: Arc<SourceLayout>,
-    pub config: DiagnosticsConfig,
     pub created: CreatedFiles,
 }
 
@@ -54,14 +51,13 @@ impl StagedTurns for SessionTurns {
         cancellation: Arc<CallCancellation>,
         read: &mut dyn FnMut(&StagedSnapshot),
     ) -> Result<VlieDatabase, OverlayError> {
-        // The turn's first write waits for every other handle.
+        // Release the old handle and read the validated workspace revision.
         drop(base);
-        let mut db = self.db.lock();
+        let db = self.db.lock();
         let workspace = Gated {
-            db: &mut db,
+            db: &db,
             vfs: &self.vfs,
             layout: &self.layout,
-            config: self.config,
         };
         with_staged_turn(
             workspace,
@@ -98,7 +94,7 @@ impl StagedTurns for EditorTurns {
         cancellation: Arc<CallCancellation>,
         read: &mut dyn FnMut(&StagedSnapshot),
     ) -> Result<VlieDatabase, OverlayError> {
-        // The turn's first write waits for every other handle.
+        // Release the old handle and read the validated workspace revision.
         drop(base);
         let root: PathBuf = self.settings.project_root.clone();
         let (turn_root, changes, revision) = (root.clone(), changes.to_vec(), self.revision);
@@ -112,10 +108,9 @@ impl StagedTurns for EditorTurns {
                 move |state, lender| {
                     let turn = state.staged_read_turn(revision, |workspace| {
                         let gated = Gated {
-                            db: &mut *workspace.db,
+                            db: workspace.db,
                             vfs: workspace.vfs,
                             layout: workspace.layout,
-                            config: workspace.config,
                         };
                         with_staged_turn(gated, &turn_root, &changes, &stopped, &created, |lent| {
                             lender.lend(lent);

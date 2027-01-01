@@ -210,7 +210,7 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
     let mut draft = AnalysisDraft::from_workspace(&db);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         with_temporary_sources(
-            draft.database_mut(),
+            &mut draft,
             &vfs,
             &SourceLayout::default(),
             &[

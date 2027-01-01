@@ -22,7 +22,7 @@ use crate::bootstrap::{DiscoveredWorkspace, WorkspaceScan, discover_workspace, m
 use crate::changes::ChangeSummary;
 
 mod temporary;
-pub use temporary::{TemporarySource, TemporarySourceError, with_temporary_sources};
+pub use temporary::{TemporarySource, TemporarySourceError, stage_temporary_sources, with_temporary_sources};
 
 /// The discovery a [`vlie_vfs::BackgroundScanner`] walks with: each call
 /// discovers every root of `roots` as bootstrap does and returns the source

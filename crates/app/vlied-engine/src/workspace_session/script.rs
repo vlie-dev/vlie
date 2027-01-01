@@ -16,7 +16,7 @@ use parking_lot::Mutex;
 
 use vlie_analysis::DriverError;
 use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError, TextSource};
-use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
+use vlie_salsa::VlieDatabase;
 use vlie_script::{RunOutput, ScriptError, StagedTurns};
 use vlie_vfs::Vfs;
 use vlie_workspace::SourceLayout;
@@ -115,18 +115,13 @@ impl WorkspaceSession {
         };
         let vfs = Arc::new(loaded.vfs.clone());
         let layout = Arc::new(loaded.layout.clone());
-        // A staging script reads its staged edits in this database, so the
-        // turns hold it for the run.
+        // A staging script copies this workspace revision into its private drafts.
         let turns = staging_mode(call.script).is_some().then(|| {
-            // A turn's first write would cancel the store's writer.
-            loaded.pending_persist.join();
-            let config = crate::installed_diagnostics_config(&loaded.db);
             Arc::new(SessionTurns {
                 settings: settings.clone(),
-                db: Mutex::new(std::mem::replace(&mut loaded.db, VlieDatabase::new())),
+                db: Mutex::new(loaded.db.clone()),
                 vfs: Arc::clone(&vfs),
                 layout: Arc::clone(&layout),
-                config,
                 created: CreatedFiles::default(),
             })
         });
@@ -157,13 +152,9 @@ impl WorkspaceSession {
                 turns: turns.clone().map(|turns| turns as Arc<dyn StagedTurns>),
             })
         });
-        if let Some(turns) = &turns {
-            loaded.db = std::mem::replace(&mut *turns.db.lock(), VlieDatabase::new());
-        }
+        drop(turns);
         let budget = (started, limits);
         let cancelled = || call.cancelled.load(Ordering::Acquire);
-        // The gate's first write would cancel the store's writer, so each
-        // gate waits for it first.
         if let Some(prepared) = prepared {
             finish_staged(
                 &settings,
@@ -172,12 +163,10 @@ impl WorkspaceSession {
                 Some(prepared),
                 call.cancelled,
                 |tx| {
-                    loaded.pending_persist.join();
                     settings.gate_delta(Gated::of(loaded), tx, budget, cancelled)
                 },
             );
         } else if let Some(tx) = transaction_of(&output, call.script) {
-            loaded.pending_persist.join();
             let staging = staging_mode(call.script).is_some();
             match settings.gate(Gated::of(loaded), tx, staging, budget, cancelled) {
                 Ok(Admitted {
@@ -330,7 +319,6 @@ pub fn run_script_with_editor(
                         db: snapshot.db.clone(),
                         vfs: Arc::clone(&vfs),
                         layout: private_layout,
-                        config,
                     })),
                     None => EditorState::Shared(snapshot.revision),
                 },
@@ -431,7 +419,6 @@ struct EditorCopy {
     db: VlieDatabase,
     vfs: Arc<Vfs>,
     layout: SourceLayout,
-    config: DiagnosticsConfig,
 }
 
 impl EditorRead {
@@ -448,12 +435,11 @@ impl EditorRead {
         + 'static,
     ) -> Result<Result<T, ScriptError>, SessionError> {
         match self.state {
-            EditorState::Copy(mut copy) => {
+            EditorState::Copy(copy) => {
                 let workspace = Gated {
-                    db: &mut copy.db,
+                    db: &copy.db,
                     vfs: &copy.vfs,
                     layout: &copy.layout,
-                    config: copy.config,
                 };
                 Ok(work(workspace, &|| cancelled.load(Ordering::Acquire)))
             }
@@ -468,7 +454,6 @@ impl EditorRead {
                                 db: workspace.db,
                                 vfs: workspace.vfs,
                                 layout: workspace.layout,
-                                config: workspace.config,
                             };
                             work(workspace, &|| stopped.is_cancelled())
                         })

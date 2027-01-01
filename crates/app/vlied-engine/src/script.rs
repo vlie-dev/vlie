@@ -508,10 +508,9 @@ impl ScriptWorkspace {
                         self.live
                             .on_revision(expected, |revision| {
                                 let workspace = Gated {
-                                    db: &mut revision.db,
+                                    db: &revision.db,
                                     vfs: &revision.vfs,
                                     layout: &self.layout,
-                                    config: revision.config,
                                 };
                                 let budget = (started, self.limits);
                                 self.check.gate_delta(workspace, tx, budget, || {
@@ -533,10 +532,9 @@ impl ScriptWorkspace {
             let staging = staging_mode(call.script).is_some();
             let checked = self.live.on_revision(&expected, |revision| {
                 let workspace = Gated {
-                    db: &mut revision.db,
+                    db: &revision.db,
                     vfs: &revision.vfs,
                     layout: &self.layout,
-                    config: revision.config,
                 };
                 let budget = (started, self.limits);
                 let stop = || cancelled.load(Ordering::Acquire);

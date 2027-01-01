@@ -10,31 +10,28 @@ use std::time::Instant;
 
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::evaluation::EvalMode;
-use vlie_salsa::VlieDatabase;
+use vlie_salsa::{AnalysisDraft, VlieDatabase};
 use vlie_script::{DiagnosticsDelta, Limits, RunOutput, Script, ScriptError, SemanticGate};
 use vlie_vfs::Vfs;
 
 use super::{CheckSettings, transaction};
 use crate::Loaded;
 
-/// The writable workspace a transform's semantic gate runs on, at the
+/// The workspace revision from which a transform builds its semantic draft, at the
 /// revision the script read.
 pub struct Gated<'a> {
-    pub db: &'a mut VlieDatabase,
+    pub db: &'a VlieDatabase,
     pub vfs: &'a Vfs,
     pub layout: &'a vlie_workspace::SourceLayout,
-    pub config: vlie_salsa::DiagnosticsConfig,
 }
 
 impl<'a> Gated<'a> {
     /// The workspace a command session retains.
-    pub fn of(loaded: &'a mut Loaded) -> Self {
-        let config = crate::installed_diagnostics_config(&loaded.db);
+    pub fn of(loaded: &'a Loaded) -> Self {
         Self {
-            db: &mut loaded.db,
+            db: &loaded.db,
             vfs: &loaded.vfs,
             layout: &loaded.layout,
-            config,
         }
     }
 }
@@ -57,17 +54,16 @@ impl CheckSettings {
             db,
             vfs,
             layout,
-            config,
         } = workspace;
         let tx = SemanticGate {
             root: &self.project_root,
             vfs,
             layout,
-            config: Some(config),
+            use_workspace_config: true,
             jobs: self.jobs,
             deadline: Some((started, limits.deadline)),
         }
-        .validate_for_write(db, tx, cancelled)?;
+        .validate_for_write(AnalysisDraft::from_workspace(db), tx, cancelled)?;
         let prepared = staging
             .then(|| transaction::Prepared::new(db, vfs, &self.project_root, &tx))
             .transpose()
@@ -89,17 +85,16 @@ impl CheckSettings {
             db,
             vfs,
             layout,
-            config,
         } = workspace;
         SemanticGate {
             root: &self.project_root,
             vfs,
             layout,
-            config: Some(config),
+            use_workspace_config: true,
             jobs: self.jobs,
             deadline: Some((started, limits.deadline)),
         }
-        .check_delta(db, tx, cancelled, |db, vfs, introduced| {
+        .check_delta(AnalysisDraft::from_workspace(db), tx, cancelled, |db, vfs, introduced| {
             transaction::render_introduced_diagnostics(
                 db,
                 vfs,

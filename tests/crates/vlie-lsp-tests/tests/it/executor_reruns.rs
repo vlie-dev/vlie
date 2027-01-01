@@ -16,9 +16,9 @@ use tokio::sync::{Semaphore, oneshot};
 use vlie_lsp_scheduling::execution::{Run, Started};
 use vlie_lsp_scheduling::retry::{Rerun, with_reruns};
 use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
+use vlie_lsp_execution::{Lease, start, start_on};
 use vlie_lsp_session::executor::{
-    Lease, SnapshotRoute, SnapshotWanted, indexed, rerun_on_state, reused, runs,
-    start, start_on, wanted_run,
+    SnapshotRoute, SnapshotWanted, indexed, rerun_on_state, reused, runs, wanted_run,
 };
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
@@ -109,36 +109,34 @@ fn gateable() -> ServerState {
     state
 }
 
-/// Gives a gate a turn whose write waits until the snapshots of `state` go.
+/// Gives a gate a private draft without changing any workspace snapshot.
 fn gate(state: &mut ServerState) {
     state
         .gate_turn(state.workspace.db_mutations, |workspace| {
-            workspace.db.gc_sweep();
+            vlie_salsa::AnalysisDraft::from_workspace(workspace.db).database_mut().gc_sweep();
         })
         .unwrap();
 }
 
-/// A request that is never run again names the gate that cancelled its run.
-/// One that would have gone on after the gate doesn't, because what refused
-/// its rerun, here a server that is shutting down, came later.
+/// Gate analysis does not cancel requests even when their rerun policy
+/// disallows another execution.
 #[tokio::test(flavor = "multi_thread")]
-async fn only_a_run_a_gate_ended_names_the_gate() {
-    for (reruns, gated) in [(Reruns::NEVER, true), (Reruns::AFTER_EDITS, false)] {
+async fn a_gate_does_not_cancel_requests_regardless_of_rerun_policy() {
+    for reruns in [Reruns::NEVER, Reruns::AFTER_EDITS] {
         let mut state = gateable();
         let (started, wait_started) = mpsc::channel();
+        let release = Arc::new(std::sync::Barrier::new(2));
+        let ready = Arc::clone(&release);
         let work = reused(move |db: &VlieDatabase| {
             started.send(()).unwrap();
-            loop {
-                db.unwind_if_revision_cancelled();
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            ready.wait();
+            db.unwind_if_revision_cancelled();
         });
         let run = runs::<(), _, _>(&mut state, work, reruns, None, None);
         wait_started.recv().unwrap();
         gate(&mut state);
-        let ended = run.await;
-        assert_eq!(matches!(ended, Err(Run::Gated(_))), gated, "{reruns:?}");
-        assert_eq!(matches!(ended, Err(Run::Cancelled)), !gated, "{reruns:?}");
+        release.wait();
+        assert!(run.await.is_ok(), "{reruns:?}");
     }
 }
 
@@ -216,7 +214,7 @@ fn a_cancelled_request_takes_no_snapshot_at_its_turn() {
         Arc::new(prepare),
         Lease::default(),
     );
-    wanted.deliver(&mut state);
+    vlie_lsp_session::executor::deliver_snapshot(&mut state, wanted);
     assert_eq!(prepared.load(Ordering::SeqCst), 0);
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 }
@@ -231,7 +229,7 @@ fn a_cancelled_parked_run_releases_its_captures() {
     let owned = captured.clone();
     let wanted = SnapshotWanted::new(true, false, move |_| drop(owned));
     let pending = wanted.pending();
-    wanted.deliver(&mut state);
+    vlie_lsp_session::executor::deliver_snapshot(&mut state, wanted);
     assert_eq!(Arc::strong_count(&captured), 2);
     drop(pending);
     assert_eq!(Arc::strong_count(&captured), 1);
@@ -260,7 +258,7 @@ fn a_parked_run_never_executes_on_the_indexing_peer() {
         Arc::new(prepare),
         Lease::default(),
     );
-    wanted.deliver(&mut origin);
+    vlie_lsp_session::executor::deliver_snapshot(&mut origin, wanted);
     std::mem::swap(&mut origin.workspace, &mut peer.workspace);
     indexed(&mut peer);
     assert_eq!(prepared.load(Ordering::SeqCst), 0);
@@ -286,7 +284,7 @@ fn a_deferred_run_is_refused_after_a_workspace_change() {
     );
     let route = SnapshotRoute::new(&original);
     let wanted = route.bind(wanted);
-    wanted.deliver(&mut replacement);
+    vlie_lsp_session::executor::deliver_snapshot(&mut replacement, wanted);
     assert!(receiver.blocking_recv().is_err());
     assert_eq!(replacement.workspace.db.outstanding_snapshots(), 0);
 }
@@ -305,7 +303,7 @@ async fn deferred_preparation_panics_report_a_request_failure() {
         Arc::new(|_: &ServerState| -> fn(&VlieDatabase) { panic!("broken preparation") }),
         Lease::default(),
     );
-    wanted.deliver(&mut state);
+    vlie_lsp_session::executor::deliver_snapshot(&mut state, wanted);
     let Ok(Rerun::Started { run, .. }) = receiver.await else {
         panic!("the preparation failure did not reach the request");
     };
@@ -336,7 +334,7 @@ async fn a_run_to_completion_waits_for_the_index_and_prepares_then() {
         Arc::new(prepare),
         Lease::default(),
     );
-    wanted.deliver(&mut state);
+    vlie_lsp_session::executor::deliver_snapshot(&mut state, wanted);
     assert!(prepared.lock().is_empty(), "it waits for the index");
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 
@@ -374,7 +372,7 @@ async fn a_run_gives_its_permit_back_while_the_index_is_built() {
         !wanted.waits_for_index(),
         "a run holding a permit never parks"
     );
-    wanted.deliver(&mut state);
+    vlie_lsp_session::executor::deliver_snapshot(&mut state, wanted);
     assert!(matches!(receiver.await, Ok(Rerun::Unindexed)));
     assert_eq!(pool.available_permits(), 1, "the permit is back");
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);

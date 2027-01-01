@@ -88,7 +88,7 @@ fn a_temporary_create_outside_the_roots_is_placed_beside_a_built_file() {
             .clone()
     };
     let before = placed(&db);
-    let (module, built) = with_temporary_sources(&mut db, &vfs, &layout, &create, |db, _, ids| {
+    let (module, built) = with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &create, |db, _, ids| {
         let modules = db.module_assignments().expect("modules");
         let build = db.default_build().expect("a synced build");
         (
@@ -120,7 +120,7 @@ fn a_temporary_create_keeps_the_id_it_is_given() {
             text: Arc::from("class B {}"),
             file: given,
         }];
-        let id = with_temporary_sources(&mut db, &vfs, &layout, &create, |_, _, ids| ids[0])
+        let id = with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &create, |_, _, ids| ids[0])
             .expect("a trial");
         assert_eq!(*given.get_or_insert(id), id);
     }
@@ -149,7 +149,7 @@ fn a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids() {
             text: Arc::from("class B {}"),
             file: Some(bad),
         }];
-        let err = with_temporary_sources(&mut db, &vfs, &layout, &create, |_, _, _| ())
+        let err = with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &create, |_, _, _| ())
             .expect_err("invalid or reserved file id must be rejected");
         assert!(
             matches!(err, TemporarySourceError::InvalidFileId(id) if id == bad),
@@ -165,7 +165,7 @@ fn a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids() {
         file: Some(vlie_salsa::FileId::new(500_000_000)),
     }];
     let allocated =
-        with_temporary_sources(&mut db, &vfs, &layout, &sparse_create, |_, _, ids| ids[0])
+        with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &sparse_create, |_, _, ids| ids[0])
             .expect("sparse unreserved ID falls back to fresh allocation");
     assert!(
         allocated.index() < 16,

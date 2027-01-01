@@ -500,7 +500,7 @@ impl Run {
             turns.read(base, &changes, cancellation, &mut |staged| {
                 if let Some(query) = query.take() {
                     answer = Some(Cancelled::catch(AssertUnwindSafe(|| query(staged))));
-                    stale = vlie_salsa::Db::has_stale_load(&staged.db);
+                    stale = vlie_salsa::Db::has_stale_load(staged.db.database());
                 }
             })
         });
@@ -636,7 +636,7 @@ impl Run {
         if self.staged_version() == 0 {
             return self.read_base(query);
         }
-        self.with_staged(|staged| query(&staged.db))
+        self.with_staged(|staged| query(staged.db.database()))
     }
 
     fn with_staged<R>(&self, query: impl FnOnce(&StagedSnapshot) -> R) -> starlark::Result<R> {
@@ -670,7 +670,7 @@ impl Run {
         // The staged snapshot is isolated to this run and dropped on unwind or
         // completion, so no half-computed state escapes.
         let answer = self.catch_interruption(|| query(&cached.snapshot));
-        let stale = vlie_salsa::Db::has_stale_load(&cached.snapshot.db);
+        let stale = vlie_salsa::Db::has_stale_load(cached.snapshot.db.database());
         drop(lent);
         *self.progress.lock() = Instant::now();
         self.settle_staged(answer, stale)
@@ -727,8 +727,8 @@ impl Run {
         }
         self.with_staged(|staged| {
             let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
-            select(&staged.db, Some(&staged.checked))
-                .map(|files| diagnose(analysis, &staged.db, &files))
+            select(staged.db.database(), Some(&staged.checked))
+                .map(|files| diagnose(analysis, staged.db.database(), &files))
         })
     }
 
@@ -791,7 +791,7 @@ impl Run {
         } else {
             self.with_staged(|staged| {
                 let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
-                analysis.staged_overlay_diagnostics(&staged.db, overlays, paths, cancellation)
+                analysis.staged_overlay_diagnostics(staged.db.database(), overlays, paths, cancellation)
             })?
         };
         *self.progress.lock() = Instant::now();

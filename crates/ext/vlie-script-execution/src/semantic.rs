@@ -166,7 +166,7 @@ impl SemanticGate<'_> {
         call: &Arc<CallCancellation>,
         render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
     ) -> Result<Outcome, ScriptError> {
-        let db = draft.database_mut();
+        let db = draft.database();
         // The gate completes a transaction check, so it takes the batch workers that
         // are free. It waits for none, because this thread analyzes as well.
         let _batch = Scheduler::current()
@@ -192,7 +192,7 @@ impl SemanticGate<'_> {
             Ok((tx, staged, files, baseline))
         })?;
         with_temporary_sources(
-            db,
+            draft,
             self.vfs,
             self.layout,
             &staged,

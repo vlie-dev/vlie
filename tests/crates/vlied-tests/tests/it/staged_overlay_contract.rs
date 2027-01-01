@@ -55,46 +55,47 @@ fn staged_file_membership_work_is_linear_for_existing_edits() {
         new_path: renamed.clone(),
         text: Arc::from("class Renamed"),
     });
-    let (mut loaded, _) = vlied_engine::load(root, None, Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = vlied_engine::load(root, None, Some(1), None, &mut |_| {}).unwrap();
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&loaded.db);
+    let mut vfs = loaded.vfs.clone();
     MEMBERSHIP_LOOKUPS.with(|count| count.set(0));
     let (records, touched) =
-        apply_staged_changes(&mut loaded.db, &mut loaded.vfs, &loaded.layout, &changes)
+        apply_staged_changes(&mut draft, &mut vfs, &loaded.layout, &changes)
             .unwrap();
+    let db = draft.database();
     // A rename records both the removal and the new physical path.
     assert_eq!(records.len(), changes.len() + 1);
     assert_eq!(touched.len(), 18);
-    let source = loaded
-        .db
-        .lookup_file(loaded.vfs.lookup(&new_path).unwrap())
+    let source = db
+        .lookup_file(vfs.lookup(&new_path).unwrap())
         .unwrap();
     assert_eq!(
-        source.content(&loaded.db).as_ref(),
+        source.content(db).as_ref(),
         "class New { int x = 1; }"
     );
-    assert_eq!(loaded.db.workspace().unwrap().files(&loaded.db).len(), 17);
-    let recreated_source = loaded
-        .db
-        .lookup_file(loaded.vfs.lookup(&recreated).unwrap())
+    assert_eq!(db.workspace().unwrap().files(db).len(), 17);
+    let recreated_source = db
+        .lookup_file(vfs.lookup(&recreated).unwrap())
         .unwrap();
     assert_eq!(
-        recreated_source.content(&loaded.db).as_ref(),
+        recreated_source.content(db).as_ref(),
         "class Recreated {}"
     );
-    let renamed_source = loaded
-        .db
-        .lookup_file(loaded.vfs.lookup(&renamed).unwrap())
+    let renamed_source = db
+        .lookup_file(vfs.lookup(&renamed).unwrap())
         .unwrap();
-    assert_eq!(renamed_source.content(&loaded.db).as_ref(), "class Renamed");
+    assert_eq!(renamed_source.content(db).as_ref(), "class Renamed");
     assert!(
-        !loaded
-            .db
+        !db
             .workspace()
             .unwrap()
-            .files(&loaded.db)
+            .files(db)
             .iter()
-            .any(|&id| loaded.vfs.file_path(id) == old_name)
+            .any(|&id| vfs.file_path(id) == old_name)
     );
     assert!(MEMBERSHIP_LOOKUPS.with(std::cell::Cell::get) <= 2 * changes.len());
+    assert!(loaded.vfs.lookup(&new_path).is_none());
+    assert!(loaded.vfs.lookup(&renamed).is_none());
 }
 
 #[test]
@@ -149,7 +150,7 @@ fn staged_overlay_fixes_use_the_explicit_format_configuration() {
         unsaved_paths: Arc::from([]),
     };
     let outcome = check_staged_overlays(
-        &staged.db,
+        staged.db.database(),
         &staged.vfs,
         &loaded.layout,
         &settings,
@@ -188,4 +189,52 @@ fn a_propagated_panic_is_raised_again() {
     assert!(raised.is_err_and(|payload| payload.is::<salsa::Cancelled>()));
     call.cancel();
     assert!(run_cancellable(&call, propagate).is_err());
+}
+
+/// Proposed source inputs are independent even while a reader holds the owner,
+/// and are discarded on both unwinding and cancellation.
+#[test]
+fn a_staged_draft_leaves_a_live_workspace_reader_unchanged_on_every_exit() {
+    let _cache = crate::engine_test_cache();
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let path = root.join("A.java");
+    let saved = "class A {}";
+    let proposed = "class A { int n = 1; }";
+    std::fs::write(&path, saved).unwrap();
+    let (loaded, _) = vlied_engine::load(&root, None, Some(1), None, &mut |_| {}).unwrap();
+    let file = loaded.vfs.lookup(&path).unwrap();
+    let live = loaded.db.clone();
+    let created = vlied_engine::overlay::CreatedFiles::default();
+    let changes = [vlie_script::StagedChange::Edit {
+        path: path.clone(),
+        new_path: path.clone(),
+        text: Arc::from(proposed),
+    }];
+    for unwind in [true, false] {
+        let stop = Arc::<CallCancellation>::default();
+        let entered = std::cell::Cell::new(false);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            with_staged_turn(vlied_engine::script::gate::Gated::of(&loaded), &root, &changes, &stop, &created, |staged| {
+                let draft = staged.db.database();
+                assert_eq!(draft.lookup_file(file).unwrap().content(draft).as_ref(), proposed);
+                assert_eq!(live.lookup_file(file).unwrap().content(&live).as_ref(), saved);
+                entered.set(true);
+                if unwind {
+                    panic!("abort staged draft");
+                }
+                stop.cancel();
+            })
+        }));
+        assert!(entered.get());
+        if unwind {
+            let error = result.unwrap_err();
+            assert_eq!(error.downcast_ref::<&str>().copied(), Some("abort staged draft"));
+        } else {
+            assert!(result.unwrap().is_err());
+        }
+        salsa::Database::unwind_if_revision_cancelled(&live);
+        assert_eq!(live.lookup_file(file).unwrap().content(&live).as_ref(), saved);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+    }
 }

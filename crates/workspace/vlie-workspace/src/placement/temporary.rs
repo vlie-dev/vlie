@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Temporary source revisions of an exclusively owned database.
+//! Temporary source revisions of isolated analysis drafts.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use salsa::{Durability, Setter};
 use smol_str::SmolStr;
 use vlie_core::ContentHash;
 use vlie_salsa::{
-    Db, FileId, Persisted, ReparseBase, SharedContent, SourceFile, VfsChange, VlieDatabase,
+    AnalysisDraft, Db, FileId, Persisted, ReparseBase, SharedContent, SourceFile, VfsChange, VlieDatabase,
     Workspace, apply_vfs_changes,
 };
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
@@ -61,56 +61,43 @@ pub enum TemporarySourceError {
     InvalidFileId(FileId),
 }
 
-/// Installs edits as overlays and calls `analyze` on the resulting database.
-/// The callback receives the trial database, the temporary [`Vfs`] holding
-/// created files and overlays, and every created compilation view ID.
-/// Restores source inputs and membership on return or unwind. The caller must
-/// own the only database handle and must release any clones made by `analyze`
-/// before it returns. The VFS's original overlays and disk state are preserved.
+/// Installs edits as overlays in a draft and calls `analyze` on it. The
+/// callback receives the trial database, VFS, and created compilation view IDs.
+/// The draft returns to its prior inputs on normal return or unwind.
 ///
 /// # Errors
-/// Refuses a missing workspace, a missing source, a create at an occupied
-/// path, or a create naming an invalid or reserved [`FileId`]
-/// ([`TemporarySourceError::InvalidFileId`]).
+/// Refuses a missing workspace, missing source, occupied create path, or
+/// invalid or reserved file ID.
 ///
 /// # Panics
-/// Propagates an unwind from the callback after restoring the workspace.
+/// Propagates an unwind from the callback after restoring the draft.
 pub fn with_temporary_sources<R>(
-    db: &mut VlieDatabase,
+    draft: &mut AnalysisDraft,
     vfs: &Vfs,
     layout: &SourceLayout,
     changes: &[TemporarySource],
     analyze: impl FnOnce(&VlieDatabase, &Vfs, &[FileId]) -> R,
 ) -> Result<R, TemporarySourceError> {
-    let workspace = db
-        .workspace()
-        .ok_or(TemporarySourceError::MissingWorkspace)?;
-    let members = workspace.files(db).clone();
-    let inputs = changes
-        .iter()
-        .any(|change| matches!(change, TemporarySource::Create { .. }))
-        .then(|| Inputs::read(db));
-    let mut trial = Trial {
-        db,
-        vfs: vfs.clone(),
-        workspace,
-        members,
-        inputs,
-        saved: Vec::new(),
-        created: Vec::new(),
-        pending_deletes: FxHashSet::default(),
-        pending_out_of_root: Vec::new(),
-    };
-    for change in changes {
-        trial.stage(layout, change)?;
-    }
-    trial.flush_membership();
-    let created: Vec<_> = trial
-        .created
-        .iter()
-        .flat_map(|&id| trial.vfs.ids_of(id))
-        .collect();
+    let trial = Trial::stage_sources(draft.database_mut(), vfs, layout, changes)?;
+    let created = trial.created_ids();
     Ok(analyze(trial.db, &trial.vfs, &created))
+}
+
+/// Installs proposed sources in an isolated draft for its entire remaining
+/// lifetime, returning its private VFS and created compilation view IDs.
+///
+/// # Errors
+/// As [`with_temporary_sources`]. A failed placement restores the draft.
+pub fn stage_temporary_sources(
+    draft: &mut AnalysisDraft,
+    vfs: &Vfs,
+    layout: &SourceLayout,
+    changes: &[TemporarySource],
+) -> Result<(Vfs, Vec<FileId>), TemporarySourceError> {
+    let mut trial = Trial::stage_sources(draft.database_mut(), vfs, layout, changes)?;
+    let created = trial.created_ids();
+    trial.restore_on_drop = false;
+    Ok((std::mem::take(&mut trial.vfs), created))
 }
 
 struct Trial<'a> {
@@ -123,9 +110,43 @@ struct Trial<'a> {
     created: Vec<FileId>,
     pending_deletes: FxHashSet<FileId>,
     pending_out_of_root: Vec<(FileId, FileLanguage)>,
+    restore_on_drop: bool,
 }
 
-impl Trial<'_> {
+impl<'a> Trial<'a> {
+    fn stage_sources(
+        db: &'a mut VlieDatabase,
+        vfs: &Vfs,
+        layout: &SourceLayout,
+        changes: &[TemporarySource],
+    ) -> Result<Self, TemporarySourceError> {
+        let workspace = db.workspace().ok_or(TemporarySourceError::MissingWorkspace)?;
+        let members = workspace.files(db).clone();
+        let inputs = changes.iter().any(|change| matches!(change, TemporarySource::Create { .. }))
+            .then(|| Inputs::read(db));
+        let mut trial = Self {
+            db,
+            vfs: vfs.clone(),
+            workspace,
+            members,
+            inputs,
+            saved: Vec::new(),
+            created: Vec::new(),
+            pending_deletes: FxHashSet::default(),
+            pending_out_of_root: Vec::new(),
+            restore_on_drop: true,
+        };
+        for change in changes {
+            trial.stage(layout, change)?;
+        }
+        trial.flush_membership();
+        Ok(trial)
+    }
+
+    fn created_ids(&self) -> Vec<FileId> {
+        self.created.iter().flat_map(|&id| self.vfs.ids_of(id)).collect()
+    }
+
     fn flush_membership(&mut self) {
         if self.pending_deletes.is_empty() && self.pending_out_of_root.is_empty() {
             return;
@@ -235,6 +256,9 @@ impl Trial<'_> {
 
 impl Drop for Trial<'_> {
     fn drop(&mut self) {
+        if !self.restore_on_drop {
+            return;
+        }
         for &file in &self.created {
             for id in self.vfs.ids_of(file) {
                 apply_vfs_changes(self.db, &[VfsChange::delete(id)]);

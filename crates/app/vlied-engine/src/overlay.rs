@@ -15,7 +15,7 @@ use vlie_salsa::Db as _;
 pub mod staged;
 use staged::select_dependent_scope;
 pub use staged::{
-    CreatedFiles, LentStaged, build_staged_snapshot, check_staged_overlays, with_staged_turn,
+    CreatedFiles, StagedLoaded, build_staged_snapshot, check_staged_overlays, with_staged_turn,
 };
 
 use crate::{

@@ -989,8 +989,9 @@ fn temporary_sources_batch_delete_and_create_restores_workspace() {
             file: None,
         },
     ];
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&db);
     let inside_paths =
-        vlie_workspace::with_temporary_sources(&mut db, &vfs, &layout, &edits, |db, vfs, _| {
+        vlie_workspace::with_temporary_sources(&mut draft, &vfs, &layout, &edits, |db, vfs, _| {
             let paths = listed_paths(db, vfs);
             assert!(!paths.contains(&Vfs::canonical_path(&app_a)));
             assert!(!paths.contains(&Vfs::canonical_path(&app_b)));
@@ -1001,4 +1002,6 @@ fn temporary_sources_batch_delete_and_create_restores_workspace() {
     assert!(inside_paths.iter().any(|p| p.ends_with("Extra.java")));
     assert_eq!(listed_paths(&db, &vfs), before_paths);
     assert_eq!(facts(&db, &vfs), before);
+    assert_eq!(listed_paths(draft.database(), &vfs), before_paths);
+    assert_eq!(facts(draft.database(), &vfs), before);
 }

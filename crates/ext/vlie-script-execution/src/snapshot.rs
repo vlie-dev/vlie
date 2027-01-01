@@ -75,7 +75,7 @@ pub enum StagedChange {
 /// An isolated per-call snapshot with staged edits installed as overlays.
 pub struct StagedSnapshot {
     /// Private database with staged texts applied; never shared as workspace state.
-    pub db: VlieDatabase,
+    pub db: vlie_salsa::AnalysisDraft,
     /// Optional host analysis bound to the private snapshot's VFS. When `None`,
     /// the host's base [`Analysis`] is queried against `db`.
     pub analysis: Option<Arc<dyn Analysis>>,
@@ -84,15 +84,12 @@ pub struct StagedSnapshot {
     pub checked: Vec<FileId>,
 }
 
-/// Staged reads in the database that owns the workspace, for a host whose
-/// runs read a database they can't write, such as a daemon or an editor's
-/// language server. Each read takes one write turn of the owner: it installs
-/// the staged texts, reads, and removes them before the turn ends. Nothing
-/// computed on those texts stays in the workspace.
+/// Staged reads against a validated workspace revision. Each read receives
+/// a private draft containing the proposed texts, which is dropped after
+/// the read returns.
 pub trait StagedTurns: Send + Sync {
-    /// Takes a write turn. `base` is the run's handle on the workspace, which
-    /// the turn releases before it writes. It installs `changes`, calls `read`
-    /// once on the result and removes them again.
+    /// Validates the revision of `base`, builds a private draft with `changes`,
+    /// and calls `read` once on the resulting snapshot.
     ///
     /// Returns a new handle on the workspace as it was before the turn.
     ///

@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use vlie_salsa::{CallCancellation, Db as _, FileId};
 use vlie_workspace::{TemporarySource, with_temporary_sources};
 
-use vlie_lsp_protocol::cancellation::SERVER_CANCELLED;
 use vlie_lsp_scheduling::gates::TurnCause;
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
@@ -45,7 +44,8 @@ fn propose<T>(
         })
         .collect();
     assert!(!changes.is_empty(), "the gate proposes no text");
-    with_temporary_sources(db, vfs, layout, &changes, |db, _, _| analyze(db, &files)).unwrap()
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(db);
+    with_temporary_sources(&mut draft, vfs, layout, &changes, |db, _, _| analyze(db, &files)).unwrap()
 }
 
 fn text(db: &VlieDatabase, file: FileId) -> String {
@@ -97,8 +97,7 @@ async fn a_gate_turn_leaves_the_workspace_at_its_revision() {
         assert_eq!(text(&state.workspace.db, file), SAVED);
     }
     let after = state.snapshot_version();
-    assert_ne!(after, before);
-    assert!(after.has_inputs_of(before));
+    assert_eq!(after, before);
     assert!(state.command_wave(revision).is_ok());
 }
 
@@ -127,62 +126,36 @@ async fn a_gate_that_panics_restores_the_workspace() {
     assert!(state.gate_turn(revision, |_| ()).is_ok());
 }
 
-/// A command names the gate only for the snapshot the gate cancelled, and
-/// not for one an edit cancelled first or one taken after the gate. The edits
-/// and gates that follow don't change the answer.
+/// Gates leave the marks of workspace snapshots unmodified. Actual source
+/// changes still cause revision cancellation.
 #[tokio::test]
-async fn a_mark_names_what_cancelled_its_snapshot() {
+async fn a_gate_does_not_mark_a_snapshot_cancelled() {
     let (_root, mut state, _) = indexed();
-    let gate = |state: &mut ServerState| {
-        state
-            .gate_turn(state.workspace.db_mutations, |_| ())
-            .unwrap();
-    };
-    let gated = state.workspace.gates.mark();
-    assert!(matches!(
-        SessionError::revision_cancellation(&gated),
-        SessionError::RevisionChanged
-    ));
-    gate(&mut state);
-    let edited = state.workspace.gates.mark();
-    state.before_db_mutation(Update::Document);
-    let live = state.workspace.gates.mark();
+    let first = state.workspace.gates.mark();
     for _ in 0..2 {
-        assert!(matches!(
-            SessionError::revision_cancellation(&gated),
-            SessionError::Gate
-        ));
-        assert!(matches!(
-            SessionError::revision_cancellation(&edited),
-            SessionError::RevisionChanged
-        ));
-        gate(&mut state);
-        assert!(matches!(
-            SessionError::revision_cancellation(&live),
-            SessionError::Gate
-        ));
+        state.gate_turn(state.workspace.db_mutations, |_| ()).unwrap();
+        assert_eq!(first.cause(), None);
         state.before_db_mutation(Update::Document);
+        assert!(matches!(SessionError::revision_cancellation(&first), SessionError::RevisionChanged));
+        let current = state.workspace.gates.mark();
+        state.gate_turn(state.workspace.db_mutations, |_| ()).unwrap();
+        assert_eq!(current.cause(), None);
     }
 }
 
-/// The mark of a check's next wave comes with its snapshot, so a gate that
-/// starts before the check reads either is still the cause.
+/// The next wave retains its own saved texts and remains usable while a
+/// semantic gate analyzes proposed text in its independent draft.
 #[tokio::test]
-async fn a_gate_right_after_a_wave_is_what_cancelled_it() {
-    let (_root, mut state, _) = indexed();
+async fn a_gate_right_after_a_wave_keeps_the_wave_live() {
+    let (_root, mut state, file) = indexed();
     let revision = state.workspace.db_mutations;
     state.gate_turn(revision, |_| ()).unwrap();
     let (snapshot, mark) = state.command_wave(revision).unwrap();
-    assert!(matches!(
-        SessionError::revision_cancellation(&mark),
-        SessionError::RevisionChanged
-    ));
-    drop(snapshot);
-    state.gate_turn(revision, |_| ()).unwrap();
-    assert!(matches!(
-        SessionError::revision_cancellation(&mark),
-        SessionError::Gate
-    ));
+    let proposed = state.gate_turn(revision, |workspace| propose(workspace, |db, _| text(db, file))).unwrap();
+    assert_eq!(proposed, PROPOSED);
+    snapshot.unwind_if_revision_cancelled();
+    assert_eq!(text(&snapshot, file), SAVED);
+    assert_eq!(mark.cause(), None);
 }
 
 macro_rules! request {
@@ -217,34 +190,32 @@ fn folder() -> (tempfile::TempDir, String, Value) {
     (root, uri, initialize)
 }
 
-/// A gate cancels the requests that read the workspace. One the client can't
-/// be told to ask again runs again and answers from the saved text, and the
-/// other's error names the gate.
+/// A semantic gate leaves both in-flight workspace readers live. Each
+/// returns the saved text exactly once without a rerun.
 #[tokio::test(flavor = "multi_thread")]
-async fn requests_a_gate_cancels_run_again_or_name_it() {
-    requests_a_turn_cancels(TurnCause::Gate).await;
+async fn requests_beside_a_gate_complete_once() {
+    requests_beside_a_draft(TurnCause::Gate).await;
 }
 
-/// The same for the write turn of a script's staged read.
+/// The same isolation applies to a staged read of another script.
 #[tokio::test(flavor = "multi_thread")]
-async fn requests_a_staged_read_cancels_run_again_or_name_it() {
-    requests_a_turn_cancels(TurnCause::StagedRead).await;
+async fn requests_beside_a_staged_read_complete_once() {
+    requests_beside_a_draft(TurnCause::StagedRead).await;
 }
 
-async fn requests_a_turn_cancels(cause: TurnCause) {
+async fn requests_beside_a_draft(cause: TurnCause) {
     let (_root, _, initialize) = folder();
     let runs = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
     let (started, mut wait_started) = tokio::sync::mpsc::channel(4);
     let counted = Arc::clone(&runs);
-    // The first two runs, one of each request, last until a write.
+    let wait = Arc::clone(&release);
     let work = move |db: &VlieDatabase| {
-        if counted.fetch_add(1, Ordering::SeqCst) < 2 {
-            started.blocking_send(()).unwrap();
-            loop {
-                db.unwind_if_revision_cancelled();
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
+        counted.fetch_add(1, Ordering::SeqCst);
+        started.blocking_send(()).unwrap();
+        let (ready, wake) = &*wait;
+        drop(wake.wait_while(ready.lock().unwrap(), |done| !*done).unwrap());
+        db.unwind_if_revision_cancelled();
         let files = db.workspace().unwrap().files(db);
         json!(files.iter().map(|&file| text(db, file)).collect::<Vec<_>>())
     };
@@ -252,18 +223,10 @@ async fn requests_a_turn_cancels(cause: TurnCause) {
         let (read, pull) = (work.clone(), work.clone());
         router
             .request::<Read, _>(move |state, _| {
-                vlie_lsp_session::executor::on_snapshot::<Read, Value, _>(
-                    state,
-                    Value::Null,
-                    read.clone(),
-                )
+                vlie_lsp_session::executor::on_snapshot::<Read, Value, _>(state, Value::Null, read.clone())
             })
             .request::<Pull, _>(move |state, _| {
-                vlie_lsp_session::executor::on_snapshot::<WorkspaceDiagnosticRequest, Value, _>(
-                    state,
-                    Value::Null,
-                    pull.clone(),
-                )
+                vlie_lsp_session::executor::on_snapshot::<WorkspaceDiagnosticRequest, Value, _>(state, Value::Null, pull.clone())
             })
             .request::<Gate, _>(move |state, _| {
                 let revision = state.workspace.db_mutations;
@@ -283,18 +246,18 @@ async fn requests_a_turn_cancels(cause: TurnCause) {
         wait_started.recv().await.unwrap();
     }
     wire.send_request(3, "test/gate", Value::Null).await;
-    assert_eq!(wire.response(3).await["result"], json!(true));
+    let gate = wire.response(3).await;
+    let (ready, wake) = &*release;
+    *ready.lock().unwrap() = true;
+    wake.notify_all();
+    assert_eq!(gate["result"], json!(true));
     assert_eq!(wire.response(1).await["result"], json!([SAVED]));
-    let pulled = wire.response(2).await;
-    assert_eq!(pulled["error"]["code"], json!(SERVER_CANCELLED.0));
-    let message = pulled["error"]["message"].as_str().unwrap();
-    assert!(message.contains(cause.describe()), "{pulled}");
-    assert_eq!(runs.load(Ordering::SeqCst), 3);
+    assert_eq!(wire.response(2).await["result"], json!([SAVED]));
+    assert_eq!(runs.load(Ordering::SeqCst), 2);
 }
 
-/// The server publishes nothing computed on a gate's proposed text: neither
-/// for the document whose publish the gate interrupts nor for an edit that
-/// waits for the gate's turn to end.
+/// The server publishes nothing computed on a semantic draft, including
+/// when a real editor change queues while the draft is being analyzed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_gate_publishes_no_diagnostics_of_the_proposed_text() {
     let (_root, uri, initialize) = folder();
@@ -311,8 +274,6 @@ async fn a_gate_publishes_no_diagnostics_of_the_proposed_text() {
                         vlie_analysis::Jobs::Serial,
                     )
                     .unwrap();
-                    // Longer than a publish waits for edits to pause.
-                    std::thread::sleep(Duration::from_millis(500));
                     let findings = reports.iter().map(|report| {
                         vlie_ide_diagnostic_reports::report_view(
                             db,
