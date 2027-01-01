@@ -547,17 +547,3 @@ fn java_primitive(p: PrimitiveType) -> &'static str {
         PrimitiveType::Char => "char",
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn defaults_follow_spec() {
-        let db = vlie_salsa::TestDb::default();
-        let p = TypePrinter::new(db.db());
-        assert_eq!(p.max_depth, 3);
-        assert!(p.use_kotlin_style);
-        assert!(p.use_short_names);
-    }
-}

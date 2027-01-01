@@ -49,3 +49,4 @@ mod source_class_notes;
 mod source_comment_suppressions;
 mod source_path_diagnostics;
 mod symbol_spelling;
+mod xml_suppression;

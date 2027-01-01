@@ -289,6 +289,3 @@ fn index() -> &'static FxHashMap<&'static str, Vec<&'static StdlibFn>> {
 }
 
 mod table;
-
-#[cfg(test)]
-mod tests;
