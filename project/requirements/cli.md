@@ -1496,6 +1496,7 @@ apply to whole-document formatting.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/logging.rs,
+  tests/crates/vlie-tests/tests/it/environment_public.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/app/vlied-logging/src/logging.rs]

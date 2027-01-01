@@ -114,6 +114,7 @@ The owner wants an agent never to think about the daemon's lifecycle
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs, src/client.rs,
+  tests/crates/vlie-tests/tests/it/environment_public.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
   tests/crates/vlie-tests/tests/it/engine.rs,

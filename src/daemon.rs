@@ -677,45 +677,4 @@ mod tests {
         );
         assert_eq!(log_name("../a\\b"), "vlied-.._a_b.log");
     }
-
-    #[test]
-    fn token_precedence_prefers_flag_then_token_file_var_then_token_var() {
-        let dir = tempfile::tempdir().unwrap();
-        let valid_file = dir.path().join("valid.token");
-        let missing_file = dir.path().join("missing.token");
-        std::fs::write(&valid_file, "secret-token\n").unwrap();
-
-        // Explicit --token-file takes precedence over VLIE_DAEMON_TOKEN_FILE.
-        let flag_wins = token_with(Some(&missing_file), |key| match key {
-            TOKEN_FILE_VAR => Some(valid_file.as_os_str().to_owned()),
-            TOKEN_VAR => Some(OsString::from("from-env-var")),
-            _ => None,
-        });
-        assert!(flag_wins.is_err());
-
-        // VLIE_DAEMON_TOKEN_FILE takes precedence over VLIE_DAEMON_TOKEN.
-        let env_file_wins = token_with(None, |key| match key {
-            TOKEN_FILE_VAR => Some(missing_file.as_os_str().to_owned()),
-            TOKEN_VAR => Some(OsString::from("from-env-var")),
-            _ => None,
-        });
-        assert!(env_file_wins.is_err());
-
-        // Valid VLIE_DAEMON_TOKEN_FILE loads a token without VLIE_DAEMON_TOKEN.
-        let from_env_file = token_with(None, |key| match key {
-            TOKEN_FILE_VAR => Some(valid_file.as_os_str().to_owned()),
-            _ => None,
-        })
-        .unwrap();
-        assert!(from_env_file.is_some());
-
-        // Empty VLIE_DAEMON_TOKEN_FILE falls back to VLIE_DAEMON_TOKEN.
-        let from_env_var = token_with(None, |key| match key {
-            TOKEN_FILE_VAR => Some(OsString::new()),
-            TOKEN_VAR => Some(OsString::from("from-env-var")),
-            _ => None,
-        })
-        .unwrap();
-        assert!(from_env_var.is_some());
-    }
 }
