@@ -7,11 +7,7 @@
 mod metrics;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-pub mod toolchain_tests;
 mod working_set;
-#[cfg(test)]
-mod working_set_tests;
 
 use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};

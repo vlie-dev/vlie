@@ -10,8 +10,9 @@ use vlie_diagnostics::{Category, Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
-use super::*;
-use crate::{STDIN_NAME, Session, load};
+use vlie_salsa::DiagnosticsConfig;
+use vlied_engine::diagnostics::*;
+use vlied_engine::{Session, load, output};
 
 #[test]
 fn cli_lsp_source_reporting_parity() {

@@ -3,9 +3,10 @@
 
 use vlie_diagnostics::DiagnosticKind;
 
-use super::*;
-use crate::check::toolchain_tests::gate_class;
-use crate::{Session, script};
+use std::path::PathBuf;
+use vlied_engine::check::*;
+use vlied_engine::{Session, script};
+use vlied_tests::gate_class;
 
 #[test]
 fn scoped_class_file_and_sibling_checks_respect_working_set() {

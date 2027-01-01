@@ -17,8 +17,6 @@ pub use vlied_output::{
     FileDiagnostic, RelatedLocation, STDIN_NAME, relativize, stale_model_diagnostic,
 };
 
-#[cfg(test)]
-mod tests;
 
 /// Merge the diagnostics of each file's views into one list per file: a
 /// diagnostic every view reports appears once, and one only some views report

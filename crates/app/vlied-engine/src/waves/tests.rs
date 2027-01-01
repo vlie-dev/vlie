@@ -9,7 +9,7 @@ use vlie_salsa::VlieDatabase;
 
 use super::*;
 use crate::Session;
-use crate::check::toolchain_tests::gate_project;
+use vlied_tests::gate_project;
 use crate::load::{Loaded, load};
 
 #[test]

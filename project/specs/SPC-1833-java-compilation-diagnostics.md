@@ -384,7 +384,7 @@ places no files and emits no `J25046`).
   javac's, so groups compiled by different JDKs report different
   minimums. The gold harness compiles each fixture with javac 27.0.1.1
   or an older release pin, which can't state an older compiler, so
-  `crates/app/vlied-engine/src/check/toolchain_tests.rs` verifies the
+  `tests/crates/vlied-tests/tests/it/toolchain_engine.rs` verifies the
   legacy rule on project models reduced from joda-time, cglib, and
   reactive-streams-jvm.
 - **Per-compilation deduplication:** A build module is any module with
