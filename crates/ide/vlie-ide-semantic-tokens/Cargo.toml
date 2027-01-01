@@ -25,3 +25,6 @@ vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

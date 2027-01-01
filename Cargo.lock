@@ -5338,6 +5338,7 @@ dependencies = [
  "serde",
  "smol_str",
  "vlie-core",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5503,6 +5504,7 @@ dependencies = [
  "thiserror",
  "toml",
  "vlie-core",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5522,6 +5524,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "vlie-hir-queries",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
@@ -5657,6 +5660,7 @@ dependencies = [
  "vlie-core",
  "vlie-item-tree",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
@@ -5865,6 +5869,7 @@ dependencies = [
  "thiserror",
  "toml",
  "vlie-core",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -6502,6 +6507,7 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -6526,6 +6532,7 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
@@ -6674,6 +6681,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-salsa",
  "vlie-store",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -6708,6 +6716,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-salsa",
  "vlie-source-index",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -6880,6 +6889,7 @@ dependencies = [
  "vlie-declaration-types",
  "vlie-inference-constraints",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-relations",
@@ -6961,6 +6971,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-relations",
@@ -7155,6 +7166,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
@@ -7247,6 +7259,7 @@ dependencies = [
  "vlie-name-resolution",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-nullability-java",
@@ -7842,6 +7855,7 @@ dependencies = [
  "vlie-core",
  "vlie-lsp-protocol",
  "vlie-sync-dispatch",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace-extensions",
 ]
@@ -8465,6 +8479,7 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-support",
  "vlie-type-model",
 ]
 
@@ -8923,6 +8938,7 @@ dependencies = [
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-salsa",
+ "vlie-test-support",
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-overrides",
@@ -9254,6 +9270,7 @@ dependencies = [
  "vlie-declaration-visibility",
  "vlie-item-tree",
  "vlie-salsa",
+ "vlie-test-support",
 ]
 
 [[package]]

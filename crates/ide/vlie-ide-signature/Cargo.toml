@@ -31,3 +31,6 @@ vlie-type-model = { path = "../../frontend/vlie-type-model" }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 smol_str = { workspace = true }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

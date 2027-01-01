@@ -4,6 +4,9 @@
 //! LSP file watch coverage, path matching, and registration input
 //! planning.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

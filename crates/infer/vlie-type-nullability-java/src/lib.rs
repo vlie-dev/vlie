@@ -14,6 +14,9 @@
 //! type checked by the mismatch and receiver helpers in the call
 //! checks.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod inherited;
 pub use inherited::Flexibility;
 pub mod source;

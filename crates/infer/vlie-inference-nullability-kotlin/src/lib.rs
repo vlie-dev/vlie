@@ -4,6 +4,9 @@
 //! Kotlin diagnostic checks for Java type annotations, nullability, and
 //! read-only collection mutability.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 use smol_str::SmolStr;
 use vlie_core::KotlincChange;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};

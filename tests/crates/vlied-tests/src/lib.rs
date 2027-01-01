@@ -4,6 +4,9 @@
 //! Daemon engine, editor-attached sessions, transport, logging,
 //! formatting, and public command tests.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod editor;
 
 /// A minimal class file with the specified class-file version.

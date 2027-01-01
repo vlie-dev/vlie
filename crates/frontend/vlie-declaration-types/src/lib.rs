@@ -4,6 +4,9 @@
 //! Owned declaration type and member records, contracts, and pure type
 //! projections.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod bytecode_mapping;
 pub mod contracts;
 pub mod item_nav;

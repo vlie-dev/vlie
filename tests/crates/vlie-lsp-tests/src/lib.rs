@@ -4,6 +4,9 @@
 //! Language server protocol, session, diagnostics, and shared editor
 //! test fixtures.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod scheduling;
 pub mod state;
 pub mod wire;

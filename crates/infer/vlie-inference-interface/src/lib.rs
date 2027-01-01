@@ -5,6 +5,9 @@
 //! work accounting.
 
 /// Link-time cold-path callbacks into body inference.
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod body_inference_hooks;
 /// Counters recording inference and type-system activity.
 pub mod counters;

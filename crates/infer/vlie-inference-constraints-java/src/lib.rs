@@ -11,6 +11,9 @@
 //! another in one of its bounds, or in its capture bound) and `STUCK` (a
 //! variable held up by a lambda or method reference waiting for its inputs).
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 use vlie_salsa::{Db, WellKnownType};
 use vlie_type_model::{CaptureSite, Nullability, Type, TypeArg, TypeKind};
 

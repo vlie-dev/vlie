@@ -27,3 +27,6 @@ vlie-core = { path = "../../base/vlie-core" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

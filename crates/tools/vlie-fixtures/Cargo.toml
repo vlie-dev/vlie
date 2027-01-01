@@ -18,3 +18,6 @@ smol_str = { workspace = true }
 thiserror = "2"
 toml = "1"
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

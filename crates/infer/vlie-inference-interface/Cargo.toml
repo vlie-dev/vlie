@@ -20,3 +20,6 @@ vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 inventory = "0.3"
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

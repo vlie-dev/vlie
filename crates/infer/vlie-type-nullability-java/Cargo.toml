@@ -25,3 +25,6 @@ vlie-type-hierarchy = { path = "../vlie-type-hierarchy" }
 vlie-type-relations = { path = "../vlie-type-relations" }
 vlie-type-overrides = { path = "../vlie-type-overrides" }
 smol_str = { workspace = true }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
