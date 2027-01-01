@@ -19,6 +19,7 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
+use vlie_declaration_index::ClassViewKey;
 use vlie_item_tree::MemberItem;
 use vlie_hir_queries::DefKind;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};

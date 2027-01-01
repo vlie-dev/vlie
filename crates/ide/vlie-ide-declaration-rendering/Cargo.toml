@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-analysis-documentation = { path = "../../analysis/vlie-analysis-documentation" }
 pulldown-cmark = { workspace = true }
 rowan = "0.17"
 rustc-hash = { workspace = true }

@@ -9,6 +9,7 @@
 use vlie_test_support as _;
 
 pub mod api_types;
+pub mod documentation_targets;
 pub mod hover;
 pub mod library;
 pub mod render;

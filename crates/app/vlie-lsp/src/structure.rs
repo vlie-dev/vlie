@@ -283,7 +283,7 @@ pub fn register(router: &mut Router<ServerState>) {
                             if start >= end {
                                 return None;
                             }
-                            let destination = vlie_ide_navigation_targets::structure_links::document_link_destination(
+                            let destination = vlie_ide_declaration_rendering::documentation_targets::document_link_destination(
                                 db,
                                 file,
                                 rowan::TextRange::new(start, end),

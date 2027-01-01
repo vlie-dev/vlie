@@ -29,7 +29,8 @@ use vlie_ide_symbol_queries::references::find_references;
 use vlie_ide_rename::rename::rename;
 use vlie_ide_signature::signature_help;
 use {
-    vlie_ide_navigation_targets::structure_links::{document_link_destination, document_links},
+    vlie_ide_declaration_rendering::documentation_targets::document_link_destination,
+    vlie_ide_navigation_targets::structure_links::document_links,
     vlie_ide_symbol_queries::structure::highlights,
 };
 

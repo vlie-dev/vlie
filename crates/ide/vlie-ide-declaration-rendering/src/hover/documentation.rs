@@ -119,7 +119,7 @@ impl<'a> DocLinks<'a> {
 
     /// `label`, Markdown, as a link to the declaration `reference` names.
     fn link(&self, reference: &str, label: &str) -> Option<String> {
-        let found = crate::structure::resolve_reference(self.db, self.file, &self.doc, reference)?;
+        let found = crate::documentation_targets::resolve_reference(self.db, self.file, &self.doc, reference)?;
         let target = (self.uri)(&found)?;
         Some(format!("[{label}]({target})"))
     }

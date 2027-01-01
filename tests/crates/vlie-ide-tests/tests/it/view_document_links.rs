@@ -4,7 +4,8 @@
 use rowan::TextRange;
 use vlie_ide_symbol_queries::document::SyntaxDocument;
 use vlie_ide_symbol_queries::Destination;
-use vlie_ide_navigation_targets::structure_links::{document_link_destination, document_links};
+use vlie_ide_declaration_rendering::documentation_targets::document_link_destination;
+use vlie_ide_navigation_targets::structure_links::document_links;
 use vlie_salsa::{SourceFile, TestDb};
 
 #[test]

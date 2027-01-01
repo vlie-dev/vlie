@@ -21,7 +21,7 @@ rustc-hash = { workspace = true }
 salsa = "0.28"
 smol_str = { workspace = true }
 thiserror = "2"
-vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-analysis-documentation = { path = "../../analysis/vlie-analysis-documentation" }
 vlie-analysis-symbols = { path = "../../analysis/vlie-analysis-symbols" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
 vlie-core = { path = "../../base/vlie-core" }
