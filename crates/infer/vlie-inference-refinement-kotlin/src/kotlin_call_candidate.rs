@@ -325,7 +325,7 @@ pub fn signature_types_at_least_as_specific<'db>(
     }
     match other {
         Some(own) if !open.is_empty() => {
-            !solve::solve_as_subtyping(
+            !call_constraints::solve_as_subtyping(
                 ctx,
                 &Problem {
                     call: None,

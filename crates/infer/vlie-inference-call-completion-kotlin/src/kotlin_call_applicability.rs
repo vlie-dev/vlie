@@ -46,7 +46,7 @@ pub trait KotlinCandidateApplicabilityOps<'db>: Sized {
         ctx: &InferenceContext<'db>,
         generics: Option<(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: Vec<(Type<'db>, Type<'db>)>,
-        joined: &[solve::Joined<'db>],
+        joined: &[call_constraints::Joined<'db>],
         args: &[Type<'db>],
         expressions: &[ExprId<'db>],
     ) -> bool;
@@ -117,7 +117,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
                     && let Some(kind) =
                         crate::kotlin_call_postponed::joint_argument::<Walk>(ctx, expr, param)
                 {
-                    joined.push(solve::Joined {
+                    joined.push(call_constraints::Joined {
                         pair: open.len(),
                         kind,
                     });
@@ -167,7 +167,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
             let partial_args = if let Some((owner, declared_bounds)) = &generics
                 && !open.is_empty()
             {
-                let sol = solve::solve_for_kotlin_applicability(
+                let sol = call_constraints::solve_for_kotlin_applicability(
                     ctx,
                     &Problem {
                         call: None,
@@ -284,7 +284,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         ctx: &InferenceContext<'db>,
         generics: Option<(vlie_salsa::TypeId<'db>, Vec<Vec<Type<'db>>>)>,
         open: Vec<(Type<'db>, Type<'db>)>,
-        joined: &[solve::Joined<'db>],
+        joined: &[call_constraints::Joined<'db>],
         args: &[Type<'db>],
         expressions: &[ExprId<'db>],
     ) -> bool {
@@ -294,7 +294,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         if open.is_empty() {
             return true;
         }
-        let sol = solve::solve_for_kotlin_applicability(
+        let sol = call_constraints::solve_for_kotlin_applicability(
             ctx,
             &Problem {
                 call: None,
@@ -535,7 +535,7 @@ fn check_concrete_arg<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
     }
     if let Some(nested) = expr.and_then(|e| ctx.nested_calls.get(&e)) {
-        return !solve::solve_joint(
+        return !call_constraints::solve_joint(
             ctx,
             &Problem {
                 call: Some(nested.call),
@@ -551,7 +551,7 @@ fn check_concrete_arg<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 exceptions: Default::default(),
             },
             &nested.joined,
-            solve::Retry::Never,
+            call_constraints::Retry::Never,
         )
         .inconsistent;
     }
@@ -565,7 +565,7 @@ fn check_concrete_arg<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 param
             };
             if let Some(nested) = ctx.nested_calls.get(&leaf) {
-                !solve::solve_joint(
+                !call_constraints::solve_joint(
                     ctx,
                     &Problem {
                         call: Some(nested.call),
@@ -581,7 +581,7 @@ fn check_concrete_arg<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         exceptions: Default::default(),
                     },
                     &nested.joined,
-                    solve::Retry::Never,
+                    call_constraints::Retry::Never,
                 )
                 .inconsistent
             } else {
