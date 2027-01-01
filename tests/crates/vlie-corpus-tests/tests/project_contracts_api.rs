@@ -1130,7 +1130,7 @@ mod check {
     use anyhow::Result;
     use std::path::{Path, PathBuf};
     use vlie_real_project_corpus::check_corpus::baseline::{
-        Baseline, BaselineEntry, write_baseline,
+        Baseline, BaselineEntry, load_existing_baseline, write_baseline,
     };
     use vlie_real_project_corpus::check_corpus::check::run::{
         check_arguments, parse_peak_rss, parse_terminating_signal, relativize, split_time_report,

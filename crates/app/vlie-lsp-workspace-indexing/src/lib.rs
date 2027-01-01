@@ -12,7 +12,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A scan installs the latest disk content after competing document close. | concurrency or cancellation | REQ-8799 | `tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs::a_scan_read_before_a_close_lands_with_the_disk_the_close_saw` |
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_lsp_delivery::window::Progress;
@@ -231,10 +231,10 @@ pub fn report_step(progress: &Progress, total: usize, step: &str) {
 /// Read every folder, its workspace store and fingerprint.
 pub fn scan_sources(
     roots: Vec<PathBuf>,
-    reader: DiskReader,
-    cache: PathBuf,
-    hold: Option<ScanHold>,
-    sharing: Option<WorkspaceSharing>,
+    reader: &DiskReader,
+    cache: &Path,
+    hold: Option<&ScanHold>,
+    sharing: Option<&WorkspaceSharing>,
     progress: Progress,
     started: std::time::Instant,
 ) -> Scanned {
@@ -245,7 +245,7 @@ pub fn scan_sources(
         .iter()
         .map(|root| vlie_workspace::BootstrapFingerprint::before(root))
         .collect();
-    let (scans, total_files) = if let Some(sharing) = &sharing {
+    let (scans, total_files) = if let Some(sharing) = sharing {
         let mut scans = Vec::with_capacity(roots.len());
         let mut total = 0usize;
         for (folder_index, folder) in roots.iter().enumerate() {
@@ -259,7 +259,7 @@ pub fn scan_sources(
             let files = std::cell::RefCell::new(None::<FileProgress>);
             let prepared = vlie_workspace_git::prepare_sibling_attach_with_progress(
                 &canonical,
-                &reader,
+                reader,
                 base.as_deref(),
                 &sharing.interner,
                 partition,
@@ -286,7 +286,7 @@ pub fn scan_sources(
     } else {
         let discovered: Vec<_> = roots
             .iter()
-            .map(|folder| vlie_workspace::discover_workspace(folder, &reader))
+            .map(|folder| vlie_workspace::discover_workspace(folder, reader))
             .collect();
         let mut files = FileProgress::new(
             progress.clone(),
@@ -305,7 +305,7 @@ pub fn scan_sources(
             }
             scans.push((
                 folder.clone(),
-                FolderScan::Plain(Box::new(found.read(&reader, || files.read_one()))),
+                FolderScan::Plain(Box::new(found.read(reader, || files.read_one()))),
             ));
         }
         (scans, files.total)
@@ -313,7 +313,7 @@ pub fn scan_sources(
     if progress.is_cancelled() {
         return Scanned::Cancelled(progress);
     }
-    if let Some(hold) = &hold {
+    if let Some(hold) = hold {
         hold.hold();
     }
     report_step(&progress, total_files, "reading the index store");
@@ -323,7 +323,7 @@ pub fn scan_sources(
         .map(|(folder, scan)| {
             let store = vlie_item_tree::persist::open_workspace_store_for_model_in(
                 folder,
-                &cache,
+                cache,
                 scan.model_fingerprint(),
                 &indexes,
             )?;

@@ -161,8 +161,8 @@ fn fake_cargo(root: &Path, fake: &Path) -> Result<()> {
     write(fake, "new.junit", junit)?;
     let matched = json!({"filter-match": {"status": "matches"}});
     let listing = json!({"rust-suites": {
-        "new": {"package-name": "new", "testcases": {"t": matched.clone()}},
-        "new::it": {"package-name": "new", "testcases": {"one": matched.clone(), "two": matched.clone()}},
+        "new": {"package-name": "new", "testcases": {"t": matched}},
+        "new::it": {"package-name": "new", "testcases": {"one": matched, "two": matched}},
         "vlie-testsuite": {"package-name": "vlie-testsuite", "testcases": {"helper_contract": matched}},
     }});
     write(fake, "listing.json", &listing.to_string())?;

@@ -121,6 +121,7 @@ async fn a_running_check_is_dropped_once_its_origin_changes() {
         let held_scan = scan.clone();
         // Room for the held scan and a check beside it.
         let scheduler = vlie_runtime::scheduler::Scheduler::new(4, 3).unwrap();
+        let (budget, _) = scheduler.background();
         let mut wire = Wire::serve_with_scheduler(scheduler, move |router| {
             router
                 .notification::<Change>(move |state, change| {
@@ -174,12 +175,25 @@ async fn a_running_check_is_dropped_once_its_origin_changes() {
         let both = ["gone", "kept"];
         settle(&mut wire, &mut id, None, &both, change).await;
 
+        // Clearing the stale anchors also starts configuration diagnostics
+        // and schedules push delivery. Reserve two background permits so
+        // when the freshness check takes the last one, no unrelated
+        // diagnostic job can be holding a snapshot.
+        let reserved = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            budget.acquire_many_owned(2),
+        )
+        .await
+        .expect("background permits become available")
+        .unwrap();
         wire.notify("test/change", json!("check")).await;
         let mut running = arming.await.unwrap();
         let first = next(&mut running, change).await;
         let shown = inspect(&mut wire, &mut id).await;
         assert_eq!(shown.snapshots, 0, "{change}: {shown:?}");
         assert!(shown.folders.is_empty(), "{change}: {shown:?}");
+        // The later removal must be able to scan while the check is held.
+        drop(reserved);
         if change == "remove" {
             wire.notify("test/change", json!("hold scan")).await;
             wire.notify(

@@ -178,7 +178,7 @@ fn batch_failure_preserves_git_error_when_input_pipe_closes() {
     let repo = Repo::new();
     let bin = tempfile::tempdir().unwrap();
     vlie_test_support::write_executable(
-        &bin.path().join("git"),
+        bin.path().join("git"),
         "#!/bin/sh\nprintf 'fixture git error\\n' >&2\nexit 1\n",
     )
     .unwrap();

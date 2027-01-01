@@ -391,7 +391,7 @@ impl Analysis for CheckAnalysis {
             .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
         let overlays = self.input_overlays(overlays)?;
         crate::overlay::staged::check_staged_overlays_cached(
-            super::Gated {
+            &super::Gated {
                 db: staged_db,
                 vfs: &self.vfs,
                 layout: &self.layout,

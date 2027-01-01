@@ -9,7 +9,9 @@ use vlie::editor_replay::{Mirror, frame, with_id};
 use vlie_ipc::jsonrpc::encode;
 
 fn notification(method: &str, params: Value) -> Value {
-    json!({"jsonrpc": "2.0", "method": method, "params": params})
+    let mut message = json!({"jsonrpc": "2.0", "method": method});
+    message["params"] = params;
+    message
 }
 
 /// The encodings used to independently compute expected positions.

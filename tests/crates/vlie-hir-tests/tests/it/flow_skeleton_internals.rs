@@ -6,7 +6,7 @@ use vlie_hir_queries::flow::{
     ANON_MATCH_STEPS, BUILDS, FlowContext, FlowEdgeKind, FlowPoint, FlowSkeleton,
     anonymous_classes_in_body, flow_plan, flow_skeleton,
 };
-use vlie_hir_queries::{Body, BodyWithSourceMap, Expr, HirNode, InnerClass};
+use vlie_hir_queries::{Body, BodyWithSourceMap, Expr, FunctionLoc, HirNode, InnerClass};
 
 #[test]
 fn type_only_edit_reuses_the_flow_skeleton() {

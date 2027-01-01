@@ -4,9 +4,8 @@
 use super::workspace_bootstrap_fixture::{java_module, module_with_roots, project};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vlie_salsa::VlieDatabase;
-use vlie_salsa::{ClasspathInput, Db, FileId, JarEntry};
-use vlie_vfs::{FileLanguage, Vfs};
+use vlie_salsa::{JarEntry, VlieDatabase};
+use vlie_vfs::Vfs;
 use vlie_workspace::{
     bootstrap::{
         archives::compute_file_hash, classpath::*, model::resolve_synced_modules,

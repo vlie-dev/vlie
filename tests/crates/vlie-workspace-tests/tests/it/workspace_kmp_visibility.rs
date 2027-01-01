@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 use vlie_core::{KmpMetadataVisibility, TargetPlatform};
-use vlie_project_model::{ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig};
+use vlie_project_model::{CompilationConfig, ModuleConfig, ProjectConfig};
 use vlie_workspace::kmp_metadata::*;
 
 fn source_set(name: &str, target: TargetPlatform, parents: &[&str]) -> CompilationConfig {

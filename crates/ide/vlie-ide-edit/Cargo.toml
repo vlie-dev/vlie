@@ -19,7 +19,6 @@ test-utils = []
 vlie-ide-source-generation = { path = "../vlie-ide-source-generation" }
 vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
 vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
-vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-core = { path = "../../base/vlie-core" }

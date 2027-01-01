@@ -41,7 +41,13 @@ impl ServerState {
             "source scan",
             move || {
                 vlie_lsp_workspace_indexing::scan_sources(
-                    roots, reader, cache, hold, sharing, progress, started,
+                    roots,
+                    &reader,
+                    &cache,
+                    hold.as_ref(),
+                    sharing.as_ref(),
+                    progress,
+                    started,
                 )
             },
             move |message| Scanned::Failed {

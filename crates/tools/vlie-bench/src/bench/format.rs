@@ -227,7 +227,7 @@ fn report(record: &Record) {
             match figure.unit {
                 Unit::Count => {
                     writeln!(std::io::stdout(), "  {:<8} {:>9.0}", figure.name, stats.min)
-                        .expect("failed printing to stdout")
+                        .expect("failed printing to stdout");
                 }
                 _ => writeln!(
                     std::io::stdout(),

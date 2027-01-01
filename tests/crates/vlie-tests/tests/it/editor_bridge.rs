@@ -4,7 +4,9 @@
 //! Protocol state and reconnect behavior at the bridge boundary.
 
 fn notification(method: &str, params: Value) -> Value {
-    json!({"jsonrpc": "2.0", "method": method, "params": params})
+    let mut message = json!({"jsonrpc": "2.0", "method": method});
+    message["params"] = params;
+    message
 }
 use serde_json::{Value, json};
 use std::time::Duration;

@@ -77,10 +77,8 @@ fn incomplete_ct_sym_descriptor_list_is_not_cached() {
     let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
     let options = zip::write::SimpleFileOptions::default();
     zip.start_file("P/api/module-info.sig", options).unwrap();
-    zip.write_all(include_bytes!(
-        "../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/modules/api/module-info.class"
-    ))
-    .unwrap();
+    zip.write_all(include_bytes!("../fixtures/modules/api/module-info.class"))
+        .unwrap();
     zip.start_file("P/broken/module-info.sig", options).unwrap();
     zip.write_all(b"broken module descriptor").unwrap();
     zip.finish().unwrap();

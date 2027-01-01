@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use smol_str::SmolStr;
 use vlie_declaration_visibility::compilation_scope::{
     compilation_sees, edge_visit_counters, reset_edge_visit_counters,
 };

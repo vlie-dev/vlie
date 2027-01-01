@@ -166,11 +166,11 @@ impl WorkspaceSession {
                 &mut output,
                 Some(prepared),
                 call.cancelled,
-                |tx| settings.gate_delta(Gated::of(loaded), tx, trial, budget, cancelled),
+                |tx| settings.gate_delta(&Gated::of(loaded), tx, trial, budget, cancelled),
             );
         } else if let Some(tx) = transaction_of(&output, call.script) {
             let staging = staging_mode(call.script).is_some();
-            match settings.gate(Gated::of(loaded), tx, trial, staging, budget, cancelled) {
+            match settings.gate(&Gated::of(loaded), tx, trial, staging, budget, cancelled) {
                 Ok(Admitted {
                     prepared: Some(prepared),
                     ..
@@ -352,7 +352,7 @@ pub fn run_script_with_editor(
                     |tx| {
                         let (settings, tx) = (settings.clone(), tx.clone());
                         read.gate(editor, root, cancelled, move |workspace, stopped| {
-                            settings.gate_delta(workspace, &tx, trial, budget, stopped)
+                            settings.gate_delta(&workspace, &tx, trial, budget, stopped)
                         })
                         .unwrap_or_else(|error| {
                             Err(match error {
@@ -373,7 +373,7 @@ pub fn run_script_with_editor(
                 let (settings, tx) = (settings.clone(), tx.clone());
                 let staging = staging_mode(call.script).is_some();
                 let checked = read.gate(editor, root, cancelled, move |workspace, stopped| {
-                    settings.gate(workspace, &tx, trial, staging, budget, stopped)
+                    settings.gate(&workspace, &tx, trial, staging, budget, stopped)
                 });
                 match checked {
                     // The write turn is over, so the writer can ask the daemon.

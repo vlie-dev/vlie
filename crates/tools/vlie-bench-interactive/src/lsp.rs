@@ -325,16 +325,7 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
             }
             let mut runs = Vec::new();
             for _ in 0..args.runs {
-                match session(
-                    &binary,
-                    &dir,
-                    &documents,
-                    args.positions,
-                    &sites,
-                    args.gate,
-                    args.checks_only,
-                    hooks,
-                ) {
+                match session(&binary, &dir, &documents, &sites, &args, hooks) {
                     Ok(run) => {
                         gaps.failures.extend(
                             run.failures
@@ -478,12 +469,11 @@ fn session(
     binary: &Path,
     dir: &Path,
     documents: &Documents<'_>,
-    positions: usize,
     sites: &JavaSites,
-    gate: bool,
-    checks_only: bool,
+    args: &LspArgs,
     hooks: &LspHooks,
 ) -> Result<Run> {
+    let (positions, gate, checks_only) = (args.positions, args.gate, args.checks_only);
     let file = documents.measured;
     let text = std::fs::read_to_string(file)?;
     let uri = file_uri(file);

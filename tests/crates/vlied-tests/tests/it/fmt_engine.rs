@@ -338,7 +338,7 @@ fn formatting_refuses_a_file_with_an_unsaved_editor_buffer() {
         ..Default::default()
     };
     let result = vlied_format::run_fmt_with_buffers(&options, std::io::empty(), |paths| {
-        assert_eq!(paths, &[file.clone()]);
+        assert_eq!(paths, std::slice::from_ref(&file));
         Ok(vec![vlie_workspace_writes::write::UnsavedBuffer {
             path: file.clone(),
             session: "editor".to_owned(),

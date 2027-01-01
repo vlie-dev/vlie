@@ -150,7 +150,7 @@ mod facts_file {
         assert_eq!(facts.summary().counts.get("compilations"), Some(&1));
         assert_eq!(facts.summary().unresolved, 1);
         assert_eq!(facts.root(), root);
-        let again = Facts::parse(root, &facts.to_jsonl()).unwrap();
+        let again = Facts::parse(root, &facts.to_jsonl().unwrap()).unwrap();
         assert_eq!(again, facts);
     }
 
@@ -1354,12 +1354,14 @@ mod process {
             let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": null});
             input.get_mut().write_all(&frame(&response)).unwrap();
             assert_eq!(read_frame(&mut input).unwrap()["method"], "exit");
-            std::process::exit(7);
+            return;
         }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let mut command = Command::new(std::env::current_exe().unwrap());
+        let mut command = Command::new("/bin/sh");
         command
+            .args(["-c", "\"$@\" && exit 7", "sh"])
+            .arg(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 std::thread::current().name().unwrap(),

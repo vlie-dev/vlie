@@ -393,7 +393,7 @@ pub fn plan_with_programs(
         archives::write(&root, &list, &graph, &selected.crates, dir)?;
     }
 
-    let gold: Vec<_> = gold.iter().map(|(name, _)| name).collect();
+    let gold: Vec<_> = gold.keys().collect();
     Ok(format!(
         "gold={}\nlayers={}\nedits={}\ncrates={}\n",
         serde_json::to_string(&gold)?,

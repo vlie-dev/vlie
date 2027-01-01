@@ -330,6 +330,11 @@ fn a_daemon_transform_passes_the_gate_and_reports_a_conflict() {
     use vlied_script_commands::script::ScriptCall;
     let mut session = vlied::WorkspaceSession::retained();
     let session_root = root.path().canonicalize().unwrap();
+    // The daemon's Home and this test process have separate isolated
+    // configuration roots. Grant the same workspace to the retained adapter
+    // here so the commit reaches its real writer preflight.
+    vlie_sync_dispatch::trust_workspace(&session_root).unwrap();
+    assert!(vlie_sync_dispatch::is_workspace_trusted(&session_root));
     for (name, changed, text) in [
         ("C", "A.java", "class A { int changed; }\n"),
         ("D", "D.java", "class D {}\n"),
@@ -348,14 +353,22 @@ fn a_daemon_transform_passes_the_gate_and_reports_a_conflict() {
         };
         let result = session
             .run_script(&session_root, &[], call, &mut |_| {}, &mut |_| {
-                write(root.path(), changed, text)
+                write(root.path(), changed, text);
             })
             .unwrap()
             .result
             .unwrap();
-        assert_eq!(result.transaction_report.unwrap().status, "conflict");
+        let tx = result.transaction_report.unwrap();
+        assert_eq!(tx.status, "conflict", "{tx:?}");
+        assert!(
+            tx.error
+                .as_deref()
+                .is_some_and(|error| error.contains(changed)),
+            "{tx:?}"
+        );
     }
     assert_eq!(read("D.java"), "class D {}\n");
     assert_eq!(read("A.java"), "class A { int changed; }\n");
     assert!(!root.path().join("C.java").exists());
+    assert!(vlie_sync_dispatch::revoke_workspace(&session_root).unwrap());
 }

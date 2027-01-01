@@ -26,12 +26,12 @@ const PROPOSED: &str = "class A { int n = \"\"; }";
 
 /// Installs [`PROPOSED`] in every file and gives what `analyze` finds there.
 fn propose<T>(
-    workspace: GateWorkspace<'_>,
+    workspace: &GateWorkspace<'_>,
     analyze: impl FnOnce(&VlieDatabase, &[FileId]) -> T,
 ) -> T {
     let GateWorkspace {
         db, vfs, layout, ..
-    } = workspace;
+    } = *workspace;
     let files: Vec<_> = vfs.all_files().collect();
     let changes: Vec<_> = files
         .iter()
@@ -93,7 +93,7 @@ async fn a_gate_turn_leaves_the_workspace_at_its_revision() {
     for _ in 0..2 {
         let read = state
             .gate_turn(revision, |workspace| {
-                propose(workspace, |db, _| text(db, file))
+                propose(&workspace, |db, _| text(db, file))
             })
             .unwrap();
         assert_eq!(read, PROPOSED);
@@ -122,7 +122,7 @@ async fn a_gate_that_panics_restores_the_workspace() {
     let (_root, mut state, file) = indexed();
     let revision = state.workspace.db_mutations;
     let failed = state.gate_turn(revision, |workspace| {
-        propose(workspace, |_, _| panic!("analysis failed"))
+        propose(&workspace, |_, _| panic!("analysis failed"))
     });
     assert!(matches!(failed, Err(SessionError::Failed)));
     assert_eq!(text(&state.workspace.db, file), SAVED);
@@ -138,7 +138,7 @@ async fn a_gate_keeps_the_revision_and_a_real_write_advances_it() {
         let before = state.snapshot_version();
         let snapshot = state.snapshot();
         state
-            .gate_turn(revision, |workspace| propose(workspace, |_, _| ()))
+            .gate_turn(revision, |workspace| propose(&workspace, |_, _| ()))
             .unwrap();
         snapshot.unwind_if_revision_cancelled();
         assert_eq!(state.snapshot_version(), before);
@@ -164,7 +164,7 @@ async fn a_gate_right_after_a_wave_keeps_the_wave_live() {
     let snapshot = state.command_wave(revision).unwrap();
     let proposed = state
         .gate_turn(revision, |workspace| {
-            propose(workspace, |db, _| text(db, file))
+            propose(&workspace, |db, _| text(db, file))
         })
         .unwrap();
     assert_eq!(proposed, PROPOSED);
@@ -226,7 +226,7 @@ enum DraftKind {
 async fn requests_beside_a_draft(cause: DraftKind) {
     let (_root, _, initialize) = folder();
     let runs = Arc::new(AtomicUsize::new(0));
-    let release = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let release = Arc::new((parking_lot::Mutex::new(false), parking_lot::Condvar::new()));
     let (started, mut wait_started) = tokio::sync::mpsc::channel(4);
     let counted = Arc::clone(&runs);
     let wait = Arc::clone(&release);
@@ -234,10 +234,7 @@ async fn requests_beside_a_draft(cause: DraftKind) {
         counted.fetch_add(1, Ordering::SeqCst);
         started.blocking_send(()).unwrap();
         let (ready, wake) = &*wait;
-        drop(
-            wake.wait_while(ready.lock().unwrap(), |done| !*done)
-                .unwrap(),
-        );
+        wake.wait_while(&mut ready.lock(), |done| !*done);
         db.unwind_if_revision_cancelled();
         let files = db.workspace().unwrap().files(db);
         json!(files.iter().map(|&file| text(db, file)).collect::<Vec<_>>())
@@ -261,7 +258,7 @@ async fn requests_beside_a_draft(cause: DraftKind) {
             })
             .request::<Gate, _>(move |state, _| {
                 let revision = state.workspace.db_mutations;
-                let analyze = |workspace: GateWorkspace<'_>| propose(workspace, |_, _| ());
+                let analyze = |workspace: GateWorkspace<'_>| propose(&workspace, |_, _| ());
                 let turn = match cause {
                     DraftKind::Gate => state.gate_turn(revision, analyze),
                     DraftKind::StagedRead => state.staged_read_turn(revision, analyze),
@@ -279,7 +276,7 @@ async fn requests_beside_a_draft(cause: DraftKind) {
     wire.send_request(3, "test/gate", Value::Null).await;
     let gate = wire.response(3).await;
     let (ready, wake) = &*release;
-    *ready.lock().unwrap() = true;
+    *ready.lock() = true;
     wake.notify_all();
     assert_eq!(gate["result"], json!(true));
     assert_eq!(wire.response(1).await["result"], json!([SAVED]));
@@ -296,7 +293,7 @@ async fn a_gate_publishes_no_diagnostics_of_the_proposed_text() {
         router.request::<Gate, _>(|state, _| {
             let revision = state.workspace.db_mutations;
             let turn = state.gate_turn(revision, |workspace| {
-                propose(workspace, |db, files| {
+                propose(&workspace, |db, files| {
                     let units: Vec<_> = files.iter().filter_map(|&id| db.lookup_file(id)).collect();
                     let reports = vlie_analysis::diagnostics_for(
                         db,

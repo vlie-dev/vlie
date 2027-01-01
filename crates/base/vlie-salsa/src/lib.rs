@@ -729,6 +729,12 @@ pub enum AvailabilityLevel {
 }
 
 impl AvailabilityLevel {
+    /// Exercise the decoder for an invalid stored availability value.
+    #[cfg(feature = "test-utils")]
+    pub fn from_u8_for_test(value: u8) -> Self {
+        Self::from_u8(value)
+    }
+
     /// The level a stored byte names.
     pub(crate) fn from_u8(val: u8) -> Self {
         match val {

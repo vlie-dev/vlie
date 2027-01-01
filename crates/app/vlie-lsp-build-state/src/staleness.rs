@@ -53,12 +53,12 @@ impl Staleness {
         prompts: &mut crate::prompts::BuildPrompts,
     ) {
         if self.is_current(&root, generation) {
-            let previous = self.folders.insert(root.clone(), folder);
             prompts.reconcile(
                 &root,
-                previous.as_ref().map(|folder| folder.inputs.as_ref()),
-                self.folders[&root].inputs.as_ref(),
+                self.folders.get(&root).map(|folder| folder.inputs.as_ref()),
+                folder.inputs.as_ref(),
             );
+            self.folders.insert(root, folder);
         }
     }
 

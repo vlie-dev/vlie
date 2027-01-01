@@ -45,14 +45,14 @@ impl CheckSettings {
     /// which [`conclude`] uses once the write turn is over.
     pub fn gate(
         &self,
-        workspace: Gated<'_>,
+        workspace: &Gated<'_>,
         tx: &RefactoringTransaction,
         trial: Option<StagedTrial>,
         staging: bool,
         (started, limits): (Instant, Limits),
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<Admitted, ScriptError> {
-        let Gated { db, vfs, layout } = workspace;
+        let Gated { db, vfs, layout } = *workspace;
         let tx = SemanticGate {
             root: &self.project_root,
             vfs,
@@ -74,13 +74,13 @@ impl CheckSettings {
     /// The workspace is as it was afterwards.
     pub fn gate_delta(
         &self,
-        workspace: Gated<'_>,
+        workspace: &Gated<'_>,
         tx: &RefactoringTransaction,
         trial: Option<StagedTrial>,
         (started, limits): (Instant, Limits),
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<DiagnosticsDelta, ScriptError> {
-        let Gated { db, vfs, layout } = workspace;
+        let Gated { db, vfs, layout } = *workspace;
         SemanticGate {
             root: &self.project_root,
             vfs,

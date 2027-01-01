@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use fst::automaton::Subsequence;
-use smol_str::SmolStr;
 use vlie_binary_declarations::class_stub::{MemberStub, TypeRef};
 use vlie_binary_declarations::{ClassKind, ClassStub, MemberKind, Visibility};
 use vlie_library_index::library_symbols::*;

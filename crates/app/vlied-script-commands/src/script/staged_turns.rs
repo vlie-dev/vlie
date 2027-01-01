@@ -68,7 +68,7 @@ impl StagedTurns for SessionTurns {
         if cached.is_none() && !changes.is_empty() {
             *cached = Some(
                 with_staged_turn(
-                    workspace,
+                    &workspace,
                     &self.settings.project_root,
                     changes,
                     &cancellation,
@@ -126,7 +126,7 @@ impl StagedTurns for EditorTurns {
                             };
                             Some(
                                 with_staged_turn(
-                                    gated,
+                                    &gated,
                                     &turn_root,
                                     &changes,
                                     &stopped,

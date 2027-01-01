@@ -29,9 +29,18 @@ fn sets_that_differ_in_one_bit_or_in_width_are_unequal() {
         }
         for idx in indices(len, 200, 13).into_iter().chain([0, len - 1]) {
             let mut flipped = base.clone();
-            flipped.set(idx, !base.contains(idx));
+            let was_set = base.contains(idx);
+            if was_set {
+                flipped.remove(idx);
+            } else {
+                flipped.insert(idx);
+            }
             assert_ne!(flipped, base, "width {len}, bit {idx}");
-            flipped.set(idx, base.contains(idx));
+            if was_set {
+                flipped.insert(idx);
+            } else {
+                flipped.remove(idx);
+            }
             assert_eq!(flipped, base, "width {len}, bit {idx}");
         }
         assert_ne!(BitSet::new_empty(len), BitSet::new_empty(len + 1));

@@ -322,7 +322,6 @@ fn foreign_suppression_vocabularies_and_forms() {
 /// are represented in the catalog only as their diagnostics are implemented.
 #[test]
 fn marker_suppression_membership_is_tool_scoped() {
-    use super::{SuppressionIndex, SuppressionName, SuppressionTool};
     const NAMES: &[SuppressionName] = &[
         SuppressionName {
             tool: SuppressionTool::Semgrep,

@@ -56,11 +56,10 @@ pub fn run(args: &MeasureArgs) -> Result<()> {
     let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
     let counted = Counted::read(&root, &dirs)?;
     match &job.work {
-        Work::Unit { crates } => unit(
+        Work::Unit { .. } => unit(
             &root,
             &plan,
             job,
-            crates,
             &counted,
             &args.archive,
             &args.out,
@@ -535,12 +534,14 @@ fn unit(
     root: &Path,
     plan: &Plan,
     job: &Job,
-    crates: &[String],
     counted: &Counted,
     archive: &Path,
     out: &Path,
     verdict: Option<&Path>,
 ) -> Result<()> {
+    let Work::Unit { crates } = &job.work else {
+        anyhow::bail!("{} is no unit job", job.name);
+    };
     let scratch = tempfile::tempdir().context("creating a folder")?;
     let junit = junit_path(root)?;
     let graph = WorkspaceGraph::load(root)?;

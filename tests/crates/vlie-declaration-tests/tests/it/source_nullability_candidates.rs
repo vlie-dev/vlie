@@ -4,7 +4,7 @@
 use vlie_salsa::TestDb;
 use vlie_type_model::Nullability::{self, Nullable, Unknown};
 
-use vlie_declaration_index::source_declarations;
+use vlie_declaration_index::{normalized_java_declarations, source_declarations};
 use vlie_item_tree::{Item, MemberItem, TypeRef};
 
 fn nullability(ty: &TypeRef) -> Nullability {
@@ -83,6 +83,6 @@ fn files_without_candidates_share_the_raw_tree() {
     assert!(!vlie_declaration_index::source_nullability::candidates::contains_candidate(class));
     assert!(std::sync::Arc::ptr_eq(
         raw,
-        super::normalized_java_declarations(db.db(), file)
+        normalized_java_declarations(db.db(), file)
     ));
 }

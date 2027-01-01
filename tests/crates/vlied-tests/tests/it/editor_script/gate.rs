@@ -564,7 +564,7 @@ fn a_staging_run_beside_a_gate_completes_once() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
     let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || {
-        gate(&editor.endpoint, &root)
+        gate(&editor.endpoint, &root);
     });
     assert_eq!(sources, [RunSource::Editor]);
     assert_eq!(output.output.result.unwrap().text, CHECKED);

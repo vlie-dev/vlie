@@ -106,10 +106,10 @@ fn a_run_cancelled_during_its_diagnostics_leaves_the_workspace_usable() {
     struct DiagnosticEntry(parking_lot::Mutex<Option<std::sync::mpsc::Sender<()>>>);
     impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for DiagnosticEntry {
         fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
-            if event.metadata().target() == "vlied_script_commands::diagnostics" {
-                if let Some(entered) = self.0.lock().take() {
-                    let _ = entered.send(());
-                }
+            if event.metadata().target() == "vlied_script_commands::diagnostics"
+                && let Some(entered) = self.0.lock().take()
+            {
+                let _ = entered.send(());
             }
         }
     }

@@ -204,7 +204,7 @@ fn a_staged_draft_leaves_a_live_workspace_reader_unchanged_on_every_exit() {
         let entered = std::cell::Cell::new(false);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             with_staged_turn(
-                vlied_script_commands::script::gate::Gated::of(&loaded),
+                &vlied_script_commands::script::gate::Gated::of(&loaded),
                 &root,
                 &changes,
                 &stop,

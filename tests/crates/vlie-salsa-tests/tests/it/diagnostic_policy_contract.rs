@@ -124,7 +124,7 @@ fn diagnostic_level_and_resolve_target_versions_and_availability_fallback() {
 
     // Unknown availability bytes saturate to FullSemantic without panicking.
     assert_eq!(
-        AvailabilityLevel::from_u8(99),
+        AvailabilityLevel::from_u8_for_test(99),
         AvailabilityLevel::FullSemantic
     );
 }

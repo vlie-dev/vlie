@@ -248,8 +248,9 @@ fn claim(access: SnapshotAccess<'_>, cancel: Option<&CancelHandle>) -> Option<Cl
     if cancel.is_some_and(CancelHandle::is_cancelled) {
         return None;
     }
-    let snapshot = access.db.clone();
-    let claim = access.guard.hand_off(snapshot);
+    let SnapshotAccess { db, guard, .. } = access;
+    let snapshot = db.clone();
+    let claim = guard.hand_off(snapshot);
     if let Some(cancel) = cancel {
         cancel.track_claim(claim.slot());
     }

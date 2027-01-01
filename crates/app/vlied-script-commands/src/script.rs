@@ -522,7 +522,7 @@ impl ScriptWorkspace {
                                     layout: &self.layout,
                                 };
                                 let budget = (started, self.limits);
-                                self.check.gate_delta(workspace, tx, trial, budget, || {
+                                self.check.gate_delta(&workspace, tx, trial, budget, || {
                                     cancelled.load(Ordering::Acquire)
                                 })
                             })
@@ -549,7 +549,7 @@ impl ScriptWorkspace {
                 let stop = || cancelled.load(Ordering::Acquire);
                 let admitted = self
                     .check
-                    .gate(workspace, tx, trial, staging, budget, stop)?;
+                    .gate(&workspace, tx, trial, staging, budget, stop)?;
                 if admitted.prepared.is_none() {
                     finish(&revision.db, &revision.vfs, &admitted.tx, next_pass)?;
                 }

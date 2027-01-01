@@ -626,7 +626,7 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
             .any(|d| vlie_salsa::diagnostic_level(db.db(), id, d.kind)
                 == vlie_diagnostics::Severity::Error)
     );
-    let initial = logs.lock().as_mut().unwrap().drain(..).collect::<Vec<_>>();
+    let initial = std::mem::take(logs.lock().as_mut().unwrap());
     let type_queries = |events: &[String]| {
         events
             .iter()

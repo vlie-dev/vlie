@@ -266,7 +266,7 @@ pub fn build_staged_snapshot(
     cancellation: &Arc<crate::CallCancellation>,
 ) -> Result<StagedLoaded, CheckError> {
     with_staged_turn(
-        crate::script::gate::Gated {
+        &crate::script::gate::Gated {
             db: base_db,
             vfs: base_vfs,
             layout,
@@ -370,14 +370,14 @@ fn temporary_sources<'a>(
 /// Builds the staged draft for one admitted workspace revision and lends it
 /// to the script. Neither the owning database nor its VFS receives trial edits.
 pub fn with_staged_turn<T>(
-    workspace: crate::script::gate::Gated<'_>,
+    workspace: &crate::script::gate::Gated<'_>,
     project_root: &Path,
     changes: &[vlie_script::StagedChange],
     cancellation: &Arc<crate::CallCancellation>,
     created: &CreatedFiles,
     lend: impl FnOnce(StagedLoaded) -> T,
 ) -> Result<T, CheckError> {
-    let crate::script::gate::Gated { db, vfs, layout } = workspace;
+    let crate::script::gate::Gated { db, vfs, layout } = *workspace;
     run_cancellable(cancellation, || {
         let mut created = created.lock();
         let (sources, records, written) = temporary_sources(db, vfs, changes, &created);
@@ -453,7 +453,7 @@ pub fn check_staged_overlays(
     cancellation: &Arc<crate::CallCancellation>,
 ) -> Result<vlie_script::OverlayDiagnostics, CheckError> {
     check_staged_overlays_cached(
-        crate::script::gate::Gated {
+        &crate::script::gate::Gated {
             db: staged_db,
             vfs: staged_vfs,
             layout,
@@ -467,7 +467,7 @@ pub fn check_staged_overlays(
 }
 
 pub(crate) fn check_staged_overlays_cached(
-    staged: crate::script::gate::Gated<'_>,
+    staged: &crate::script::gate::Gated<'_>,
     settings: &crate::script::CheckSettings,
     overlays: &[(PathBuf, Arc<str>)],
     paths_filter: Option<&dyn Fn(&str) -> bool>,
@@ -481,7 +481,7 @@ pub(crate) fn check_staged_overlays_cached(
         db: staged_db,
         vfs: staged_vfs,
         layout,
-    } = staged;
+    } = *staged;
     let project_root = &settings.project_root;
     let buffers = validate(project_root, overlays)?;
     run_cancellable(cancellation, || {

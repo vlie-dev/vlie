@@ -365,7 +365,7 @@ fn session_mode(
                             actions.iter().find(|action| action["title"] == "Sync")
                         });
                         if action.is_some() && report.get(phase("sync_accept")).is_none() {
-                            report[phase("sync_accept")] = observed.clone();
+                            report[phase("sync_accept")] = observed;
                         }
                         action.cloned().unwrap_or(Value::Null)
                     }
@@ -389,11 +389,11 @@ fn session_mode(
                     && params["value"]["title"] == format!("Syncing {}", project.display()) =>
             {
                 if report.get(phase("sync_start")).is_none() {
-                    report[phase("sync_start")] = observed.clone();
+                    report[phase("sync_start")] = observed;
                 }
             }
             Some("vlie/syncStatus") if params["folderUri"] == root => {
-                report[phase("sync_end")] = observed.clone();
+                report[phase("sync_end")] = observed;
                 let status = params["status"].as_str();
                 if status != Some("succeeded") {
                     if status == Some("failed") {
@@ -438,7 +438,7 @@ fn session_mode(
                     && report.get(phase("first_correct_semantic")).is_none()
                 {
                     if diagnostic_matches(diagnostics, "J08001", 9) {
-                        report[phase("first_correct_semantic")] = observed.clone();
+                        report[phase("first_correct_semantic")] = observed;
                         report
                             .as_object_mut()
                             .context("report object")?

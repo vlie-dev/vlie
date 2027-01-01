@@ -53,7 +53,7 @@ fn wide_record(pairs: usize) -> String {
 
 fn with_switch(
     source: &str,
-    test: impl for<'db> FnOnce(&Coverage<'_, 'db>, Type<'db>, &[MatchArm<'db>], &GoldWriter),
+    test: impl for<'db> FnOnce(&Coverage<'_, 'db>, Type<'db>, &[MatchArm<'db>], &'db GoldWriter),
 ) {
     let fixture = GoldWriter::new(source, "T.java", Language::Java);
     let db = fixture.test_db().db();
@@ -76,7 +76,7 @@ fn with_switch(
             _ => None,
         })
         .unwrap();
-    let fim = vlie_name_resolution::import_map::file_import_map(db, file);
+    let fim = vlie_declaration_resolution::import_map::file_import_map(db, file);
     let coverage = Coverage::with_body(db, *func, &fim, &body, &infer, file.file_id(db));
     test(
         &coverage,
@@ -195,7 +195,7 @@ fn sealed_leaves_and_covers_follow_declaring_and_consuming_releases() {
                 _ => None,
             })
             .unwrap();
-        let fim = vlie_name_resolution::import_map::file_import_map(db, reader_sf);
+        let fim = vlie_declaration_resolution::import_map::file_import_map(db, reader_sf);
         let coverage = Coverage::with_body(db, *func, &fim, &body, &infer, reader_file);
         let selector = coverage
             .column_type(infer.expr_types.get(selector).unwrap())

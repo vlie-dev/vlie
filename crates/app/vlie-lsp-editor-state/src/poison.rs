@@ -56,8 +56,13 @@ impl Poisoned {
     /// Finish an admitted change. Closing an already poisoned document
     /// leaves it poisoned until a full open establishes its text.
     pub fn finish(&mut self, pending: PendingChange) {
-        if !(pending.was_poisoned && pending.change == DocumentChange::Close) {
-            self.0.remove(&pending.path);
+        let PendingChange {
+            path,
+            change,
+            was_poisoned,
+        } = pending;
+        if !(was_poisoned && change == DocumentChange::Close) {
+            self.0.remove(&path);
         }
     }
 }

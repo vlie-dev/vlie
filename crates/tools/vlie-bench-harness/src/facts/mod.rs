@@ -274,49 +274,35 @@ impl Facts {
     }
 
     /// The facts file's text, one line per fact, in the order the oracle writes.
-    pub fn to_jsonl(&self) -> String {
+    ///
+    /// # Errors
+    /// Returns an error if a fact cannot be serialized as JSON.
+    pub fn to_jsonl(&self) -> Result<String> {
+        let facts = self
+            .files
+            .iter()
+            .cloned()
+            .map(Fact::File)
+            .chain(self.decls.iter().cloned().map(Fact::Decl))
+            .chain(self.blocks.iter().cloned().map(Fact::Block))
+            .chain(self.comments.iter().cloned().map(Fact::Comment))
+            .chain(self.refs.iter().cloned().map(Fact::Ref))
+            .chain(self.selects.iter().cloned().map(Fact::Select))
+            .chain(self.scopes.iter().cloned().map(Fact::Scope))
+            .chain(self.supers.iter().cloned().map(Fact::Super))
+            .chain(self.calls.iter().cloned().map(Fact::Call))
+            .chain(self.imports.iter().cloned().map(Fact::Import))
+            .chain(self.lits.iter().cloned().map(Fact::Lit))
+            .chain(self.tags.iter().cloned().map(Fact::Tag))
+            .chain(self.labels.iter().cloned().map(Fact::Label))
+            .chain(self.diags.iter().cloned().map(Fact::Diag))
+            .chain(std::iter::once(Fact::Summary(self.summary.clone())));
         let mut out = String::new();
-        let mut push = |fact: Fact| {
-            out.push_str(&serde_json::to_string(&fact).unwrap());
+        for fact in facts {
+            out.push_str(&serde_json::to_string(&fact)?);
             out.push('\n');
-        };
-        self.files.iter().cloned().for_each(|f| push(Fact::File(f)));
-        self.decls.iter().cloned().for_each(|f| push(Fact::Decl(f)));
-        self.blocks
-            .iter()
-            .cloned()
-            .for_each(|f| push(Fact::Block(f)));
-        self.comments
-            .iter()
-            .cloned()
-            .for_each(|f| push(Fact::Comment(f)));
-        self.refs.iter().cloned().for_each(|f| push(Fact::Ref(f)));
-        self.selects
-            .iter()
-            .cloned()
-            .for_each(|f| push(Fact::Select(f)));
-        self.scopes
-            .iter()
-            .cloned()
-            .for_each(|f| push(Fact::Scope(f)));
-        self.supers
-            .iter()
-            .cloned()
-            .for_each(|f| push(Fact::Super(f)));
-        self.calls.iter().cloned().for_each(|f| push(Fact::Call(f)));
-        self.imports
-            .iter()
-            .cloned()
-            .for_each(|f| push(Fact::Import(f)));
-        self.lits.iter().cloned().for_each(|f| push(Fact::Lit(f)));
-        self.tags.iter().cloned().for_each(|f| push(Fact::Tag(f)));
-        self.labels
-            .iter()
-            .cloned()
-            .for_each(|f| push(Fact::Label(f)));
-        self.diags.iter().cloned().for_each(|f| push(Fact::Diag(f)));
-        push(Fact::Summary(self.summary.clone()));
-        out
+        }
+        Ok(out)
     }
 }
 

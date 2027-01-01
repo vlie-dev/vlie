@@ -4,16 +4,13 @@
 //! Platform archive selection across release-filtered, unrestricted,
 //! preview-enabled, and multi-root Java compilations.
 
-use vlie_salsa::VlieDatabase;
-
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use vlie_salsa::{ClasspathInput, Db, FileId, JarEntry};
-use vlie_vfs::{FileLanguage, Vfs};
+use vlie_salsa::{Db, VlieDatabase};
+use vlie_vfs::Vfs;
 use vlie_workspace::{
     bootstrap::{
-        archives::compute_file_hash, classpath::*, model::resolve_synced_modules,
-        platform::platform_view, *,
+        classpath::{apply_classpath, bootstrap_classpath_roots, scan_classpath},
+        platform::{PlatformCache, jdk_view_release_across, platform_view},
     },
     bootstrap_workspace,
 };

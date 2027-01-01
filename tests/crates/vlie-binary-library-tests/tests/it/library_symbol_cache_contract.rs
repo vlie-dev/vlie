@@ -5,10 +5,8 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use vlie_library_index::disk_cache::open_library_store;
 use vlie_library_index::{
-    disk_cache::{CACHE_FORMAT_VERSION, CacheError},
-    library_symbols::LibrarySymbolIndex,
-    queries::INDEX_SCHEMA_VERSION,
-    symbol_cache::*,
+    disk_cache::CACHE_FORMAT_VERSION, library_symbols::LibrarySymbolIndex,
+    queries::INDEX_SCHEMA_VERSION, symbol_cache::*,
 };
 use vlie_store::{PublisherLease, Table};
 

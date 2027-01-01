@@ -9,8 +9,9 @@ use vlie_hir_model::{BodyScopes, ScopeData, ScopeIdx, ScopeKind};
 #[test]
 fn empty_body_scopes_has_function_root() {
     let scopes: BodyScopes<'_> = BodyScopes::empty();
-    assert_eq!(scopes.scopes[scopes.root].kind, ScopeKind::Function);
-    assert!(scopes.scopes[scopes.root].parent.is_none());
+    let root = scopes.get(scopes.root).expect("the root scope exists");
+    assert_eq!(root.kind, ScopeKind::Function);
+    assert!(root.parent.is_none());
 }
 
 /// An expression looked up in the scopes of another body, as one of a
