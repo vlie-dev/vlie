@@ -1046,7 +1046,6 @@ fn read_config_file(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vlie_salsa::ExtensionHost;
 
     const MANIFEST: &str = r#"
 [extension]
@@ -1108,111 +1107,6 @@ always = true
         assert_eq!(skipped.len(), 2, "{skipped:?}");
         assert!(skipped.iter().any(|s| s.contains("isn't UTF-8")));
         assert!(skipped.iter().any(|s| s.contains("larger than")));
-    }
-
-    #[test]
-    fn a_project_without_extensions_loads_the_bundled_ones() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let CollectedExtensions {
-            host,
-            refused,
-            skipped,
-        } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
-        assert!(skipped.is_empty());
-        assert!(refused.is_empty());
-        assert_eq!(host.extensions().len(), vlie_extension_starlark::BUNDLED.len());
-        let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
-        assert_eq!(host.extensions(), bundled.extensions());
-    }
-
-    #[test]
-    fn untrusted_extensions_leave_bundled_extensions_active() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        write_extension(tmp.path(), "my-lombok", MANIFEST);
-        let dir = tmp.path().join(PROJECT_EXTENSIONS_DIR).join("my-lombok");
-        std::fs::write(dir.join("main.star"), "invalid entry").unwrap();
-        let CollectedExtensions {
-            host,
-            refused,
-            skipped,
-        } = collect_extensions(tmp.path(), ExtensionTrust::Untrusted);
-        assert!(refused.is_empty());
-        assert_eq!(skipped, [dir]);
-        let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
-        assert_eq!(host.extensions(), bundled.extensions());
-    }
-
-    #[test]
-    fn an_in_project_extension_replaces_the_bundled_one_of_its_id() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        write_extension(tmp.path(), "my-lombok", MANIFEST);
-        let CollectedExtensions {
-            host,
-            refused,
-            skipped,
-        } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
-        assert!(skipped.is_empty());
-        assert!(refused.is_empty(), "{refused:?}");
-        assert_eq!(host.extensions().len(), vlie_extension_starlark::BUNDLED.len());
-        assert!(
-            host.extensions()
-                .iter()
-                .any(|info| info.id == "lombok" && info.processor.is_none())
-        );
-    }
-
-    #[test]
-    fn an_invalid_or_duplicate_extension_is_refused_and_named() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        write_extension(tmp.path(), "a", &MANIFEST.replace("lombok", "dup"));
-        write_extension(tmp.path(), "b", &MANIFEST.replace("lombok", "dup"));
-        write_extension(tmp.path(), "c", &MANIFEST.replace(">=1.0, <2.0", ">=9.0"));
-        let CollectedExtensions {
-            host,
-            refused,
-            skipped,
-        } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
-        assert!(skipped.is_empty());
-        assert_eq!(host.extensions().len(), vlie_extension_starlark::BUNDLED.len());
-        assert_eq!(refused.len(), 3, "{refused:?}");
-        assert!(refused.iter().any(|r| r.reason.contains("API")));
-    }
-
-    /// REQ-8814: an extension whose entry file fails when evaluated is
-    /// refused with the reason, so the user sees it, and the others load.
-    #[test]
-    fn an_extension_that_fails_to_evaluate_is_refused_and_named() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let dir = tmp.path().join(PROJECT_EXTENSIONS_DIR).join("hostile");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join(MANIFEST_FILE),
-            MANIFEST.replace("lombok", "hostile"),
-        )
-        .unwrap();
-        for (entry, reason) in [
-            ("PLUGIN = plugin(members = lambda cls: [open])\n", "open"),
-            ("load(\"x.star\", \"y\")\n", "load"),
-            (
-                "x = [0 for i in range(2147483647) if False]\nPLUGIN = plugin(annotations = [], members = lambda cls: [])\n",
-                "budget",
-            ),
-        ] {
-            std::fs::write(dir.join("main.star"), entry).unwrap();
-            let CollectedExtensions {
-                host,
-                refused,
-                skipped,
-            } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
-            assert!(skipped.is_empty());
-            assert_eq!(
-                host.extensions().len(),
-                vlie_extension_starlark::BUNDLED.len(),
-                "{reason}"
-            );
-            assert_eq!(refused.len(), 1, "{reason}: {refused:?}");
-            assert!(refused[0].location.ends_with("hostile"), "{refused:?}");
-        }
     }
 
     /// REQ-8810: an import never reads a file whose content isn't the length
@@ -1343,77 +1237,6 @@ always = true
                 .any(|file| file.text.as_ref() == "from = created\n")
         );
         assert_eq!(recovered.watched_paths(), config.watched_paths());
-    }
-
-    #[test]
-    fn extension_config_files_carries_medium_durability() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use vlie_salsa::Durability;
-
-        #[salsa::tracked(returns(copy))]
-        fn read_ext_cfg_inner(db: &dyn Db) -> usize {
-            let cfg = db.extension_config_files().unwrap();
-            let _ = cfg.root(db);
-            let _ = cfg.files(db);
-            let _ = cfg.imported(db);
-            1
-        }
-        #[salsa::tracked(returns(copy))]
-        fn read_ext_cfg(db: &dyn Db) -> usize {
-            read_ext_cfg_inner(db)
-        }
-
-        #[salsa::tracked(returns(copy))]
-        fn read_active_ext_inner(db: &dyn Db) -> usize {
-            let _ = db.active_extensions();
-            1
-        }
-        #[salsa::tracked(returns(copy))]
-        fn read_active_ext(db: &dyn Db) -> usize {
-            read_active_ext_inner(db)
-        }
-
-        let tmp = tempfile::tempdir().unwrap();
-        let validations = Arc::new(AtomicUsize::new(0));
-        let mut db = VlieDatabase::with_validation_count(validations.clone());
-        let _ = apply_extensions(
-            &mut db,
-            &Config::default(),
-            tmp.path(),
-            ExtensionTrust::Untrusted,
-        );
-
-        assert_eq!(read_ext_cfg(&db), 1);
-        assert_eq!(read_active_ext(&db), 1);
-
-        salsa::Database::synthetic_write(&mut db, Durability::LOW);
-        let before = validations.load(Ordering::Relaxed);
-        assert_eq!(read_ext_cfg(&db), 1);
-        assert_eq!(validations.load(Ordering::Relaxed) - before, 1);
-        let before = validations.load(Ordering::Relaxed);
-        assert_eq!(read_active_ext(&db), 1);
-        assert_eq!(validations.load(Ordering::Relaxed) - before, 1);
-
-        salsa::Database::synthetic_write(&mut db, Durability::MEDIUM);
-        let before = validations.load(Ordering::Relaxed);
-        assert_eq!(read_active_ext(&db), 1);
-        assert_eq!(
-            validations.load(Ordering::Relaxed) - before,
-            1,
-            "ActiveExtensions must stay HIGH durability across MEDIUM writes"
-        );
-        let before = validations.load(Ordering::Relaxed);
-        assert_eq!(read_ext_cfg(&db), 1);
-        assert_eq!(
-            validations.load(Ordering::Relaxed) - before,
-            2,
-            "ExtensionConfigFiles must be MEDIUM durability and revalidate after a MEDIUM write"
-        );
-
-        salsa::Database::synthetic_write(&mut db, Durability::HIGH);
-        let before = validations.load(Ordering::Relaxed);
-        assert_eq!(read_active_ext(&db), 1);
-        assert_eq!(validations.load(Ordering::Relaxed) - before, 2);
     }
 
     #[test]

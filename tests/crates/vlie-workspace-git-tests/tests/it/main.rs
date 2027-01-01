@@ -4,4 +4,5 @@
 use vlie_test_support as _;
 
 mod delta;
+mod sibling_attach;
 mod snapshot_identity;

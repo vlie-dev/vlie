@@ -692,3 +692,56 @@ fn transaction_refuses_an_outside_source_or_recovery_directory() {
     assert!(!outside.path().join("transactions").exists());
     assert_eq!(fs::read_to_string(&inside).unwrap(), "class Inside");
 }
+
+fn read_text(path: &Path) -> String {
+    String::from_utf8(vlie_vfs::read_bytes(path).expect("read test file")).expect("utf-8")
+}
+
+#[test]
+fn rejects_non_canonical_duplicate_paths_across_batch_operations() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let a_dot = root.join("src/./A.java");
+    let dest = root.join("src/B.java");
+    write_file(&a, "class A {}");
+    let hash = ContentHash::of("class A {}");
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+
+    let replace_and_delete = WriteBatch {
+        replacements: vec![FileReplacement::new(&a, hash, "class A { int x; }")],
+        deletes: vec![FileDelete::new(&a_dot, hash)],
+        ..WriteBatch::default()
+    };
+    assert!(matches!(
+        write_batch(root, &replace_and_delete, &opts),
+        Err(WriteError::InvalidBatch { .. })
+    ));
+
+    let dup_replace = WriteBatch {
+        replacements: vec![
+            FileReplacement::new(&a, hash, "class A { int x; }"),
+            FileReplacement::new(&a_dot, hash, "class A { int y; }"),
+        ],
+        ..WriteBatch::default()
+    };
+    assert!(matches!(
+        write_batch(root, &dup_replace, &opts),
+        Err(WriteError::InvalidBatch { .. })
+    ));
+    assert_eq!(read_text(&a), "class A {}");
+
+    // Replace + move with differently spelled paths for the same file succeeds
+    // and shares one canonical backup snapshot.
+    let replace_and_move = WriteBatch {
+        replacements: vec![FileReplacement::new(&a, hash, "class B {}")],
+        moves: vec![FileMove::new(&a_dot, &dest, hash)],
+        ..WriteBatch::default()
+    };
+    write_batch(root, &replace_and_move, &opts).unwrap();
+    assert!(!a.exists());
+    assert_eq!(read_text(&dest), "class B {}");
+}

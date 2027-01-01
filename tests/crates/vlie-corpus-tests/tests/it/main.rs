@@ -8,4 +8,5 @@ use vlie_test_support as _;
 
 mod cli;
 mod corpus_check;
+mod project_catalog;
 mod support;
