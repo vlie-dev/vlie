@@ -298,7 +298,9 @@ fn brief(report: &Report, before: Option<&Report>, changed: Option<&Changed>) ->
         let _ = writeln!(out, "\nNo crate changed, so none was measured.");
     } else {
         let full = report.mode == super::plan::Mode::Full;
-        let then = before.filter(|b| b.mode == report.mode).map(|b| b.unit.total);
+        let then = before
+            .filter(|b| b.mode == report.mode)
+            .map(|b| b.unit.total);
         let total = full.then_some((report.unit.total, then));
         unit_table(&mut out, &report.unit.crates, before, total);
     }
@@ -366,7 +368,11 @@ fn summary(report: &Report, before: Option<&Report>, brief: &str) -> String {
     };
     let then = before.and_then(|before| before.gold.as_ref());
     let compared = then.is_some();
-    let all = ("Gold fixtures".to_owned(), &gold.all, then.map(|then| &then.all));
+    let all = (
+        "Gold fixtures".to_owned(),
+        &gold.all,
+        then.map(|then| &then.all),
+    );
     let slices = gold.kinds.iter().chain(&gold.languages);
     let slices = slices.map(|(name, slice)| {
         let then = then.and_then(|then| slice_of(then, name));
@@ -382,7 +388,10 @@ fn summary(report: &Report, before: Option<&Report>, brief: &str) -> String {
         });
         modules(&mut out, &format!("{title} by module"), compared, crates);
     }
-    let _ = writeln!(out, "\n### Modules of the analysis crates that no fixture reaches\n");
+    let _ = writeln!(
+        out,
+        "\n### Modules of the analysis crates that no fixture reaches\n"
+    );
     if gold.unreached.is_empty() {
         let _ = writeln!(out, "None.");
     }
@@ -439,7 +448,11 @@ fn pages(root: &Path, out: &Path, files: &Files) -> Result<()> {
             } else {
                 ""
             };
-            let _ = write!(page, "<pre class=\"{class}\">{line:5}  {}</pre>", escape(text));
+            let _ = write!(
+                page,
+                "<pre class=\"{class}\">{line:5}  {}</pre>",
+                escape(text)
+            );
         }
         let page_path = out.join(format!("{number}.html"));
         std::fs::write(&page_path, page)
@@ -583,7 +596,10 @@ mod tests {
         let out = root.join("out");
         write(root, &out, &report(Mode::Full, 5), &merged, None, None).expect("written");
         let read = |name: &str| std::fs::read_to_string(out.join(name)).expect(name);
-        assert_eq!(read("unit.lcov"), "SF:a.rs\nDA:1,1\nLF:1\nLH:1\nend_of_record\n");
+        assert_eq!(
+            read("unit.lcov"),
+            "SF:a.rs\nDA:1,1\nLF:1\nLH:1\nend_of_record\n"
+        );
         assert_eq!(read("gold.lcov"), "");
         assert!(read("tools.lcov").starts_with("SF:tool.rs\n"));
         assert!(!read("html/unit/index.html").contains("tool.rs"));

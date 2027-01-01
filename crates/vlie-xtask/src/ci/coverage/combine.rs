@@ -83,7 +83,10 @@ impl Report {
                 let slices = gold.kinds.values().chain(gold.languages.values());
                 for slice in std::iter::once(&gold.all).chain(slices) {
                     ensure!(
-                        slice.crates.get(name).is_some_and(|c| c.total.is_measured()),
+                        slice
+                            .crates
+                            .get(name)
+                            .is_some_and(|c| c.total.is_measured()),
                         "{name} has code and no figure of the gold fixtures"
                     );
                 }
@@ -183,6 +186,25 @@ fn is_product(plan: &Plan, path: &str) -> bool {
     info.is_some_and(|info| !info.test_crate)
 }
 
+/// Gives each report, as not run, the product code that only the builds of
+/// the other instrumented, such as a generic function that only another crate
+/// instantiates. The unit report takes it for the crates that `measured` takes.
+fn share_inventory(plan: &Plan, merged: &mut Merged, measured: impl Fn(&str) -> bool) {
+    let mut inventory = Files::new();
+    for (path, coverage) in merged.unit.iter().chain(&merged.gold) {
+        if is_product(plan, path) {
+            let file = inventory.entry(path.clone()).or_default();
+            file.merge(&coverage.unreached());
+        }
+    }
+    for (path, coverage) in &inventory {
+        merged.gold.entry(path.clone()).or_default().merge(coverage);
+        if measured(path) {
+            merged.unit.entry(path.clone()).or_default().merge(coverage);
+        }
+    }
+}
+
 /// Refuses a part whose figures can't be what its job measured.
 fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
     let job = &part.job;
@@ -225,7 +247,9 @@ fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merg
     for job in &plan.jobs {
         match &job.work {
             Work::Unit { crates } => {
-                let parts = crates.iter().map(|krate| (job.name.as_str(), krate.as_str()));
+                let parts = crates
+                    .iter()
+                    .map(|krate| (job.name.as_str(), krate.as_str()));
                 missing.extend(parts);
             }
             Work::Gold { .. } => {
@@ -290,22 +314,21 @@ fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, Merg
         .iter()
         .map(|(job, krate)| format!("{job} {krate}").trim_end().to_owned())
         .collect();
-    ensure!(missing.is_empty(), "parts are missing: {}", missing.join(", "));
+    ensure!(
+        missing.is_empty(),
+        "parts are missing: {}",
+        missing.join(", ")
+    );
 
+    let measured =
+        |path: &str| crate_of(plan, path).is_some_and(|krate| unit_crates.contains_key(krate));
     // Both reports are about the same product: the code that either kind of
     // build instrumented, and the functions that only the sources show.
     if planned_gold {
-        for (path, coverage) in &merged.unit {
-            if is_product(plan, path) {
-                let gold = merged.gold.entry(path.clone()).or_default();
-                gold.merge(&coverage.unreached());
-            }
-        }
+        share_inventory(plan, &mut merged, measured);
         counted.add_uninstrumented(&mut merged.gold, |path| is_product(plan, path));
     }
-    counted.add_uninstrumented(&mut merged.unit, |path| {
-        crate_of(plan, path).is_some_and(|krate| unit_crates.contains_key(krate))
-    });
+    counted.add_uninstrumented(&mut merged.unit, measured);
 
     let mut divided = divide(plan, &merged.unit).crates;
     for (krate, (tests, seconds)) in unit_crates {
@@ -399,7 +422,10 @@ fn read_parts(folder: &Path, parts: &mut Vec<Part>) -> Result<()> {
         let path = entry?.path();
         if path.is_dir() {
             read_parts(&path, parts)?;
-        } else if path.extension().is_some_and(|extension| extension == "json") {
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+        {
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("reading {}", path.display()))?;
             let part = serde_json::from_str(&text)
@@ -456,11 +482,15 @@ pub(super) fn run(args: &CombineArgs) -> Result<()> {
         )?;
         let mut unit = merged.unit.clone();
         unit.extend(merged.tools.clone());
-        Some(render::changed_lines(&String::from_utf8_lossy(&diff), &unit))
+        Some(render::changed_lines(
+            &String::from_utf8_lossy(&diff),
+            &unit,
+        ))
     } else {
         None
     };
-    let summary = render::write(&root, &args.out, &report, &merged, baseline.as_ref(), changed.as_ref())?;
+    let (before, changed) = (baseline.as_ref(), changed.as_ref());
+    let summary = render::write(&root, &args.out, &report, &merged, before, changed)?;
     actions::summary(&summary)
 }
 
@@ -571,8 +601,12 @@ mod tests {
     #[test]
     fn gold_never_counts_for_unit_tests_and_tools_never_for_the_product() {
         let report = merged(&parts()).expect("a report");
-        assert_eq!(report.unit.total.lines.show(), "25.0% (1/4)");
-        assert_eq!(report.unit.test_crates["tools"].report.total.lines.covered, 2);
+        // The module that only a gold build has is in both reports.
+        assert_eq!(report.unit.total.lines.show(), "20.0% (1/5)");
+        assert_eq!(
+            report.unit.test_crates["tools"].report.total.lines.covered,
+            2
+        );
         assert_eq!(report.unit.crates["a"].tests, 2);
         let gold = report.gold.expect("the gold report");
         assert_eq!(gold.all.total.lines.show(), "40.0% (2/5)");
@@ -581,6 +615,11 @@ mod tests {
         let modules = &gold.languages["java"].crates["a"].modules;
         assert_eq!(modules["crates/a/src/lib.rs"].lines.covered, 1);
         assert_eq!(gold.unreached, ["crates/a/src/dead.rs"]);
+        let dead = &report.unit.crates["a"].report.modules["crates/a/src/dead.rs"];
+        assert_eq!(dead.lines.show(), "0.0% (0/1)");
+        let totals = |f: Figures| [f.lines.total, f.regions.total, f.functions.total];
+        assert_eq!(totals(report.unit.total), totals(gold.all.total));
+        assert!(!gold.all.crates.contains_key("tools"));
         assert_eq!(report.integration_tests["a"], 3);
     }
 
@@ -672,8 +711,18 @@ mod tests {
         let gold = report.gold.expect("gold");
         assert_eq!(gold.all.crates["b"].total.lines.show(), "0.0% (0/1)");
         assert_eq!(gold.kinds["layers"].crates["b"].total.lines.total, 1);
-        assert!(gold.unreached.contains(&"crates/a/src/forgotten.rs".to_owned()));
-        assert_eq!(report.unit.crates["a"].report.total.lines.show(), "16.6% (1/6)");
+        assert!(
+            gold.unreached
+                .contains(&"crates/a/src/forgotten.rs".to_owned())
+        );
+        assert_eq!(
+            report.unit.crates["a"].report.total.lines.show(),
+            "14.2% (1/7)"
+        );
+        let product = report.unit.total;
+        assert_eq!(product.lines.total, gold.all.total.lines.total);
+        assert_eq!(product.regions.total, gold.all.total.regions.total);
+        assert_eq!(product.functions.total, gold.all.total.functions.total);
         assert!(!merged.unit.contains_key("crates/tools/src/lib.rs"));
         assert!(merged.tools.contains_key("crates/tools/src/lib.rs"));
     }
@@ -707,6 +756,30 @@ mod tests {
         });
         // A file of another crate.
         fails(&|parts| parts[1].files = files(module, &[1], &[1]));
+
+        // The crate at the root owns its sources, not every other path.
+        let mut plan = plan();
+        let root = CrateInfo::default();
+        plan.crates.insert("root".to_owned(), root);
+        plan.jobs[0] = job(
+            "unit",
+            Work::Unit {
+                crates: ["a", "root", "tools"].map(str::to_owned).to_vec(),
+            },
+        );
+        let owned = |path: &str| {
+            let mut parts = parts();
+            parts.push(unit("root", files(path, &[1], &[1])));
+            merge(&plan, &parts, &counted).map(|_| ())
+        };
+        owned("src/lib.rs").expect("its own source");
+        for foreign in ["other/file.rs", "fuzz/src/lib.rs", "tests/it/foo.rs"] {
+            assert!(owned(foreign).is_err(), "{foreign}");
+            let mut parts = parts();
+            parts.push(unit("root", Files::new()));
+            parts[2].files.extend(files(foreign, &[1], &[1]));
+            assert!(merge(&plan, &parts, &counted).is_err(), "gold: {foreign}");
+        }
     }
 
     #[test]

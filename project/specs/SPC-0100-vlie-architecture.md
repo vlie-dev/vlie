@@ -725,13 +725,14 @@ parts:
 
 `cargo xtask ci` holds the logic of the CI run: which jobs a change
 needs, the exact build, the test environment, the coverage reports, the
-caches to retire, and the verdict. `cargo xtask nightly`, `release` and `pgo` do the same for
-the other pipelines. The caches of the repository have a budget of 10
-GB, and `ci retire-caches` keeps the newest of each family of keys after
-a push to `main`. `crates/vlie-xtask/tests/it/workflow_rules.rs` holds
-every workflow and action to the shared rules, such as a time limit for
-each job, a lock file for each Cargo command, a name that starts with
-the group of the workflow, and a checksum for each download.
+caches to retire, and the verdict. `cargo xtask nightly`, `release` and
+`pgo` do the same for the other pipelines. The caches of the repository
+have a budget of 10 GB, and `ci retire-caches` keeps the newest of each
+family of keys after a push to `main`.
+`crates/vlie-xtask/tests/it/workflow_rules.rs` holds every workflow and
+action to the shared rules, such as a time limit for each job, a lock
+file for each Cargo command, a name that starts with the group of the
+workflow, and a checksum for each download.
 
 The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
 in `tests/oracle/reference.toml` (27.0.1.1 by default, with

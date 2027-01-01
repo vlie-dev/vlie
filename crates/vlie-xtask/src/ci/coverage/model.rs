@@ -61,9 +61,7 @@ impl FileCoverage {
     }
 
     pub(super) fn is_consistent(&self) -> bool {
-        self.lines.is_consistent()
-            && self.regions.is_consistent()
-            && self.functions.is_consistent()
+        self.lines.is_consistent() && self.regions.is_consistent() && self.functions.is_consistent()
     }
 
     /// The same instrumented code, with nothing run.

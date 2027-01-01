@@ -400,19 +400,20 @@ stable compiler can't measure them.
   either kind of build instrumented, and each function that only the
   sources show, such as one of a module no binary links or a generic one
   that nothing instantiates, with the lines of its body, none covered.
-  `.config/coverage.toml` lists the files that are left out, each with its reason. Every item that only a test build
-  compiles is left out too, and so is the file of a module that such an
-  item declares. The crates and their folders come from the workspace. A
-  crate with the tools for tests says `test-crate = true` under
+  `.config/coverage.toml` lists the files that are left out, each with
+  its reason. Every item that only a test build compiles is left out
+  too, and so is the file of a module that such an item declares. The
+  crates and their folders come from the workspace. A crate with the
+  tools for tests says `test-crate = true` under
   `[package.metadata.vlie]`.
 - **Unit tests** — a crate's figure is what the tests of its own
   libraries and binaries reach, never what a fixture, an integration
   test or the tests of another crate reach. The time of those tests
   stands beside it. The tool crates have a section of their own and no
   part in the total, and module tables, an LCOV file and pages of their
-  own. Integration tests are in neither report, which names the number of
-  them in each measured crate, as their test programs list them. A crate
-  with tests must leave their number and time.
+  own. Integration tests are in neither report, which names the number
+  of them in each measured crate, as their test programs list them. A
+  crate with tests must leave their number and time.
 - **Gold fixtures** — the product code that the fixtures of
   `tests/diagnostics/`, `tests/layers/` and `tests/pipeline/` reach, in
   total, for each of these kinds and for Java and Kotlin, each by crate
@@ -420,40 +421,41 @@ stable compiler can't measure them.
   the gold runners render fixtures with, that no fixture reaches.
 - **Jobs** — `plan` derives them from the workspace and the gold trees:
   one job for the unit tests of the crates whose tests run no build, one
-  for each other crate, and a job for each kind and language of fixtures,
-  split at 150 fixtures into at most eight (`layers` isn't split). Each
-  `measure` job writes parts that hold every instrumented line, region
-  and function and which of them ran, and `combine` merges them as the
-  union.
+  for each other crate, and a job for each kind and language of
+  fixtures, split at 150 fixtures into at most eight (`layers` isn't
+  split). Each `measure` job writes parts that hold every instrumented
+  line, region and function and which of them ran, and `combine` merges
+  them as the union.
 - **Failures** — `combine` fails when the plan isn't of the checkout,
   when a planned part is missing, there twice, of another commit or
-  unreadable, when a part lacks a kind of figure, ran code that it doesn't
-  list or has a file that isn't its own, when a full run plans no unit or
-  no gold job, and when a crate that has code has no figure. The run
-  report of CI, the nightly run and the release preparation fails when
-  the coverage jobs passed and left no report with figures.
+  unreadable, when a part lacks a kind of figure, ran code that it
+  doesn't list or has a file that isn't its own, when a full run plans
+  no unit or no gold job, and when a crate that has code has no figure.
+  The run report of CI, the nightly run and the release preparation
+  fails when the coverage jobs passed and left no report with figures.
 - **Comparison** — a pull request measures the unit tests of the crates
   it changes, and names the changed lines that no unit test reaches.
   Every figure of every crate, module, kind and language stands beside
   the earlier one. A change is compared with the reports of the nearest
   ancestor on `main` of its first parent, and a night with those of the
-  night before. A lower figure is said at the top of the report and fails
-  nothing.
+  night before. A lower figure is said at the top of the report and
+  fails nothing.
 - **Where** — `ci.yml` measures a pull request that changes Rust, every
   merge group and every manual run. A push to `main` takes the reports
-  of its merge group, found by an artifact named after the Git tree, from
-  a run of the same commit that the exact build would trust too. When
-  there is none, because the group was cancelled or is still running, or
-  its reports aren't whole, the push measures itself. The release preparation does the same, and the
-  nightly run always measures.
+  of its merge group, found by an artifact named after the Git tree,
+  from a run of the same commit that the exact build would trust too.
+  When there is none, because the group was cancelled or is still
+  running, or its reports aren't whole, the push measures itself. The
+  release preparation does the same, and the nightly run always
+  measures.
 - **No waiting** — the required check `CI` doesn't need the coverage
   jobs.
 - **Form** — the figures are on the summary page of the run, and the
   report of a CI, nightly or preparation run holds them without the
   tables by module. The artifact `coverage-report` has `report.json`,
-  the Markdown, `unit.lcov`, `gold.lcov` and pages to browse. The
-  instrumented build stays on its runner, and has a compiler cache of its
-  own. Nothing is sent to another service.
+  the Markdown, `unit.lcov`, `tools.lcov`, `gold.lcov` and pages to
+  browse. The instrumented build stays on its runner, and has a compiler
+  cache of its own. Nothing is sent to another service.
 
 ## Applied quick fixes
 

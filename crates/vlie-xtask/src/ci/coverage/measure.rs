@@ -176,9 +176,15 @@ fn integration_tests(root: &Path, krate: &str, targets: &[String]) -> Result<u64
         .stderr(std::process::Stdio::inherit())
         .output()
         .context("listing the integration tests")?;
-    ensure!(output.status.success(), "listing the integration tests failed");
+    ensure!(
+        output.status.success(),
+        "listing the integration tests failed"
+    );
     let listed = String::from_utf8_lossy(&output.stdout);
-    Ok(listed.lines().filter(|line| line.ends_with(": test")).count() as u64)
+    Ok(listed
+        .lines()
+        .filter(|line| line.ends_with(": test"))
+        .count() as u64)
 }
 
 fn unit(
@@ -214,7 +220,12 @@ fn unit(
         }
         let has_tests = counted.has_tests(&info.prefix());
         let (tests, seconds) = verified_times(&junit, krate, has_tests)?;
-        let mut files = report(root, std::iter::once(krate.as_str()), counted, scratch.path())?;
+        let mut files = report(
+            root,
+            std::iter::once(krate.as_str()),
+            counted,
+            scratch.path(),
+        )?;
         files.retain(|path, _| crate_of(plan, path) == Some(krate.as_str()));
         let integration = integration_tests(root, krate, &info.integration_targets)?;
         let part = Part {
@@ -235,17 +246,12 @@ fn unit(
     Ok(())
 }
 
-/// The crate that a file belongs to: the one with the longest folder that
-/// holds it.
+/// The crate that a file belongs to: the one with the longest folder of
+/// sources that holds it.
 pub(super) fn crate_of<'a>(plan: &'a Plan, path: &str) -> Option<&'a str> {
     plan.crates
         .iter()
-        .filter(|(_, info)| {
-            info.dir.is_empty()
-                || path
-                    .strip_prefix(&info.dir)
-                    .is_some_and(|rest| rest.starts_with('/'))
-        })
+        .filter(|(_, info)| path.starts_with(&info.prefix()))
         .max_by_key(|(_, info)| info.dir.len())
         .map(|(name, _)| name.as_str())
 }

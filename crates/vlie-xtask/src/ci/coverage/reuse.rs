@@ -114,10 +114,16 @@ fn ensure_files(directory: &Path, report: &Report) -> Result<()> {
     }
     let gold = report.gold.as_ref().context("the gold report is missing")?;
     let unit = |crates: &std::collections::BTreeMap<String, super::combine::UnitCrate>| {
-        let modules = crates.values().flat_map(|krate| krate.report.modules.keys());
+        let modules = crates
+            .values()
+            .flat_map(|krate| krate.report.modules.keys());
         modules.cloned().collect::<BTreeSet<_>>()
     };
-    let modules = gold.all.crates.values().flat_map(|krate| krate.modules.keys());
+    let modules = gold
+        .all
+        .crates
+        .values()
+        .flat_map(|krate| krate.modules.keys());
     for (name, modules) in [
         ("unit.lcov", unit(&report.unit.crates)),
         ("tools.lcov", unit(&report.unit.test_crates)),
@@ -132,7 +138,9 @@ fn ensure_files(directory: &Path, report: &Report) -> Result<()> {
             .filter_map(|line| line.strip_prefix("SF:"))
             .collect();
         ensure!(
-            modules.iter().all(|module| listed.contains(module.as_str())),
+            modules
+                .iter()
+                .all(|module| listed.contains(module.as_str())),
             "{name} lacks modules of the report"
         );
     }
@@ -255,9 +263,13 @@ fn find_baseline(args: &BaselineArgs) -> Result<Option<u64>> {
     } else {
         Before::Commit(&commits)
     };
-    chosen(&artifacts, &args.artifact, Timestamp::now(), &before, |id| {
-        Ok(id != args.run && is_of_main(&github.get(&format!("actions/runs/{id}"))?, args))
-    })
+    chosen(
+        &artifacts,
+        &args.artifact,
+        Timestamp::now(),
+        &before,
+        |id| Ok(id != args.run && is_of_main(&github.get(&format!("actions/runs/{id}"))?, args)),
+    )
 }
 
 pub(super) fn baseline(args: &BaselineArgs) -> Result<()> {
@@ -349,18 +361,24 @@ mod tests {
         for (path, text) in [
             (".config/coverage.toml", "exclude = []\n"),
             ("crates/a/src/lib.rs", "fn a() {}\n"),
+            ("crates/t/src/lib.rs", "fn t() {}\n"),
         ] {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
             std::fs::write(path, text).expect("a file");
         }
-        let counted = Counted::read(root, &["crates/a"]).expect("the sources");
+        let counted = Counted::read(root, &["crates/a", "crates/t"]).expect("the sources");
+        let tools = plan::CrateInfo {
+            dir: "crates/t".to_owned(),
+            test_crate: true,
+            ..plan::CrateInfo::default()
+        };
         let info = plan::CrateInfo {
             dir: "crates/a".to_owned(),
             ..plan::CrateInfo::default()
         };
         let work = plan::Work::Unit {
-            crates: vec!["a".to_owned()],
+            crates: vec!["a".to_owned(), "t".to_owned()],
         };
         let plan = Plan {
             commit: "c".to_owned(),
@@ -374,16 +392,24 @@ mod tests {
                 tools: BTreeSet::new(),
                 save_cache: false,
             }],
-            crates: BTreeMap::from([("a".to_owned(), info)]),
+            crates: BTreeMap::from([("a".to_owned(), info), ("t".to_owned(), tools)]),
         };
         let mut coverage = FileCoverage::default();
         coverage.lines.add(1, true);
         coverage.regions.add([1, 1, 1, 9], true);
         coverage.functions.add([1, 1], true);
         let figures = coverage.figures();
-        let krate = || CrateReport {
+        let krate = |name: &str| CrateReport {
             total: figures,
-            modules: BTreeMap::from([("crates/a/src/lib.rs".to_owned(), figures)]),
+            modules: BTreeMap::from([(format!("crates/{name}/src/lib.rs"), figures)]),
+        };
+        let unit = |name: &str| {
+            let report = UnitCrate {
+                report: krate(name),
+                tests: 1,
+                seconds: 1.0,
+            };
+            BTreeMap::from([(name.to_owned(), report)])
         };
         let report = Report {
             schema: 1,
@@ -392,29 +418,22 @@ mod tests {
             mode: Mode::Full,
             unit: Unit {
                 total: figures,
-                crates: BTreeMap::from([(
-                    "a".to_owned(),
-                    UnitCrate {
-                        report: krate(),
-                        tests: 1,
-                        seconds: 1.0,
-                    },
-                )]),
-                test_crates: BTreeMap::new(),
+                crates: unit("a"),
+                test_crates: unit("t"),
             },
             gold: Some(Gold {
                 all: Slice {
                     total: figures,
-                    crates: BTreeMap::from([("a".to_owned(), krate())]),
+                    crates: BTreeMap::from([("a".to_owned(), krate("a"))]),
                 },
                 ..Gold::default()
             }),
             integration_tests: BTreeMap::new(),
         };
-        let files = Files::from([("crates/a/src/lib.rs".to_owned(), coverage)]);
+        let files = Files::from([("crates/a/src/lib.rs".to_owned(), coverage.clone())]);
         let merged = Merged {
             unit: files.clone(),
-            tools: Files::new(),
+            tools: Files::from([("crates/t/src/lib.rs".to_owned(), coverage)]),
             gold: files,
         };
         let out = root.join("out");
@@ -426,7 +445,11 @@ mod tests {
     fn whole_reports_of_the_content_are_restored() {
         let (_checkout, mut plan, counted, out) = reports();
         ensure_restorable(&out, &plan, &counted).expect("whole");
-        assert!(render::page(&out).expect("a page").contains("## Test coverage"));
+        assert!(
+            render::page(&out)
+                .expect("a page")
+                .contains("## Test coverage")
+        );
         plan.tree = "other".to_owned();
         assert!(ensure_restorable(&out, &plan, &counted).is_err());
     }
@@ -439,7 +462,9 @@ mod tests {
             "summary.md",
             "unit.lcov",
             "gold.lcov",
+            "tools.lcov",
             "html/unit/index.html",
+            "html/tools/index.html",
             "html/gold/index.html",
         ] {
             let (_checkout, plan, counted, out) = reports();
@@ -449,6 +474,20 @@ mod tests {
         let (_checkout, plan, counted, out) = reports();
         std::fs::write(out.join("unit.lcov"), "SF:other.rs\n").expect("a file");
         assert!(ensure_restorable(&out, &plan, &counted).is_err());
+        // Reports of the changed crates alone, and without the gold report.
+        let partial: [fn(&mut Report); 2] = [
+            |report| report.mode = Mode::Changed,
+            |report| report.gold = None,
+        ];
+        for change in partial {
+            let (_checkout, plan, counted, out) = reports();
+            let mut report = read_report(&out).expect("read").expect("a report");
+            change(&mut report);
+            let text = serde_json::to_string(&report).expect("JSON");
+            std::fs::write(out.join("report.json"), text).expect("a file");
+            let error = ensure_restorable(&out, &plan, &counted).expect_err("a part");
+            assert!(error.to_string().contains("of a part"), "{error}");
+        }
         let (_checkout, plan, counted, out) = reports();
         let mut report = read_report(&out).expect("read").expect("a report");
         report.unit.crates.clear();

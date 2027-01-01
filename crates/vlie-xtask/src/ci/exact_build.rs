@@ -494,9 +494,21 @@ mod tests {
         let time: Timestamp = "2026-12-30T20:00:00Z".parse().expect("a time");
         let artifact =
             |created: &str, expired: bool| json!({"created_at": created, "expired": expired});
-        assert!(is_fresh(&artifact("2026-12-30T03:00:00Z", false), time, OLDEST));
-        assert!(!is_fresh(&artifact("2026-12-30T01:00:00Z", false), time, OLDEST));
-        assert!(!is_fresh(&artifact("2026-12-30T19:00:00Z", true), time, OLDEST));
+        assert!(is_fresh(
+            &artifact("2026-12-30T03:00:00Z", false),
+            time,
+            OLDEST
+        ));
+        assert!(!is_fresh(
+            &artifact("2026-12-30T01:00:00Z", false),
+            time,
+            OLDEST
+        ));
+        assert!(!is_fresh(
+            &artifact("2026-12-30T19:00:00Z", true),
+            time,
+            OLDEST
+        ));
         assert!(!is_fresh(&json!({"expired": false}), time, OLDEST));
     }
 

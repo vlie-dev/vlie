@@ -318,7 +318,8 @@ mod tests {
         write(
             root,
             "Cargo.toml",
-            "[package]\nname = \"vlie\"\n[workspace]\nmembers = [\"crates/new\", \"crates/tools\"]\n",
+            "[package]\nname = \"vlie\"\n[workspace]\n\
+             members = [\"crates/new\", \"crates/tools\"]\n",
         );
         write(root, "crates/new/Cargo.toml", "[package]\nname = \"new\"\n");
         write(root, "crates/new/tests/it.rs", "");

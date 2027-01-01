@@ -97,8 +97,8 @@ impl Counted {
     /// Reads the module in `file`, whose own modules are in `children`.
     fn module(&mut self, root: &Path, file: &Path, children: PathBuf, test: bool) -> Result<()> {
         let name = slashed(file);
-        let text = std::fs::read_to_string(root.join(file))
-            .with_context(|| format!("reading {name}"))?;
+        let text =
+            std::fs::read_to_string(root.join(file)).with_context(|| format!("reading {name}"))?;
         let syntax = syn::parse_file(&text).with_context(|| format!("parsing {name}"))?;
         let test = test || syntax.attrs.iter().any(is_test_only);
         let mut items = Items {
@@ -155,6 +155,7 @@ impl Counted {
             if self.excluded(path) || !wanted(path) {
                 continue;
             }
+            let test = self.test_lines.get(path).map_or(&[][..], Vec::as_slice);
             for function in functions {
                 let [start, column, end, end_column] = function.span;
                 let known = files
@@ -164,7 +165,8 @@ impl Counted {
                     continue;
                 }
                 let file = files.entry(path.clone()).or_default();
-                for &line in &function.lines {
+                let product = |line: &&u32| !test.iter().any(|range| range.contains(line));
+                for &line in function.lines.iter().filter(product) {
                     file.lines.add(line, false);
                 }
                 file.regions.add([start, column, end, end_column], false);
@@ -268,7 +270,10 @@ impl Items<'_> {
         }
         let lines = (span[0]..=span[2])
             .filter(|&line| {
-                let text = self.source.get(line as usize - 1).map_or("", |text| text.trim());
+                let text = self
+                    .source
+                    .get(line as usize - 1)
+                    .map_or("", |text| text.trim());
                 !text.is_empty() && !text.starts_with("//")
             })
             .collect();
@@ -294,7 +299,8 @@ impl Items<'_> {
             None => {
                 let flat = self.children.join(format!("{name}.rs"));
                 let nested = self.children.join(name).join("mod.rs");
-                let file = if self.root.join(&flat).is_file() || !self.root.join(&nested).is_file() {
+                let is_file = |file: &Path| self.root.join(file).is_file();
+                let file = if is_file(&flat) || !is_file(&nested) {
                     flat
                 } else {
                     nested
@@ -622,7 +628,11 @@ mod tests {
         );
         write(root, "crates/a/src/flat.rs", "#[test]\nfn t() {}\n");
         write(root, "crates/a/src/nested/mod.rs", "mod inner;\n");
-        write(root, "crates/a/src/nested/inner.rs", "pub fn f() {\n    g();\n}\n");
+        write(
+            root,
+            "crates/a/src/nested/inner.rs",
+            "pub fn f() {\n    g();\n}\n",
+        );
         let counted = Counted::read(root, &["crates/a"]).expect("the sources");
         let mut found = files(&["crates/a/src/lib.rs"], &[4, 8, 12, 13]);
         counted.filter(&mut found);
@@ -635,6 +645,16 @@ mod tests {
         assert_eq!(
             inventory.keys().collect::<Vec<_>>(),
             ["crates/a/src/lib.rs", "crates/a/src/nested/inner.rs"]
+        );
+        // The statement that only a test build compiles isn't in `product`.
+        let product = &inventory["crates/a/src/lib.rs"].lines.all;
+        assert!(
+            product.contains(&10) && product.contains(&13),
+            "{product:?}"
+        );
+        assert!(
+            !product.contains(&11) && !product.contains(&12),
+            "{product:?}"
         );
         let inner = &inventory["crates/a/src/nested/inner.rs"];
         assert_eq!(inner.figures().lines.show(), "0.0% (0/3)");

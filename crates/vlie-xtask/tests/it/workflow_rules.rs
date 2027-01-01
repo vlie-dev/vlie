@@ -259,7 +259,10 @@ fn retention(name: &str) -> Option<&'static [u64]> {
             ],
         ),
         // The reports that later runs compare with.
-        (&[90], &["${{ inputs.keep }}", "release-report", "verification-"]),
+        (
+            &[90],
+            &["${{ inputs.keep }}", "release-report", "verification-"],
+        ),
         // A night, and a release.
         (&[14, 90], &["first-use-timings"]),
     ];
@@ -787,7 +790,10 @@ fn coverage_holds_up_no_merge_and_uploads_no_binary() -> Result<()> {
     };
     let required = &find("workflows/ci.yml")?.value["jobs"]["ci"]["needs"];
     let required = required.as_array().context("needs")?;
-    assert!(!required.iter().any(|job| job == "coverage"), "{required:?}");
+    assert!(
+        !required.iter().any(|job| job == "coverage"),
+        "{required:?}"
+    );
     let uploads: BTreeSet<_> = find("workflows/coverage.yml")?
         .steps()
         .iter()

@@ -103,7 +103,8 @@ mod tests {
 
     #[test]
     fn instantiations_are_one_function_and_other_files_are_left_out() {
-        let region = |line: u64, count: u64, kind: u64| json!([line, 1, line, 9, count, 0, 0, kind]);
+        let region =
+            |line: u64, count: u64, kind: u64| json!([line, 1, line, 9, count, 0, 0, kind]);
         let function = |file: &str, count: u64| {
             json!({"count": count, "filenames": [file],
                    "regions": [region(3, count, CODE), region(4, 0, CODE), region(5, 1, 2)]})
@@ -120,10 +121,7 @@ mod tests {
         let figures = files["src/a.rs"].figures();
         assert_eq!((figures.lines.covered, figures.lines.total), (1, 2));
         assert_eq!((figures.regions.covered, figures.regions.total), (1, 2));
-        assert_eq!(
-            (figures.functions.covered, figures.functions.total),
-            (1, 1)
-        );
+        assert_eq!((figures.functions.covered, figures.functions.total), (1, 1));
     }
 
     #[test]

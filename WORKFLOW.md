@@ -102,9 +102,9 @@ lists each part's result.
 
 On `main`, the run then publishes its release builds as the pre-release
 `nightly-YYYYMMDD` and keeps the newest seven. A failure of `corpora`,
-`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use`, `memory`,
-`fuzz` or `coverage`, or a missed budget, doesn't stop it: the text of the pre-release
-names what failed. Every other part has to pass.
+`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use`, `memory`, `fuzz`
+or `coverage`, or a missed budget, doesn't stop it: the text of the
+pre-release names what failed. Every other part has to pass.
 `crates/vlie-xtask/src/nightly/parts.rs` holds the list. A run in which
 any part fails is red. It opens the issue labeled `nightly-failure`, or
 comments on it, and the next run that passes closes it.

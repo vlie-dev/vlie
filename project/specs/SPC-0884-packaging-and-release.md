@@ -425,8 +425,7 @@ commits publishes nothing.
   (`crates/vlie-xtask/src/nightly/decide.rs`) after every part and the
   report. The parts `corpora`, `oracle`, `lsp-budgets`, `kotlin-probes`,
   `first-use`, `memory`, `fuzz` and `coverage` may fail, be cancelled or
-  time out.
-  Every other part has to pass. `MAY_FAIL` in
+  time out. Every other part has to pass. `MAY_FAIL` in
   `crates/vlie-xtask/src/nightly/parts.rs` is the only list of these
   parts, and without an entry every part has to pass. The memory budgets
   are a workflow of their own, `memory.yml`, so a failed test in

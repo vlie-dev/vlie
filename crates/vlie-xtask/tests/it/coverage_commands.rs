@@ -178,7 +178,11 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     let path = |name: &str| fake.join(name).display().to_string();
     let (plan, parts, out) = (path("plan.json"), path("parts"), path("out"));
 
-    succeeded(&coverage(&root, fake, &["plan", "--mode", "full", "--out", &plan])?)?;
+    succeeded(&coverage(
+        &root,
+        fake,
+        &["plan", "--mode", "full", "--out", &plan],
+    )?)?;
     let planned: Value = serde_json::from_slice(&fs::read(&plan)?)?;
     let jobs: Vec<_> = planned["jobs"]
         .as_array()
@@ -213,10 +217,16 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     assert_eq!(lines("/integration_tests")?, json!({"new": 2}));
     assert_eq!(lines("/gold/crates/new/total/lines")?, covered(1));
     assert_eq!(lines("/gold/crates/vlie/total/lines")?, covered(0));
-    assert_eq!(lines("/gold/languages/kotlin/total/lines/covered")?, json!(1));
+    assert_eq!(
+        lines("/gold/languages/kotlin/total/lines/covered")?,
+        json!(1)
+    );
     assert!(report.pointer("/gold/crates/vlie-testsuite").is_none());
     let log = fs::read_to_string(fake.join("log"))?;
-    assert!(log.contains("--package new --filterset kind(lib) | kind(bin)"), "{log}");
+    assert!(
+        log.contains("--package new --filterset kind(lib) | kind(bin)"),
+        "{log}"
+    );
     assert!(log.contains("--package new --test it -- --list"), "{log}");
     assert!(log.contains("--test layers -- --skip /java/"), "{log}");
 
