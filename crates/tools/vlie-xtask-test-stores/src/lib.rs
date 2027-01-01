@@ -3,9 +3,6 @@
 
 //! Offline Maven and Gradle stores and editor fixture preparation.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod gradle_store;
 pub mod maven_repository;
 pub mod prepare_e2e;

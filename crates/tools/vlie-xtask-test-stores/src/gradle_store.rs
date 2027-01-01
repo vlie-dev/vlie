@@ -40,7 +40,7 @@ pub struct GradleTestStoreArgs {
 
 /// Populates a read-only Gradle cache store for Gradle sync tests.
 pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
-    let init_script = read_init_script(root)?;
+    let init_script = GradleInitScript::read(root)?;
 
     let scratch = tempfile::Builder::new()
         .prefix("vlie-gradle-store-")
@@ -57,7 +57,7 @@ pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
     )?;
     fs::write(project.join("build.gradle"), "plugins { id 'java' }\n")?;
     fs::write(project.join("src/main/java/Seed.java"), "class Seed {}\n")?;
-    fs::write(&init_path, init_script)?;
+    fs::write(&init_path, init_script.source)?;
 
     let gradle = find_on_path("gradle").context("Gradle must be installed via mise")?;
     let mut registry_opt = std::ffi::OsString::from("-Dorg.gradle.daemon.registry.base=");
@@ -94,10 +94,7 @@ pub fn run(root: &Path, args: &GradleTestStoreArgs) -> Result<()> {
         );
     }
 
-    prepare_output_dir(&args.output)?;
-    extract_reusable_store(&raw_home, &args.output)?;
-    make_tree_readonly(&args.output)?;
-    Ok(())
+    GradleStore::new(&args.output).populate_from(&raw_home)
 }
 
 /// Accept a missing directory, an empty directory, or a directory previously
@@ -128,12 +125,47 @@ fn prepare_output_dir(output: &Path) -> Result<()> {
     )
 }
 
-/// Read the runtime's bundled init script and substitute its model schema.
-fn read_init_script(root: &Path) -> Result<String> {
-    let schema = parse_project_config_version(&root.join(PROJECT_MODEL_PATH))?;
-    let init_template = fs::read_to_string(root.join(INIT_SCRIPT_PATH))
-        .with_context(|| format!("reading {INIT_SCRIPT_PATH}"))?;
-    Ok(init_template.replace("@SCHEMA@", &schema.to_string()))
+/// The bundled Gradle init script with the workspace model schema substituted.
+pub struct GradleInitScript {
+    /// Serialized project model schema version.
+    pub schema: u32,
+    /// The script to provide to Gradle.
+    pub source: String,
+}
+
+impl GradleInitScript {
+    /// Read the runtime's bundled init script and substitute its model schema.
+    pub fn read(root: &Path) -> Result<Self> {
+        let schema = parse_project_config_version(&root.join(PROJECT_MODEL_PATH))?;
+        let init_template = fs::read_to_string(root.join(INIT_SCRIPT_PATH))
+            .with_context(|| format!("reading {INIT_SCRIPT_PATH}"))?;
+        Ok(Self { schema, source: init_template.replace("@SCHEMA@", &schema.to_string()) })
+    }
+}
+
+/// The directory of a derived, read-only Gradle cache store.
+pub struct GradleStore<'a> {
+    path: &'a Path,
+}
+
+impl<'a> GradleStore<'a> {
+    /// Select a store directory. No files are touched until an operation runs.
+    pub fn new(path: &'a Path) -> Self {
+        Self { path }
+    }
+
+    /// Clear a previously prepared store, or validate an absent or empty target.
+    /// Refuses unrelated nonempty directories and regular files.
+    pub fn prepare_for_replacement(&self) -> Result<()> {
+        prepare_output_dir(self.path)
+    }
+
+    /// Extract reusable caches from a Gradle user home and seal the store read-only.
+    pub fn populate_from(&self, raw_home: &Path) -> Result<()> {
+        self.prepare_for_replacement()?;
+        extract_reusable_store(raw_home, self.path)?;
+        make_tree_readonly(self.path)
+    }
 }
 
 /// Extract `pub const PROJECT_CONFIG_VERSION: u32 = <N>;` from `model.rs`.
@@ -291,143 +323,4 @@ fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
     permissions.set_readonly(readonly);
     fs::set_permissions(path, permissions)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_project_config_version_from_workspace() {
-        let root = vlie_xtask_core::workspace::workspace_root().expect("workspace root");
-        let version =
-            parse_project_config_version(&root.join(PROJECT_MODEL_PATH)).expect("version");
-        assert!(version >= 1);
-        let script = read_init_script(&root).expect("bundled Gradle init script");
-        assert!(script.contains(&format!("version: {version}, build_system: 'gradle'")));
-        assert!(!script.contains("@SCHEMA@"));
-    }
-
-    #[test]
-    fn extracts_only_reusable_caches_and_marks_store_read_only() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let raw = dir.path().join("raw");
-        let out = dir.path().join("store");
-
-        let write = |rel: &str, bytes: &[u8]| {
-            let path = raw.join(rel);
-            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
-            fs::write(path, bytes).expect("write");
-        };
-
-        // Reusable entries that should be kept (including native `.lock`
-        // readiness flags that Gradle's NativeLibraryLocator checks).
-        write("native/0.2.8/libgradle.so", b"so");
-        write("native/0.2.8/libgradle.so.lock", b"true");
-        write("caches/9.9.3/groovy-dsl/abc/init.class", b"class");
-        write("caches/9.9.3/generated-gradle-jars/api.jar", b"jar");
-
-        // Cache lock files, gc metadata, and ephemeral/path-dependent caches to drop.
-        write("caches/9.9.3/groovy-dsl/groovy-dsl.lock", b"lock");
-        write("caches/9.9.3/groovy-dsl/gc.properties", b"gc");
-        write("caches/9.9.3/fileHashes/fileHashes.bin", b"hashes");
-        write("caches/jars-9/abc/init", b"instrumented");
-        write("caches/journal-1/file-access.bin", b"journal");
-        write("caches/modules-2/files-2.1/dep.jar", b"dep");
-        write("daemon/9.9.3/registry.bin", b"daemon");
-
-        extract_reusable_store(&raw, &out).expect("extract");
-        make_tree_readonly(&out).expect("readonly");
-
-        assert!(out.join(STORE_MARKER).is_file());
-        assert!(out.join("native/0.2.8/libgradle.so").is_file());
-        assert_eq!(
-            fs::read(out.join("native/0.2.8/libgradle.so.lock")).expect("native lock"),
-            b"true"
-        );
-        assert!(out.join("caches/9.9.3/groovy-dsl/abc/init.class").is_file());
-        assert!(
-            out.join("caches/9.9.3/generated-gradle-jars/api.jar")
-                .is_file()
-        );
-
-        assert!(!out.join("caches/9.9.3/groovy-dsl/groovy-dsl.lock").exists());
-        assert!(!out.join("caches/9.9.3/groovy-dsl/gc.properties").exists());
-        assert!(!out.join("caches/9.9.3/fileHashes").exists());
-        assert!(!out.join("caches/jars-9").exists());
-        assert!(!out.join("caches/journal-1").exists());
-        assert!(!out.join("caches/modules-2").exists());
-        assert!(!out.join("daemon").exists());
-
-        assert!(
-            fs::metadata(out.join("caches/9.9.3/groovy-dsl/abc/init.class"))
-                .expect("meta")
-                .permissions()
-                .readonly()
-        );
-        assert!(fs::metadata(&out).expect("meta").permissions().readonly());
-
-        // Restore write permissions so tempfile cleanup succeeds cleanly.
-        make_tree_writable(&out).expect("writable");
-    }
-
-    #[test]
-    fn a_gradle_run_that_compiled_no_init_script_gives_no_store() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let raw = dir.path().join("raw");
-        let out = dir.path().join("store");
-        fs::create_dir_all(raw.join("native/0.2.8")).expect("mkdir");
-        fs::create_dir_all(raw.join("caches/9.9.3/fileHashes")).expect("mkdir");
-        let error = extract_reusable_store(&raw, &out).expect_err("nothing to reuse");
-        assert!(error.to_string().contains("groovy-dsl"), "{error}");
-        assert!(!out.exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_store_entry_the_copy_would_leave_out_is_an_error() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let native = dir.path().join("raw/native/0.2.8");
-        fs::create_dir_all(&native).expect("mkdir");
-        fs::write(native.join("libgradle.so"), b"so").expect("write");
-        std::os::unix::fs::symlink("libgradle.so", native.join("link.so")).expect("link");
-        let error = copy_tree(&dir.path().join("raw"), &dir.path().join("out"), false)
-            .expect_err("a store without the entry must not pass as complete");
-        assert!(error.to_string().contains("link.so"), "{error}");
-    }
-
-    #[test]
-    fn refuses_to_overwrite_unrelated_non_empty_directory_and_replaces_marked_store() {
-        let dir = tempfile::tempdir().expect("tempdir");
-
-        // An unrelated non-empty directory is refused and left untouched.
-        let unrelated = dir.path().join("unrelated");
-        fs::create_dir_all(&unrelated).expect("mkdir");
-        fs::write(unrelated.join("keep.txt"), b"important").expect("write");
-        let err = prepare_output_dir(&unrelated).expect_err("must refuse");
-        assert!(err.to_string().contains(STORE_MARKER), "{err}");
-        assert_eq!(
-            fs::read(unrelated.join("keep.txt")).expect("kept"),
-            b"important"
-        );
-
-        // A regular file path is also refused.
-        let file = dir.path().join("a-file");
-        fs::write(&file, b"data").expect("write");
-        assert!(prepare_output_dir(&file).is_err());
-
-        // An empty directory is accepted.
-        let empty = dir.path().join("empty");
-        fs::create_dir_all(&empty).expect("mkdir");
-        prepare_output_dir(&empty).expect("empty dir accepted");
-
-        // A previously prepared read-only store carrying the marker is replaced.
-        let store = dir.path().join("store");
-        fs::create_dir_all(&store).expect("mkdir");
-        fs::write(store.join(STORE_MARKER), b"vlie-gradle-test-store\n").expect("marker");
-        fs::write(store.join("stale.txt"), b"old").expect("stale");
-        make_tree_readonly(&store).expect("readonly");
-        prepare_output_dir(&store).expect("marked store replaced");
-        assert!(!store.exists());
-    }
 }

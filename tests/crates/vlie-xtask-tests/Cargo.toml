@@ -41,6 +41,7 @@ tar = "0.4"
 tempfile = "3"
 toml = "1"
 vlie-test-support = { path = "../vlie-test-support" }
+vlie-xtask-test-stores = { path = "../../../crates/tools/vlie-xtask-test-stores" }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
 vlie-xtask-release = { path = "../../../crates/tools/vlie-xtask-release" }
 vlie-xtask-verify = { path = "../../../crates/tools/vlie-xtask-verify" }

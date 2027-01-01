@@ -40,7 +40,8 @@ const MIRROR_SETTINGS: &str = "<settings>
 ";
 
 /// Runs Maven in a project with the arguments; `false` when Maven fails.
-pub(crate) trait Maven {
+pub trait Maven {
+    /// Run Maven in `project` with `args`, returning the process success.
     fn run(&mut self, project: &Path, args: &[String]) -> Result<bool>;
 }
 
@@ -64,7 +65,7 @@ pub(crate) fn strings(goals: &[&str]) -> Vec<String> {
 }
 
 /// Runs the goals on Central, and on its mirror when Central refuses.
-pub(crate) fn warm_cache(maven: &mut impl Maven, project: &Path, goals: &[&str]) -> Result<()> {
+pub fn warm_cache(maven: &mut impl Maven, project: &Path, goals: &[&str]) -> Result<()> {
     if maven.run(project, &strings(goals))? {
         return Ok(());
     }
@@ -88,7 +89,7 @@ pub(crate) fn warm_cache(maven: &mut impl Maven, project: &Path, goals: &[&str])
 }
 
 /// Runs the goals offline, which the warmed cache has to allow.
-pub(crate) fn run_offline(maven: &mut impl Maven, project: &Path, goals: &[&str]) -> Result<()> {
+pub fn run_offline(maven: &mut impl Maven, project: &Path, goals: &[&str]) -> Result<()> {
     let mut args = vec!["-o".to_owned()];
     args.extend(strings(goals));
     if !maven.run(project, &args)? {
@@ -103,7 +104,8 @@ pub fn run(root: &Path) -> Result<()> {
     fill_sync_tests(&mut Installed, root)
 }
 
-fn fill_sync_tests(maven: &mut impl Maven, root: &Path) -> Result<()> {
+/// Warm the sync fixture using the supplied Maven execution adapter.
+pub fn fill_sync_tests(maven: &mut impl Maven, root: &Path) -> Result<()> {
     let scratch = tempfile::Builder::new()
         .prefix("vlie-maven-repository-")
         .tempdir()?;
@@ -111,84 +113,4 @@ fn fill_sync_tests(maven: &mut impl Maven, root: &Path) -> Result<()> {
     vlie_xtask_core::filesystem::copy_tree(&root.join(SYNC_TEST_PROJECT), &project)?;
     warm_cache(maven, &project, SYNC_TEST_GOALS)?;
     run_offline(maven, &project, SYNC_TEST_GOALS)
-}
-
-/// A Maven that answers each run from a script and records its calls.
-#[cfg(test)]
-pub(crate) struct Scripted {
-    pub(crate) answers: Vec<bool>,
-    pub(crate) calls: Vec<(std::path::PathBuf, Vec<String>)>,
-    pub(crate) sources: Vec<String>,
-}
-
-#[cfg(test)]
-impl Scripted {
-    pub(crate) fn new(answers: &[bool]) -> Self {
-        Self {
-            answers: answers.iter().rev().copied().collect(),
-            calls: Vec::new(),
-            sources: Vec::new(),
-        }
-    }
-}
-
-#[cfg(test)]
-impl Maven for Scripted {
-    fn run(&mut self, project: &Path, args: &[String]) -> Result<bool> {
-        self.calls.push((project.to_path_buf(), args.to_vec()));
-        if let Ok(source) = std::fs::read_to_string(project.join("src/main/java/example/App.java"))
-        {
-            self.sources.push(source);
-        }
-        self.answers.pop().context("a scripted answer")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const CACHE_GOALS: &[&str] = &["help:effective-pom", "install"];
-
-    #[test]
-    fn cache_falls_back_to_the_central_mirror() {
-        let directory = tempfile::tempdir().unwrap();
-        let project = directory.path().join("maven");
-        let mut maven = Scripted::new(&[false, true]);
-        warm_cache(&mut maven, &project, CACHE_GOALS).unwrap();
-        let settings = directory.path().join("mirror-settings.xml");
-        assert_eq!(maven.calls[0], (project.clone(), strings(CACHE_GOALS)));
-        let mut mirrored = vec![
-            "-s".to_owned(),
-            settings.display().to_string(),
-            "-U".to_owned(),
-        ];
-        mirrored.extend(strings(CACHE_GOALS));
-        assert_eq!(maven.calls[1], (project.clone(), mirrored));
-        let settings_text = std::fs::read_to_string(&settings).unwrap();
-        assert!(settings_text.contains("<mirrorOf>central</mirrorOf>"));
-        assert!(settings_text.contains("maven-central.storage-download.googleapis.com"));
-        // A failure on the mirror too still fails the job.
-        let mut failing = Scripted::new(&[false, false]);
-        assert!(warm_cache(&mut failing, &project, CACHE_GOALS).is_err());
-    }
-
-    #[test]
-    fn a_warm_cache_makes_no_mirror_request() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut maven = Scripted::new(&[true]);
-        warm_cache(&mut maven, &directory.path().join("maven"), CACHE_GOALS).unwrap();
-        assert_eq!(maven.calls.len(), 1);
-        assert!(!directory.path().join("mirror-settings.xml").exists());
-    }
-
-    #[test]
-    fn the_sync_test_plugins_are_downloaded_and_then_proved_offline() {
-        let root = vlie_xtask_core::workspace::workspace_root().unwrap();
-        let mut maven = Scripted::new(&[true, true]);
-        fill_sync_tests(&mut maven, &root).unwrap();
-        assert_eq!(maven.calls[0].1, strings(SYNC_TEST_GOALS));
-        assert_eq!(maven.calls[1].1[0], "-o");
-        assert_eq!(&maven.calls[1].1[1..], strings(SYNC_TEST_GOALS));
-    }
 }
