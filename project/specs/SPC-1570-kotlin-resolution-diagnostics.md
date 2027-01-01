@@ -53,9 +53,10 @@ states:
   `vlie-inference-candidate-mapping-kotlin` (`setter_access.rs`), `vlie-inference-functional`
   (`func.rs`), `vlie-inference-expressions` (`convention.rs`, `flow.rs`): `K06004`,
   `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
-- `vlie-analysis-kotlin` (`semantic/resolution.rs`,
+- `vlie-analysis-declarations-kotlin` (`semantic/resolution.rs`,
   `semantic/resolution_labels.rs`): `K06001`–`K06003`, `K06008`,
-  `K06010`; (`hir/kotlin/tested_types.rs`): `K06001`, `K06008`.
+  `K06010`.
+- `vlie-analysis-hir-kotlin` (`hir/tested_types.rs`): `K06001`, `K06008`.
 - `vlie-name-resolution` (`import_map.rs`): `K06013`, `K06014`.
 - `vlie-ide-extract-local` (`fixes.rs`) attaches the `AddImport` quick fix to
   `K06001` and `K06004` and emits no diagnostics.
@@ -203,9 +204,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution.rs`),
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/resolution.rs`),
   and the HIR tier
-  (`crates/analysis/vlie-analysis-kotlin/src/hir/tested_types.rs`) for a
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/tested_types.rs`) for a
   tested name with context-sensitive resolution; FIR
   `UNRESOLVED_REFERENCE` (type position).
 
@@ -222,7 +223,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Message:
   `"Unresolved label '@{0}'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution_labels.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/resolution_labels.rs`);
   FIR `UNRESOLVED_LABEL`.
 
 ### K06003 EnumEntryAsType
@@ -234,7 +235,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Message:
   `"Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/resolution.rs`);
   FIR `ENUM_ENTRY_AS_TYPE` for source enum entries, and
   `UNRESOLVED_REFERENCE` for a class-file entry.
 
@@ -682,7 +683,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Message:
   `"Expression expected, but a package name was found. Append a member, e.g. '{0}.Date'."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/resolution.rs`);
   FIR `EXPRESSION_EXPECTED_PACKAGE_FOUND`.
 
 ### K06011 UnresolvedReferenceWrongReceiver

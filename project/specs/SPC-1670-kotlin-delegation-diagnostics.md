@@ -17,7 +17,7 @@ states:
 | Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                      |
 | Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                  |
 | Gold fixtures     | 86                                                                                                                                 |
-| Emitting crates   | `vlie-analysis-kotlin` (`semantic/inheritance.rs`, `semantic/delegation.rs`), `vlie-inference-bodies` (`walk/flow.rs` via `walk/delegate.rs`) |
+| Emitting crates   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`), `vlie-analysis-declarations-kotlin` (`semantic/delegation.rs`), `vlie-inference-bodies` (`walk/flow.rs` via `walk/delegate.rs`) |
 
 ## Scope
 
@@ -31,7 +31,7 @@ contract. It defines seventeen implemented error codes (`K16001` through
 
 - `K16001`, `K16002`, and `K16005` run in semantic analysis inside
   `KotlinSupertypeListCheck`
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance.rs`),
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance.rs`),
   sharing one supertype-list traversal with `K13002` and
   `K13013`–`K13018`. `K16002` and `K16005` are pure CST checks; `K16001`
   resolves the delegated supertype and is reported beside the other
@@ -41,7 +41,7 @@ contract. It defines seventeen implemented error codes (`K16001` through
   delegated-property declaration) and `K16004` run in semantic analysis
   (`KotlinDelegatedPropertyDeclarationCheck` and
   `KotlinDelegateAnnotationTargetCheck` in
-  `crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`),
+  `crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`),
   CST and modifier checks of class-level, top-level, and local delegated
   properties. `K16004` and `K16012` resolve each annotation at its entry
   in the syntax tree. `K16008` and `K16011` own the abstract and const
@@ -113,7 +113,7 @@ lint category, and `Counterpart::Kotlinc` in
   supertype checks of the specifier still run; an unresolved delegated
   type and a type alias are skipped. (REQ-6351)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance.rs`);
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance.rs`);
   anchored on the supertype node.
 - **Message template**:
   `"Only an interface can be delegated to with 'by'. '{0}' is a class — delegate to an interface it implements, or drop the 'by' clause."`
@@ -127,7 +127,7 @@ lint category, and `Counterpart::Kotlinc` in
   the CST with no type resolution. An `expect interface` reports
   `K16005` too. (REQ-6352)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance.rs`);
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance.rs`);
   anchored on the supertype node.
 - **Message template**:
   `"An interface cannot use 'by' delegation. Remove the 'by' clause delegating to '{0}'."`
@@ -139,7 +139,7 @@ lint category, and `Counterpart::Kotlinc` in
   local property, including one recovered in a `when` subject, is
   outside this rule (`DELEGATED_PROPERTY_IN_INTERFACE`) (`REQ-6353`).
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
 - **Message template**:
   `"Property '{0}' is declared in an interface, which cannot hold a delegated property. Remove the 'by' clause, or declare the property in a class."`
@@ -151,7 +151,7 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger**: An `abstract` property has a delegate
   (`ABSTRACT_DELEGATED_PROPERTY`) (`REQ-6353`).
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
 - **Message template**:
   `"Property '{0}' is abstract, so it cannot be delegated. Remove 'abstract' or the 'by' clause."`
@@ -166,7 +166,7 @@ lint category, and `Counterpart::Kotlinc` in
   follows member declarations, stopping at expression or body
   boundaries.
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
 - **Message template**:
   `"Property '{0}' is expected, so it cannot be delegated. Remove 'expect' or the 'by' clause."`
@@ -178,7 +178,7 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger**: A delegated property declares an accessor with a body
   (`ACCESSOR_FOR_DELEGATED_PROPERTY`) (`REQ-6353`).
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
 - **Message template**:
   `"Delegated property '{0}' cannot declare an accessor with a body, because the delegate supplies it. Remove the accessor body."`
@@ -190,7 +190,7 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger**: A `const` property has a delegate
   (`CONST_VAL_WITH_DELEGATE`) (`REQ-6353`).
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
 - **Message template**:
   `"Property '{0}' is 'const', so it cannot be delegated. Remove 'const' or the 'by' clause."`
@@ -202,7 +202,7 @@ lint category, and `Counterpart::Kotlinc` in
   `kotlin.jvm.Volatile` or `kotlin.concurrent.Volatile`
   (`VOLATILE_ON_DELEGATE`) (`REQ-6353`).
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the annotation, or on its entry in a `@[A B]` group.
 - **Message template**:
   `"Delegated property '{0}' cannot be marked '@Volatile', because it has no backing field. Remove '@Volatile'."`
@@ -214,7 +214,7 @@ lint category, and `Counterpart::Kotlinc` in
   backticks (`UNNAMED_DELEGATED_PROPERTY`). A member or top-level
   property keeps `_` as its name (`REQ-6353`).
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
 - **Message template**:
   `"A delegated property cannot be named '_'. Give it a name."`
@@ -228,7 +228,7 @@ lint category, and `Counterpart::Kotlinc` in
   local property, including a `when` subject, is outside this rule.
   (REQ-6354)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/delegation.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/delegation.rs`);
   anchored on the annotation, or on each entry of a `@delegate:[A B]`
   group.
 - **Message template**:
@@ -244,7 +244,7 @@ lint category, and `Counterpart::Kotlinc` in
   that of an enclosing classifier, inherited through member scopes only.
   The rule reads the CST with no type resolution. (REQ-6355)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance.rs`);
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance.rs`);
   anchored on the supertype node.
 - **Message template**:
   `"An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to '{0}'."`

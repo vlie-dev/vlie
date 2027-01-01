@@ -292,7 +292,7 @@ overrides nothing.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance/super_calls.rs,
+  [crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance/super_calls.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_inherited_default_before_compiler_2_1_20.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda.kt,

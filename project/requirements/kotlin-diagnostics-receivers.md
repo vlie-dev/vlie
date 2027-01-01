@@ -92,7 +92,7 @@ has an implementation, the supertypes that declare the member.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-kotlin/src/hir/outer_receivers.rs,
+  [crates/analysis/vlie-analysis-hir-kotlin/src/hir/outer_receivers.rs,
   tests/crates/vlie-analysis-tests/tests/it/kotlin_outer_receiver_diagnostics.rs,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_available-binding.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,

@@ -249,7 +249,7 @@ Kotlin stdlib.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/analysis/vlie-analysis-hir-java/src/tests.rs,
+- tests: [crates/analysis/vlie-analysis-hir-context/src/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/java_hir_registry.rs]
 
 An analysis MUST NOT mutate a model it reads.

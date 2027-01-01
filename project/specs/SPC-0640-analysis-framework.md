@@ -226,7 +226,7 @@ package-independent descriptor catalog (see `SPC-0630`).
   result, with enclosing receivers read once per body), and
   `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
   file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
-  `crates/analysis/vlie-analysis-hir-java/src/java/` and `hir/kotlin/`)
+  `crates/analysis/vlie-analysis-hir-java/src/java/` and `crates/analysis/vlie-analysis-hir-kotlin/src/hir/`)
   runs once per file with the `SemanticContext` for the declarations it
   reads and calls `vlie_inference_bodies::inference` itself; it carries the rules
   that aggregate across bodies or report a file's first use of a

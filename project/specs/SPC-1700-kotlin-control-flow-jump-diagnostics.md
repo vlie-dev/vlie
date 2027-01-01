@@ -221,7 +221,7 @@ category and `Counterpart::Kotlinc` in
   loop jump out of one is reported, as kotlinc reports it.
 - A `return@f` that would leave the function or class it stands in to
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution_labels.rs`).
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/resolution_labels.rs`).
 - **Stage and range**: flow analysis
   (`crates/analysis/vlie-cfg-queries/src/kotlin_jumps.rs`) and semantic
   analysis; anchored on the return expression for disallowed `return`

@@ -17,7 +17,7 @@ states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 | Reserved codes    | `0`                                                                                                 |
 | Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                    |
 | Gold fixtures     | `32` fixtures in the theme directory                                                                |
-| Emitting crates   | `vlie-syntax-check-kotlin` (`class_object.rs`), `vlie-analysis-kotlin` (`semantic/construction.rs`) |
+| Emitting crates   | `vlie-syntax-check-kotlin` (`class_object.rs`), `vlie-analysis-inheritance-kotlin` (`semantic/construction.rs`) |
 
 ## Scope
 
@@ -34,7 +34,7 @@ superclass constructor runs. Five error codes (`K24001` through
   (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`),
   deciding from CST structure alone.
 - `K24002` and `K24005` run in semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`)
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs`)
   as structural CST-level graph and name walks over `KT_CLASS_DECL`. A
   constructor delegation graph over one class and name references in
   super-call argument lists are decidable structurally without full
@@ -112,7 +112,7 @@ lint category, and `Counterpart::Kotlinc` in
   recovery or whose count matches more than one constructor are dropped.
   (REQ-6752)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`);
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs`);
   anchored on each participating constructor's
   `KT_CONSTRUCTOR_DELEGATION_CALL`.
 - **Message template**:
@@ -171,7 +171,7 @@ lint category, and `Counterpart::Kotlinc` in
   destructuring, or implicit `it`, and `KT_FOR_STMT` loop variables).
   (REQ-6755)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`);
+  (`crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs`);
   anchored on the offending `KT_NAME_EXPR` or `KT_NAME_REF`.
 - **Message template**:
   `"Cannot access '{0}' before the instance is initialized (before the super constructor call). Reorder so the super call runs first."`

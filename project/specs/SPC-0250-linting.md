@@ -659,7 +659,7 @@ precedence:
   `REQ-9918`), enabled by default.
 - `K50001 KUnusedImport` (`50-unused-code`, `Information`, tagged
   `Unnecessary`, in
-  `crates/analysis/vlie-analysis-kotlin/src/hir/unused_imports.rs`,
+  `crates/analysis/vlie-analysis-hir-kotlin/src/hir/unused_imports.rs`,
   `REQ-9966`), enabled by default (`SPC-1950`).
 - `J50002 UnusedLocalVariable` and `J50003 DeadStore` (`50-unused-code`,
   `Warning`, tagged `Unnecessary`, in

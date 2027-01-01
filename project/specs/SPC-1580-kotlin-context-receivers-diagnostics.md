@@ -15,8 +15,8 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
   `tests/diagnostics/kotlin/07-context-and-receivers/`.
 - **Reserved cards:** 0.
 - **Emitting crates:**
-- `vlie-analysis-kotlin` (`semantic/receivers.rs`): `K07001`–`K07003`.
-- `vlie-analysis-kotlin` (`hir/outer_receivers.rs`): `K07004`.
+- `vlie-analysis-declarations-kotlin` (`semantic/receivers.rs`): `K07001`–`K07003`.
+- `vlie-analysis-hir-kotlin` (`hir/outer_receivers.rs`): `K07004`.
 - `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-bodies` (`expr.rs`):
   `K07005`. (`vlie-analysis/src/semantic/kotlin/inheritance.rs`
   references `K07005` only in comments to document that `K13012` defers
@@ -34,13 +34,13 @@ reserved cards.
 ## Boundary
 
 - `K07001` through `K07003` run as semantic-analysis checks in
-  `vlie-analysis-kotlin` (`semantic/receivers.rs`). `K07001` and
+  `vlie-analysis-declarations-kotlin` (`semantic/receivers.rs`). `K07001` and
   `K07002` inspect receiver-scope ancestry over the CST; `K07003`
   resolves types via `SemanticContext::resolve_type_ref_at` and inspects
   `vlie_inference_bodies::kotlin_super_candidates`, the rule inference also types
   an unqualified `super` by.
 - `K07004` runs as a file-level HIR check (`HirFileCheck`) in
-  `vlie-analysis-kotlin` (`hir/outer_receivers.rs`). It resolves the
+  `vlie-analysis-hir-kotlin` (`hir/outer_receivers.rs`). It resolves the
   names of each lowered body and reads inference results for the
   receivers of the lambdas around them, which a semantic-analysis check
   doesn't read (`SPC-0640`).
@@ -80,7 +80,7 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/receivers.rs`);
   FIR `NO_THIS`.
 
 ### K07002 SuperNotAvailable
@@ -96,7 +96,7 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/receivers.rs`);
   FIR `SUPER_NOT_AVAILABLE`.
 
 ### K07003 AmbiguousSuper
@@ -139,7 +139,7 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"Multiple supertypes define '{0}'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.{0}'."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/receivers.rs`);
   FIR `AMBIGUOUS_SUPER`.
 
 ### K07004 InaccessibleOuterClassReceiver
@@ -172,7 +172,7 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"The outer class '{0}' of a non-inner class cannot be used as a receiver. Mark '{1}' as 'inner', or pass the outer instance explicitly."`
 - Emission: HIR analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/hir/outer_receivers.rs`);
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/outer_receivers.rs`);
   FIR `INACCESSIBLE_OUTER_CLASS_RECEIVER`.
 
 ### K07005 AbstractMemberAccessedDirectly

@@ -31,11 +31,11 @@ returns no `Int`, and `K18005` an operator whose function lacks the
 ## Boundary
 
 - `K18002` runs in HIR analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/hir/operator_modifier.rs`),
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/operator_modifier.rs`),
   because the rules that read a return type read the inferred type of an
   expression body. `K18004` reads only syntax and runs in semantic
   analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/operators.rs`).
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/operators.rs`).
 - `K18001`, `K18003` and `K18005` run in type inference, on the function
   an operator selects (`SPC-0560`). A declaration with a wrong return
   type is reported at the declaration (`K18002`) and at each operator
@@ -127,7 +127,7 @@ lint category, and `Counterpart::Kotlinc` in
   that a body declares. The subtype check of `inc` and `dec` compares
   classes and nullability, not type arguments.
 - **Stage and range**: HIR analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/hir/operator_modifier.rs`);
+  (`crates/analysis/vlie-analysis-hir-kotlin/src/hir/operator_modifier.rs`);
   anchored on the `operator` modifier.
 - **Message template**:
   `"'operator' modifier does not apply to '{0}' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'."`
@@ -157,7 +157,7 @@ another type is legal.
   extension, or doesn't declare exactly one value parameter, or that
   parameter is `vararg`. A default value is allowed. (REQ-6454)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/operators.rs`);
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/operators.rs`);
   anchored on the `infix` modifier.
 - **Message template**:
   `"'infix' function '{0}' must be a member or extension function that takes a single value parameter."`

@@ -29,7 +29,7 @@ InitBlockInInvalidContext.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs,
+  [crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/construction.rs,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_acyclic_delegation.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_ambiguous_arity.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_default_and_vararg.kt,

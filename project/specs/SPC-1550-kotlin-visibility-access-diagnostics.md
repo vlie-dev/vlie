@@ -15,7 +15,7 @@ states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 | Implementation state | **Implemented**                                                                                                                                                                                                                                          |
 | Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                                                                                                             |
 | Reserved codes       | **0**                                                                                                                                                                                                                                                    |
-| Emitting crates      | `vlie-analysis-kotlin` (`semantic/visibility.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`), `vlie-inference-candidate-mapping-kotlin` (`setter_access.rs`), `vlie-name-resolution` (`import_map.rs`) |
+| Emitting crates      | `vlie-analysis-declarations-kotlin` (`semantic/visibility.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-references-kotlin` (`callable_ref_mod.rs`), `vlie-inference-candidate-mapping-kotlin` (`setter_access.rs`), `vlie-name-resolution` (`import_map.rs`) |
 
 All 4 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
@@ -47,7 +47,7 @@ in `SPC-1500`.
   invisible candidates before resolution so its diagnostics diverge from
   `K04002`.
 - `K04001` runs in semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`),
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/visibility.rs`),
   as `K04004` does for the types a declaration writes. `K04002` and
   `K04003` need the receiver's type, so inference reports them.
 - `K04002` emits from two stages:
@@ -73,7 +73,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 ### K04001 ExposedVisibility
 
 - **Trigger**: `KotlinExposedVisibilityCheck`
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`)
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/visibility.rs`)
   inspects the types written in the header of every `KT_FUN_DECL`,
   `KT_PROPERTY_DECL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`,
   `KT_TYPEALIAS_DECL` and secondary constructor: return, parameter,

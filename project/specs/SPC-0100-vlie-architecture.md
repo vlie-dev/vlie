@@ -411,7 +411,7 @@ together (`default-members`).
 | `vlie-analysis-documentation-java` | Java documentation and reference diagnostics. |
 | `vlie-analysis-hir-java` | HIR check framework, division-by-zero checks, and Java HIR diagnostic analyses. |
 | `vlie-analysis-inheritance-java` | Java inheritance, override legality, and inherited member name clashes. |
-| `vlie-analysis-kotlin` | Kotlin semantic and HIR diagnostic analyses. |
+| `vlie-analysis-declarations-kotlin` | Kotlin semantic and HIR diagnostic analyses. |
 | `vlie-analysis-modules` | JPMS module graph, module visibility, and module descriptor checks. |
 | `vlie-analysis-references` | Tracked per-file reference indexes and use-site queries. |
 | `vlie-analysis-semantic-context` | Semantic check context, cached declaration facts, and traversal. |

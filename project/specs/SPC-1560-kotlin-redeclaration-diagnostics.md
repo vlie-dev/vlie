@@ -15,7 +15,7 @@ states: [REQ-5801, REQ-5802, REQ-5803]
 | Implementation state | **Implemented**                                                                           |
 | Implemented codes    | **3** (`3 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K05001`–`K05003`              |
 | Reserved codes       | **0**                                                                                     |
-| Emitting crate       | `vlie-analysis-kotlin` (`semantic/redeclaration.rs`, `semantic/redeclaration/package.rs`) |
+| Emitting crate       | `vlie-analysis-declarations-kotlin` (`semantic/redeclaration.rs`, `semantic/redeclaration/package.rs`) |
 
 All 3 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
@@ -34,7 +34,7 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
 
 - Top-level `.kt` declarations for `K05001` and `K05002` are checked by
   the package-scoped Salsa query `package_top_level_redeclarations` in
-  `crates/analysis/vlie-analysis-kotlin/src/semantic/redeclaration/package.rs`,
+  `crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/redeclaration/package.rs`,
   keyed by `(compilation scope, dotted package)` and reading per-file
   `ItemTree` summaries (`file_top_level_summary`). Each colliding
   top-level declaration is reported in its own declaring file.
@@ -54,7 +54,7 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
 - Member-level, local, and Kotlin script (`.kts`) declarations for
   `K05001` and `K05002`, as well as all `K05003` checks, run as
   single-file semantic analysis checks in
-  `crates/analysis/vlie-analysis-kotlin/src/semantic/redeclaration.rs`
+  `crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/redeclaration.rs`
   during `semantic_diagnostics`, with scopes keyed by the enclosing CST
   parent node's start offset (`node.parent.text_range.start`).
 - Cross-file duplicate classifiers reached through a named import are

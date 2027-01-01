@@ -226,7 +226,7 @@ rules apply to the stages that remain available.
   raw types, identity (`@RequiresIdentity`), redundant constructs,
   `this`-escape, unused imports, and doc comments.
 - **Kotlin**
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/mod.rs`): 12
+  (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/mod.rs`): 12
   modules covering redeclaration/overloads, construction/delegation,
   resolution/labels, generics, expansive inheritance,
   inheritance/overrides/value/data/sealed class rules, delegated

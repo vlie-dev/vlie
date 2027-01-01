@@ -460,7 +460,7 @@ answers MUST report it too.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance/class_kind.rs,
+  [crates/analysis/vlie-analysis-inheritance-kotlin/src/semantic/inheritance/class_kind.rs,
   tests/diagnostics/kotlin/14-class-kind-semantics/OwnOverloadsKeepInheritedDataClassConflicts.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_count.kt,
