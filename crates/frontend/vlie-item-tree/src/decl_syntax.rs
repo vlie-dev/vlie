@@ -266,7 +266,8 @@ mod tests {
         }
     }
 
-
+    /// A diet and a full parse give an expression body one range, so a
+    /// diagnostic reported at it does not depend on which tree read it.
     #[test]
     fn kotlin_expression_body_range_is_one_range_in_both_parses() {
         let kotlin = "fun a() = listOf(1, 2).sum()\nfun b() { }\nfun c(): Int\n";

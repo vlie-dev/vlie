@@ -128,6 +128,3 @@ fn kotlin_node_annotations_leave_out_those_of_its_type() {
     assert_eq!(of(SyntaxKind::KT_TYPE_PROJECTION), [["Use"]]);
     assert_eq!(of(SyntaxKind::KT_ANNOTATED_EXPR), [["D", "E"]]);
 }
-
-/// A diet and a full parse give an expression body one range, so a
-/// diagnostic reported at it doesn't depend on which tree read it.
