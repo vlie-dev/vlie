@@ -343,42 +343,6 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    use vlie_ast_kotlin::parse_kotlin;
-    use vlie_core::{FileId, Language, TargetVersions};
-    use vlie_diagnostics::Diagnostic;
-    use vlie_syntax::analysis::{ParentMap, SyntaxCheck, run_checks};
-    use vlie_syntax::parser::{AstNode, ParseMode};
-
-    /// Parse `source` as Kotlin and run `check` against the resulting CST,
-    /// against the latest target Kotlin version.
-    pub fn check_kotlin(source: &str, check: impl SyntaxCheck + 'static) -> Vec<Diagnostic> {
-        check_kotlin_with_version(source, check, TargetVersions::default())
-    }
-
-    /// Like [`check_kotlin`], but against an explicit target version — used by
-    /// version-gating tests (see `project/specs/SPC-0180-target-language-versions.md`).
-    pub fn check_kotlin_with_version(
-        source: &str,
-        check: impl SyntaxCheck + 'static,
-        target_versions: TargetVersions,
-    ) -> Vec<Diagnostic> {
-        let parse = parse_kotlin(source, ParseMode::Full);
-        let file = parse.tree();
-        let root = file.syntax().clone();
-        let parent_map = ParentMap::build(&root);
-        run_checks(
-            &root,
-            &parent_map,
-            FileId::new(0),
-            Language::Kotlin,
-            &[Box::new(check)],
-            target_versions,
-        )
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

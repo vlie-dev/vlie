@@ -1,30 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use super::check_kotlin as check;
+
 use vlie_diagnostics::DiagnosticKind;
-
-use super::*;
-
-fn check(source: &str, c: impl SyntaxCheck + 'static) -> Vec<Diagnostic> {
-    use vlie_syntax::parser::AstNode;
-    let parse = vlie_ast_kotlin::parse_kotlin(source, vlie_syntax::parser::ParseMode::Full);
-    let root = parse.tree().syntax().clone();
-    let pm = vlie_syntax::analysis::ParentMap::build(&root);
-    vlie_syntax::analysis::run_checks(
-        &root,
-        &pm,
-        vlie_core::FileId::new(0),
-        Language::Kotlin,
-        &[Box::new(c)],
-        vlie_core::TargetVersions::default(),
-    )
-}
 
 #[test]
 fn multiple_labels_detected() {
     let d = check(
         "fun f() { a@ b@ for (i in xs) {} }",
-        MultipleLabelsForbidden,
+        "KMultipleLabelsForbidden",
     );
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].kind, DiagnosticKind::KMultipleLabelsForbidden);
@@ -32,14 +17,20 @@ fn multiple_labels_detected() {
 
 #[test]
 fn single_label_ok() {
-    assert!(check("fun f() { a@ for (i in xs) {} }", MultipleLabelsForbidden).is_empty());
+    assert!(
+        check(
+            "fun f() { a@ for (i in xs) {} }",
+            "KMultipleLabelsForbidden"
+        )
+        .is_empty()
+    );
 }
 
 #[test]
 fn return_in_expression_body_detected() {
-    let d = crate::test_support::check_kotlin_with_version(
+    let d = super::check_kotlin_with_version(
         "fun f(): Int = return 5",
-        ReturnInFunctionWithExpressionBody,
+        "KReturnInFunctionWithExpressionBody",
         vlie_core::TargetVersions {
             kotlin: vlie_core::KotlinVersion::V2_2,
             ..Default::default()
@@ -54,7 +45,7 @@ fn return_in_expression_body_detected() {
 
 #[test]
 fn expression_body_returns_follow_explicit_type_feature() {
-    use crate::test_support::check_kotlin_with_version;
+    use super::check_kotlin_with_version;
     use vlie_core::{KotlinFeatures, KotlinVersion, TargetVersions};
 
     let source = r#"
@@ -78,7 +69,7 @@ fun implicitType(flag: Boolean) = if (flag) return 10 else 0
         ..TargetVersions::default()
     };
     let diagnostics =
-        check_kotlin_with_version(source, ReturnInFunctionWithExpressionBody, versions);
+        check_kotlin_with_version(source, "KReturnInFunctionWithExpressionBody", versions);
     let reported: Vec<_> = diagnostics
         .iter()
         .map(|d| (d.kind, source[d.range].trim()))
@@ -94,7 +85,7 @@ fun implicitType(flag: Boolean) = if (flag) return 10 else 0
 
 #[test]
 fn expression_body_return_feature_default_and_opt_in() {
-    use crate::test_support::check_kotlin_with_version;
+    use super::check_kotlin_with_version;
     use vlie_core::{KotlinFeatures, KotlinVersion, TargetVersions};
 
     let source = "fun f(): Int = return 42\n\
@@ -113,7 +104,7 @@ fn expression_body_return_feature_default_and_opt_in() {
         },
     ] {
         let diagnostics =
-            check_kotlin_with_version(source, ReturnInFunctionWithExpressionBody, versions);
+            check_kotlin_with_version(source, "KReturnInFunctionWithExpressionBody", versions);
         let reported: Vec<_> = diagnostics
             .iter()
             .map(|d| (d.kind, source[d.range].trim()))
@@ -133,7 +124,7 @@ fn block_body_return_ok() {
     assert!(
         check(
             "fun f(): Int { return 5 }",
-            ReturnInFunctionWithExpressionBody
+            "KReturnInFunctionWithExpressionBody"
         )
         .is_empty()
     );
@@ -145,7 +136,7 @@ fn return_inside_lambda_in_expression_body_ok() {
     assert!(
         check(
             "fun f() = listOf(1).map { return@map it }",
-            ReturnInFunctionWithExpressionBody
+            "KReturnInFunctionWithExpressionBody"
         )
         .is_empty()
     );
@@ -156,7 +147,7 @@ fn return_inside_object_literal_property_getter_ok() {
     assert!(
         check(
             "fun f() = object { val x: Int get() { return 5 } }",
-            ReturnInFunctionWithExpressionBody
+            "KReturnInFunctionWithExpressionBody"
         )
         .is_empty()
     );
@@ -164,9 +155,9 @@ fn return_inside_object_literal_property_getter_ok() {
 
 #[test]
 fn nested_return_in_expression_body_detected() {
-    let d = crate::test_support::check_kotlin_with_version(
+    let d = super::check_kotlin_with_version(
         "fun f(c: Boolean): Int = if (c) return 1 else 2",
-        ReturnInFunctionWithExpressionBody,
+        "KReturnInFunctionWithExpressionBody",
         vlie_core::TargetVersions {
             kotlin: vlie_core::KotlinVersion::V2_3,
             kotlin_features: vlie_core::KotlinFeatures::from_compiler_args(&[
@@ -180,7 +171,7 @@ fn nested_return_in_expression_body_detected() {
 
 #[test]
 fn local_property_returns_follow_compatibility_phases() {
-    use crate::test_support::check_kotlin_with_version;
+    use super::check_kotlin_with_version;
     use vlie_core::{KotlinFeatures, KotlinVersion, TargetVersions};
 
     let source = r#"
@@ -224,7 +215,7 @@ fun implicitSubject() = when (val y = return 44) { else -> 0 }
             ..Default::default()
         };
         let diagnostics =
-            check_kotlin_with_version(source, ReturnInFunctionWithExpressionBody, versions);
+            check_kotlin_with_version(source, "KReturnInFunctionWithExpressionBody", versions);
         let reported: Vec<_> = diagnostics.iter().map(|d| source[d.range].trim()).collect();
         assert_eq!(reported.as_slice(), *expected, "{version:?} {args:?}");
     }
@@ -233,7 +224,7 @@ fun implicitSubject() = when (val y = return 44) { else -> 0 }
 #[test]
 fn expression_body_return_walk_handles_long_left_associative_chain() {
     let source = format!("fun f() = (return 1){}", " + 0".repeat(4096));
-    let diagnostics = check(&source, ReturnInFunctionWithExpressionBody);
+    let diagnostics = check(&source, "KReturnInFunctionWithExpressionBody");
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(
         diagnostics[0].kind,

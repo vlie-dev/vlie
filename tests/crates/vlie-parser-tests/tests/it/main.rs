@@ -18,6 +18,7 @@ mod kotlin_annotations;
 mod kotlin_destructuring;
 mod kotlin_lexer_errors;
 mod kotlin_make;
+mod kotlin_syntax_checks;
 mod lexer_properties;
 mod operator_precedence;
 mod parser_properties;

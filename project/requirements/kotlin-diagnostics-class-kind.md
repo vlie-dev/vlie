@@ -91,7 +91,7 @@ DataClassInvalidParameter at that parameter.
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_two.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_reabstracts_default.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_legal-sam-conversion.kt,
-  crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs]
+  tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/class_object.rs]
 
 When a Kotlin fun interface does not have exactly one effective abstract
 method — either directly in syntax analysis (more than one own abstract

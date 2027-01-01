@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Exercise the real registered Kotlin syntax checks, using their declared
+//! diagnostic ownership to isolate the same cases as the original checks.
+
+use vlie_ast_kotlin::parse_kotlin;
+use vlie_core::{FileId, Language, TargetVersions};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_syntax::analysis::{ParentMap, run_checks};
+use vlie_syntax::parser::{AstNode, ParseMode};
+use vlie_syntax_check_kotlin::all_checks;
+
+#[derive(Clone, Copy)]
+enum Selection {
+    Named(&'static str),
+    Code(DiagnosticKind),
+}
+
+impl From<&'static str> for Selection {
+    fn from(name: &'static str) -> Self {
+        Self::Named(name)
+    }
+}
+
+impl From<DiagnosticKind> for Selection {
+    fn from(code: DiagnosticKind) -> Self {
+        Self::Code(code)
+    }
+}
+
+fn check_kotlin(source: &str, check: impl Into<Selection>) -> Vec<Diagnostic> {
+    check_kotlin_with_version(source, check, TargetVersions::default())
+}
+
+fn check_kotlin_with_version(
+    source: &str,
+    check: impl Into<Selection>,
+    target_versions: TargetVersions,
+) -> Vec<Diagnostic> {
+    let selection = check.into();
+    let mut matching = all_checks().iter().filter(|check| match selection {
+        Selection::Named(name) => check.name() == name,
+        Selection::Code(code) => check.codes().contains(&code),
+    });
+    let check = matching
+        .next()
+        .expect("the requested Kotlin check is registered");
+    assert!(
+        matching.next().is_none(),
+        "the requested check has one owner"
+    );
+
+    let parse = parse_kotlin(source, ParseMode::Full);
+    let root = parse.tree().syntax().clone();
+    let parent_map = ParentMap::build(&root);
+    let mut diagnostics = run_checks(
+        &root,
+        &parent_map,
+        FileId::new(0),
+        Language::Kotlin,
+        std::slice::from_ref(check),
+        target_versions,
+    );
+    // The former one-code checks now share a registered implementation.
+    if let Selection::Code(code) = selection {
+        diagnostics.retain(|diagnostic| diagnostic.kind == code);
+    }
+    diagnostics
+}
+
+mod class_object;
+mod control_flow;
+mod feature_gates;
+mod function;
+mod label;
+mod literals;
+mod modifier;
+mod property;
+mod syntax_shape;
+mod version_gates;
+mod when;

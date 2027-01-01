@@ -50,7 +50,7 @@ NoReturnInFunctionWithBlockBody.
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_local_property_before_forbid.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_implicit_local_property.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInFunctionWithExpressionBody_object_property_getter.kt,
-  crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape/cf_tests.rs]
+  tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/control_flow.rs]
 
 When an unlabeled explicit return targets an expression-body Kotlin
 function outside a nested return frame or local property initializer,

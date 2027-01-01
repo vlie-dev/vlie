@@ -1,62 +1,55 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use super::check_kotlin;
+
 use vlie_diagnostics::DiagnosticKind;
-
-use super::*;
-
-fn check_kotlin(source: &str, check: impl SyntaxCheck + 'static) -> Vec<Diagnostic> {
-    use vlie_syntax::parser::AstNode;
-    let parse = vlie_ast_kotlin::parse_kotlin(source, vlie_syntax::parser::ParseMode::Full);
-    let file = parse.tree();
-    let root = file.syntax().clone();
-    let parent_map = vlie_syntax::analysis::ParentMap::build(&root);
-    vlie_syntax::analysis::run_checks(
-        &root,
-        &parent_map,
-        vlie_core::FileId::new(0),
-        Language::Kotlin,
-        &[Box::new(check)],
-        vlie_core::TargetVersions::default(),
-    )
-}
 
 #[test]
 fn val_with_setter_detected() {
-    let diags = check_kotlin("class C { val x: Int = 1\n  set(v) {} }", ValWithSetter);
+    let diags = check_kotlin(
+        "class C { val x: Int = 1\n  set(v) {} }",
+        DiagnosticKind::KValWithSetter,
+    );
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].kind, DiagnosticKind::KValWithSetter);
 }
 
 #[test]
 fn var_with_setter_ok() {
-    let diags = check_kotlin("class C { var x: Int = 1\n  set(v) {} }", ValWithSetter);
+    let diags = check_kotlin(
+        "class C { var x: Int = 1\n  set(v) {} }",
+        DiagnosticKind::KValWithSetter,
+    );
     assert!(diags.is_empty());
 }
 
 #[test]
 fn const_without_initializer_detected() {
-    let diags = check_kotlin("const val x: Int", ConstWithoutInitializer);
+    let diags = check_kotlin("const val x: Int", DiagnosticKind::KConstWithoutInitializer);
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].kind, DiagnosticKind::KConstWithoutInitializer);
 }
 
 #[test]
 fn const_with_initializer_ok() {
-    let diags = check_kotlin("const val x = 1", ConstWithoutInitializer);
+    let diags = check_kotlin("const val x = 1", DiagnosticKind::KConstWithoutInitializer);
     assert!(diags.is_empty());
 }
 
 #[test]
 fn const_in_function_wrong_scope() {
-    let diags = check_kotlin("fun f() { const val x = 1 }", ConstInWrongScope);
+    let diags = check_kotlin(
+        "fun f() { const val x = 1 }",
+        DiagnosticKind::KConstInWrongScope,
+    );
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].kind, DiagnosticKind::KConstInWrongScope);
 }
 
 #[test]
 fn const_at_top_level_ok() {
-    let diags = check_kotlin("const val x = 1", ConstInWrongScope);
+    let diags = check_kotlin("const val x = 1", DiagnosticKind::KConstInWrongScope);
     assert!(diags.is_empty());
 }
 
@@ -65,7 +58,7 @@ fn const_val_in_plain_object_ok() {
     // Regression: K02014 false positive — const val is valid in any object declaration
     let diags = check_kotlin(
         "object A { const val a: String = \"$\" }",
-        PropertyDeclCheck,
+        "KotlinPropertyDeclCheck",
     );
     let wrong_scope: Vec<_> = diags
         .iter()
@@ -76,14 +69,20 @@ fn const_val_in_plain_object_ok() {
 
 #[test]
 fn lateinit_on_val_detected() {
-    let diags = check_kotlin("class C { lateinit val x: String }", LateinitOnVal);
+    let diags = check_kotlin(
+        "class C { lateinit val x: String }",
+        DiagnosticKind::KLateinitOnVal,
+    );
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].kind, DiagnosticKind::KLateinitOnVal);
 }
 
 #[test]
 fn lateinit_on_var_ok() {
-    let diags = check_kotlin("class C { lateinit var x: String }", LateinitOnVal);
+    let diags = check_kotlin(
+        "class C { lateinit var x: String }",
+        DiagnosticKind::KLateinitOnVal,
+    );
     assert!(diags.is_empty());
 }
 
@@ -91,7 +90,7 @@ fn lateinit_on_var_ok() {
 fn lateinit_with_initializer_detected() {
     let diags = check_kotlin(
         "class C { lateinit var x: String = \"hi\" }",
-        LateinitWithInitializer,
+        DiagnosticKind::KLateinitWithInitializer,
     );
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].kind, DiagnosticKind::KLateinitWithInitializer);
@@ -101,7 +100,7 @@ fn lateinit_with_initializer_detected() {
 fn lateinit_without_initializer_ok() {
     let diags = check_kotlin(
         "class C { lateinit var x: String }",
-        LateinitWithInitializer,
+        DiagnosticKind::KLateinitWithInitializer,
     );
     assert!(diags.is_empty());
 }
@@ -110,7 +109,7 @@ fn lateinit_without_initializer_ok() {
 fn getter_with_params_detected() {
     let diags = check_kotlin(
         "class C { val x: Int\n  get(p: Int) = 1 }",
-        GetterWithExplicitParameters,
+        "KGetterWithExplicitParameters",
     );
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].kind, DiagnosticKind::KGetterWithExplicitParameters);
@@ -120,7 +119,7 @@ fn getter_with_params_detected() {
 fn getter_without_params_ok() {
     let diags = check_kotlin(
         "class C { val x: Int\n  get() = 1 }",
-        GetterWithExplicitParameters,
+        "KGetterWithExplicitParameters",
     );
     assert!(diags.is_empty());
 }
@@ -129,7 +128,7 @@ fn getter_without_params_ok() {
 fn abstract_property_in_non_abstract_detected() {
     let diags = check_kotlin(
         "class C { abstract val x: Int }",
-        AbstractPropertyInNonAbstractClass,
+        DiagnosticKind::KAbstractPropertyInNonAbstractClass,
     );
     assert_eq!(diags.len(), 1);
     assert_eq!(
@@ -142,7 +141,7 @@ fn abstract_property_in_non_abstract_detected() {
 fn abstract_property_in_abstract_class_ok() {
     let diags = check_kotlin(
         "abstract class C { abstract val x: Int }",
-        AbstractPropertyInNonAbstractClass,
+        DiagnosticKind::KAbstractPropertyInNonAbstractClass,
     );
     assert!(diags.is_empty());
 }
@@ -151,7 +150,7 @@ fn abstract_property_in_abstract_class_ok() {
 fn abstract_property_in_interface_ok() {
     let diags = check_kotlin(
         "interface I { abstract val x: Int }",
-        AbstractPropertyInNonAbstractClass,
+        DiagnosticKind::KAbstractPropertyInNonAbstractClass,
     );
     assert!(diags.is_empty());
 }
@@ -161,7 +160,7 @@ fn abstract_property_in_enum_class_ok() {
     // Regression: K02019 false positive — enum classes allow abstract properties
     let diags = check_kotlin(
         "enum class A { X { override val test: String get() = \"OK\" }; abstract val test: String }",
-        PropertyDeclCheck,
+        "KotlinPropertyDeclCheck",
     );
     let abs_in_non_abs: Vec<_> = diags
         .iter()
@@ -171,7 +170,7 @@ fn abstract_property_in_enum_class_ok() {
 }
 
 fn kinds(source: &str) -> Vec<DiagnosticKind> {
-    check_kotlin(source, PropertyDeclCheck)
+    check_kotlin(source, "KotlinPropertyDeclCheck")
         .into_iter()
         .map(|d| d.kind)
         .collect()
