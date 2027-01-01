@@ -112,6 +112,17 @@ fn a_job_installs_only_what_its_crates_name() {
         );
         assert!(!builds.tools.contains(&TestTool::Android));
     }
+    for (name, tools) in [
+        ("vlie-ide-tests", BTreeSet::from([TestTool::Jdk])),
+        ("vlie-inference-tests", BTreeSet::from([TestTool::Jdk, TestTool::Kotlinc])),
+    ] {
+        for part in 1..=2 {
+            let job = of(&format!("{name} {part} of 2"));
+            assert_eq!(job.tools, tools);
+            assert_eq!(job.partition, format!("slice:{part}/2"));
+            assert!(job.filter.is_empty());
+        }
+    }
     let project = of("vlie-sync-dispatch");
     assert_eq!((&*project.mise, &*project.sync), ("gradle maven", ""));
     assert_eq!((&*project.filter, &*project.partition), ("", ""));

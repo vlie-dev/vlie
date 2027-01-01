@@ -10,6 +10,7 @@ description = "Public Java and Kotlin body inference, constraints, flow, attribu
 
 [package.metadata.vlie]
 test-tools = ["jdk", "kotlinc"]
+test-jobs = 2
 
 [lints]
 workspace = true

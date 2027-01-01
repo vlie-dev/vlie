@@ -10,6 +10,7 @@ description = "Shared public IDE queries, rendering, decorations, reports, index
 
 [package.metadata.vlie]
 test-tools = ["jdk"]
+test-jobs = 2
 # The library contains shared fixture tools, outside product coverage.
 test-crate = true
 
