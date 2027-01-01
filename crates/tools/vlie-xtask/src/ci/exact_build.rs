@@ -719,6 +719,8 @@ mod tests {
                 "-p",
                 "vlie-xtask",
                 "-p",
+                "vlie-xtask-tests",
+                "-p",
                 "vlied"
             ]
         );
