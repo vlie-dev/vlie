@@ -17,9 +17,9 @@ use serde_json::Value;
 
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
+use vlie_xtask_core::workspace::workspace_root;
 use vlie_xtask_verify::verify::graph::WorkspaceGraph;
 use vlie_xtask_verify::verify::scope::{ChangeScope, Editor};
-use vlie_xtask_core::workspace::workspace_root;
 
 /// The name of the job of `ci.yml` that the merge queue requires.
 const REQUIRED_JOB: &str = "CI";

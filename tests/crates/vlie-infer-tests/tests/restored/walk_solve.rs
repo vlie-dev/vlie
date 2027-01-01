@@ -9,8 +9,8 @@
 use crate::prelude::*;
 use vlie_types::{CaptureBounds, CaptureSite, Nullability};
 
-use crate::infer_compat::walk::solve::*;
 use crate::infer_compat::capture_fixtures::{MutualCaptures, mutual_db};
+use crate::infer_compat::walk::solve::*;
 
 /// `t` closed with the captures `kept` staying themselves.
 fn closed<'db>(
@@ -110,7 +110,12 @@ fn close_preserves_infer_var_nullability_and_traverses_flexible() {
     let mut sess = InferenceSession::new(captures.view);
     let alpha = sess.new_var(vlie_types::InferVarFlavour::Invocation);
     let box_ty = captures.applied("Box", []);
-    sess.fix(db, &crate::infer_compat::walk::solve::JavaPolicy, alpha, box_ty);
+    sess.fix(
+        db,
+        &crate::infer_compat::walk::solve::JavaPolicy,
+        alpha,
+        box_ty,
+    );
 
     let alpha_nullable = Type::new(
         db,
@@ -169,7 +174,11 @@ fn close_preserves_infer_var_nullability_and_traverses_flexible() {
         &mut Closing::default(),
     );
     assert!(!closed_dag.has_infer_var(db));
-    assert!(crate::infer_compat::walk::solve::is_denotable(db, &sess, sess.var_type(db, beta)));
+    assert!(crate::infer_compat::walk::solve::is_denotable(
+        db,
+        &sess,
+        sess.var_type(db, beta)
+    ));
 }
 
 #[test]

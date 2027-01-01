@@ -232,7 +232,8 @@ pub fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<Option<
         let path = root.join(filename);
         if path.exists() {
             let path = vlie_project_model::trust::strip_verbatim_prefix(&path.canonicalize()?);
-            if !vlie_project_model::trust::has_nested_vcs_root(path.parent().unwrap_or(root), root) {
+            if !vlie_project_model::trust::has_nested_vcs_root(path.parent().unwrap_or(root), root)
+            {
                 return Ok(Some(path));
             }
         }

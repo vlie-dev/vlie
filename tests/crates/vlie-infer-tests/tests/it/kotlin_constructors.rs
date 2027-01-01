@@ -24,7 +24,8 @@ fn qualified_binary_classifiers_and_implicit_receivers() {
         let hash = vlie_runtime::hash_file(&path).expect("fixture classpath jar");
         jars.push(JarEntry::new(path, *hash.as_bytes()));
     }
-    let source = include_str!("../../../vlie-stubs-tests/tests/fixtures/qualified-factories/Client.kt");
+    let source =
+        include_str!("../../../vlie-stubs-tests/tests/fixtures/qualified-factories/Client.kt");
     let (mut test_db, file) = TestDb::single_kotlin(source);
     let classpath = ClasspathInput::new(test_db.db(), Arc::from(jars));
     test_db.db_mut().set_classpath(classpath);
@@ -53,7 +54,8 @@ fn shaded_relocated_kotlin_class_resolves_without_ambiguity() {
         let hash = vlie_runtime::hash_file(&path).expect("fixture classpath jar");
         jars.push(JarEntry::new(path, *hash.as_bytes()));
     }
-    let source = include_str!("../../../vlie-stubs-tests/tests/fixtures/shaded-kotlin-parser/Client.kt");
+    let source =
+        include_str!("../../../vlie-stubs-tests/tests/fixtures/shaded-kotlin-parser/Client.kt");
     let (mut test_db, file) = TestDb::single_kotlin(source);
     let classpath = ClasspathInput::new(test_db.db(), Arc::from(jars));
     test_db.db_mut().set_classpath(classpath);

@@ -7,11 +7,6 @@ use std::path::{Path, PathBuf};
 
 use vlie_runtime::jdk_feature_version;
 
-use vlie_sync_core::Extracted;
-use vlie_sync_core::config::ProjectConfig;
-use vlie_sync_core::model_file::ModelError;
-use vlie_sync_core::options::{SyncError, SyncOptions};
-use vlie_sync_core::refinement::ExtractionScope;
 use super::SYNC_OUTPUT;
 use super::generation::{self, GenerationOutcome, apply_generation_outcome, load_outcome};
 use super::invocation::{InitScript, invoke_gradle};
@@ -19,6 +14,11 @@ use super::jvm::Jvms;
 use super::model_run::{ModelRunContext, read_model_output, run_model};
 use super::report;
 use super::wrapper::gradle_release;
+use vlie_sync_core::Extracted;
+use vlie_sync_core::config::ProjectConfig;
+use vlie_sync_core::model_file::ModelError;
+use vlie_sync_core::options::{SyncError, SyncOptions};
+use vlie_sync_core::refinement::ExtractionScope;
 
 /// Why a model recovered from an interrupted sync is incomplete, as its
 /// root build's entry in [`ProjectConfig::failed_builds`] says.

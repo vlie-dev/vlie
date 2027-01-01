@@ -195,8 +195,8 @@ pub enum TypeKind<'db> {
 }
 ```
 
-Key structural invariants in `crates/frontend/vlie-types/src/kind.rs` and its
-submodules `kind/capture.rs` (captures), `kind/nullability.rs`
+Key structural invariants in `crates/frontend/vlie-types/src/kind.rs`
+and its submodules `kind/capture.rs` (captures), `kind/nullability.rs`
 (nullability operations), `kind/structure.rs` (walks over a type's
 parts) and `kind/warning.rs` (warning enhancements):
 
@@ -647,9 +647,9 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 
 ### Java operator typing and constant folding
 
-`vlie_types::constant` (`crates/frontend/vlie-types/src/constant.rs`) provides
-database-free JLS §5.6 numeric promotion, JLS §15 operator typing
-(`unary_promotion`, `binary_promotion`, `unary_result`,
+`vlie_types::constant` (`crates/frontend/vlie-types/src/constant.rs`)
+provides database-free JLS §5.6 numeric promotion, JLS §15 operator
+typing (`unary_promotion`, `binary_promotion`, `unary_result`,
 `binary_result`), and JLS §15.29 compile-time constant representation
 and folding (`Constant`, `fold_unary`, `fold_binary`, `Constant::cast`,
 `Constant::fits`, `Constant::java_string`).

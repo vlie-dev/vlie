@@ -85,9 +85,7 @@ impl ArchiveStamp {
                     .name
                     .split('.')
                     .try_fold(file.as_path(), |path, _| path.parent())
-                    .is_some_and(|root| {
-                        vlie_core::join_path(root, Path::new(&class_path)) == file
-                    })
+                    .is_some_and(|root| vlie_core::join_path(root, Path::new(&class_path)) == file)
                 {
                     // The generated-class input supplies the actual hash
                     // when bootstrap reads the class successfully.
@@ -220,8 +218,7 @@ impl BootstrapSettings {
             .or_else(|| vlie_project_model::config::find_config_file(root));
         let root = Vfs::canonical_path(root);
         // Keep only the raw-byte identities of the project metadata inputs.
-        let fingerprint =
-            |path: &Path| vlie_runtime::hash_file(path).map_err(|error| error.kind());
+        let fingerprint = |path: &Path| vlie_runtime::hash_file(path).map_err(|error| error.kind());
         let model = fingerprint(&vlie_core::join_path(
             &root,
             Path::new(".vlie/project.json"),

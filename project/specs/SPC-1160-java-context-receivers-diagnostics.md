@@ -60,8 +60,11 @@ both in javac lint category `static`, off by default), matching
 | `J07018` | `NonDenotableEnclosingType`                 | Error   | —        | 2        | `vlie-analysis`               |
 | `J07019` | `OverriddenDefaultSuperCall`                | Error   | —        | 2        | `vlie-infer`                  |
 
-- **Emitting stages**: `vlie-parser-java` (`declarations/05_parameter_lists.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-checks` (`lint.rs`),
-  and `vlie-analysis-java-decl` (`context.rs`).
+- **Emitting stages**: `vlie-parser-java`
+  (`declarations/05_parameter_lists.rs`), `vlie-infer-java-call`
+  (`call.rs`), `vlie-infer` (`expr.rs`), `vlie-infer-resolve`
+  (`lib.rs`), `vlie-infer-checks` (`lint.rs`), and
+  `vlie-analysis-java-decl` (`context.rs`).
 
 ## Scope
 
@@ -111,11 +114,11 @@ Fires when code accesses `this`, `super`, an instance member, enclosing
 type variable, inner class of a generic enclosing class, or receiver
 parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
 
-- In `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), a simple field or
-  method name needs an instance of the nearest lexical class that
-  declares or inherits the selected member. A type qualifier supplies no
-  instance for `Type.field` or `Type.method()`. An explicit value
-  receiver supplies its own instance.
+- In `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call`
+  (`call.rs`), a simple field or method name needs an instance of the
+  nearest lexical class that declares or inherits the selected member. A
+  type qualifier supplies no instance for `Type.field` or
+  `Type.method()`. An explicit value receiver supplies its own instance.
 - In `walk/expr.rs`, bare `this` and `super` require an instance in the
   immediate body. Qualified `Q.this` and class-qualified `Q.super`
   require the exact lexically enclosing instance of `Q`. A non-enclosing
@@ -130,17 +133,17 @@ parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
   access only beyond itself. An instance body of a class created in
   static code retains its own receiver, including for inherited members.
   Inference records the resolved type even when it reports the error.
-- In `vlie-analysis-java-decl` (`context.rs`):
-  `ReceiverParameterCheck` reports a receiver parameter on a static
-  method or a static nested class's constructor. Its method receiver
-  type check compares resolved class identities (`SPC-1040`);
-  `StaticContextTypeCheck` reports an enclosing class's type parameter
-  or inner class of a generic enclosing class named by simple name
-  across a static method, static field, static initializer, or
-  static/implicitly static nested type (skipping qualified creations
-  `q.new Inner`, REQ-5741); `SuperclassEnclosingInstanceCheck` reports a
-  local class inside static code extending an inner superclass whose
-  enclosing class lies across that static code.
+- In `vlie-analysis-java-decl` (`context.rs`): `ReceiverParameterCheck`
+  reports a receiver parameter on a static method or a static nested
+  class's constructor. Its method receiver type check compares resolved
+  class identities (`SPC-1040`); `StaticContextTypeCheck` reports an
+  enclosing class's type parameter or inner class of a generic enclosing
+  class named by simple name across a static method, static field,
+  static initializer, or static/implicitly static nested type (skipping
+  qualified creations `q.new Inner`, REQ-5741);
+  `SuperclassEnclosingInstanceCheck` reports a local class inside static
+  code extending an inner superclass whose enclosing class lies across
+  that static code.
 
 ### J07002 EnclosingInstanceRequired
 

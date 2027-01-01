@@ -57,7 +57,8 @@ type.
 ## Behaviour
 
 Every descriptor in this theme has severity `Error` and carries
-`Counterpart::Kotlinc` in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
+`Counterpart::Kotlinc` in
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor      | Level | Counterpart                                             | Stage     | Status  |
 | -------- | --------------- | ----- | ------------------------------------------------------- | --------- | ------- |
@@ -65,10 +66,10 @@ Every descriptor in this theme has severity `Error` and carries
 
 ### K08001 TypeMismatch
 
-- Trigger: in `let_binding_type` (`crates/infer/vlie-infer-flow/src/flow.rs`)
-  at a Kotlin `val`/`var` initializer,
-  `ctx.table.unify(init_ty, declared_ty)` fails, both `actual` and
-  `expected` are `InferTy::Resolved`, and
+- Trigger: in `let_binding_type`
+  (`crates/infer/vlie-infer-flow/src/flow.rs`) at a Kotlin `val`/`var`
+  initializer, `ctx.table.unify(init_ty, declared_ty)` fails, both
+  `actual` and `expected` are `InferTy::Resolved`, and
   `SubtypeChecker::is_assignable(actual, expected)` returns `false`.
   (REQ-5951)
 - The assignability check takes Kotlin's SAM rule (`SamRule::Kotlin`,

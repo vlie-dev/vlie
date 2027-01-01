@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ungrammar::{Grammar, Node, Rule};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{SyntaxElement, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 /// One language's grammar, with what the generator reads from its names.
 pub(super) struct TreeGrammar {

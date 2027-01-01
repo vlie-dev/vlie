@@ -17,10 +17,10 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 - **Emitting crates:**
 - `vlie-analysis-kotlin` (`semantic/receivers.rs`): `K07001`–`K07003`.
 - `vlie-analysis-kotlin` (`hir/outer_receivers.rs`): `K07004`.
-- `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`): `K07005`.
-  (`vlie-analysis/src/semantic/kotlin/inheritance.rs` references
-  `K07005` only in comments to document that `K13012` defers abstract
-  `super` calls to it.)
+- `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`):
+  `K07005`. (`vlie-analysis/src/semantic/kotlin/inheritance.rs`
+  references `K07005` only in comments to document that `K13012` defers
+  abstract `super` calls to it.)
 
 ## Scope
 
@@ -57,7 +57,8 @@ reserved cards.
 ## Behaviour
 
 Every descriptor in this theme has severity `Error` and carries
-`Counterpart::Kotlinc` in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
+`Counterpart::Kotlinc` in
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor                        | Level | Counterpart                                    | Stage             | Status  |
 | -------- | --------------------------------- | ----- | ---------------------------------------------- | ----------------- | ------- |
@@ -79,8 +80,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`); FIR
-  `NO_THIS`.
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`);
+  FIR `NO_THIS`.
 
 ### K07002 SuperNotAvailable
 
@@ -95,8 +96,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`); FIR
-  `SUPER_NOT_AVAILABLE`.
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`);
+  FIR `SUPER_NOT_AVAILABLE`.
 
 ### K07003 AmbiguousSuper
 
@@ -138,8 +139,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"Multiple supertypes define '{0}'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.{0}'."`
 - Emission: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`); FIR
-  `AMBIGUOUS_SUPER`.
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs`);
+  FIR `AMBIGUOUS_SUPER`.
 
 ### K07004 InaccessibleOuterClassReceiver
 
@@ -171,8 +172,8 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"The outer class '{0}' of a non-inner class cannot be used as a receiver. Mark '{1}' as 'inner', or pass the outer instance explicitly."`
 - Emission: HIR analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/hir/outer_receivers.rs`); FIR
-  `INACCESSIBLE_OUTER_CLASS_RECEIVER`.
+  (`crates/analysis/vlie-analysis-kotlin/src/hir/outer_receivers.rs`);
+  FIR `INACCESSIBLE_OUTER_CLASS_RECEIVER`.
 
 ### K07005 AbstractMemberAccessedDirectly
 
@@ -184,8 +185,8 @@ Every descriptor in this theme has severity `Error` and carries
   (REQ-5905)
 - Message:
   `"Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead."`
-- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs` and
-  `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
+- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`
+  and `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
 
 ### Conditions
 

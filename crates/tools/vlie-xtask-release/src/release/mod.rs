@@ -28,10 +28,10 @@ pub mod version;
 mod vsix;
 mod zip_archive;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Args, Subcommand};

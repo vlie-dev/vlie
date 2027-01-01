@@ -54,10 +54,10 @@ states:
 
 ## Status
 
-| Property             | Value                                                                                                                                                                         |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — the file, project, javac-examples and Kotlin `testData` modes                                                                                               |
-| Owning crate         | `vlie-oracle` (`crates/tools/vlie-oracle/src/oracle/*`, `crates/tools/vlie-oracle/src/jdk.rs`), invoked via `vlie-oracle oracle` or `cargo xtask oracle`                                  |
+| Property             | Value                                                                                                                                                                                               |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — the file, project, javac-examples and Kotlin `testData` modes                                                                                                                     |
+| Owning crate         | `vlie-oracle` (`crates/tools/vlie-oracle/src/oracle/*`, `crates/tools/vlie-oracle/src/jdk.rs`), invoked via `vlie-oracle oracle` or `cargo xtask oracle`                                            |
 | Shared helpers       | `crates/tools/vlie-fixtures/src/kotlin_testdata.rs`, `crates/tools/vlie-fixtures/src/verdict.rs`, `tools/javac-verdict/JavacVerdict.java`, `crates/tools/vlie-oracle/src/oracle/FullPathJavac.java` |
 
 ## Scope
@@ -151,10 +151,11 @@ compilers twice per input.
 
 The default, `--isolate`, `--kotlin-testdata`, and `--project` modes all
 compare diagnostics through `oracle::report::compare`
-(`crates/tools/vlie-oracle/src/oracle/report.rs`), using the shared parsers in
-`oracle::parse` and the runtime key map `vlie_runtime::CompilerKeyMap`
-(`crates/base/vlie-diagnostics/src/diagnostics/keymap.rs`), which `oracle::keymap`
-looks parsed diagnostics up in.
+(`crates/tools/vlie-oracle/src/oracle/report.rs`), using the shared
+parsers in `oracle::parse` and the runtime key map
+`vlie_runtime::CompilerKeyMap`
+(`crates/base/vlie-diagnostics/src/diagnostics/keymap.rs`), which
+`oracle::keymap` looks parsed diagnostics up in.
 
 - **Parsed levels.** Only `error` and `warning` diagnostics enter
   comparison on either side; compiler notes and Vlie
@@ -228,8 +229,8 @@ looks parsed diagnostics up in.
   `--kotlin-testdata` modes, and to absolute project paths in
   `--project` mode.
 - **Runtime `KeyMap` (`REQ-9429`, `REQ-9724`, `SPC-0230`).** Strictly
-  derived at runtime from `vlie_diagnostics::DiagnosticKind::ALL` with no
-  hand-maintained key-map file so it cannot drift from descriptors:
+  derived at runtime from `vlie_diagnostics::DiagnosticKind::ALL` with
+  no hand-maintained key-map file so it cannot drift from descriptors:
 - `Counterpart::Javac(keys)` strips `compiler.err.` and `compiler.warn.`
   prefixes at lookup time so one descriptor covers both levels.
   Narrowing syntax `key(fragment)` matches the first `compiler.misc.*`
@@ -263,13 +264,13 @@ looks parsed diagnostics up in.
 
 ### Default and `--isolate` file mode
 
-In the default mode (`crates/tools/vlie-oracle/src/oracle/files.rs`), inputs
-are copied byte for byte into `target/oracle/run`. A module is the files
-of one input path at one Kotlin language version. Without `--isolate`,
-all modules share one generated `.vlie/project.json`, with no edge
-between them. With `--isolate`, each file gets its own generated project
-under `target/oracle/run/projects/p<N>`, so sibling inputs cannot leak
-declarations across tests.
+In the default mode (`crates/tools/vlie-oracle/src/oracle/files.rs`),
+inputs are copied byte for byte into `target/oracle/run`. A module is
+the files of one input path at one Kotlin language version. Without
+`--isolate`, all modules share one generated `.vlie/project.json`, with
+no edge between them. With `--isolate`, each file gets its own generated
+project under `target/oracle/run/projects/p<N>`, so sibling inputs
+cannot leak declarations across tests.
 
 The compilers see the same modules. For each one:
 
@@ -310,14 +311,14 @@ recorded as `not run`, in every mode that writes `versions`.
 
 ### Kotlin compiler test data (`--kotlin-testdata`)
 
-`--kotlin-testdata` (`crates/tools/vlie-oracle/src/oracle/kotlin_testdata.rs`,
-`REQ-9707`, `REQ-6043, REQ-6044`) reads upstream Kotlin compiler
-diagnostic tests in place from the local cache using
-`vlie_fixtures::parse_kotlin_testdata`.
-`crates/tools/vlie-fixtures/src/kotlin_testdata.rs` is the single `testData`
-parser and marker stripper shared by both `vlie-corpus`
-(`check_common.rs`) and `vlie-fixtures` (`kotlin_testdata.rs`) to prevent
-section and directive drift:
+`--kotlin-testdata`
+(`crates/tools/vlie-oracle/src/oracle/kotlin_testdata.rs`, `REQ-9707`,
+`REQ-6043, REQ-6044`) reads upstream Kotlin compiler diagnostic tests in
+place from the local cache using `vlie_fixtures::parse_kotlin_testdata`.
+`crates/tools/vlie-fixtures/src/kotlin_testdata.rs` is the single
+`testData` parser and marker stripper shared by both `vlie-corpus`
+(`check_common.rs`) and `vlie-fixtures` (`kotlin_testdata.rs`) to
+prevent section and directive drift:
 
 - Strips `<!NAME!>` and `<!NAME;... !>` diagnostic markers from `.kt`
   files.
@@ -370,8 +371,8 @@ section and directive drift:
   under `invalid_comparisons`. It enters no figure, and a run holding
   only such bundles still writes its report.
 - The annotated Java generic integration test in
-  `tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs` uses the ordinary
-  shared content-addressed library cache (SPC-0740) and its own
+  `tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs` uses the
+  ordinary shared content-addressed library cache (SPC-0740) and its own
   configuration directory. The oracle stages the fixture's sources and
   classpath for each comparison.
 - Partitions modules into compilation units by connected components of
@@ -560,8 +561,9 @@ keeps compiler diagnostics cleanly separated from build output:
 ### javac diagnostic examples (`--javac-examples`)
 
 `--javac-examples <dir>`
-(`crates/tools/vlie-oracle/src/oracle/examples/mod.rs` and `pair.rs`) runs
-Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
+(`crates/tools/vlie-oracle/src/oracle/examples/mod.rs` and `pair.rs`)
+runs Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples`
+tree:
 
 - **Header and role handling.** Parses `// key:`, `// options:`
   (substituting `${jdk.version}` with the pinned JDK major version), and
@@ -697,13 +699,13 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
   of `vlie`, `vlied`, `vlie-corpus`, and `vlie-oracle` that the run's
   `binaries.yml` made, and calls `binaries.yml` itself only when it is
   started by hand (`standalone`). `mise run ci:oracle-matrix`
-  (`crates/tools/vlie-xtask/src/ci/oracle.rs`) lists the jobs. `--shard K/N`
-  makes a `--kotlin-testdata` run take every `N`th matching test,
-  starting with the `K`th, in file-name order; CI runs `kotlin` in 8
-  shards and `mixed` in 2 on separate runners, because one `kotlinc` run
-  per test doesn't fit a job's time limit. A dispatch with a `subpath`
-  runs each suite in one shard. Each job fails when the oracle does, and
-  uploads its log and JSON report as one artifact
+  (`crates/tools/vlie-xtask/src/ci/oracle.rs`) lists the jobs.
+  `--shard K/N` makes a `--kotlin-testdata` run take every `N`th
+  matching test, starting with the `K`th, in file-name order; CI runs
+  `kotlin` in 8 shards and `mixed` in 2 on separate runners, because one
+  `kotlinc` run per test doesn't fit a job's time limit. A dispatch with
+  a `subpath` runs each suite in one shard. Each job fails when the
+  oracle does, and uploads its log and JSON report as one artifact
   (`oracle-<suite>-<K>-of-<N>`), which is kept for 14 days.
 
 ## Failure paths

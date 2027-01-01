@@ -14,8 +14,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use vlie_runtime::filesystem::{workspace_contains, workspace_metadata};
 use vlie_core::path_from_bytes;
+use vlie_runtime::filesystem::{workspace_contains, workspace_metadata};
 
 /// The identity of a repository group: the hash of its canonical Git common
 /// directory. Every worktree of one repository has the same id.

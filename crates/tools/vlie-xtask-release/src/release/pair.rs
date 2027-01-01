@@ -4,9 +4,9 @@
 //! `cargo xtask release verify-pair` and `check-static`: checks of a client
 //! and an engine before they are packaged, and after they are unpacked.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -60,7 +60,10 @@ pub(super) fn verify(client: &Path, engine: &Path, version: &str) -> Result<()> 
         "{} reported build '{engine_id}', expected '{client_id}'",
         engine.display()
     );
-    let _ = writeln!(std::io::stdout(), "vlie and vlied {version} are of build {client_id}");
+    let _ = writeln!(
+        std::io::stdout(),
+        "vlie and vlied {version} are of build {client_id}"
+    );
     Ok(())
 }
 

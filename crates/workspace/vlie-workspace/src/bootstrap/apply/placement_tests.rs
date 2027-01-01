@@ -180,8 +180,11 @@ fn a_file_a_new_sync_claims_joins_the_default_build() {
     let mut vfs = Vfs::new();
     vlie_sync_core::write_project_config(tmp.path(), &project(vec![module("core")])).unwrap();
     bootstrap_workspace(&mut db, &mut vfs, tmp.path());
-    vlie_sync_core::write_project_config(tmp.path(), &project(vec![module("core"), module("fuzz")]))
-        .unwrap();
+    vlie_sync_core::write_project_config(
+        tmp.path(),
+        &project(vec![module("core"), module("fuzz")]),
+    )
+    .unwrap();
     let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
     let build = db
         .default_build()

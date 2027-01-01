@@ -14,7 +14,7 @@ states:
 | Field                         | Value                                                                        |
 | ----------------------------- | ---------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **7** (`6 Error`, `1 Warning`, `0 Information`, `0 Hint`): `K03001`–`K03007` |
-| Emitting crate                | `vlie-resolve` (`import_map.rs`)                     |
+| Emitting crate                | `vlie-resolve` (`import_map.rs`)                                             |
 
 All 7 descriptors are declared in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with

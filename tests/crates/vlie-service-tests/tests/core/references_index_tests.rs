@@ -9,11 +9,11 @@ pub mod tests {
     use vlie_salsa::TestDb;
 
     use crate::references_tests::{at, refs};
-    use vlie_service::references::find_references;
-    use vlie_service::symbol_at;
     use rowan::TextRange;
     use vlie_analysis::references::ReferenceKind;
     use vlie_hir::DefKind;
+    use vlie_service::references::find_references;
+    use vlie_service::symbol_at;
 
     /// REQ-1334: an annotation refers to its type in both languages, so a
     /// rename reaches each use, and a Java one to each element it names.

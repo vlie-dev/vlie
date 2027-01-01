@@ -33,9 +33,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                     |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                                                                             |
 | Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-ext-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-ext-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-def::extensions`, `vlie-analysis-jpms` (`class_files.rs`), `vlie-lsp-proto` (`diagnostics.rs`), `vlie-lsp-runtime` (`delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlied::Session` (`session.rs`), `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
@@ -97,10 +97,10 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   read the reports of the untracked diagnostic composer through the
   analysis driver. In editor sessions, `vlie lsp`
   (`crates/app/vlie-lsp-proto/src/diagnostics.rs` and
-  `crates/app/vlie-lsp-runtime/src/delivery.rs`) refreshes diagnostics incrementally
-  on `textDocument/didChange` in both push mode (200 ms debounce) and
-  pull mode (`textDocument/diagnostic` with a content-hashed
-  `resultId`).
+  `crates/app/vlie-lsp-runtime/src/delivery.rs`) refreshes diagnostics
+  incrementally on `textDocument/didChange` in both push mode (200 ms
+  debounce) and pull mode (`textDocument/diagnostic` with a
+  content-hashed `resultId`).
 - **Built-in language and JDK/stdlib diagnostics (`REQ-1423`,
   `REQ-7140`)**: All implemented Java and Kotlin compiler-parity checks
   and all seventeen implemented built-in advisories (`J43001`–`J43006`,
@@ -108,11 +108,13 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   inside the core analysis crates. Each built-in advisory declares a
   preferred `Vlie` suppression name alongside its foreign-tool aliases
   in `vlie-diagnostics`'s descriptor table (`SPC-0780`), never in a pack
-  manifest, verified by `crates/base/vlie-diagnostics/src/diagnostics/tests.rs`,
-  `crates/analysis/vlie-analysis-nav/src/suppression.rs`, and the suppression gold
-  fixtures under `tests/diagnostics/`.
+  manifest, verified by
+  `crates/base/vlie-diagnostics/src/diagnostics/tests.rs`,
+  `crates/analysis/vlie-analysis-nav/src/suppression.rs`, and the
+  suppression gold fixtures under `tests/diagnostics/`.
 - **Repository Starlark rule discovery and loading libraries
-  (`REQ-1433`, `REQ-8894`)**: `crates/workspace/vlie-workspace-ext/src/rules.rs` walks
+  (`REQ-1433`, `REQ-8894`)**:
+  `crates/workspace/vlie-workspace-ext/src/rules.rs` walks
   `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`) in order,
   collects `*.star` files sorted by path with their text,
   `vlie_core::ContentHash`, and origin (`Bundled` or `User`), and
@@ -121,21 +123,21 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   `vlie check` nor `vlie lsp` invokes these library functions, so
   repository rule files produce no diagnostics.
 - **Bundled and project Starlark processor plugins**:
-- `crates/ext/vlie-ext-starlark` parses and validates `vlie-extension.toml`
-  manifests (API versions `2.0.0` and `1.5.0`, rejecting unknown fields
-  and unsupported kinds) and evaluates `members(cls)` under
-  deterministic tick and heap budgets (`Budget`).
+- `crates/ext/vlie-ext-starlark` parses and validates
+  `vlie-extension.toml` manifests (API versions `2.0.0` and `1.5.0`,
+  rejecting unknown fields and unsupported kinds) and evaluates
+  `members(cls)` under deterministic tick and heap budgets (`Budget`).
 - `extensions/lombok/` (`vlie-extension.toml` and `lombok.star`) is
   compiled into the binary and models Lombok 1.18 synthetic members,
   modifier and annotation changes, `val`/`var`, `@SneakyThrows`,
   `@ExtensionMethod`, `@Delegate`, `@FieldNameConstants`,
   `lombok.config`, and plugin-emitted diagnostics (`J33059`, `J33060`).
-- `crates/workspace/vlie-workspace-ext/src/extensions.rs` loads trusted project
-  extensions under `.vlie/extensions/<dir>/` (rejecting symlinks,
-  oversized files, and duplicate IDs) and applies `.vlie.toml`
+- `crates/workspace/vlie-workspace-ext/src/extensions.rs` loads trusted
+  project extensions under `.vlie/extensions/<dir>/` (rejecting
+  symlinks, oversized files, and duplicate IDs) and applies `.vlie.toml`
   `[extensions].enable` and `[extensions].disable`.
-- `crates/frontend/vlie-def-ext/src/extensions.rs` activates plugins per Java
-  compilation via `[enable].processor` (matching
+- `crates/frontend/vlie-def-ext/src/extensions.rs` activates plugins per
+  Java compilation via `[enable].processor` (matching
   `META-INF/services/javax.annotation.processing.Processor`) or
   `[enable].always`. `vlie-def` calls the database’s `ExtensionHost`
   through `vlie-ext-abi`. `vlie-workspace` installs the Starlark and

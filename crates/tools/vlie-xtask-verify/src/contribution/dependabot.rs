@@ -3,9 +3,9 @@
 
 //! Which Dependabot pull requests are trusted, and their squash text.
 
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::LazyLock;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;
@@ -202,7 +202,10 @@ pub(super) fn normalize(event: &Value, github: &GitHub) -> Result<()> {
                 .collect();
             match matches.as_slice() {
                 [] => {
-                    let _ = writeln!(std::io::stdout(), "No open Dependabot PR matches this CI run.");
+                    let _ = writeln!(
+                        std::io::stdout(),
+                        "No open Dependabot PR matches this CI run."
+                    );
                     return Ok(());
                 }
                 [pr] => (integer(pr, "number")?, Some(expected)),
@@ -213,10 +216,16 @@ pub(super) fn normalize(event: &Value, github: &GitHub) -> Result<()> {
     let (pr, paths) = read(github, number, expected_head)?;
     // The number checked is the listed one, which the fetched PR repeats.
     if message_problems(&pr)?.is_empty() {
-        let _ = writeln!(std::io::stdout(), "Dependabot PR #{number} already has valid squash text.");
+        let _ = writeln!(
+            std::io::stdout(),
+            "Dependabot PR #{number} already has valid squash text."
+        );
     } else {
         github.patch(&format!("pulls/{number}"), &message(number, &paths))?;
-        let _ = writeln!(std::io::stdout(), "Prepared squash text for Dependabot PR #{number}.");
+        let _ = writeln!(
+            std::io::stdout(),
+            "Prepared squash text for Dependabot PR #{number}."
+        );
     }
     Ok(())
 }

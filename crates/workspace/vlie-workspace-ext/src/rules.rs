@@ -13,8 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_core::ContentHash;
-use vlie_project_model::Config;
 use vlie_ext_starlark::{BUNDLED_RULES, LoadError, RuleModule};
+use vlie_project_model::Config;
 use walkdir::WalkDir;
 
 use crate::extensions::{ExtensionTrust, read_regular_file};

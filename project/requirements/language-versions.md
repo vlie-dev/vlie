@@ -74,7 +74,8 @@ project-model Salsa input for the file it checks, not a global constant.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/old_kotlin_libraries.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/old_kotlin_libraries.rs]
 
 The oldest supported Kotlin language version MUST NOT limit the compiled
 libraries Vlie reads. Class files, `@Metadata` annotations and
@@ -183,7 +184,8 @@ version.
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
   crates/frontend/vlie-resolve/src/constant/kotlin/tests.rs,
   tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
-  crates/base/vlie-core/src/version.rs, tests/crates/vlie-gold/src/lib.rs,
+  crates/base/vlie-core/src/version.rs,
+  tests/crates/vlie-gold/src/lib.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26_negative.java,

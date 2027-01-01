@@ -416,8 +416,10 @@ mod tests {
         .unwrap();
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
@@ -474,8 +476,10 @@ mod tests {
         .unwrap();
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
@@ -536,8 +540,10 @@ mod tests {
         git(&base_dir, &["commit", "-qm", "init"]);
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
         let report_a =
@@ -612,8 +618,10 @@ mod tests {
         .unwrap();
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
         let report_a =
@@ -687,8 +695,10 @@ mod tests {
         .unwrap();
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
@@ -784,8 +794,10 @@ mod tests {
         );
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
         let report_a =
@@ -810,7 +822,8 @@ mod tests {
         // Compare against a fresh cold bootstrap of the sibling worktree.
         let mut db_cold = VlieDatabase::new();
         let mut vfs_cold = Vfs::new();
-        let report_cold = vlie_workspace::bootstrap_workspace(&mut db_cold, &mut vfs_cold, &sibling_dir);
+        let report_cold =
+            vlie_workspace::bootstrap_workspace(&mut db_cold, &mut vfs_cold, &sibling_dir);
         assert_eq!(
             report_b.bootstrap.files_indexed.len(),
             report_cold.files_indexed.len()
@@ -843,8 +856,10 @@ mod tests {
         fs::write(sibling_dir.join("src/C.java"), "class C {}\n").unwrap();
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
         let report_a =

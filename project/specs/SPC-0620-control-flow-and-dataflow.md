@@ -53,12 +53,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                                   | State                                              | Owning crates / modules                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/analysis/vlie-cfg-core/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs` |
+| Aspect                                                                                                                   | State                                              | Owning crates / modules                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/analysis/vlie-cfg-core/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs`                                                                                                              |
 | Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/analysis/vlie-cfg-core/src/definite_assignment.rs`, `crates/analysis/vlie-cfg/src/{flow_diagnostics,effective_finality,field_init,initializers,exhaustiveness,exhaustiveness/java,try_resources,unused_locals}.rs` |
-| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/analysis/vlie-cfg/src/{kotlin_flow,kotlin_jumps}.rs`                                                                                                                       |
-| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/analysis/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                                                                                              |
+| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/analysis/vlie-cfg/src/{kotlin_flow,kotlin_jumps}.rs`                                                                                                                                                               |
+| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/analysis/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                                                                                                                                      |
 
 ## Scope
 
@@ -137,11 +137,13 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
   `flow_diagnostics` and `file_flow_diagnostics` in
   `crates/analysis/vlie-cfg/src/flow_diagnostics.rs`,
   `not_effectively_final_locals` in
-  `crates/analysis/vlie-cfg/src/effective_finality.rs`, `single_write_analysis`
-  in `crates/analysis/vlie-cfg/src/single_write.rs`,
+  `crates/analysis/vlie-cfg/src/effective_finality.rs`,
+  `single_write_analysis` in
+  `crates/analysis/vlie-cfg/src/single_write.rs`,
   `collection_mutation_analysis` in
-  `crates/analysis/vlie-cfg/src/collection_mutation.rs`, and `nullability_flow`
-  in `crates/analysis/vlie-cfg/src/nullability_flow.rs` are the
+  `crates/analysis/vlie-cfg/src/collection_mutation.rs`, and
+  `nullability_flow` in
+  `crates/analysis/vlie-cfg/src/nullability_flow.rs` are the
   `#[salsa::tracked]` queries in `vlie-cfg`. The materialized graph has
   the same 128 base memo capacity as the flow diagnostics and scales
   with `vlie_cfg::set_memo_capacity`. Other entry points take explicit
@@ -258,8 +260,8 @@ engine.
 
 ### CFG representation
 
-Defined in `crates/analysis/vlie-cfg-core/src/cfg.rs`. Every Java or Kotlin body
-lowers to an arena-backed basic-block graph
+Defined in `crates/analysis/vlie-cfg-core/src/cfg.rs`. Every Java or
+Kotlin body lowers to an arena-backed basic-block graph
 (`la_arena::Arena<BasicBlock>`, `SmallVec<[CfgOp; 4]>`, explicit
 `Terminator`) with a unique `entry` block and unique `exit` block
 (`REQ-8580`). Edges are implicit in `Terminator` and
@@ -343,42 +345,43 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 
 ### CFG construction and exception modeling
 
-`cfg_with_flow` and `kotlin_cfg` (`crates/analysis/vlie-cfg-core/src/builder.rs`)
-materialize basic blocks from the `TypedFlow` view of the attributed
-graph. Its successors determine switch default bypasses, dead normal
-exits, null-only Elvis bypasses and lambda invocation, continuation and
-repeat edges (`REQ-8581`). An Elvis whose non-null bypass is closed
-materializes only its fallback as a reachable successor, retaining a
-dead continuation for recovery and assignment analysis. A postponed left
-operand closes the bypass upon completion if the whole expression has
-non-null `Nothing`. The compound-assignment predicate supplies the
-selected operation semantics. The public `cfg` entry point for raw
-synthetic HIR constructs the same structural graph with
-`FlowSkeleton::of_raw_body`. The ordinary body query supplies its
-memoized skeleton. `body_flow_graph` is the tracked third-stage query.
-It caches the materialized blocks in `Arc<Cfg>` for Java and Kotlin
-diagnostics and HIR checks through `HirContext::cfg`. `body_cfg`
-constructs the structural graph of the supplied body and uses its
-supplied inference result to specialize the edges. For Java it evaluates
-the supplied body's constants, while the ordinary body query reads the
-cached constant evaluator. The `FlowBody` preparation API continues to
-support independent pass timing. The builder takes `BodyScopes` because
-raw HIR lowers local reads and writes as `Expr::Path` rather than
-`Expr::LocalRef`. Kotlin variable paths skip local function bindings
-using the body's source map, so a same-named property does not become a
-write to the function binding. Although `crates/analysis/vlie-cfg/Cargo.toml`
-depends on `vlie-infer` for `flow_diagnostics` and exhaustiveness,
-module discipline keeps `builder.rs` free of `InferenceResult`, passing
-the typed edge view and operation inputs explicitly. Structural jump
-targets and return routes are owned by `FlowSkeleton` and its
-`FlowTransfer` instructions. `lower_control` reads those shared
-instructions to dispatch branches, loops, matches, callables, cleanup
-regions and abrupt transfers. Physical block ports correspond to
-structural points for region entry, exit, branch outcomes, match
-alternatives and cleanup routes. Typed successors select the edges
-between these ports. `FlowTransfer::finally_clauses` provides the
-crossed cleanup regions for each jump, including `yield`. Ordinary
-expression evaluation adds the dataflow operations.
+`cfg_with_flow` and `kotlin_cfg`
+(`crates/analysis/vlie-cfg-core/src/builder.rs`) materialize basic
+blocks from the `TypedFlow` view of the attributed graph. Its successors
+determine switch default bypasses, dead normal exits, null-only Elvis
+bypasses and lambda invocation, continuation and repeat edges
+(`REQ-8581`). An Elvis whose non-null bypass is closed materializes only
+its fallback as a reachable successor, retaining a dead continuation for
+recovery and assignment analysis. A postponed left operand closes the
+bypass upon completion if the whole expression has non-null `Nothing`.
+The compound-assignment predicate supplies the selected operation
+semantics. The public `cfg` entry point for raw synthetic HIR constructs
+the same structural graph with `FlowSkeleton::of_raw_body`. The ordinary
+body query supplies its memoized skeleton. `body_flow_graph` is the
+tracked third-stage query. It caches the materialized blocks in
+`Arc<Cfg>` for Java and Kotlin diagnostics and HIR checks through
+`HirContext::cfg`. `body_cfg` constructs the structural graph of the
+supplied body and uses its supplied inference result to specialize the
+edges. For Java it evaluates the supplied body's constants, while the
+ordinary body query reads the cached constant evaluator. The `FlowBody`
+preparation API continues to support independent pass timing. The
+builder takes `BodyScopes` because raw HIR lowers local reads and writes
+as `Expr::Path` rather than `Expr::LocalRef`. Kotlin variable paths skip
+local function bindings using the body's source map, so a same-named
+property does not become a write to the function binding. Although
+`crates/analysis/vlie-cfg/Cargo.toml` depends on `vlie-infer` for
+`flow_diagnostics` and exhaustiveness, module discipline keeps
+`builder.rs` free of `InferenceResult`, passing the typed edge view and
+operation inputs explicitly. Structural jump targets and return routes
+are owned by `FlowSkeleton` and its `FlowTransfer` instructions.
+`lower_control` reads those shared instructions to dispatch branches,
+loops, matches, callables, cleanup regions and abrupt transfers.
+Physical block ports correspond to structural points for region entry,
+exit, branch outcomes, match alternatives and cleanup routes. Typed
+successors select the edges between these ports.
+`FlowTransfer::finally_clauses` provides the crossed cleanup regions for
+each jump, including `yield`. Ordinary expression evaluation adds the
+dataflow operations.
 
 `CfgBuilder` drives materialization with one heap-backed LIFO worklist
 (`REQ-2903`, `REQ-9889`). Tasks carry arena IDs, operands to visit, and
@@ -391,8 +394,8 @@ consume the completed paths in order, and scope exit tasks restore loop,
 label, switch, handler, and finally frames even after divergence. The
 builder materializes the structural graph at any nesting depth its
 arenas represent. A default-stack test in
-`tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks that the deepest assignment and
-the code after it remain reachable.
+`tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks that the deepest
+assignment and the code after it remain reachable.
 
 | HIR construct                                   | CFG lowering                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -467,9 +470,9 @@ Key CFG lowering invariants and trade-offs:
   exit can create a copy per pending `finally` body it leaves.
   Reachability checks every copy through `expr_copy_blocks`, and
   per-binding diagnostics deduplicate by source position.
-  `tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks the reachability of copies
-  entered by a return or break and the routing of a return from an inner
-  `finally` through its enclosing `finally`.
+  `tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks the reachability
+  of copies entered by a return or break and the routing of a return
+  from an inner `finally` through its enclosing `finally`.
   `YieldRunsFinallyIsClean.java` checks that the assignment facts from
   one or more crossed cleanup copies reach the switch result after a
   `yield`.
@@ -701,18 +704,19 @@ initializer of a class to the next: static field declarations and
 after a dead one is `J20001` and is taken as reachable. A block that
 lowers to a body with `Expr::Missing`, a parse recovery, is taken to
 complete. `stage_disagreement` in
-`tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs` runs with
-the Java and Kotlin diagnostics trials on the same attributed database,
-before fixture edits. It checks that every structural edge survives the
-typed stage or is marked dead and that new edges are permitted by typed
-invocation bounds and exceptional exits. It also checks the materialized
-CFG: required lambda completion, reachable dead-value operations, and
-exhaustive match dispatch. The Java JLS completion projection is checked
-against the same diagnostic graph, excluding `catch` bodies, loop tests
-and updates, bodies with parse errors, and files with misplaced jumps.
-Findings are sorted and reported with the fixture's other failures. The
-typed structural checks also run for recovered bodies; recovery can
-prevent a meaningful final-stage comparison.
+`tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs` runs
+with the Java and Kotlin diagnostics trials on the same attributed
+database, before fixture edits. It checks that every structural edge
+survives the typed stage or is marked dead and that new edges are
+permitted by typed invocation bounds and exceptional exits. It also
+checks the materialized CFG: required lambda completion, reachable
+dead-value operations, and exhaustive match dispatch. The Java JLS
+completion projection is checked against the same diagnostic graph,
+excluding `catch` bodies, loop tests and updates, bodies with parse
+errors, and files with misplaced jumps. Findings are sorted and reported
+with the fixture's other failures. The typed structural checks also run
+for recovered bodies; recovery can prevent a meaningful final-stage
+comparison.
 
 **Unconditional (even when the body contains `Expr::Missing`,
 `REQ-2722`)**:
@@ -978,9 +982,9 @@ bodies of the larger projects (9% to 56% for pmd and vavr).
   `definite_assignment_survives_an_unrelated_missing_expr_in_the_same_body`
   and
   `unreachable_code_stays_suppressed_by_a_missing_expr_in_the_same_body`
-  in `tests/crates/vlie-cfg-tests/tests/it/cfg.rs`. Any `Expr::Missing` suppresses
-  all `clean_parse`-gated diagnostics across the whole body regardless
-  of distance from the error.
+  in `tests/crates/vlie-cfg-tests/tests/it/cfg.rs`. Any `Expr::Missing`
+  suppresses all `clean_parse`-gated diagnostics across the whole body
+  regardless of distance from the error.
 - **Malformed catch clauses (`REQ-8589`)**: A catch clause with no
   exception type lowers with an empty `exception_types` slice and
   receives exception edges.

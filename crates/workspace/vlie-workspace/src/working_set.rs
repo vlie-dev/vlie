@@ -117,7 +117,10 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
-    fn model_with(modules: &[(&str, &str)], working_set: &[&str]) -> vlie_project_model::ProjectConfig {
+    fn model_with(
+        modules: &[(&str, &str)],
+        working_set: &[&str],
+    ) -> vlie_project_model::ProjectConfig {
         let entries: Vec<_> = modules
             .iter()
             .map(|(id, src)| {

@@ -16,8 +16,6 @@ use vlie_project_model::wrapper::BuildSystem;
 use vlie_sync_core::driver::{Extracted, SyncBackend};
 
 pub use vlie_sync_core::capture;
-#[cfg(test)]
-use vlie_sync_core::{jdk, options};
 pub use vlie_sync_core::{
     BuildInput, BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem,
     CompilationConfig, CompilationReference, CompilerConfig, CompilerOutput, DEFAULT_BUILD_TIMEOUT,
@@ -34,6 +32,8 @@ pub use vlie_sync_core::{
     settings_file, stale_anchors, tool_proxy, trust_grant_remedy, try_reuse_template,
     untrusted_refusal, variable_proxy, write_project_config,
 };
+#[cfg(test)]
+use vlie_sync_core::{jdk, options};
 
 /// Multi-tool sync backend dispatching to `vlie-sync-gradle`,
 /// `vlie-sync-maven`, and `vlie-sync-bazel`.

@@ -45,16 +45,12 @@ use std::process::Command;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+pub use build::package_modules;
 use vlie_sync_core::Extracted;
 #[cfg(test)]
 use vlie_sync_core::options::BuildTool;
 use vlie_sync_core::options::{SyncError, SyncOptions};
-pub use build::package_modules;
 
-use vlie_sync_core::config::{
-    ClasspathItem, CompilerConfig, CompilerOutput, DependencyConfig, DependencyRef, FailedBuild,
-    ModuleConfig, ModuleDepConfig, ProjectConfig,
-};
 use build::{ModelLifecycle, compile_processors, model_lifecycle};
 #[cfg(test)]
 use compiler::JavaLevel;
@@ -68,6 +64,10 @@ use runner::run_line;
 use runner::{best_effort, find_maven, maven_run};
 use toolchain::{HostJdk, LocalRepository, Toolchains, dependency_config};
 use unpacked::resolve_unpacked_archives;
+use vlie_sync_core::config::{
+    ClasspathItem, CompilerConfig, CompilerOutput, DependencyConfig, DependencyRef, FailedBuild,
+    ModuleConfig, ModuleDepConfig, ProjectConfig,
+};
 
 /// The file, beside each module, its dependency list is written to.
 pub(crate) const DEPENDENCY_LIST: &str = ".vlie/dependencies.txt";
@@ -138,7 +138,10 @@ impl vlie_sync_core::SyncBackend for MavenOnlyBackend {
 }
 
 #[cfg(test)]
-pub(crate) fn sync_maven_full(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
+pub(crate) fn sync_maven_full(
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<ProjectConfig, SyncError> {
     vlie_sync_core::sync_locked(
         root,
         options,

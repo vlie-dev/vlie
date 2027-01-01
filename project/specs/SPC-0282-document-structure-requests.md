@@ -10,10 +10,10 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates     | `crates/ide/vlie-ide-core/src/structure.rs`, `crates/ide/vlie-ide-core/src/structure/selection.rs`, `crates/ide/vlie-ide-core/src/structure/labels.rs`, `crates/ide/vlie-ide-view/src/structure_links.rs`, `crates/analysis/vlie-analysis-jpms/src/documentation.rs`, `crates/ide/vlie-ide-core/src/document.rs`, `crates/app/vlie-lsp/src/structure.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-runtime/src/document.rs` |
-| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                   |
+| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                                                                                      |
 
 ## Scope
 
@@ -48,9 +48,9 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ### Registration and document resolution
 
 All three provider capabilities register at `AvailabilityLevel::Lexical`
-in `crates/app/vlie-lsp-runtime/src/registration.rs`, so the server always
-advertises them in the `initialize` result rather than waiting for
-workspace indexing:
+in `crates/app/vlie-lsp-runtime/src/registration.rs`, so the server
+always advertises them in the `initialize` result rather than waiting
+for workspace indexing:
 
 | LSP method                        | Server capability            | Advertised value                   |
 | --------------------------------- | ---------------------------- | ---------------------------------- |

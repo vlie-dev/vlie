@@ -161,7 +161,6 @@ impl ServerState {
 pub mod tests {
     mod wire_server;
 
-    use std::sync::mpsc;
     use std::time::Duration;
 
     use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
@@ -169,9 +168,7 @@ pub mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
     use tokio::sync::mpsc::{Receiver, Sender, channel};
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-    use vlie_salsa::VlieDatabase;
 
-    use super::*;
     use crate::bridge::Client;
 
     /// How long one wait for a wire message lasts before the test fails.
@@ -405,6 +402,11 @@ pub mod tests {
 
     #[cfg(test)]
     mod unit_tests {
+        use std::sync::mpsc;
+
+        use vlie_salsa::VlieDatabase;
+
+        use super::super::*;
         use super::*;
         /// REQ-8796: sixteen live snapshots at a write leave the guard idle,
         /// with nothing logged or shown.
@@ -518,6 +520,8 @@ pub mod tests {
         /// still holding it after 30 s returns, so a broken test fails rather
         /// than hangs.
         pub fn hold_until_cancelled(db: &VlieDatabase, started: &mpsc::Sender<()>) {
+            use salsa::Database;
+
             let _ = started.send(());
             let deadline = Instant::now() + Duration::from_secs(30);
             while Instant::now() < deadline {

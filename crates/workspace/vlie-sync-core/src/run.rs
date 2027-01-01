@@ -142,10 +142,7 @@ fn lock_error(path: &Path, error: &std::io::Error) -> SyncError {
 /// Take the exclusive lock on the build root `root`, waiting for a sync that
 /// holds it, or stop with [`SyncError::Cancelled`] once the caller of
 /// `options` cancels.
-pub fn await_sync_lock(
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<SyncLockGuard, SyncError> {
+pub fn await_sync_lock(root: &Path, options: &SyncOptions) -> Result<SyncLockGuard, SyncError> {
     options.check_cancelled()?;
     let mut lock = LockFile::open(root)?;
     let waiter = Waiter::new(lock.queue_key());
@@ -215,11 +212,15 @@ impl SyncRequest {
     }
 
     /// The request a sync with `build_system`'s tool under `options` makes.
-    pub fn of(build_system: vlie_project_model::wrapper::BuildSystem, options: &SyncOptions) -> Self {
+    pub fn of(
+        build_system: vlie_project_model::wrapper::BuildSystem,
+        options: &SyncOptions,
+    ) -> Self {
         let build_system = match build_system {
             vlie_project_model::wrapper::BuildSystem::Maven => "maven",
             vlie_project_model::wrapper::BuildSystem::Bazel => "bazel",
-            vlie_project_model::wrapper::BuildSystem::Gradle | vlie_project_model::wrapper::BuildSystem::Unknown => "gradle",
+            vlie_project_model::wrapper::BuildSystem::Gradle
+            | vlie_project_model::wrapper::BuildSystem::Unknown => "gradle",
         };
         Self {
             build_system: build_system.to_owned(),
@@ -288,11 +289,7 @@ impl RunRecord {
     /// Whether the run began on the inputs there are now, whose digests are
     /// `build_files`. An input that couldn't be read, then or now, has none
     /// to compare.
-    pub fn ran_on(
-        &self,
-        build_files: &BTreeMap<String, String>,
-        unreadable_inputs: bool,
-    ) -> bool {
+    pub fn ran_on(&self, build_files: &BTreeMap<String, String>, unreadable_inputs: bool) -> bool {
         !unreadable_inputs && !self.unreadable_inputs && self.build_files == *build_files
     }
 

@@ -180,11 +180,7 @@ fn sample_class_decl(name: &str) -> ClassDecl {
 /// Shared contract for [`ExtensionHost`]: evaluating a loaded extension
 /// succeeds, cancelling stops evaluation with [`CallError::Cancelled`], and
 /// asking for an unloaded id returns [`PluginFailure::NotLoaded`].
-fn assert_extension_host_contract(
-    host: &dyn ExtensionHost,
-    loaded_id: &str,
-    decl: &ClassDecl,
-) {
+fn assert_extension_host_contract(host: &dyn ExtensionHost, loaded_id: &str, decl: &ClassDecl) {
     assert!(host.evaluate(loaded_id, decl, &|| false).is_ok());
     assert_eq!(
         host.evaluate(loaded_id, decl, &|| true),
@@ -231,7 +227,9 @@ fn assert_process_runner_contract(
     ok_request: &ProcessRequest,
     fail_request: &ProcessRequest,
 ) {
-    let ok = runner.output(ok_request).expect("successful process output");
+    let ok = runner
+        .output(ok_request)
+        .expect("successful process output");
     assert!(ok.success);
     assert_eq!(ok.code, Some(0));
     assert!(
@@ -319,8 +317,11 @@ fn process_runner_contract_holds_for_mock_and_os_adapter() {
             success: true,
             code: Some(0),
             stdout: Vec::new(),
-            stderr: format!("Property settings:\n    java.home = {}\n", fake_jdk.display())
-                .into_bytes(),
+            stderr: format!(
+                "Property settings:\n    java.home = {}\n",
+                fake_jdk.display()
+            )
+            .into_bytes(),
         },
     );
     let options = vlie_sync_core::SyncOptions::new(dir.path().to_path_buf());
@@ -509,7 +510,10 @@ fn assert_library_source_reader_contract(
         .index_for_name("demo/Box.java")
         .expect("demo/Box.java index");
     assert!(archive.index_for_name("demo/Absent.java").is_none());
-    assert_eq!(archive.name_for_index(idx).as_deref(), Some("demo/Box.java"));
+    assert_eq!(
+        archive.name_for_index(idx).as_deref(),
+        Some("demo/Box.java")
+    );
     assert_eq!(
         archive.read_index(idx).as_deref(),
         Some("package demo; class Box {}")
@@ -632,8 +636,14 @@ fn assert_eval_host_contract(host: &dyn vlie_mcp::EvalHost, root: &Path) {
                 tx: out_tx,
                 buf: Vec::new(),
             };
-            vlie_mcp::serve(std::io::BufReader::new(reader), writer, host, root, "0.0.0-test")
-                .expect("serve MCP session");
+            vlie_mcp::serve(
+                std::io::BufReader::new(reader),
+                writer,
+                host,
+                root,
+                "0.0.0-test",
+            )
+            .expect("serve MCP session");
         });
         let mut collected = Vec::with_capacity(3);
         for _ in 0..3 {

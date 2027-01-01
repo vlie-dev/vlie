@@ -467,7 +467,8 @@ impl Trainer {
             runs(Path::new("pgrep"), &self.binary, &self.callers)
         })?;
         if waited >= Duration::from_secs(10) {
-            let _ = writeln!(std::io::stdout(), 
+            let _ = writeln!(
+                std::io::stdout(),
                 "the BOLT profile writer ended after {} s and left {}",
                 waited.as_secs(),
                 profile_size(path)
@@ -620,7 +621,8 @@ impl Trainer {
                     ))),
                 };
             }
-            let _ = writeln!(std::io::stdout(), 
+            let _ = writeln!(
+                std::io::stdout(),
                 "trained {root_name} {scenario} {start} {:.1}s",
                 began.elapsed().as_secs_f64()
             );

@@ -42,8 +42,11 @@ workspace-trust refusal from diagnostic findings and other errors.
   crates/workspace/vlie-sync-core/src/flight.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-core/src/hashes/references.rs,
-  crates/workspace/vlie-sync-core/src/hashes/tests.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs, tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
+  crates/workspace/vlie-sync-core/src/hashes/tests.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
 
 When a trusted workspace's build files have changed since its last sync,
 or its model lacks hashes or has a lower model feature level than the
@@ -77,8 +80,10 @@ instead of analyzing against a stale project model.
   crates/workspace/vlie-sync-core/src/nested.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs, editors/vscode/test/lookup.test.ts,
+  crates/ext/vlie-ext-starlark/src/tests.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  editors/vscode/test/lookup.test.ts,
   editors/vim/coc-vlie/test/lookup.test.ts,
   editors/neovim/test/spec/trust.lua, editors/neovim/test/spec/unit.lua]
 
@@ -100,11 +105,13 @@ and editors that do not provide their own workspace-trust prompt.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
-  tests/crates/vlie-tests/tests/it/script_cli.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/window.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs]
+  tests/crates/vlie-lsp-tests/tests/it/window.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 When a call needs a sync in a workspace the user has not trusted, Vlie
 MUST refuse it immediately with a message that names what grants trust
@@ -127,7 +134,8 @@ the refusal; on the CLI, this refusal exits with code 2.
   tests/crates/vlie-project-tests/tests/confined_configuration.rs,
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 Trust the user grants to a workspace MUST hold for every later CLI, MCP,
@@ -185,7 +193,8 @@ resolve a project model; the build tool reports its own resolved model.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 In an untrusted workspace, or in the language server unless `vlie.sync`
 is explicitly set to `"automatic"` for a trusted workspace, Vlie MUST
@@ -223,7 +232,8 @@ sync never reports success for a model nothing can load.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-maven/src/failure_tests.rs,
-  tests/crates/vlie-tests/tests/it/sync_cli.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
+  tests/crates/vlie-tests/tests/it/sync_cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie sync` fails and writes no usable model, it MUST exit with a
 non-zero status and an actionable message.
@@ -290,7 +300,8 @@ later or a `JAVA_HOME` setting.
 - tests: [crates/app/vlie-lsp-runtime/src/staleness.rs,
   crates/app/vlie-lsp-runtime/src/watch.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
-  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
   crates/workspace/vlie-sync-core/src/hashes/tests.rs,
   crates/workspace/vlie-sync-core/src/input_hash.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -365,8 +376,10 @@ executable bit, warn, and retry.
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/private_network.rs,
   crates/workspace/vlie-project-model/src/config/sync.rs,
-  crates/workspace/vlie-sync-core/src/download.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs, tests/crates/vlie-tests/tests/it/private_network.rs,
+  crates/workspace/vlie-sync-core/src/download.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-tests/tests/it/private_network.rs,
   tests/crates/vlie-project-tests/tests/it/template.rs]
 
 When the network is unavailable during sync, `vlie sync` MUST suggest
@@ -386,7 +399,8 @@ contain a credential.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/options.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
+- tests: [crates/workspace/vlie-sync-core/src/options.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When no build wrapper or system build tool is found, `vlie sync` MUST
 suggest `gradle wrapper` or a Maven installation.
@@ -400,7 +414,8 @@ suggest `gradle wrapper` or a Maven installation.
 - tests: [crates/workspace/vlie-sync-core/src/tool.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-maven/src/failure_tests.rs,
-  tests/crates/vlie-project-tests/tests/it/freshness.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When the build script fails, `vlie sync` MUST show the first relevant
 lines of the build tool's standard error.
@@ -478,7 +493,8 @@ re-parse a loadable class for each import.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
   tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs]
 
 A class Vlie reads from class files MUST be one type, named by its
@@ -501,7 +517,8 @@ error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
   crates/infer/vlie-infer/src/lib.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java,
@@ -563,7 +580,8 @@ diagnostics.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
   crates/frontend/vlie-stubs/src/jar.rs,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
@@ -600,7 +618,8 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
   tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs]
@@ -660,8 +679,10 @@ reported `J11002` that javac doesn't.
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   crates/workspace/vlie-sync-maven/src/lib.rs,
   crates/workspace/vlie-sync-maven/src/failure_tests.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs, crates/app/vlie-lsp-runtime/src/sync.rs,
-  crates/tools/vlie-corpus/src/check_corpus/sync.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  crates/workspace/vlie-sync-core/src/nested.rs,
+  crates/app/vlie-lsp-runtime/src/sync.rs,
+  crates/tools/vlie-corpus/src/check_corpus/sync.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync that failed partway MUST NOT be reported as synced or cached as
 complete; `vlie sync --resync` discards the existing model and re-runs
@@ -698,7 +719,8 @@ per-module jar sets once references are resolved.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-gradle/src/resolution_input_tests.rs,
+- tests:
+  [crates/workspace/vlie-sync-gradle/src/resolution_input_tests.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs]
 
 Gradle sync SHOULD skip classpath and source JAR resolution for modules
@@ -716,7 +738,8 @@ attachments.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
+- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 On a directory where it finds neither a Maven, Gradle, nor Bazel build,
 `vlie sync` MUST fail, reporting that it found none, and write no
@@ -804,7 +827,8 @@ without invoking the build tool again.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/fmt.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests: [crates/app/vlied-engine/src/fmt.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 On `vlie lsp`, `vlie check`, and `vlie fmt` startup, and after
 `vlie sync`, the Salsa workspace MUST be populated with every Java and
@@ -864,7 +888,8 @@ or copied tree can mislead.
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+- tests:
+  [crates/workspace/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
   crates/workspace/vlie-workspace/src/lib.rs,
   tests/crates/vlie-workspace-tests/tests/it/source_paths.rs,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_sibling_source_path.java,
@@ -1124,7 +1149,8 @@ once the sibling's `compile` phase ran.
   crates/workspace/vlie-sync-core/src/capture/kit.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/options/tests.rs,
-  crates/app/vlied-output/src/init.rs, crates/workspace/vlie-sync-core/src/tool.rs]
+  crates/app/vlied-output/src/init.rs,
+  crates/workspace/vlie-sync-core/src/tool.rs]
 
 Maven sync MUST use Maven Daemon (`mvnd`) on `PATH` when the user
 explicitly enables `sync.maven.daemon`. An available daemon launcher
@@ -1146,7 +1172,8 @@ Maven version different from the project's wrapper.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/environment.rs,
-  tests/crates/vlie-project-tests/tests/it/private_network.rs, tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-project-tests/tests/it/private_network.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/private_network.rs]
 
 A sync MUST run with the environment of the client that asked for it,

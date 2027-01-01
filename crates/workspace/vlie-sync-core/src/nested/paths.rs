@@ -308,10 +308,7 @@ pub fn unsupplied(user: &str, producer: &str, compilation: &str) -> String {
 /// Keep the compilations on each classpath of `model` for which `keep`
 /// holds, given the module that reads one, the module it is of and its name.
 /// A classpath that loses one is incomplete.
-pub fn retain_outputs(
-    model: &mut ProjectConfig,
-    mut keep: impl FnMut(&str, &str, &str) -> bool,
-) {
+pub fn retain_outputs(model: &mut ProjectConfig, mut keep: impl FnMut(&str, &str, &str) -> bool) {
     for module in &mut model.modules {
         let user = module.id.as_str();
         let mut prune = |classpath: &mut Vec<ClasspathItem>, incomplete: &mut bool| {

@@ -6,8 +6,8 @@
 use std::fmt::Write;
 
 use vlie_core::Language;
-use vlie_diagnostics::Diagnostic;
 use vlie_def::{Item, ItemLoc};
+use vlie_diagnostics::Diagnostic;
 use vlie_hir::{Body, BodySourceMap, Expr, FunctionLoc, InferenceResult};
 use vlie_infer::inference;
 use vlie_salsa::{FileId, SourceFile, TestDb, TypeId};

@@ -47,15 +47,15 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                 |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)                                                 |
-| Unassigned sequence holes     | `J00020` (the first unescaped `"""` closes a text block), `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                 |
+| Field                         | Value                                                                                                                                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)                                                                |
+| Unassigned sequence holes     | `J00020` (the first unescaped `"""` closes a text block), `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                                |
 | Emitting crates               | `vlie-syntax` (`lexer/java/mod.rs`, `lexer/java/number.rs`, `lexer/java/string.rs`, `lexer/java_cursor.rs`), `vlie-parser` (`queries.rs`), `vlie-syntax-check-java` (`literals.rs`, `text_block.rs`) |
 
 All 29 emitted codes in theme `00` have active descriptors in
-`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in force, and
-gold fixtures under `tests/diagnostics/java/00-lexical/`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in
+force, and gold fixtures under `tests/diagnostics/java/00-lexical/`.
 
 ## Scope
 
@@ -71,14 +71,14 @@ descriptors in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
 ## Boundary
 
 - **Lexer model by-products**: While `token_stream`
-  (`crates/syntax/vlie-syntax/src/lexer/java/mod.rs`) tokenizes the source,
-  per-token scanners in `lexer/java/mod.rs`, `lexer/java/number.rs`, and
-  `lexer/java/string.rs` return an optional `DiagnosticKind` attached to
-  the token's byte range, and `JavaCursor` (`lexer/java_cursor.rs`)
-  collects malformed `\u` escapes across the entire file (comments
-  included). `lexer_diagnostics` (`crates/syntax/vlie-parser/src/queries.rs`)
-  surfaces these alongside `J00033` byte-decoding errors from
-  `SourceFile::undecodable`.
+  (`crates/syntax/vlie-syntax/src/lexer/java/mod.rs`) tokenizes the
+  source, per-token scanners in `lexer/java/mod.rs`,
+  `lexer/java/number.rs`, and `lexer/java/string.rs` return an optional
+  `DiagnosticKind` attached to the token's byte range, and `JavaCursor`
+  (`lexer/java_cursor.rs`) collects malformed `\u` escapes across the
+  entire file (comments included). `lexer_diagnostics`
+  (`crates/syntax/vlie-parser/src/queries.rs`) surfaces these alongside
+  `J00033` byte-decoding errors from `SourceFile::undecodable`.
 - **Total recovery**: The lexer advances on malformed source and returns
   a complete token stream to the parser (`REQ-4069`). If token dispatch
   stalls, the lexer driver asserts in debug builds. In release builds it
@@ -100,9 +100,9 @@ descriptors in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
   are permanently unassigned because JLS §3.10 accepts those inputs.
 - **CST validator literal range checks**: `J00028`, `J00029`, and
   `J00030` are emitted after parsing by
-  `crates/syntax/vlie-syntax-check-java/src/literals.rs` (`stage = Parser`
-  in `kind.rs`) and grouped in theme `00` because they concern numeric
-  literal tokens.
+  `crates/syntax/vlie-syntax-check-java/src/literals.rs`
+  (`stage = Parser` in `kind.rs`) and grouped in theme `00` because they
+  concern numeric literal tokens.
 - **Severities**: Every code in theme `00` has default severity `Error`
   except `J00031` and `J00032`, which have default severity `Warning`.
 - **CST validator text-block whitespace warnings**: `J00031` and
@@ -180,8 +180,9 @@ fault and report nothing.
 `J00006` and `J00024` come from `lex_escape` and attach to the enclosing
 literal's token range; `J00007` and `J00027` are recorded during lazy
 JLS §3.3 decoding in `JavaCursor::decode_one`
-(`crates/syntax/vlie-syntax/src/lexer/java_cursor.rs`) and finalized into
-sorted diagnostics in `crates/syntax/vlie-syntax/src/lexer/java/mod.rs`
+(`crates/syntax/vlie-syntax/src/lexer/java_cursor.rs`) and finalized
+into sorted diagnostics in
+`crates/syntax/vlie-syntax/src/lexer/java/mod.rs`
 (`JavaIncrementalLexer::into_diagnostics_before`), attaching to the
 first character following the malformed escape's hex digits anywhere in
 the file.

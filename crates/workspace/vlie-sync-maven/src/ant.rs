@@ -11,10 +11,10 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_sync_core::config::{SourceFilter, SourceRootConfig};
 use super::compiler::normalize_pom_path;
 use super::toolchain::JarArtifact;
 use super::tree::artifact_extension;
+use vlie_sync_core::config::{SourceFilter, SourceRootConfig};
 
 /// The Ant include/exclude pattern filter that a `<fileset>` applies to archive
 /// filenames and that `<unpack>` applies to the entries it extracts, as the

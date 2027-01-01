@@ -100,7 +100,8 @@ declaration MUST fail integrity validation before it can erase entries.
 - verification: behavioural
 - elaborates: SPC-0175
 - tests: [crates/frontend/vlie-def-item-tree/src/persist/workspace.rs,
-  crates/base/vlie-store/src/tests.rs, crates/frontend/vlie-stubs/src/disk_cache.rs]
+  crates/base/vlie-store/src/tests.rs,
+  crates/frontend/vlie-stubs/src/disk_cache.rs]
 
 The CLI SHOULD offer `cache status` (location, size, file count, last
 compaction, staleness), `cache clear`, `cache rebuild`, and
@@ -124,7 +125,8 @@ unless `--force` is given.
 - verification: behavioural
 - elaborates: SPC-0175
 - tests: [crates/frontend/vlie-def-item-tree/src/persist/workspace.rs,
-  crates/base/vlie-store/src/tests.rs, crates/frontend/vlie-stubs/src/disk_cache.rs]
+  crates/base/vlie-store/src/tests.rs,
+  crates/frontend/vlie-stubs/src/disk_cache.rs]
 
 When the cache directory does not exist or is locked, a cache subcommand
 MUST print a clear message rather than fail with an internal error.
@@ -290,9 +292,11 @@ path identify the same files.
   crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
   tests/crates/vlie-infer-tests/tests/restored/supertypes.rs,
   crates/app/vlie-lsp/src/wire_tests/delivery_batch_tests.rs,
-  crates/app/vlie-lsp-runtime/src/executor/resuming.rs, crates/app/vlie-lsp-runtime/src/idle.rs,
+  crates/app/vlie-lsp-runtime/src/executor/resuming.rs,
+  crates/app/vlie-lsp-runtime/src/idle.rs,
   crates/app/vlie-lsp-runtime/src/usages/write_back.rs,
-  crates/app/vlied-engine/src/check/tests.rs, crates/app/vlied-engine/src/check_fix/tests.rs,
+  crates/app/vlied-engine/src/check/tests.rs,
+  crates/app/vlied-engine/src/check_fix/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs]
 
 The memory the server holds for files that aren't open MUST stay within
@@ -333,7 +337,8 @@ the session, and the user can't see the cause.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-store/src/tests.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs, tests/crates/vlie-tests/tests/it/lsp_process.rs]
+  tests/crates/vlie-store-tests/tests/it/processes.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs]
 
 Two processes that use the persisted state of one workspace at the same
 time, such as an editor's server and a `vlie check` run, MUST both get

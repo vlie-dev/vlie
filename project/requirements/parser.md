@@ -360,7 +360,8 @@ panicking.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs]
 
 After the parser has emitted 100 errors in one file, the parser MUST
 suppress every further error in the same file.
@@ -406,7 +407,8 @@ Two independent parses of the same source text MUST produce equal
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-core/src/declarations.rs,
-  crates/frontend/vlie-resolve/src/subtype_edges.rs, crates/app/vlie-lsp-runtime/src/idle.rs,
+  crates/frontend/vlie-resolve/src/subtype_edges.rs,
+  crates/app/vlie-lsp-runtime/src/idle.rs,
   crates/syntax/vlie-parser-kotlin/src/stubs.rs]
 
 Background indexing MUST NOT trigger a full parse; it reads `diet_cst`
@@ -911,7 +913,8 @@ contextual keyword.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests:
+  [crates/syntax/vlie-parser/src/queries/module_dispatch_tests.rs,
   tests/layers/cst/java/ModuleInfo.java,
   tests/layers/cst/java/unit_module_entry_point.java,
   tests/layers/cst/java/unit_module_dispatch_by_name.java,
@@ -1032,7 +1035,8 @@ stale inline and file snapshot.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/java/01-syntax/ExtraneousSemicolon_semicolon_before_module.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
@@ -1408,7 +1412,8 @@ statements such as `+=` and `-=`.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_destructuring.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_destructuring.rs,
   tests/diagnostics/kotlin/01-syntax/DestructuringEntriesAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/DestructuringEntryErrors.kt,
   tests/diagnostics/kotlin/01-syntax/DestructuringInBodiesIsClean.kt,

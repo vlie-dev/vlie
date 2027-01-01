@@ -61,12 +61,7 @@ pub fn record(root: &Path, options: &SyncOptions, config: &ProjectConfig, why: U
 
 /// Writes what the compiles of a published sync reported to `kit` as the
 /// capture record, and warns when that fails.
-pub fn collect(
-    root: &Path,
-    options: &SyncOptions,
-    config: &ProjectConfig,
-    kit: &CaptureKit,
-) {
+pub fn collect(root: &Path, options: &SyncOptions, config: &ProjectConfig, kit: &CaptureKit) {
     if let Err(error) = capture::collect(root, config, kit) {
         warn_unwritten(options, &error);
     }

@@ -16,7 +16,8 @@ revised: 2026-12-31
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
-  tests/crates/vlie-vfs-tests/tests/it/vfs.rs, crates/workspace/vlie-vfs/src/validate.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
+  crates/workspace/vlie-vfs/src/validate.rs,
   crates/app/vlie-lsp-runtime/src/disk_sync/rescan.rs,
   crates/app/vlie-lsp-runtime/src/workspace.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -71,8 +72,10 @@ without debouncing.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-runtime/src/workspace.rs,
-  crates/workspace/vlie-vfs/src/validate.rs, crates/workspace/vlie-vfs/src/exclusion.rs,
-  crates/workspace/vlie-vfs/src/reader.rs, crates/workspace/vlie-vfs/src/vfs.rs,
+  crates/workspace/vlie-vfs/src/validate.rs,
+  crates/workspace/vlie-vfs/src/exclusion.rs,
+  crates/workspace/vlie-vfs/src/reader.rs,
+  crates/workspace/vlie-vfs/src/vfs.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   crates/workspace/vlie-workspace/src/bootstrap/walk.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
@@ -259,7 +262,8 @@ The VFS MUST give each file a stable `FileId` identity.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-vfs/src/vfs.rs, crates/workspace/vlie-vfs/src/reader.rs]
+- tests: [crates/workspace/vlie-vfs/src/vfs.rs,
+  crates/workspace/vlie-vfs/src/reader.rs]
 
 Each source root MUST carry its own encoding and line-ending setting.
 
@@ -305,7 +309,8 @@ checkout cause no redundant work.
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/snapshot_identity.rs,
-  crates/app/vlied-engine/src/watch/session.rs, crates/app/vlied-engine/src/watch/tests.rs,
+  crates/app/vlied-engine/src/watch/session.rs,
+  crates/app/vlied-engine/src/watch/tests.rs,
   crates/app/vlie-lsp-runtime/src/disk_sync/membership.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
 
@@ -377,8 +382,10 @@ answering requests as each capability becomes available.
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/watch.rs,
   crates/app/vlied-engine/src/watch/interrupt.rs,
-  crates/app/vlied-engine/src/watch/session.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/windows_engine.rs, tests/crates/vlie-tests/tests/it/daemon/ends.rs]
+  crates/app/vlied-engine/src/watch/session.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/windows_engine.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs]
 
 `vlie check --watch` MUST re-run on every file change and exit on
 Ctrl+C. Ctrl+C MUST end a command with the same exit status with and
@@ -393,7 +400,8 @@ without the daemon, including while it waits for standard input.
 - tests: [crates/app/vlied-engine/src/watch/session.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
-  crates/app/vlie-lsp-runtime/src/disk_sync.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
+  crates/app/vlie-lsp-runtime/src/disk_sync.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/app/vlie-lsp-runtime/src/disk_sync/membership.rs]
 
 In watch mode, external file changes, additions, and deletions MUST

@@ -10,9 +10,9 @@ states: []
 
 ## Status
 
-| Field                | Value                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented**                                                                                                                                  |
+| Field                | Value                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                            |
 | Owning paths         | `.github/dependabot.yml`, `.github/workflows/dependabot.yml`, `crates/tools/vlie-xtask-verify/src/contribution.rs`, and `crates/tools/vlie-xtask-verify/src/contribution/` |
 
 ## Schedule and review

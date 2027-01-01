@@ -11,13 +11,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------- |
-| Theme             | `22` (`exhaustiveness`, compiler rule)                                                                         |
-| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                       |
-| Reserved codes    | `0`                                                                                                            |
-| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                               |
-| Gold fixtures     | One per condition under [Conditions](#conditions)                                                              |
+| Metric            | Value                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| Theme             | `22` (`exhaustiveness`, compiler rule)                                                                      |
+| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                    |
+| Reserved codes    | `0`                                                                                                         |
+| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
+| Gold fixtures     | One per condition under [Conditions](#conditions)                                                           |
 | Emitting crates   | `vlie-syntax-check-kotlin` (`when.rs`); `vlie-cfg` (`kotlin_flow.rs`, `K22006` for a `when` with a subject) |
 
 ## Scope
@@ -32,22 +32,22 @@ invalid guard or comma-separated condition combinations. Six error codes
 ## Boundary
 
 - The checks in this theme run in syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`), registered as a
-  `kind_scoped_check` on `KT_WHEN_EXPR`, except `K22006` for a `when`
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`), registered as
+  a `kind_scoped_check` on `KT_WHEN_EXPR`, except `K22006` for a `when`
   with a subject, which needs the subject's type and runs in flow
   analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`).
 - `K22004` and a subjectless `K22006` report a `when` whose value is
   used, as `is_used_as_expression`
-  (`crates/syntax/vlie-syntax-check-kotlin/src/lib.rs`) decides. A branch of
-  an `if`, `when` or `try`, and the last statement of such a branch's
-  block, is used when the whole construct is; the branches of an `if`
-  without `else` are not. Annotations and labels are transparent. The
-  body of a function, lambda, loop, `init` or `finally` block supplies
-  no value. Every other position follows `is_value_required`: the
-  condition of an `if` or loop, an initializer, an expression body, an
-  argument, an operand or a parenthesized expression is used, and a
-  statement of a block or a script is not. `K01067`
-  InvalidIfAsExpression shares `is_used_as_expression`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/lib.rs`) decides. A
+  branch of an `if`, `when` or `try`, and the last statement of such a
+  branch's block, is used when the whole construct is; the branches of
+  an `if` without `else` are not. Annotations and labels are
+  transparent. The body of a function, lambda, loop, `init` or `finally`
+  block supplies no value. Every other position follows
+  `is_value_required`: the condition of an `if` or loop, an initializer,
+  an expression body, an argument, an operand or a parenthesized
+  expression is used, and a statement of a block or a script is not.
+  `K01067` InvalidIfAsExpression shares `is_used_as_expression`.
 - The `when` guard language-version gate is `K27005`
   WhenGuardBelowMinVersion (theme `27`), which can coexist with
   `K22007`.
@@ -74,8 +74,8 @@ lint category, and `Counterpart::Kotlinc` in
   with a direct `KT_ELSE_KW` token and no guard) after the first. An
   `else if condition` entry is an ordinary branch. (REQ-6652)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on each
-  extra `else` `KT_WHEN_ENTRY`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on
+  each extra `else` `KT_WHEN_ENTRY`.
 - **Message template**:
   `"A 'when' can have at most one 'else' branch. Remove the extra 'else'."`
 - **Counterpart**: `kotlinc["ELSE_MISPLACED_IN_WHEN"]`.
@@ -86,8 +86,8 @@ lint category, and `Counterpart::Kotlinc` in
   of a `KT_WHEN_EXPR` and flags any `else` entry without a guard that is
   followed by at least one subsequent entry. (REQ-6653)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on the
-  misplaced `else` `KT_WHEN_ENTRY`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on
+  the misplaced `else` `KT_WHEN_ENTRY`.
 - **Message template**:
   `"An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it."`
 - **Counterpart**: `kotlinc["ELSE_MISPLACED_IN_WHEN"]`.
@@ -98,8 +98,8 @@ lint category, and `Counterpart::Kotlinc` in
   no `KT_WHEN_ENTRY` children and whose value is used. An empty `when`
   statement is not flagged by this code. (REQ-6654)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on the
-  `KT_WHEN_EXPR`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on
+  the `KT_WHEN_EXPR`.
 - **Message template**:
   `"Add at least one branch, or an 'else' branch, to this 'when'."`
 - **Counterpart**: `kotlinc["NO_ELSE_IN_WHEN"]`.
@@ -116,8 +116,8 @@ lint category, and `Counterpart::Kotlinc` in
   one (SPC-0180). `K02025` reports a destructuring declaration with no
   initializer at every release.
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on the
-  part that is not allowed: the `var` keyword, the
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on
+  the part that is not allowed: the `var` keyword, the
   `KT_DESTRUCTURING_DECL`, the delegate, or the `val` keyword of a
   variable with no initializer. The first of them in that order reports.
 - **Message template**:
@@ -244,8 +244,8 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
   `(subjectless && (has_guard || has_comma)) || (has_comma && has_guard)`.
   (REQ-6657)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on each
-  offending `KT_WHEN_ENTRY`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on
+  each offending `KT_WHEN_ENTRY`.
 - **Message template**:
   `"This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one."`
 - **Counterpart**:

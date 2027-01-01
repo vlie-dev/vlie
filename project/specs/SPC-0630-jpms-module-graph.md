@@ -25,12 +25,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                                  | State                                  | Owning crates / modules                                                                                                                           |
-| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/analysis/vlie-analysis-jpms/src/module_graph/{build,availability}.rs`, `crates/frontend/vlie-stubs`                                                              |
+| Aspect                                                                                                                  | State                                  | Owning crates / modules                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/analysis/vlie-analysis-jpms/src/module_graph/{build,availability}.rs`, `crates/frontend/vlie-stubs`                                                     |
 | Cross-module visibility (named, unnamed JDK/module-path, member sites)                                                  | Implemented                            | `crates/analysis/vlie-analysis-jpms/src/module_graph/{visibility,member_access,membership,ownership,sites,module_path,projection}.rs`                           |
 | `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)                    | Implemented                            | `crates/analysis/vlie-analysis-jpms/src/module_graph/{diagnostics,descriptor_diagnostics,placement_checks,services,warnings,exports_leaks,visible_packages}.rs` |
-| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/analysis/vlie-analysis-java-meta/src/modules.rs`                                                                                               |
+| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/analysis/vlie-analysis-java-meta/src/modules.rs`                                                                                                        |
 
 ## Scope
 
@@ -65,7 +65,8 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ### Queries and invalidation
 
-The graph API in `crates/analysis/vlie-analysis-jpms/src/module_graph.rs` reexports
+The graph API in
+`crates/analysis/vlie-analysis-jpms/src/module_graph.rs` reexports
 queries implemented in `module_graph/build.rs`, `diagnostics.rs`, and
 `availability.rs`:
 
@@ -171,9 +172,9 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   place, which the pool records with a new hash, interns a new key and
   rebuilds the graph's JDK modules.
 - Single-unit `module-info` checks in
-  `crates/analysis/vlie-analysis-java-meta/src/modules.rs` MUST NOT depend on
-  `module_graph`, so an edit to another module's descriptor cannot
-  invalidate one-file checks. Cross-module rules run in per-file
+  `crates/analysis/vlie-analysis-java-meta/src/modules.rs` MUST NOT
+  depend on `module_graph`, so an edit to another module's descriptor
+  cannot invalidate one-file checks. Cross-module rules run in per-file
   `module_diagnostics` (re-walking the file's CST against the memoized
   `module_graph`) rather than inside `module_graph` itself, keeping
   `module_graph` a pure workspace-wide model over structural descriptor
@@ -207,11 +208,12 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   default JDK archive.
   `the_module_graph_reruns_only_for_a_package_or_module_info_edit` and
   `compilation_diagnostics_follow_descriptor_changes_only`
-  (`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs`) log query execution to
-  enforce these boundaries. Ownership lookups (`owning_descriptor`,
-  `owning_module`, `owning_module_index`) also read
-  `db.file_compilations`, so changes to `FileCompilations` invalidate
-  `module_graph` and downstream module checks that query file ownership.
+  (`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs`) log query
+  execution to enforce these boundaries. Ownership lookups
+  (`owning_descriptor`, `owning_module`, `owning_module_index`) also
+  read `db.file_compilations`, so changes to `FileCompilations`
+  invalidate `module_graph` and downstream module checks that query file
+  ownership.
 - `classpath_module_names` and `compilation_module_names` memoize module
   names provided by classpath archives (`vlie_stubs::jar_module_name`),
   avoiding repeated JAR manifest scans. `archive_module_named` delegates
@@ -324,7 +326,8 @@ package access at compile time.
    `ModulePlacement::Patch { name }`, or, for a file that no placement,
    descriptor, or `--module-source-path` places, the module
    `compilation_patches` records for its compilation —
-   `CompilationScope` (`crates/frontend/vlie-def-item-tree/src/compilation_scope.rs`),
+   `CompilationScope`
+   (`crates/frontend/vlie-def-item-tree/src/compilation_scope.rs`),
    which assigns each file its recorded `CompilationId`, else its build
    module, else the whole workspace, and backs `same_compilation` across
    `module_graph`, `member_access`, redeclaration checks, and

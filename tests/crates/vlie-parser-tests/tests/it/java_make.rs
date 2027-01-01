@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::JavaVersion;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java::make::*;
 use vlie_parser::ast::java::*;
 use vlie_parser::{AstNode, ParseMode, parse_java};
+use vlie_syntax_kind::SyntaxKind;
 
 fn id(text: &str) -> Identifier {
     Identifier::new(text, JavaVersion::LATEST, NameContext::Type).expect("identifier")

@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vlie_runtime::counters::check_executions;
 use vlie_core::{JavaVersion, Language, TargetVersions};
 use vlie_diagnostics::{DiagnosticGroup, DiagnosticKind, Tier};
+use vlie_runtime::counters::check_executions;
 use vlie_salsa::{
     CheckedFiles, CompilerOptions, DiagnosticsConfig, LanguageVersions, ModuleAssignments, TestDb,
     VlieDatabase,

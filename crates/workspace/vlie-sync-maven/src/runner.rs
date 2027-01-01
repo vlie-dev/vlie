@@ -23,7 +23,8 @@ pub(super) fn find_maven(root: &Path, options: &SyncOptions) -> Result<PathBuf, 
         tool::ensure_executable(&wrapper)?;
         return Ok(wrapper);
     }
-    tool::find_system_tool(vlie_project_model::BuildSystem::Maven, environment, &root).ok_or(SyncError::NoMaven)
+    tool::find_system_tool(vlie_project_model::BuildSystem::Maven, environment, &root)
+        .ok_or(SyncError::NoMaven)
 }
 
 /// One Maven run of `args` at `root`, in batch mode, offline under

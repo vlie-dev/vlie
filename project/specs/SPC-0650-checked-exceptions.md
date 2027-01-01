@@ -11,11 +11,11 @@ states:
 
 ## Status
 
-| Aspect                                                                                                                                                         | State       | Owning crates / modules                                                                      |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------- |
+| Aspect                                                                                                                                                         | State       | Owning crates / modules                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------- |
 | Checkedness classification (`is_checked_exception` / `Anchors::is_checked`)                                                                                    | Implemented | `crates/analysis/vlie-analysis-java-decl/src/checked.rs`, `crates/infer/vlie-infer-checks/src/checked.rs` |
-| Checked-exception HIR post-pass (`J23001`, `J23002`, `J23003`, `J23005`, `J23007`, `J23010`, multi-catch, precise rethrow, lambdas, anonymous creation throws) | Implemented | `crates/infer/vlie-infer-checks/src/checked.rs`                                                      |
-| Declaration & catch-clause semantic checks (`J08001`, `J13006`, `UncheckedOverrideThrows`, `J23004`, `J23010`)                                                 | Implemented | `crates/analysis/vlie-analysis-java-decl/src/{checked,exceptions}.rs`                                 |
+| Checked-exception HIR post-pass (`J23001`, `J23002`, `J23003`, `J23005`, `J23007`, `J23010`, multi-catch, precise rethrow, lambdas, anonymous creation throws) | Implemented | `crates/infer/vlie-infer-checks/src/checked.rs`                                                           |
+| Declaration & catch-clause semantic checks (`J08001`, `J13006`, `UncheckedOverrideThrows`, `J23004`, `J23010`)                                                 | Implemented | `crates/analysis/vlie-analysis-java-decl/src/{checked,exceptions}.rs`                                     |
 
 ## Scope
 

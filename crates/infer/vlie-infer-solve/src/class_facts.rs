@@ -23,7 +23,10 @@ use vlie_infer_ctx::drive::Step;
 
 /// Record the facts that hold where the body declares `class`, and what `it`
 /// names there.
-pub fn record<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
+pub fn record<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    class: InnerClass,
+) {
     ctx.refinements
         .record_point(vlie_hir::flow::FlowPoint::Class(class));
     let visible_it = Walk::record_implicit_it_at_class(ctx, class);
@@ -88,7 +91,10 @@ pub fn record<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut InferenceConte
 /// The private child walk shares the pending constraints but does not
 /// publish an inference result or its diagnostics. Its ordinary inference
 /// query subsequently sees the parent's completed types.
-fn attribute_postponed_members<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
+fn attribute_postponed_members<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    class: InnerClass,
+) {
     const MAX_LIVE_PCLA_DEPTH: usize = 32;
     if vlie_infer_ctx::utils::is_java(ctx) || ctx.live_pcla_ancestors.len() >= MAX_LIVE_PCLA_DEPTH {
         return;
@@ -351,7 +357,8 @@ pub fn assume<'db>(ctx: &mut InferenceContext<'db>) {
         }
         let declaring = ctx.enclosing_inference(site.owner);
         ctx.enclosing_has_captures |= declaring.has_capture_candidates();
-        if ctx.stage != vlie_infer_ctx::InferenceStage::Types && declaring.has_capture_candidates() {
+        if ctx.stage != vlie_infer_ctx::InferenceStage::Types && declaring.has_capture_candidates()
+        {
             let captures = if let Some(environment) = ctx.enclosing_overrides.get(&site.owner) {
                 environment.captures.clone()
             } else {
@@ -477,6 +484,3 @@ pub fn schedule_statements<'db>(
         stack.push(Step::DeclareClass(class));
     }
 }
-
-#[cfg(test)]
-mod tests;

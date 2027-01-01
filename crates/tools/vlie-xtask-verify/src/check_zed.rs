@@ -5,9 +5,9 @@
 //! and the server version.
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::io::Write as _;
 
 use anyhow::{Context, Result};
 use toml::{Table, Value};

@@ -21,9 +21,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use vlie_analysis::external::CAPTURED_KINDS;
-use vlie_runtime::counters::check_executions;
 use vlie_core::{JavaVersion, KotlinVersion, Language, TargetVersions};
-use vlie_diagnostics::{DiagnosticGroup, DiagnosticKind, LevelTable, PathGlobs, PathLints, PathOverride, Severity, Tier};
+use vlie_diagnostics::{
+    DiagnosticGroup, DiagnosticKind, LevelTable, PathGlobs, PathLints, PathOverride, Severity, Tier,
+};
+use vlie_runtime::counters::check_executions;
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
 
 /// The `java.util` types the declared-type advice reads, declared here so the

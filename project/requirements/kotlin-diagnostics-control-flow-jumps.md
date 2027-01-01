@@ -129,7 +129,8 @@ label follows.
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_non_inline_inside_inline.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_refining_platform_view_android.kt,
-  tests/crates/vlie-tests/tests/it/multiplatform.rs, tests/crates/vlie-tests/tests/it/multiplatform/inline_callables.rs]
+  tests/crates/vlie-tests/tests/it/multiplatform.rs,
+  tests/crates/vlie-tests/tests/it/multiplatform/inline_callables.rs]
 
 When an unlabeled Kotlin return, or one labeled with the name of the
 function around it, must cross a lambda frame that is not

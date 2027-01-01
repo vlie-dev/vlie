@@ -16,11 +16,11 @@ mod prepare;
 
 use std::ffi::OsString;
 use std::fs::File;
+use std::io::Write as _;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
@@ -163,9 +163,13 @@ impl Cases {
             return;
         }
         match body() {
-            Ok(Outcome::Passed) if !self.quiet => { let _ = writeln!(std::io::stdout(), "ok {name}"); },
+            Ok(Outcome::Passed) if !self.quiet => {
+                let _ = writeln!(std::io::stdout(), "ok {name}");
+            }
             Ok(Outcome::Passed) => {}
-            Ok(Outcome::Skipped(reason)) => { let _ = writeln!(std::io::stdout(), "skip {name}: {reason}"); },
+            Ok(Outcome::Skipped(reason)) => {
+                let _ = writeln!(std::io::stdout(), "skip {name}: {reason}");
+            }
             Err(error) => {
                 self.failed += 1;
                 let _ = writeln!(std::io::stdout(), "FAIL {name}\n{error:#}");

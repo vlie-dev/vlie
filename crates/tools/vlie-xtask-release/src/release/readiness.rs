@@ -5,8 +5,8 @@
 //! a release is prepared, and before its tag builds anything.
 
 use std::fs;
-use std::path::Path;
 use std::io::Write as _;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -159,7 +159,10 @@ fn require_full_ci(github: &GitHub, commit: &str) -> Result<()> {
                 Some("jobs"),
             )?);
         if full {
-            let _ = writeln!(std::io::stdout(), "CI run {id} passed the full gate on {commit}");
+            let _ = writeln!(
+                std::io::stdout(),
+                "CI run {id} passed the full gate on {commit}"
+            );
             return Ok(());
         }
     }

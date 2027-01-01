@@ -73,9 +73,9 @@ relation.
 
 ## Boundary
 
-The core engine lives in `crates/infer/vlie-infer-solver/src/` (`mod.rs`,
-`bounds.rs`, `constraints/mod.rs`, `constraints/resolve.rs`, `forks.rs`,
-`java.rs`, `kotlin.rs`, `kotlin/bounds_check.rs`,
+The core engine lives in `crates/infer/vlie-infer-solver/src/`
+(`mod.rs`, `bounds.rs`, `constraints/mod.rs`, `constraints/resolve.rs`,
+`forks.rs`, `java.rs`, `kotlin.rs`, `kotlin/bounds_check.rs`,
 `kotlin/capture/mod.rs`, `kotlin/capture/step.rs`,
 `kotlin/capture/contradiction.rs`, `kotlin/readiness.rs`,
 `kotlin/direction.rs`, `kotlin/glb.rs`, `kotlin/literal.rs`,

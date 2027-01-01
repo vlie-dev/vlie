@@ -6,9 +6,9 @@
 
 use std::time::Duration;
 
-use vlie_sync_core::model_file::load_project_config;
 use super::lifecycle_tests::{calls, effective_pom, fake_project, generated_sources};
 use super::*;
+use vlie_sync_core::model_file::load_project_config;
 
 /// A single-module project at a new temporary root whose `mvnw` runs
 /// `body`. The root it returns is canonical.

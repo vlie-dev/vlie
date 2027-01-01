@@ -269,7 +269,11 @@ fn check_test_cell(
             let root_it = location
                 .strip_prefix("../../tests/it/")
                 .or_else(|| location.strip_prefix("tests/it/"))
-                .map(|rest| workspace.join("tests/crates/vlie-tests/tests/it").join(rest));
+                .map(|rest| {
+                    workspace
+                        .join("tests/crates/vlie-tests/tests/it")
+                        .join(rest)
+                });
             let ws_rel = workspace.join(location);
             if companion.is_file() {
                 companion

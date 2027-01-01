@@ -124,7 +124,9 @@ esac
         .offline();
     vlie_project::sync_maven(&root, &options).unwrap();
     assert!(root.join("fallback-ran").is_file());
-    let model = vlie_project_model::load_project_config(&root).unwrap().unwrap();
+    let model = vlie_project_model::load_project_config(&root)
+        .unwrap()
+        .unwrap();
     let compilation = |module: &str, name: &str| {
         model
             .modules

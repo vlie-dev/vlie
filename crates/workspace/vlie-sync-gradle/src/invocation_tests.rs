@@ -70,8 +70,8 @@ fn installed_gradle_before_6_6_does_not_skip_configuration_cache_in_buildsrc() {
         };
         std::fs::create_dir(root.join("buildSrc")).unwrap();
         std::fs::write(root.join("buildSrc/build.gradle"), "").unwrap();
-        let options =
-            SyncOptions::new(root.clone()).with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
+        let options = SyncOptions::new(root.clone())
+            .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
         let jvms = Jvms {
             default: String::new(),
             installed: Vec::new(),
@@ -321,8 +321,8 @@ exit 1
     let mut outer = empty_project_config();
     outer.modules.push(module(":app", "app"));
     outer.included_builds.push("tools".into());
-    let mut options =
-        SyncOptions::new(root.clone()).with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
+    let mut options = SyncOptions::new(root.clone())
+        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     options
         .settings
         .gradle

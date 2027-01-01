@@ -307,11 +307,7 @@ fn build_tool(build_system: BuildSystem) -> Option<BuildTool> {
 
 /// The inputs a sync of `root` begins with, to [`store`] its model under.
 /// `None` costs only the reuse.
-pub fn inputs(
-    root: &Path,
-    build_system: BuildSystem,
-    options: &SyncOptions,
-) -> Option<Inputs> {
+pub fn inputs(root: &Path, build_system: BuildSystem, options: &SyncOptions) -> Option<Inputs> {
     Inputs::gather(root, build_tool(build_system)?, options).ok()
 }
 

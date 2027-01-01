@@ -351,7 +351,8 @@ MUST return only candidates whose names start with that prefix.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-resolve-tests/tests/it/member_closure_erasure.rs,
+- tests:
+  [tests/crates/vlie-resolve-tests/tests/it/member_closure_erasure.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -643,8 +644,10 @@ boundary.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/multiplatform.rs, crates/base/vlie-salsa/src/declaring.rs,
-  crates/base/vlie-salsa/src/refinement.rs, crates/frontend/vlie-def-model/src/actuals.rs,
+- tests: [tests/crates/vlie-tests/tests/it/multiplatform.rs,
+  crates/base/vlie-salsa/src/declaring.rs,
+  crates/base/vlie-salsa/src/refinement.rs,
+  crates/frontend/vlie-def-model/src/actuals.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
   crates/ide/vlie-service/src/multiplatform_tests.rs]
 
@@ -800,7 +803,8 @@ with the highest-priority layer winning for a repeated name.
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_name_in_member_delegate.kt,
-  crates/frontend/vlie-hir/src/tests.rs, crates/frontend/vlie-hir-def/src/scope_index.rs,
+  crates/frontend/vlie-hir/src/tests.rs,
+  crates/frontend/vlie-hir-def/src/scope_index.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Name resolution MUST read a scope index against the same function body
@@ -1120,7 +1124,8 @@ name to a different declaration than kotlinc does.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-kotlin/src/semantic/resolution.rs,
+- tests:
+  [crates/analysis/vlie-analysis-kotlin/src/semantic/resolution.rs,
   crates/frontend/vlie-def-kotlin/src/type_aliases/tests.rs,
   tests/crates/vlie-resolve-tests/tests/it/hierarchy.rs,
   tests/crates/vlie-resolve-tests/tests/it/type_aliases.rs,

@@ -61,11 +61,11 @@ never reused (`REQ-0800`).
 - The Kotlin parser accepts every gated construct unconditionally
   regardless of target version (`REQ-1172`). Each check emits its error
   only when `SyntaxContext::kotlin_version`
-  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) is strictly below the
-  construct's stable-release threshold (`REQ-7220`).
+  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) is strictly below
+  the construct's stable-release threshold (`REQ-7220`).
 - `K27005`, `K27006`, `K27009` and `K27018` run in syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`) as direct
-  `SyntaxCheck` implementations matched on a dedicated CST node,
+  (`crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs`) as
+  direct `SyntaxCheck` implementations matched on a dedicated CST node,
   anchored on `node.text_range`; `K27018` anchors on `[` for bracket
   destructuring and on each component's `val`/`var` for full-form
   parenthesized destructuring.
@@ -141,7 +141,8 @@ never reused (`REQ-0800`).
 Every implemented code in this theme has default severity `Error` and no
 lint category. Every code carries
 `Counterpart::Kotlinc(&["UNSUPPORTED_FEATURE"])` (with `UNSUPPORTED` as
-well for `K27016`) in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
+well for `K27016`) in
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 ### Checks and thresholds
 

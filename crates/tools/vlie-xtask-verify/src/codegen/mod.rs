@@ -134,7 +134,11 @@ fn write_or_compare(output_path: &Path, output: &str, mode: Mode) -> Result<bool
     }
     match mode {
         Mode::Check => {
-            let _ = writeln!(std::io::stdout(), "  Out of date: {}", output_path.display());
+            let _ = writeln!(
+                std::io::stdout(),
+                "  Out of date: {}",
+                output_path.display()
+            );
             Ok(false)
         }
         Mode::Write => {

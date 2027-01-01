@@ -7,8 +7,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::prelude::*;
-use vlie_diagnostics::DiagnosticKind;
 use vlie_def::ItemLoc;
+use vlie_diagnostics::DiagnosticKind;
 use vlie_hir::{Expr, FunctionLoc};
 use vlie_salsa::TestDb;
 use vlie_types::Nullability;

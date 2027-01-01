@@ -9,10 +9,10 @@ mod ranges;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::LazyLock;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, anyhow, bail};
 use regex::{Captures, Regex};

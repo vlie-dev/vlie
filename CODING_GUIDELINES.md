@@ -2,8 +2,8 @@
 
 These rules say how Vlie's Rust code is written. They apply to every
 workspace crate: the thin `vlie` client in `src/`, the grouped library
-and binary crates under `crates/<group>/` (including `crates/app/vlied`),
-and the test crates under `tests/crates/`. Salsa
+and binary crates under `crates/<group>/` (including
+`crates/app/vlied`), and the test crates under `tests/crates/`. Salsa
 value rules live in SPC-0110, test conventions in
 `TESTING_GUIDELINES.md` and the verification tiers in
 [WORKFLOW.md](WORKFLOW.md). Use the
@@ -217,9 +217,9 @@ here, the rule here wins.
 - Implement Java and Kotlin character, number and string rules, such as
   identifier characters, whitespace, line terminators and literal
   ranges, with Vlie's own tables, such as
-  `crates/base/vlie-core/src/java_charset.rs`, and never with a Rust `std`
-  predicate or parser unless a fixture proves the two agree, because
-  Rust and the JDK follow different Unicode versions and literal
+  `crates/base/vlie-core/src/java_charset.rs`, and never with a Rust
+  `std` predicate or parser unless a fixture proves the two agree,
+  because Rust and the JDK follow different Unicode versions and literal
   grammars.
 
 ## Ownership

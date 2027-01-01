@@ -26,9 +26,9 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Owning crates        | `vlie-core` (`version.rs`, `kotlin_features.rs`, `kotlinc_changes.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis-java-hir` (`java/version_gates.rs`), `vlie-analysis-jpms` (`module_graph/diagnostics.rs`) |
 
 ## Scope
@@ -38,8 +38,8 @@ models, how target versions and preview/compiler settings resolve per
 file and per compilation, and how syntax and semantic version gates
 enforce release thresholds (`J27NNN`, `K27NNN`, and version-conditional
 checks). Diagnostic descriptors live in
-`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, and `.vlie.toml` parsing
-is specified in SPC-0770.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, and `.vlie.toml`
+parsing is specified in SPC-0770.
 
 ## Boundary
 
@@ -77,8 +77,8 @@ on: class files, `@Metadata` annotations and `.kotlin_module` files
 `KotlinFeatures`, and `TargetVersions` live in `vlie-core` so
 `vlie-project`, `vlie-salsa`, `vlie-workspace`, `vlie-parser`, and
 `vlie-analysis` share them without a crate dependency cycle.
-`vlie_core::TargetVersions` carries eight per-file fields (defaulting
-to Java 27, Kotlin 2.5, preview off, compiler JDK 27, no Kotlin
+`vlie_core::TargetVersions` carries eight per-file fields (defaulting to
+Java 27, Kotlin 2.5, preview off, compiler JDK 27, no Kotlin
 language-feature overrides, and an unknown Kotlin compiler):
 
 - `java: JavaVersion` — target Java language level (`--release` else
@@ -209,10 +209,10 @@ flowchart TD
 ### Java feature table and version gates
 
 `run_parser`, `parse_java`, and `parse_kotlin`
-(`crates/syntax/vlie-parser/src/queries.rs:62-86`) deliberately take no target
-version so every gated construct produces the identical lossless CST at
-every target, preserving the resilience invariant that a CST is always
-built; version gates only add diagnostics (REQ-1172). Revisit
+(`crates/syntax/vlie-parser/src/queries.rs:62-86`) deliberately take no
+target version so every gated construct produces the identical lossless
+CST at every target, preserving the resilience invariant that a CST is
+always built; version gates only add diagnostics (REQ-1172). Revisit
 version-independent parsing only if two releases of a language give
 identical source text incompatible parses that one CST cannot represent.
 
@@ -334,9 +334,9 @@ registered in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`:
 
 Two kotlinc releases can disagree on one source at one language version,
 because a release also changes what no language version turns on.
-`KotlincChange` (`crates/base/vlie-core/src/kotlinc_changes.rs`) lists each
-such change that a diagnostic depends on, with the release it starts at
-(`KotlincChange::since`). A check asks
+`KotlincChange` (`crates/base/vlie-core/src/kotlinc_changes.rs`) lists
+each such change that a diagnostic depends on, with the release it
+starts at (`KotlincChange::since`). A check asks
 `TargetVersions::kotlinc_has(change)`, and reports what only the change
 makes an error or a warning when that is `true` (REQ-1177):
 
@@ -416,19 +416,20 @@ compiler.
 ## Failure paths
 
 - **Convention detection text scan**: `detect_versions`
-  (`crates/workspace/vlie-project-model/src/detector.rs`) uses regex matching over
-  Gradle/Maven build files, so a version assignment in a comment,
-  inactive profile, or unrelated task can match, and unquoted Gradle
-  `JavaVersion.VERSION_17` enums are not parsed (synced models avoid
-  this).
+  (`crates/workspace/vlie-project-model/src/detector.rs`) uses regex
+  matching over Gradle/Maven build files, so a version assignment in a
+  comment, inactive profile, or unrelated task can match, and unquoted
+  Gradle `JavaVersion.VERSION_17` enums are not parsed (synced models
+  avoid this).
 - **Synced Kotlin version resolution**:
-  `crates/workspace/vlie-workspace/src/bootstrap/synced.rs` resolves a synced
-  file's `kotlin` target from the last valid `-language-version` in the
-  `kotlin_compiler_args` of the file's compilation, else of its module
-  (`KotlinVersion::from_compiler_args`), then `kotlin_language_version`,
-  then `kotlin_version`, each read via `KotlinVersion::of_release`
-  (supporting 2-part and 3-part SemVer release strings) and reads
-  `kotlin_compiler_args` into `kotlin_features`.
+  `crates/workspace/vlie-workspace/src/bootstrap/synced.rs` resolves a
+  synced file's `kotlin` target from the last valid `-language-version`
+  in the `kotlin_compiler_args` of the file's compilation, else of its
+  module (`KotlinVersion::from_compiler_args`), then
+  `kotlin_language_version`, then `kotlin_version`, each read via
+  `KotlinVersion::of_release` (supporting 2-part and 3-part SemVer
+  release strings) and reads `kotlin_compiler_args` into
+  `kotlin_features`.
 - **Kotlin API version**: A Kotlin file's effective API version is the
   `-api-version` of its compilation's kotlinc invocation
   (`KotlincOptions::api_version`, which bootstrap fills from the

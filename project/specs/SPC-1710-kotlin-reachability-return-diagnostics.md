@@ -10,13 +10,13 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 
 ## Status
 
-| Metric            | Value                                                                                                       |
-| ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| Theme             | `20` (`reachability-and-returns`, compiler rule)                                                            |
-| Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                                  |
-| Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                                         |
-| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
-| Gold fixtures     | Source fixtures under the theme directory                                                                   |
+| Metric            | Value                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| Theme             | `20` (`reachability-and-returns`, compiler rule)                                                         |
+| Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                               |
+| Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                                      |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                         |
+| Gold fixtures     | Source fixtures under the theme directory                                                                |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`, `src/kotlin_jumps.rs`), `vlie-syntax-check-kotlin` (`syntax_shape.rs`) |
 
 ## Scope
@@ -40,10 +40,11 @@ only under `-Wextra`.
   failure of its last guarded arm ends in an unreachable block, so it
   cannot produce a path to the function exit (`SPC-0620`).
 - `K20002` runs in syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) over the
-  CST with no type resolution, except for returns through lambdas, which
-  need the callee's inline modifiers and are reported by flow analysis
-  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) in clean-parsed bodies.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) over
+  the CST with no type resolution, except for returns through lambdas,
+  which need the callee's inline modifiers and are reported by flow
+  analysis (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) in
+  clean-parsed bodies.
 - `K20001` is the Kotlin reachability counterpart of Java `J20003`
   MissingReturnStatement. Non-local `return` validity across lambdas
   belongs to theme `19` (`K19009`, `SPC-1700`).
@@ -82,8 +83,8 @@ only under `-Wextra`.
   `continue` with no loop to go to, outside one or to a label nothing
   has. (REQ-6551)
 - **Stage and range**: flow analysis
-  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); anchored on the body block's
-  closing brace (`closing_brace_range`).
+  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); anchored on the body
+  block's closing brace (`closing_brace_range`).
 - **Message template**:
   `"Not all paths of '{0}' return a '{1}'. Add a 'return' on the fall-through path."`
 - **Counterpart**: `kotlinc["NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY"]` in
@@ -120,12 +121,12 @@ only under `-Wextra`.
   remain subject to the check at every version. An unlabeled return that
   leaves through lambdas run inline to a function or getter with an
   expression body and no written return type is reported by flow
-  analysis (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) under the same two
-  features; through a lambda that isn't inline it is `K19009`.
+  analysis (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) under the
+  same two features; through a lambda that isn't inline it is `K19009`.
   (REQ-6552, REQ-9716)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`); anchored
-  on the `KT_JUMP_EXPR` node.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`);
+  anchored on the `KT_JUMP_EXPR` node.
 - **Message template**:
   `"An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body."`
 - **Counterpart**:
@@ -154,8 +155,8 @@ only under `-Wextra`.
   have no in-place lambda jump to an enclosing loop (`SPC-0620`).
   (REQ-6593)
 - **Stage and range**: flow analysis
-  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); anchored on the earliest
-  unreachable expression; `Severity::Warning` with
+  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); anchored on the
+  earliest unreachable expression; `Severity::Warning` with
   `DiagnosticTag::Unnecessary`. Off by default (REQ-9721): no kotlinc
   from 2.0 on reports the warning without `-Wextra`, and `-nowarn`
   beside `-Wextra` leaves it off.

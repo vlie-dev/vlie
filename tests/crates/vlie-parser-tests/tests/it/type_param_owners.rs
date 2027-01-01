@@ -8,8 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
+use vlie_syntax_kind::SyntaxKind;
 
 /// Every `.java`, `.kt` and `.kts` file under `dir`.
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

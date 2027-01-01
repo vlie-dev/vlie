@@ -17,6 +17,7 @@ mod semantic_tokens;
 mod session;
 mod signature_help;
 mod window;
+mod wire;
 
 thread_local! {
     static WORKSPACE_CACHE: tempfile::TempDir = tempfile::tempdir().expect("workspace test cache");

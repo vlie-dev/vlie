@@ -8,7 +8,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-
 use super::hashes::{BUILD_INPUT_PATTERNS, Place};
 
 /// The build inputs of one workspace.

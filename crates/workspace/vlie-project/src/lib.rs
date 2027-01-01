@@ -91,28 +91,6 @@ use vlie_test_support as _;
 
 pub mod sync;
 
-pub use vlie_project_model::{
-    AnalysisSection, BazelSyncSection, BuildPropertyTool, BuildSystem, CONFIG_FILE_NAME,
-    CompilerSection, Config, ConfigError, ConventionModel, ConventionModule, EditorConfigLookup,
-    EditorConfigProperties, ExtensionsSection,
-    FormatConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings, GitDirs,
-    GradleSyncSection, InvalidSetting, JavaCompilerConfig, JavaVersion, KotlinCompilerConfig,
-    LintOverride, LintSection, MavenSyncSection, ProjectSection, RefactorSection, RenameSection,
-    RepoGroupId, RuleSetting, SUPPORTED_SCHEMA_VERSION, SourceLanguage, SourceRootEntry,
-    SourceRootKind, SpecVersion, SpecVersionError, StarlarkSection, SyncSection, TRUST_FILE_NAME,
-    TrustError, TrustPolicy, TrustedWorkspace, WorktreeLocation, config, convention,
-    detect_project, detector, discover_common_dir, discover_git_dirs, discover_repo_group,
-    editorconfig_overrides, editorconfig_properties, enclosing_workspace, find_config_file, format,
-    inherited_config_files, is_workspace_trusted, is_workspace_trusted_in, jdk_identity,
-    list_trusted_workspaces, list_trusted_workspaces_in, load, load_from,
-    load_workspace_model_fingerprint, normalize_path, parse, path_map, repo_group_id,
-    revoke_workspace, revoke_workspace_in, trust, trust_workspace, trust_workspace_in,
-    workspace_model_fingerprint, wrapper,
-};
-pub use vlie_sync_core::{
-    ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive, compute_jar_hash, resolve,
-    resolve_classpath,
-};
 pub use sync::{
     BuildInput, BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem,
     CompilationConfig, CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind,
@@ -125,4 +103,25 @@ pub use sync::{
     referenced_build_inputs, selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel,
     sync_gradle, sync_maven, tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy,
     write_project_config,
+};
+pub use vlie_project_model::{
+    AnalysisSection, BazelSyncSection, BuildPropertyTool, BuildSystem, CONFIG_FILE_NAME,
+    CompilerSection, Config, ConfigError, ConventionModel, ConventionModule, EditorConfigLookup,
+    EditorConfigProperties, ExtensionsSection, FormatConfigError, FormatConfigs, FormatOverrides,
+    FormatSection, FormatSettings, GitDirs, GradleSyncSection, InvalidSetting, JavaCompilerConfig,
+    JavaVersion, KotlinCompilerConfig, LintOverride, LintSection, MavenSyncSection, ProjectSection,
+    RefactorSection, RenameSection, RepoGroupId, RuleSetting, SUPPORTED_SCHEMA_VERSION,
+    SourceLanguage, SourceRootEntry, SourceRootKind, SpecVersion, SpecVersionError,
+    StarlarkSection, SyncSection, TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace,
+    WorktreeLocation, config, convention, detect_project, detector, discover_common_dir,
+    discover_git_dirs, discover_repo_group, editorconfig_overrides, editorconfig_properties,
+    enclosing_workspace, find_config_file, format, inherited_config_files, is_workspace_trusted,
+    is_workspace_trusted_in, jdk_identity, list_trusted_workspaces, list_trusted_workspaces_in,
+    load, load_from, load_workspace_model_fingerprint, normalize_path, parse, path_map,
+    repo_group_id, revoke_workspace, revoke_workspace_in, trust, trust_workspace,
+    trust_workspace_in, workspace_model_fingerprint, wrapper,
+};
+pub use vlie_sync_core::{
+    ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive, compute_jar_hash, resolve,
+    resolve_classpath,
 };

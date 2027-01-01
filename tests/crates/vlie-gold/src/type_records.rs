@@ -10,10 +10,10 @@ use crate::{
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::OnceLock;
+use vlie_core::Language;
 use vlie_fixtures::inferred_types::{
     TYPE_SIDECAR_SUFFIX, TypeRecord, TypeSnapshot, fixture_type_hash,
 };
-use vlie_core::Language;
 use vlie_fixtures::{FixtureCompiler, ReferencePins};
 
 /// Explicit corpus comparison report runner.

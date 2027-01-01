@@ -15,8 +15,10 @@ revised: 2026-12-31
 - tests: [tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp-runtime/src/server/tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/window.rs, tests/crates/vlied-tests/tests/it/main.rs,
-  tests/crates/vlie-tests/tests/it/engine.rs, tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  tests/crates/vlie-lsp-tests/tests/it/window.rs,
+  tests/crates/vlied-tests/tests/it/main.rs,
+  tests/crates/vlie-tests/tests/it/engine.rs,
+  tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   crates/tools/vlie-xtask-verify/src/editor_protocol/tests.rs]
 

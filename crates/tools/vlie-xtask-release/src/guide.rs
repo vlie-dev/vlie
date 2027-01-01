@@ -23,11 +23,11 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::Write as _;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -202,7 +202,13 @@ fn runnable(
                 Some(program) if required => {
                     bail!("{name}: line {}: `{program}` is required", block.line)
                 }
-                Some(program) => { let _ = writeln!(std::io::stdout(), "skip {name}: line {}: no `{program}`", block.line); },
+                Some(program) => {
+                    let _ = writeln!(
+                        std::io::stdout(),
+                        "skip {name}: line {}: no `{program}`",
+                        block.line
+                    );
+                }
             }
         }
         if !run.is_empty() {

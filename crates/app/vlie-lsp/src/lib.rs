@@ -76,7 +76,7 @@
 //! | A compilation view's edit carries the physical document's version and encoded ranges. | a pure data structure or algorithm | REQ-8761 | `crates/app/vlie-lsp-runtime/src/edits_tests.rs::edit_context_versions_every_compilation_view` |
 //! | Byte positions inside characters and CRLF map to valid protocol coordinates. | a pure data structure or algorithm | REQ-9815 | `crates/app/vlie-lsp-proto/src/position.rs::byte_positions_inside_characters_and_crlf_clamp` |
 //! | Unread disk events are retained for discovery. | an error path that no source file can reach | REQ-9868 | `crates/app/vlie-lsp-runtime/src/disk_sync.rs::unread_disk_events_are_retained_for_discovery` |
-//! | File-operation notifications obey the same validated disk rules as watcher events. | incremental recomputation | REQ-9868 | `crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs::file_operations_share_disk_validation` |
+//! | File-operation notifications obey the same validated disk rules as watcher events. | incremental recomputation | REQ-9868 | `tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs::file_operations_share_disk_validation` |
 //! | Post-index disk rereads keep another connection's overlay authoritative. | concurrency or cancellation | REQ-1085 | `crates/app/vlie-lsp-runtime/src/workspace/replay.rs::resync_after_indexing_preserves_another_connections_overlay` |
 //! | Build-change prompts distinguish raw content, deletion, unreadability and recreation. | a pure data structure or algorithm | REQ-9824 | `crates/app/vlie-lsp-runtime/src/window/build_sync_tracking.rs::build_prompt_distinguishes_create_edit_delete_unreadable_and_recreate` |
 //! | Repeated build-input churn releases prompt observations and invalidates delayed checks. | concurrency or cancellation | REQ-9824 | `crates/app/vlie-lsp-runtime/src/window/build_sync_tracking.rs::build_prompt_churn_retires_membership_and_rejects_late_checks` |
@@ -123,7 +123,7 @@
 //! | Explicit workspace folders override legacy roots. | configuration, project-model or command-line parsing | REQ-9813 | `crates/app/vlie-lsp-runtime/src/server/tests.rs::explicit_workspace_folder_selection_takes_precedence_over_legacy_roots` |
 //! | Long UTF-8 lines clamp at byte and character boundaries. | a pure data structure or algorithm | REQ-9815 | `crates/app/vlie-lsp-proto/src/position.rs::utf8_offsets_clamp_on_long_lines` |
 //! | URI queries, fragments and NUL bytes cannot name documents. | an error path that no source file can reach | REQ-9810 | `crates/app/vlie-lsp-proto/src/uri.rs::uri_paths_do_not_consume_queries_or_fragments` |
-//! | Progress completion and abandonment release cancellation flags. | a pure data structure or algorithm | REQ-9826 | `crates/app/vlie-lsp/src/wire_tests/window_tests.rs::completed_and_abandoned_progress_release_their_flags` |
+//! | Progress completion and abandonment release cancellation flags. | a pure data structure or algorithm | REQ-9826 | `crates/app/vlie-lsp-runtime/src/window/tests.rs::completed_and_abandoned_progress_release_their_flags` |
 //! | Fallback logging releases the shared session registry before I/O. | concurrency or cancellation | REQ-9956 | `crates/app/vlie-lsp-proto/src/logging.rs::fallback_stderr_does_not_hold_the_session_registry` |
 //! | Indexing progress percentages clamp even for large counts. | a pure data structure or algorithm | REQ-8808 | `crates/app/vlie-lsp-runtime/src/server/indexing.rs::indexing_percentage_handles_large_counts_and_clamps` |
 //! | Reloading baseline files in one directory marks one database change. | incremental recomputation | REQ-1269 | `crates/app/vlie-lsp-runtime/src/server/project_config.rs::reloading_directory_baselines_batches_the_database_change` |
@@ -160,11 +160,11 @@ pub use vlie_lsp_proto::{
     ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics, edits,
     lifecycle, logging, partial, position, protocol, recency, resolve, router, transport, uri,
 };
+use vlie_lsp_runtime::sync;
 pub use vlie_lsp_runtime::{
     HostLink, delivery, document, executor, idle, priority, refresh, registration, server, session,
     usages, window, workspace,
 };
-use vlie_lsp_runtime::sync;
 
 use std::sync::Arc;
 

@@ -374,7 +374,8 @@ fn multi_release_dependencies_follow_each_compiler_and_share_plain_jars() {
 #[test]
 fn scan_classpath_lists_platform_then_stdlib_then_dependencies_in_order() {
     let root = tempfile::TempDir::new().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../tests/crates/vlie-stubs-tests/tests/fixtures");
     let dependencies: Vec<PathBuf> = [
         "stdlib-slice.jar",
         "java-fixtures.jar",
@@ -453,8 +454,8 @@ fn scan_classpath_deduplicates_missing_archives_preserving_first_seen_order() {
     let first = root_a.path().join("first-missing.jar");
     let third = root_b.path().join("third-missing.jar");
 
-    let mod_with_deps =
-        |id: &str, deps: Vec<vlie_project_model::DependencyConfig>| vlie_project_model::ModuleConfig {
+    let mod_with_deps = |id: &str, deps: Vec<vlie_project_model::DependencyConfig>| {
+        vlie_project_model::ModuleConfig {
             exported_classpath: Vec::new(),
             exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
@@ -470,7 +471,8 @@ fn scan_classpath_deduplicates_missing_archives_preserving_first_seen_order() {
             java_module: None,
             declared_java_module: None,
             coordinates: None,
-        };
+        }
+    };
     vlie_sync_core::write_project_config(
         root_a.path(),
         &project(vec![mod_with_deps(

@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use self::paths::{resolved_path, strip_verbatim_prefix};
 use self::paths::{
     normalize_existing_root, normalize_root_for_revoke, path_starts_with, paths_equal,
     resolve_trust_file, utc_now_iso8601,
 };
+pub use self::paths::{resolved_path, strip_verbatim_prefix};
 
 /// File name of the per-user trust list inside [`vlie_core::user_config_dir`].
 pub const TRUST_FILE_NAME: &str = "trust.toml";

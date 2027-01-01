@@ -571,7 +571,9 @@ mod tests {
     /// `nonWebMain` and `nonAndroidMain`.
     #[test]
     fn a_recorded_build_sees_what_its_gradle_build_transforms() {
-        matches_gradle(include_str!("../../../../tests/crates/vlie-workspace-tests/tests/fixtures/kmp/decompose.json"));
+        matches_gradle(include_str!(
+            "../../../../tests/crates/vlie-workspace-tests/tests/fixtures/kmp/decompose.json"
+        ));
     }
 
     /// A Kotlin 2.1.21 JVM/JS build declares the common test dependency
@@ -580,14 +582,18 @@ mod tests {
     /// transform still selects both components of the root metadata archive.
     #[test]
     fn kotlin_21_sees_what_its_gradle_build_transforms() {
-        matches_gradle(include_str!("../../../../tests/crates/vlie-workspace-tests/tests/fixtures/kmp/kotlin-2.1.21.json"));
+        matches_gradle(include_str!(
+            "../../../../tests/crates/vlie-workspace-tests/tests/fixtures/kmp/kotlin-2.1.21.json"
+        ));
     }
 
     /// Haze, a Compose Multiplatform library whose source sets include
     /// `skikoMain` and `webMain`, and whose sample adds a `kameraMain`.
     #[test]
     fn a_compose_build_sees_what_its_gradle_build_transforms() {
-        matches_gradle(include_str!("../../../../tests/crates/vlie-workspace-tests/tests/fixtures/kmp/haze.json"));
+        matches_gradle(include_str!(
+            "../../../../tests/crates/vlie-workspace-tests/tests/fixtures/kmp/haze.json"
+        ));
     }
 
     /// When a JVM compilation resolves a plain Java/POM artifact of a

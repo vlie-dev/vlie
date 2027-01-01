@@ -50,12 +50,18 @@ fn inference_is_independent_of_control_flow() {
         if let Some(targets) = manifest.get("target") {
             let targets = targets.as_table().expect("target must be a table");
             for table in targets.values() {
-                check_no_cfg_dependencies(name, table.as_table().expect("a target must be a table"));
+                check_no_cfg_dependencies(
+                    name,
+                    table.as_table().expect("a target must be a table"),
+                );
             }
         }
         checked += 1;
     }
-    assert!(checked >= 10, "expected >= 10 inference crates, found {checked}");
+    assert!(
+        checked >= 10,
+        "expected >= 10 inference crates, found {checked}"
+    );
 }
 
 /// A syntax analysis check reads only the CST (REQ-2913), so `vlie-parser`

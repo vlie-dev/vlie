@@ -278,7 +278,8 @@ recursion, so recursion depth never tracks nesting depth.
 - revised: 2026-12-24
 - verification: static
 - tests: [tests/crates/vlie-infer-tests/tests/restored/refinements.rs,
-  tests/crates/vlie-cfg-tests/tests/it/cfg.rs, tests/crates/vlie-infer-tests/tests/restored/walk.rs]
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-infer-tests/tests/restored/walk.rs]
 
 The internal traversal of the `inference`, `file_import_map` and `cfg`
 model builders MUST use an explicit worklist rather than native call
@@ -563,7 +564,8 @@ analysis produces, that analysis MUST NOT run.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
+- tests:
+  [crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -593,7 +595,8 @@ regardless of configuration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
-  crates/base/vlie-core/src/path.rs, tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/base/vlie-core/src/path.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/app/vlied-engine/src/check/tests.rs]
@@ -788,7 +791,8 @@ Kotlin references to Java declarations.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/it/kotlin_callable_refs.rs,
+- tests:
+  [tests/crates/vlie-infer-tests/tests/it/kotlin_callable_refs.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverBinaryPropertyReference.kt,
   tests/diagnostics/kotlin/06-resolution/AdditionalTypedReceiverNearMiss.kt,
@@ -821,7 +825,8 @@ including those introduced by `with`, `apply`, `run`, `also`, and `let`.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs,
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_branch-common-supertype-commutative.kt,
   tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs]
 
@@ -1050,8 +1055,9 @@ cascade ratio, completeness, and error classification.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/check_cli.rs, crates/app/vlied-engine/src/strict.rs,
-  crates/app/vlied/src/main.rs, crates/syntax/vlie-syntax/src/structural.rs,
+- tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
+  crates/app/vlied-engine/src/strict.rs, crates/app/vlied/src/main.rs,
+  crates/syntax/vlie-syntax/src/structural.rs,
   crates/app/vlied-engine/src/watch/session.rs]
 
 A `--strict` mode of `vlie check` MUST fail on structural errors, such
@@ -1160,7 +1166,8 @@ check narrows regardless of unrelated assignments in the loop.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/source_nullability/tests.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/source_nullability/tests.rs,
   crates/frontend/vlie-def-item-tree/src/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
@@ -1188,7 +1195,8 @@ nullability annotation. A Kotlin type without `?` resolves to not-null.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
 
 When a source class `Dog` extends `Animal`, the subtype checker MUST
 report `Dog` as a subtype of `Animal`.
@@ -1276,7 +1284,8 @@ A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs,
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs,
   tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/10-type-inference/CapturedIntersectionPlatformNullabilityIsClean.java]
 
@@ -1302,7 +1311,8 @@ section 5.2.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
 
 When a raw type is assigned to a parameterized type, the analyzer MUST
 still warn.
@@ -1417,7 +1427,8 @@ every level of nested scope-function chains.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
 
 A `suspend` lambda MUST remain assignable to a `suspend` functional type
 parameter after type-parameter substitution, which preserves the
@@ -1429,7 +1440,8 @@ parameter after type-parameter substitution, which preserves the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
 
 The assignability check MUST NOT silently accept a non-`suspend` lambda
 where a `suspend` functional type is required.
@@ -1793,14 +1805,16 @@ large generated parser file does not dominate a project's analysis time.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [tests/crates/vlie-analysis-tests/tests/incremental_property/render.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/incremental_property/render.rs,
   tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
   tests/crates/vlie-analysis-tests/tests/incremental_property/single_file.rs,
   tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-infer-tests/tests/it/dataframe_refinement.rs,
-  crates/frontend/vlie-hir/src/flow/tests.rs, crates/analysis/vlie-cfg/src/flow_body.rs,
+  crates/frontend/vlie-hir/src/flow/tests.rs,
+  crates/analysis/vlie-cfg/src/flow_body.rs,
   crates/analysis/vlie-analysis-jpms/src/module_graph/descriptor_tests.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
@@ -1832,7 +1846,8 @@ minimum and run-to-run spread for each probe.
 - tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
-  crates/analysis/vlie-analysis/src/lib.rs, crates/app/vlied-output/src/output/tests.rs]
+  crates/analysis/vlie-analysis/src/lib.rs,
+  crates/app/vlied-output/src/output/tests.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST
 report identical diagnostics.
@@ -1896,7 +1911,8 @@ comments or literals unhighlighted.
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/driver/unit.rs,
   crates/analysis/vlie-analysis/src/driver/longest_first.rs,
-  crates/app/vlie-lsp-runtime/src/delivery.rs, crates/app/vlied/src/logging.rs]
+  crates/app/vlie-lsp-runtime/src/delivery.rs,
+  crates/app/vlied/src/logging.rs]
 
 When the analysis of one unit panics, the driver MUST report an
 internal-error diagnostic for the unit that panicked and keep every
@@ -1924,7 +1940,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/analysis/vlie-analysis-jpms/src/module_graph/sites.rs,
   crates/analysis/vlie-cfg/src/exhaustiveness/java/tests.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
-  tests/crates/vlie-cfg-tests/tests/it/cfg.rs, tests/crates/vlie-infer-tests/tests/restored/walk.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-infer-tests/tests/restored/walk.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_depth.rs,
   crates/frontend/vlie-hir-def/src/lower/util.rs,
   tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs,
@@ -1951,7 +1968,8 @@ A stack overflow kills the process, so no error handler can contain it.
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs,
   crates/workspace/vlie-sync-core/src/nested/ownership_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
-  tests/crates/vlie-tests/tests/it/multiplatform.rs, crates/workspace/vlie-workspace/src/kmp_metadata.rs,
+  tests/crates/vlie-tests/tests/it/multiplatform.rs,
+  crates/workspace/vlie-workspace/src/kmp_metadata.rs,
   crates/frontend/vlie-stubs/src/kotlin_project_structure.rs,
   tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
@@ -1976,9 +1994,12 @@ them.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-corpus-tests/tests/it/cli.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/logging.rs, tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  crates/app/vlied/src/main.rs, tests/crates/vlie-tests/tests/it/daemon/parity.rs]
+  tests/crates/vlie-corpus-tests/tests/it/cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/logging.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  crates/app/vlied/src/main.rs,
+  tests/crates/vlie-tests/tests/it/daemon/parity.rs]
 
 Every thread that runs analysis, in `vlie check` and in the LSP server
 alike, MUST be created with a stack size set in MiB by the process's

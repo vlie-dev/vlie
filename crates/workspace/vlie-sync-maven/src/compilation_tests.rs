@@ -8,7 +8,9 @@ use super::*;
 /// Maven run resolves their versions from the project, and it runs no
 /// resources goal, since there are no resources to copy. `cargo xtask
 /// maven-test-repository` downloads the plugins it names.
-const POM: &str = include_str!("../../../../tests/crates/vlie-project-tests/tests/fixtures/maven-processor/pom.xml");
+const POM: &str = include_str!(
+    "../../../../tests/crates/vlie-project-tests/tests/fixtures/maven-processor/pom.xml"
+);
 
 /// A project that a Maven sync compiled with the capture plugin.
 struct CapturedBuild {
@@ -75,7 +77,12 @@ fn captured_sync(
     offline: bool,
 ) -> Result<CapturedBuild, Unbuilt> {
     let root = workspace.path().canonicalize().unwrap();
-    let config = sync_in(&root, java_home, vlie_sync_core::CaptureMode::Enabled, offline)?;
+    let config = sync_in(
+        &root,
+        java_home,
+        vlie_sync_core::CaptureMode::Enabled,
+        offline,
+    )?;
     let captured = vlie_sync_core::capture::load_captured(&root)
         .filter(|captured| !captured.compilations.is_empty() || !captured.off.is_empty())
         .ok_or_else(|| Unbuilt {
@@ -345,7 +352,13 @@ fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
     assert!(classes.join("Gen.class").is_file());
     std::fs::remove_dir_all(&classes).unwrap();
     assert!(!classes.join("Gen.class").exists());
-    let off = sync_in(&root, &java_home, vlie_sync_core::CaptureMode::Disabled, true).unwrap();
+    let off = sync_in(
+        &root,
+        &java_home,
+        vlie_sync_core::CaptureMode::Disabled,
+        true,
+    )
+    .unwrap();
     let shape = |config: &vlie_sync_core::ProjectConfig| {
         config
             .modules
@@ -365,7 +378,13 @@ fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
     let record = vlie_sync_core::capture::load_captured(&root).unwrap();
     assert!(record.disabled && record.compilations.is_empty() && record.off.is_empty());
 
-    sync_in(&root, &java_home, vlie_sync_core::CaptureMode::Enabled, true).unwrap();
+    sync_in(
+        &root,
+        &java_home,
+        vlie_sync_core::CaptureMode::Enabled,
+        true,
+    )
+    .unwrap();
     let record = vlie_sync_core::capture::load_captured(&root).unwrap();
     assert!(!record.disabled, "capture is on again: {record:?}");
     assert!(

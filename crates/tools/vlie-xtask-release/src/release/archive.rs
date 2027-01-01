@@ -6,9 +6,9 @@
 
 use std::fs::{self, File};
 use std::io;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -197,7 +197,8 @@ fn verify_archive(platform: &Platform, args: &VerifyArchiveArgs) -> Result<Strin
     ensure!(archive.is_file(), "{name} is missing");
     checksums::check_file(&args.directory, &name)?;
     if !signed && !platform.name.starts_with("linux-") {
-        let _ = writeln!(std::io::stdout(), 
+        let _ = writeln!(
+            std::io::stdout(),
             "::warning title=Unverified binary::{} is {status}, so there is no signature to verify",
             platform.name
         );

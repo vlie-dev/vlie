@@ -45,7 +45,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
-  crates/app/vlie-lsp/src/wire_tests/concurrency_tests.rs, crates/app/vlie-lsp-runtime/src/executor.rs,
+  crates/app/vlie-lsp/src/wire_tests/concurrency_tests.rs,
+  crates/app/vlie-lsp-runtime/src/executor.rs,
   crates/app/vlie-lsp-runtime/src/executor/jobs.rs,
   crates/app/vlie-lsp-runtime/src/executor/reruns/tests.rs,
   crates/app/vlie-lsp-proto/src/transport/tests.rs,
@@ -74,7 +75,8 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-runtime/src/executor/jobs.rs,
   crates/app/vlie-lsp-runtime/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/middleware.rs,
-  crates/base/vlie-runtime/src/scheduler.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  crates/base/vlie-runtime/src/scheduler.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/scheduling.rs]
 
 Completion, hover, and go-to-definition requests MUST NOT wait behind
@@ -117,7 +119,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/registration_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs]
 
 The LSP server MUST NOT register a dynamic capability before the
@@ -364,7 +367,8 @@ unrelated modules.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/lsp_process.rs, tests/crates/vlie-lsp-tests/tests/it/session.rs]
+- tests: [tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When the client process dies or sends `exit`, the LSP server MUST shut
 down gracefully.
@@ -386,7 +390,8 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-runtime/src/priority/budget.rs,
   crates/app/vlie-lsp-runtime/src/executor.rs,
   crates/app/vlie-lsp-runtime/src/executor/reruns/tests.rs,
-  crates/app/vlie-lsp-runtime/src/server.rs, crates/app/vlie-lsp-runtime/src/workspace.rs,
+  crates/app/vlie-lsp-runtime/src/server.rs,
+  crates/app/vlie-lsp-runtime/src/workspace.rs,
   crates/app/vlie-lsp-runtime/src/workspace/replay.rs,
   crates/base/vlie-salsa/src/vfs_bridge.rs]
 
@@ -419,7 +424,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
   crates/app/vlie-lsp-runtime/src/workspace.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/document_sync.rs]
 
 The server MUST apply the changes of one `didChange` notification in
@@ -440,7 +445,8 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-runtime/src/delivery/documents.rs,
   crates/app/vlie-lsp-runtime/src/disk_sync.rs,
   crates/app/vlie-lsp-runtime/src/disk_sync/membership.rs,
-  crates/workspace/vlie-vfs/src/vfs.rs, crates/base/vlie-salsa/src/vfs_bridge.rs,
+  crates/workspace/vlie-vfs/src/vfs.rs,
+  crates/base/vlie-salsa/src/vfs_bridge.rs,
   crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
   crates/app/vlie-lsp-runtime/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/document_sync.rs]
@@ -459,7 +465,8 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
-  tests/crates/vlie-vfs-tests/tests/it/vfs.rs, crates/app/vlie-lsp-runtime/src/server/tests.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
+  crates/app/vlie-lsp-runtime/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs]
 
@@ -555,7 +562,7 @@ LSP 3.18 sections:
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-runtime/src/executor/requests.rs,
-  crates/app/vlie-lsp/src/wire_tests/registration_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The server SHOULD register capabilities dynamically as availability
@@ -610,10 +617,13 @@ LSP 3.18 sections:
   crates/base/vlie-ipc/src/jsonrpc/frame.rs,
   crates/app/vlie-lsp/src/wire_tests/lifecycle_tests.rs,
   crates/app/vlie-lsp-proto/src/router/uinteger.rs,
-  crates/app/vlie-lsp-proto/src/transport/tests.rs, crates/app/vlie-lsp-proto/src/uri.rs,
-  tests/crates/vlie-tests/tests/it/lsp_process.rs, tests/crates/vlie-tests/tests/it/lsp_process/transport.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs, src/client/relay/mirror.rs,
-  src/client/relay/lsp/tests.rs, crates/app/vlied/src/daemon/path_stream.rs,
+  crates/app/vlie-lsp-proto/src/transport/tests.rs,
+  crates/app/vlie-lsp-proto/src/uri.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/transport.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
+  src/client/relay/mirror.rs, src/client/relay/lsp/tests.rs,
+  crates/app/vlied/src/daemon/path_stream.rs,
   crates/app/vlied/src/daemon/call/streams.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -653,10 +663,12 @@ LSP 3.18 sections:
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/wire_tests/bridge_tests.rs,
-  crates/app/vlie-lsp/src/wire_tests/poison_tests.rs, crates/app/vlie-lsp/src/wire_tests/router_tests.rs,
+  crates/app/vlie-lsp/src/wire_tests/poison_tests.rs,
+  crates/app/vlie-lsp/src/wire_tests/router_tests.rs,
   crates/app/vlie-lsp-proto/src/transport/link.rs,
   crates/app/vlie-lsp-proto/src/transport/tests.rs,
-  tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs, src/client/relay/lsp/tests.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
+  src/client/relay/lsp/tests.rs,
   crates/app/vlied/src/daemon/call/streams.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -682,7 +694,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/registration_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
   crates/app/vlie-lsp-runtime/src/workspace/settings.rs,
   crates/app/vlie-lsp-runtime/src/server/tests.rs]
@@ -706,7 +719,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/registration_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   crates/app/vlie-lsp-proto/src/position.rs]
 
 When a client declares no position encodings, or declares only encodings
@@ -726,7 +740,8 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/assist.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs, crates/app/vlie-lsp-proto/src/position.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/app/vlie-lsp-proto/src/position.rs]
 
 Internal source positions MUST be byte offsets, converted to and from
 the position encoding negotiated at `initialize` only at the LSP
@@ -807,7 +822,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/wire_tests/cancellation_tests.rs,
   crates/app/vlie-lsp-runtime/src/executor/reruns/tests.rs,
-  crates/app/vlie-lsp-runtime/src/guard.rs, crates/app/vlie-lsp/src/navigation.rs]
+  crates/app/vlie-lsp-runtime/src/guard.rs,
+  crates/app/vlie-lsp/src/navigation.rs]
 
 When a document change arrives while a request that the server may not
 cancel is running, the LSP server MUST answer that request with a result
@@ -831,7 +847,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/wire_tests/registration_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   crates/app/vlie-lsp-proto/src/capabilities/tests.rs]
 
 The LSP server MUST NOT send a message, structure, property or value
@@ -870,7 +886,8 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-proto/src/logging.rs, crates/app/vlie-lsp/src/wire_tests/window_tests.rs]
+  crates/app/vlie-lsp-proto/src/logging.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs]
 
 The LSP server MUST send `$/logTrace` only at the trace level the client
 last set through `initialize` or `$/setTrace`, and send none while that
@@ -888,7 +905,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/wire_tests/cancellation_tests.rs,
   crates/app/vlie-lsp-runtime/src/delivery.rs,
-  crates/app/vlie-lsp/src/wire_tests/document_tests.rs, crates/app/vlie-lsp/src/wire_tests/window_tests.rs,
+  crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs]
@@ -937,7 +955,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/window_tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs]
 
 When a failure disables a feature for the rest of the session, such as a
@@ -970,7 +988,8 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
   crates/app/vlie-lsp-runtime/src/window/build_sync_tracking.rs,
-  crates/app/vlie-lsp-runtime/src/window/build_sync.rs, crates/app/vlie-lsp-runtime/src/sync.rs]
+  crates/app/vlie-lsp-runtime/src/window/build_sync.rs,
+  crates/app/vlie-lsp-runtime/src/sync.rs]
 
 When a build file of a trusted workspace folder changes on disk and
 configuration doesn't set project sync to automatic, the LSP server MUST
@@ -1002,7 +1021,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/window.rs,
   crates/workspace/vlie-sync-core/src/first.rs,
-  crates/app/vlie-lsp-runtime/src/disk_sync.rs, crates/app/vlie-lsp-runtime/src/watch.rs,
+  crates/app/vlie-lsp-runtime/src/disk_sync.rs,
+  crates/app/vlie-lsp-runtime/src/watch.rs,
   crates/app/vlie-lsp/src/commands.rs]
 
 When a session starts with, or is given, a workspace folder that holds a
@@ -1030,7 +1050,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/window_tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs,
   crates/workspace/vlie-sync-core/src/build_inputs.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs]
 
@@ -1049,7 +1069,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/window_tests.rs,
+- tests: [crates/app/vlie-lsp-runtime/src/window/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
   crates/workspace/vlie-sync-core/src/tool.rs,
@@ -1070,7 +1091,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/pull_diagnostics/workspace.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/navigation.rs, crates/app/vlie-lsp/src/wire_tests/partial_tests.rs,
+  crates/app/vlie-lsp/src/navigation.rs,
+  crates/app/vlie-lsp/src/wire_tests/partial_tests.rs,
   tests/crates/vlie-service-tests/tests/core/references_tests.rs]
 
 When a references, workspace symbol, call hierarchy or workspace
@@ -1099,7 +1121,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/window_tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs]
 
 The LSP server MUST send `telemetry/event` only while the user has
 enabled telemetry in configuration, and send none by default.
@@ -1116,7 +1138,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/window_tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs]
 
 A `telemetry/event` the LSP server sends MUST carry no source text, file
 path, symbol name or project name.
@@ -1136,8 +1158,9 @@ LSP 3.18 sections:
 - tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
   crates/app/vlie-lsp-runtime/src/delivery.rs,
   crates/app/vlie-lsp-runtime/src/delivery/documents.rs,
-  crates/app/vlie-lsp-runtime/src/server/tests.rs, crates/app/vlie-lsp-runtime/src/workspace.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs,
+  crates/app/vlie-lsp-runtime/src/server/tests.rs,
+  crates/app/vlie-lsp-runtime/src/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   crates/app/vlie-lsp-runtime/src/executor/reruns/tests.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics
@@ -1157,7 +1180,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When the client sends `textDocument/willSaveWaitUntil` and configuration
@@ -1175,8 +1199,9 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-runtime/src/delivery.rs,
   crates/app/vlie-lsp-runtime/src/delivery/documents.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs,
-  crates/app/vlie-lsp-runtime/src/workspace.rs, crates/app/vlie-lsp-runtime/src/server/tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
+  crates/app/vlie-lsp-runtime/src/workspace.rs,
+  crates/app/vlie-lsp-runtime/src/server/tests.rs]
 
 When the client sends `textDocument/willSave` for a document, the LSP
 server MUST start computing the diagnostics of the document about to be
@@ -1536,7 +1561,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
+- tests:
+  [tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
   crates/ide/vlie-ide-core/src/moniker.rs,
   crates/ide/vlie-ide-core/src/moniker/compiled_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -1646,7 +1672,8 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/pull_diagnostics.rs, crates/app/vlie-lsp-runtime/src/delivery.rs]
+  crates/app/vlie-lsp/src/pull_diagnostics.rs,
+  crates/app/vlie-lsp-runtime/src/delivery.rs]
 
 When the client supports pull diagnostics, the LSP server MUST NOT also
 publish diagnostics through `textDocument/publishDiagnostics`.
@@ -1726,7 +1753,7 @@ LSP 3.18 sections:
   crates/workspace/vlie-sync-core/src/build_inputs.rs,
   crates/app/vlie-lsp-runtime/src/watch/registration.rs,
   crates/app/vlie-lsp-runtime/src/workspace.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   crates/app/vlie-lsp-runtime/src/watch.rs]
 
 When the client adds or removes a workspace folder, the LSP server MUST
@@ -1745,7 +1772,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-runtime/src/workspace/settings.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs]
 
 When the client supports `workspace/configuration`, the LSP server MUST
 read its editor settings for each workspace folder with that folder as
@@ -1764,7 +1791,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-runtime/src/workspace/settings.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs]
 
 When the client sends `workspace/didChangeConfiguration`, the LSP server
 MUST apply the changed settings to every later result without a restart.
@@ -1815,7 +1842,8 @@ LSP 3.18 sections:
   crates/ide/vlie-ide-rename/src/file_moves/package_name.rs,
   crates/app/vlie-lsp-runtime/src/executor/reruns/tests.rs,
   crates/app/vlie-lsp-runtime/src/server.rs,
-  crates/app/vlie-lsp/src/file_ops.rs, crates/workspace/vlie-vfs/src/vfs.rs,
+  crates/app/vlie-lsp/src/file_ops.rs,
+  crates/workspace/vlie-vfs/src/vfs.rs,
   crates/ide/vlie-ide-rename/src/file_moves/tests.rs]
 
 When the client is about to rename or move a directory under a source
@@ -1840,7 +1868,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   crates/ide/vlie-ide-rename/src/file_moves/package_name.rs,
   crates/app/vlie-lsp/src/file_ops.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 
 When the client creates an empty `.java` or `.kt` file under a source
@@ -1865,12 +1893,13 @@ LSP 3.18 sections:
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/workspace/vlie-vfs/src/validate.rs, crates/app/vlie-lsp-runtime/src/disk_sync.rs,
+  crates/workspace/vlie-vfs/src/validate.rs,
+  crates/app/vlie-lsp-runtime/src/disk_sync.rs,
   crates/app/vlie-lsp-runtime/src/disk_sync/membership.rs,
   crates/app/vlie-lsp-runtime/src/disk_sync/rescan.rs,
   crates/app/vlie-lsp-runtime/src/session/actor.rs,
   crates/app/vlie-lsp-runtime/src/workspace.rs,
-  crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 When the client reports created, renamed or deleted files through
@@ -1889,7 +1918,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/workspace_protocol_tests.rs]
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs]
 
 `workspace/willDeleteFiles` MUST answer with no edit.
 
@@ -1938,7 +1968,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session/refactor_options.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session/refactor_options.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
 
 When the client supports workspace edit metadata, an edit that a
@@ -1978,7 +2009,8 @@ LSP 3.18 sections:
   crates/ide/vlie-ide-view/src/library/copy_tests.rs,
   crates/ide/vlie-ide-view/src/library/name_tests.rs,
   crates/ide/vlie-ide-view/src/library/source_tests.rs,
-  crates/app/vlie-lsp-proto/src/uri.rs, tests/crates/vlie-lsp-tests/tests/it/session.rs]
+  crates/app/vlie-lsp-proto/src/uri.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When the client supports `workspace/textDocumentContent`, a location the
 LSP server returns inside a library or JDK class MUST open as read-only
@@ -2021,7 +2053,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/wire_tests/registration_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When the client supports code action documentation, the LSP server MUST
@@ -2144,7 +2177,8 @@ that goal on its own.
 - tests: [crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
   crates/tools/vlie-bench-servers/src/lsp/tests.rs,
   tests/crates/vlie-runtime-tests/tests/scheduler.rs,
-  crates/app/vlie-lsp/src/wire_tests/document_tests.rs, crates/app/vlie-lsp-runtime/src/refresh.rs,
+  crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
+  crates/app/vlie-lsp-runtime/src/refresh.rs,
   .github/workflows/lsp-budgets.yml,
   crates/tools/vlie-bench/src/bench/keystroke.rs]
 
@@ -2181,7 +2215,8 @@ LSP 3.18 sections:
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/tools/vlie-bench/src/bench/check.rs,
-  crates/app/vlied/src/bench/tests.rs, crates/app/vlied/src/allocator.rs]
+  crates/app/vlied/src/bench/tests.rs,
+  crates/app/vlied/src/allocator.rs]
 
 `vlie bench` MUST report the memory that each never-evicted query
 retains per workspace file, `diet_cst` and `item_tree` included.
@@ -2279,7 +2314,8 @@ the user wait for the workspace to load gives them nothing in return.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
+- tests:
+  [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
   tests/crates/vlie-service-tests/tests/core/spelling_tests.rs,
   tests/layers/semantic/java/ReferencesToKotlin.java,
   crates/ide/vlie-ide-rename/src/rename/tests.rs]
@@ -2302,8 +2338,10 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/check_cli.rs,
-  crates/workspace/vlie-workspace/src/working_set.rs, crates/app/vlied-engine/src/scope.rs,
+- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/check_cli.rs,
+  crates/workspace/vlie-workspace/src/working_set.rs,
+  crates/app/vlied-engine/src/scope.rs,
   crates/app/vlied-engine/src/watch/session.rs,
   crates/workspace/vlie-workspace-git/src/attach.rs,
   crates/app/vlie-lsp-runtime/src/working_set_tests.rs,
@@ -3058,9 +3096,11 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp-runtime/src/delivery.rs,
   crates/app/vlie-lsp-runtime/src/server/project_config.rs,
-  crates/app/vlie-lsp-runtime/src/server/tests.rs, crates/app/vlie-lsp-runtime/src/watch.rs,
+  crates/app/vlie-lsp-runtime/src/server/tests.rs,
+  crates/app/vlie-lsp-runtime/src/watch.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
-  crates/app/vlie-lsp-runtime/src/workspace.rs, crates/workspace/vlie-vfs/src/watcher.rs]
+  crates/app/vlie-lsp-runtime/src/workspace.rs,
+  crates/workspace/vlie-vfs/src/watcher.rs]
 
 When the `.vlie.toml` file that the LSP server reads changes on disk,
 the server MUST reload and apply the updated configuration to every
@@ -3082,7 +3122,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/app/vlie-lsp-runtime/src/workspace/settings.rs]
+- tests: [crates/app/vlie-lsp-proto/src/settings.rs]
 
 The editor settings schema that the LSP server publishes MUST list the
 exact set of `vlie.*` settings the server reads, including each
@@ -3103,7 +3143,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/lsp_process.rs, crates/app/vlie-lsp-proto/src/logging.rs]
+- tests: [tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  crates/app/vlie-lsp-proto/src/logging.rs]
 
 The `vlie lsp` process MUST write its log to stderr and nothing but
 protocol messages to stdout, keeping the events the `tracing` filter
@@ -3127,8 +3168,10 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-proto/src/logging.rs, crates/analysis/vlie-analysis/src/driver.rs,
-  crates/base/vlie-runtime/src/context.rs, tests/crates/vlie-tests/tests/it/lsp_process.rs]
+  crates/app/vlie-lsp-proto/src/logging.rs,
+  crates/analysis/vlie-analysis/src/driver.rs,
+  crates/base/vlie-runtime/src/context.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs]
 
 While the client's active trace level (as last set through `initialize`
 or `$/setTrace`) is `messages` or `verbose`, the LSP server MUST forward
@@ -3192,7 +3235,8 @@ LSP 3.18 sections:
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-proto/src/transport/tests.rs,
-  tests/crates/vlie-tests/tests/it/lsp_process.rs, tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs]
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs]
 
 When the process that `initialize`'s `processId` names exits, or the
 server's input closes, before the client sends `exit`, the `vlie lsp`
@@ -3281,7 +3325,7 @@ renaming the setter leaves the Kotlin code broken.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/formatting.rs,
-  crates/app/vlie-lsp/src/wire_tests/registration_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
 The server MUST advertise only newline and `}` as on-type formatting
 triggers. It MUST also handle explicit `;` requests under `REQ-9860`. It
@@ -3303,7 +3347,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/delivery.rs, crates/app/vlie-lsp-runtime/src/delivery.rs,
+  tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
+  crates/app/vlie-lsp-runtime/src/delivery.rs,
   crates/app/vlie-lsp/src/pull_diagnostics.rs,
   crates/app/vlie-lsp/src/pull_diagnostics/workspace.rs,
   crates/app/vlie-lsp-proto/src/diagnostics/descriptors.rs,
@@ -3326,7 +3371,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/semantic_token_modifiers.rs,
+- tests:
+  [tests/crates/vlie-service-tests/tests/it/semantic_token_modifiers.rs,
   tests/crates/vlie-service-tests/tests/it/editor_legend.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/semantic_tokens.rs]

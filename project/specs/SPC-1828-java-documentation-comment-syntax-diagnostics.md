@@ -68,8 +68,8 @@ states:
 - `vlie-analysis` (`MissingDocumentationCheck` in
   `crates/analysis/vlie-analysis-java-meta/src/doc_comment.rs` for
   `J28019`–`J28022`, and `DocReferenceCheck` in
-  `crates/analysis/vlie-analysis-java-meta/src/doc_comment/references.rs` for
-  `J28023`–`J28033`).
+  `crates/analysis/vlie-analysis-java-meta/src/doc_comment/references.rs`
+  for `J28023`–`J28033`).
 
 ## Scope
 

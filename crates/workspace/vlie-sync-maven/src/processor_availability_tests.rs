@@ -144,7 +144,8 @@ esac
 "#,
     )
     .unwrap();
-    let options = SyncOptions::new(root.clone()).capture_mode(vlie_sync_core::CaptureMode::Disabled);
+    let options =
+        SyncOptions::new(root.clone()).capture_mode(vlie_sync_core::CaptureMode::Disabled);
     let sync = || sync_maven(&root, &options).unwrap();
     let flags = |model: &ProjectConfig, module: &str, compilation: &str| {
         let compilation = model
@@ -222,7 +223,8 @@ fn skipped_processor_phase_requires_an_output_only_for_compilations_with_inputs(
     let tmp = super::lifecycle_tests::fake_project(true);
     let root = tmp.path().canonicalize().unwrap();
     let jar = archive(&root, true);
-    let options = SyncOptions::new(root.clone()).capture_mode(vlie_sync_core::CaptureMode::Disabled);
+    let options =
+        SyncOptions::new(root.clone()).capture_mode(vlie_sync_core::CaptureMode::Disabled);
     let sync = |scope: &str| {
         std::fs::write(
             root.join("deps.fixture"),

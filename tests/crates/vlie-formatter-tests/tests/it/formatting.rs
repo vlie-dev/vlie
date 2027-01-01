@@ -8,11 +8,11 @@ use std::fmt::Write as _;
 
 use crate::support::{fixture_dir, fixtures, format_lossless, language, parse};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_formatter::{
     FormatError, FormatOptions, IndentStyle, format_node_with_source, format_source,
 };
 use vlie_syntax::SyntaxNode;
+use vlie_syntax_kind::SyntaxKind;
 
 fn width(line_width: u16) -> FormatOptions {
     FormatOptions {

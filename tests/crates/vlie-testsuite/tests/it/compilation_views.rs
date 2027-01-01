@@ -30,8 +30,8 @@ fn delegated_generic_override_returns_match_in_refining_views() {
         fixture.add_file_at("app/commonMain/Page.kt", &text, Language::Kotlin);
     fixture.seal_workspace();
 
-    let stdlib =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
+    let stdlib = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
     let hash = vlie_runtime::hash_file(&stdlib).expect("standard library fixture is readable");
     let classpath = ClasspathInput::new(
         fixture.db(),

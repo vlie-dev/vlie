@@ -39,30 +39,30 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                    |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — single-pass `SyntaxCheck` runner, `SyntaxContext`, 51 built-in Java checks (including `StructureCheck`, `ControlFlowCheck` with `REQ-8171`, and 9 version-gate checks), and 59 built-in Kotlin checks (including 5 version and feature checks) |
-| Owning crate   | `vlie-syntax` (`analysis/mod.rs`), `vlie-syntax-check-java` (`src/`), `vlie-syntax-check-kotlin` (`src/`) |
+| Owning crate   | `vlie-syntax` (`analysis/mod.rs`), `vlie-syntax-check-java` (`src/`), `vlie-syntax-check-kotlin` (`src/`)                                                                                                                                                        |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0470` (parse queries), `SPC-0180` (target language versions), `SPC-0240` (diagnostic composition), `SPC-1000` (Java diagnostics catalog), `SPC-1500` (Kotlin diagnostics catalog)                       |
 
 ## Scope
 
 The CST validator—named syntax analysis in code
-(`crates/syntax/vlie-syntax/src/analysis/`)—runs over the finished full CST
-after `full_cst` and before name resolution or type inference, reporting
-structural, lexical-range, and language-version errors that require tree
-context and no type information (`REQ-1866`). Salsa query execution
-belongs to `SPC-0470`, version-gate thresholds belong to `SPC-0180`, and
-individual diagnostic definitions belong to the Java (`SPC-1000`) and
-Kotlin (`SPC-1500`) catalogs. The CST invariant that corpus verification
-and `vlie check --strict` check, that no node has the kind of a trivia
-token, belongs to `vlie_parser::structural::validate_cst` (`SPC-0800`,
-`SPC-0750`).
+(`crates/syntax/vlie-syntax/src/analysis/`)—runs over the finished full
+CST after `full_cst` and before name resolution or type inference,
+reporting structural, lexical-range, and language-version errors that
+require tree context and no type information (`REQ-1866`). Salsa query
+execution belongs to `SPC-0470`, version-gate thresholds belong to
+`SPC-0180`, and individual diagnostic definitions belong to the Java
+(`SPC-1000`) and Kotlin (`SPC-1500`) catalogs. The CST invariant that
+corpus verification and `vlie check --strict` check, that no node has
+the kind of a trivia token, belongs to
+`vlie_parser::structural::validate_cst` (`SPC-0800`, `SPC-0750`).
 
 - **Stage rationale**: Keeping structural checks in a dedicated
   post-parse stage avoids leaving tree-context errors unreported and
   avoids bolting structural validation onto the parser or name resolver,
   where those rules do not belong architecturally.
 - **Layer boundary and trade-off**: `vlie-parser` depends only on
-  `vlie-core` and `vlie-salsa`, with no dependency on name resolution
-  or type inference. Any check or lint that requires symbol resolution,
+  `vlie-core` and `vlie-salsa`, with no dependency on name resolution or
+  type inference. Any check or lint that requires symbol resolution,
   name lookup, or supertype walks belongs in `vlie-cfg` or
   `vlie-analysis` rather than duplicating scope or field-access
   resolution in `vlie-parser`. This design trades one extra full-CST
@@ -365,12 +365,13 @@ Java checks are tested through diagnostics fixtures under
 target. Kotlin unit tests instantiate a single check directly via
 `analysis::test_support::{check_kotlin, check_kotlin_with_version}`.
 `TargetVersions::default` targets the latest Java and Kotlin releases.
-The tests in `crates/syntax/vlie-syntax/src/analysis/mod.rs` run all built-in
-checks on arbitrary Unicode and mutated Java and Kotlin sources,
-including Kotlin scripts, in full and diet mode (REQ-7605). They compare
-each check's findings in isolation and in the full dispatch (REQ-1862),
-compare repeated complete walks on the same CST (REQ-1863), and verify
-that walks can collect over 100 diagnostics (REQ-1273, REQ-1864).
+The tests in `crates/syntax/vlie-syntax/src/analysis/mod.rs` run all
+built-in checks on arbitrary Unicode and mutated Java and Kotlin
+sources, including Kotlin scripts, in full and diet mode (REQ-7605).
+They compare each check's findings in isolation and in the full dispatch
+(REQ-1862), compare repeated complete walks on the same CST (REQ-1863),
+and verify that walks can collect over 100 diagnostics (REQ-1273,
+REQ-1864).
 
 `SealedClassVersionCheck` also visits `PERMITS_LIST`: at a release that
 reads no `permits` clause, it reports `J01021` over the `permits`

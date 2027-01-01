@@ -10,12 +10,12 @@ states: [REQ-6301]
 
 ## Status
 
-| Metric            | Value                                                            |
-| ----------------- | ---------------------------------------------------------------- |
-| Theme             | `15` (`annotations`, compiler rule)                              |
-| Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                |
-| Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                 |
-| Gold fixtures     | `35`                                                             |
+| Metric            | Value                                                                     |
+| ----------------- | ------------------------------------------------------------------------- |
+| Theme             | `15` (`annotations`, compiler rule)                                       |
+| Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                         |
+| Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                          |
+| Gold fixtures     | `35`                                                                      |
 | Emitting crate    | `vlie-analysis` (`crates/analysis/vlie-analysis-kotlin/src/hir/optin.rs`) |
 
 ## Scope
@@ -28,8 +28,8 @@ opting in.
 ## Boundary
 
 - `K15001` runs as a HIR analysis check (`KotlinOptInUsageCheck` in
-  `crates/analysis/vlie-analysis-kotlin/src/hir/optin.rs`) over function bodies
-  in `vlie-hir`, reading the call, constructor, path, and field
+  `crates/analysis/vlie-analysis-kotlin/src/hir/optin.rs`) over function
+  bodies in `vlie-hir`, reading the call, constructor, path, and field
   resolutions from `InferenceResult`.
 - Annotation-class declaration shape rules (for example, forbidding
   members, explicit supertypes, and local annotation classes) belong to
@@ -106,8 +106,8 @@ opting in.
   this diagnostic within its annotated scope (`SPC-0240`).
 - **Severity and stage**: `Error` (default level, no lint category);
   emitted in HIR analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/hir/optin.rs`) on the use-site
-  expression's source range.
+  (`crates/analysis/vlie-analysis-kotlin/src/hir/optin.rs`) on the
+  use-site expression's source range.
 - **Counterpart**: `kotlinc["OPT_IN_USAGE_ERROR"]` in
   `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 - **Message template**:

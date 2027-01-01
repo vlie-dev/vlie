@@ -13,8 +13,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-use vlie_fixtures::testing::lacks;
 use vlie_def::persist::{StoreEntry, present_masks};
+use vlie_fixtures::testing::lacks;
 
 mod changes;
 mod diagnostics;

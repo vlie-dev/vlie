@@ -138,12 +138,17 @@ fn an_update_of_a_java_property_names_both_accessors() {
         let declared: Vec<TextSize> = vlie_service::definition(db, file, update.start())
             .into_iter()
             .map(|to| match to {
-                vlie_service::Destination::Workspace(t) if t.file == java_id => t.focus_range.start(),
+                vlie_service::Destination::Workspace(t) if t.file == java_id => {
+                    t.focus_range.start()
+                }
                 to => panic!("{to:?}"),
             })
             .collect();
         assert_eq!(declared, [at(java, "getSize", 0), at(java, "setSize", 0)]);
-        assert_eq!(vlie_service::highlights(db, &document, update.start()), uses);
+        assert_eq!(
+            vlie_service::highlights(db, &document, update.start()),
+            uses
+        );
         let mut found = Vec::new();
         let view = vlie_service::navigation::symbol_view(db, file);
         vlie_service::find_references_by_file_in(db, view, &accessors, true, &mut |batch| {

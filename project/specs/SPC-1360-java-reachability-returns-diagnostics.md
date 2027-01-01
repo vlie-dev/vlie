@@ -83,8 +83,8 @@ complete normally (`J20008`).
   checked in its class's field-initialization body. Local and anonymous
   class methods and local class constructors are addressed through their
   enclosing method (`FunctionLoc::inner_path` /
-  `FunctionLoc::inner_step` in `crates/frontend/vlie-hir/src/lib.rs`) and typed
-  against their own parameters and `throws` clauses
+  `FunctionLoc::inner_step` in `crates/frontend/vlie-hir/src/lib.rs`)
+  and typed against their own parameters and `throws` clauses
   (`vlie_hir::inner_member_item`).
 
 ## Behaviour

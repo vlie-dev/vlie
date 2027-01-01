@@ -95,7 +95,8 @@ diagnostic code, not on the check that detects the condition.
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs]
+- tests:
+  [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs]
 
 Where `.vlie.toml` neither names a javac warning's code under
 `[lint.rules]`, turns its category off under `[lint.categories]`, nor
@@ -195,7 +196,8 @@ every declaration's comment whatever its access.
   crates/base/vlie-salsa/src/lint_scope.rs,
   crates/ide/vlie-service/src/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/app/vlied-engine/src/check/tests.rs, tests/crates/vlie-tests/tests/it/list_groups.rs]
+  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlie-tests/tests/it/list_groups.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
 and setting severities for diagnostics by named groups (including broad

@@ -6,8 +6,8 @@
 
 use vlie_fixtures::testing::lacks;
 
-use vlie_sync_core::config::ClasspathItem;
 use super::*;
+use vlie_sync_core::config::ClasspathItem;
 
 /// A Kotlin Multiplatform producer with a JVM target exports its `jvmMain`
 /// compilation and consumer-visible `jvmApiElements` archives into

@@ -8,9 +8,9 @@ use vlie_cfg::{
     Cfg, FlowBody, cfg, declared_in, definite_assignment_with_lambdas, not_effectively_final,
 };
 use vlie_diagnostics::DiagnosticKind;
-use vlie_runtime::depth;
 use vlie_gold::hir::{collect_java_functions, collect_kotlin_functions};
 use vlie_hir::{BodyWithSourceMap, Expr, WalkStep, function_body, walk_body};
+use vlie_runtime::depth;
 use vlie_salsa::TestDb;
 
 #[test]

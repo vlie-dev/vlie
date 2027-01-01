@@ -155,7 +155,9 @@ pub(super) fn parse_rule_entry(
 mod tests {
     use std::path::Path;
 
-    use vlie_diagnostics::{DiagnosticKind, RuleParamSpec, RuleParamType, RuleParamValue, Severity};
+    use vlie_diagnostics::{
+        DiagnosticKind, RuleParamSpec, RuleParamType, RuleParamValue, Severity,
+    };
 
     use super::super::{ConfigError, InvalidSetting, RuleSetting, parse, parse_with_schema};
 

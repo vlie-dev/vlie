@@ -87,7 +87,8 @@ lookup.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/frontend/vlie-stubs/src/jar.rs, crates/frontend/vlie-stubs/src/klib.rs,
+- tests: [crates/frontend/vlie-stubs/src/jar.rs,
+  crates/frontend/vlie-stubs/src/klib.rs,
   crates/frontend/vlie-stubs/src/kotlin_builtins.rs,
   crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/frontend/vlie-stubs/src/kotlin_module.rs,
@@ -116,7 +117,8 @@ fragments.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+- tests:
+  [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-stubs-tests/tests/it/jimage.rs,
   tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
@@ -133,7 +135,8 @@ enumerate.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+- tests:
+  [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-stubs-tests/tests/it/jimage.rs]
 
 `KotlinClassInfo.kind` MUST keep its default value for every metadata
@@ -174,10 +177,13 @@ a build's own output tree resolve.
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/file_id/mod.rs,
   crates/frontend/vlie-stubs/src/automatic_module.rs,
-  crates/frontend/vlie-stubs/src/jar.rs, crates/frontend/vlie-stubs/src/jdk_modules.rs,
+  crates/frontend/vlie-stubs/src/jar.rs,
+  crates/frontend/vlie-stubs/src/jdk_modules.rs,
   crates/frontend/vlie-stubs/src/jdk_modules/descriptor.rs,
-  crates/frontend/vlie-stubs/src/jimage.rs, crates/frontend/vlie-stubs/src/queries.rs,
-  crates/workspace/vlie-workspace/src/freshness.rs, tests/crates/vlie-tests/tests/it/daemon.rs]
+  crates/frontend/vlie-stubs/src/jimage.rs,
+  crates/frontend/vlie-stubs/src/queries.rs,
+  crates/workspace/vlie-workspace/src/freshness.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs]
 
 A classpath entry's fingerprint MUST change when the entry's content
 changes, or a stale index survives an edit. Newly read facts for
@@ -214,9 +220,11 @@ to a classpath made only of JARs.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
   crates/frontend/vlie-stubs/src/automatic_module.rs,
-  crates/frontend/vlie-stubs/src/jar.rs, crates/frontend/vlie-stubs/src/queries.rs,
+  crates/frontend/vlie-stubs/src/jar.rs,
+  crates/frontend/vlie-stubs/src/queries.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/app/vlied-engine/src/check/toolchain_tests.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
@@ -355,7 +363,8 @@ value.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
-  crates/frontend/vlie-stubs/src/prefetch.rs, crates/frontend/vlie-stubs/src/queries.rs]
+  crates/frontend/vlie-stubs/src/prefetch.rs,
+  crates/frontend/vlie-stubs/src/queries.rs]
 
 Analysis results MUST NOT depend on whether classpath prefetch has
 reached an archive; prefetch decides only whether a later lookup blocks.
@@ -466,7 +475,8 @@ classes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+- tests:
+  [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-stubs-tests/tests/it/jimage.rs]
 
 Vlie MUST NOT read classes from a JDK runtime image's preview entries
@@ -494,7 +504,8 @@ concurrently, the stub cache MUST NOT hold a corrupt entry afterwards.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
-  crates/frontend/vlie-stubs/src/disk_cache.rs, crates/frontend/vlie-stubs/src/queries.rs]
+  crates/frontend/vlie-stubs/src/disk_cache.rs,
+  crates/frontend/vlie-stubs/src/queries.rs]
 
 A per-archive index SHOULD be reused by every project on the machine
 that depends on the same archive.

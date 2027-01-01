@@ -35,9 +35,9 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                |
+| Field         | Value                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                              |
 | Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/app/vlied/src/daemon.rs`, `crates/app/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project-model` (`path_map.rs`, `config.rs`) |
 
 ## Scope
@@ -895,9 +895,9 @@ The daemon serves a compatible unconfined session itself with
 `vlie_lsp::serve_scoped`: a connection-local protocol state on the
 daemon's shared transport runtime. Attached connections on a canonical
 root submit handler turns to one workspace actor on an analysis-sized
-stack (`vlie_runtime::depth::stack_size`). Each turn carries the caller's
-scheduler, background admission, logging context, and session task
-lifetime. A folder has one writer. A connection whose folders, with
+stack (`vlie_runtime::depth::stack_size`). Each turn carries the
+caller's scheduler, background admission, logging context, and session
+task lifetime. A folder has one writer. A connection whose folders, with
 those it already has, are served by two writers is refused them, because
 two workspaces can't be merged while they serve: `initialize` fails with
 `RequestFailed` and names the folders, and a
@@ -1018,24 +1018,24 @@ operating system. Other sessions go on.
 ### MCP sessions
 
 The daemon serves an `mcp` session in its own process under the same
-launch rules (`crates/app/vlied/src/daemon/mcp.rs`). A session whose launch
-doesn't match the daemon's, one that asks for verbose or JSON logs, and
-one whose root isn't a directory run in a worker. The worker asks the
-daemon for the unsaved editor buffers below the root and loads the
-workspace for each call. A confined attachment also runs in a private
-worker. The root is translated and authorized at attachment. The session
-serves discovery, API resources, built-in scripts and inline `vlie_eval`
-in `read_only` and `dry_run` modes. Calls use the saved files and
-existing project model with no build sync or editor buffers. The host
-resolves source paths, path-qualified declaration targets, staged edits
-and proposed overlay paths in client coordinates, checking that they
-stay within its workspace. Declaration targets in `tx.rename_symbol`,
-`tx.change_signature`, and `tx.add_parameter` use the same path policy
-as `workspace.find` and `arg.target`. Workspace globs use relative
-paths. Results, diagnostic messages and script print output carry the
-client's paths. `base` and `commit` receive individual tool errors;
-untrusted workspace extensions are unavailable. The session remains open
-after a refused call.
+launch rules (`crates/app/vlied/src/daemon/mcp.rs`). A session whose
+launch doesn't match the daemon's, one that asks for verbose or JSON
+logs, and one whose root isn't a directory run in a worker. The worker
+asks the daemon for the unsaved editor buffers below the root and loads
+the workspace for each call. A confined attachment also runs in a
+private worker. The root is translated and authorized at attachment. The
+session serves discovery, API resources, built-in scripts and inline
+`vlie_eval` in `read_only` and `dry_run` modes. Calls use the saved
+files and existing project model with no build sync or editor buffers.
+The host resolves source paths, path-qualified declaration targets,
+staged edits and proposed overlay paths in client coordinates, checking
+that they stay within its workspace. Declaration targets in
+`tx.rename_symbol`, `tx.change_signature`, and `tx.add_parameter` use
+the same path policy as `workspace.find` and `arg.target`. Workspace
+globs use relative paths. Results, diagnostic messages and script print
+output carry the client's paths. `base` and `commit` receive individual
+tool errors; untrusted workspace extensions are unavailable. The session
+remains open after a refused call.
 
 Each in-process session has a thread that reads its input and one that
 evaluates its calls, so a script occupies none of the shared analysis
@@ -1160,24 +1160,24 @@ also reports the unsaved editor buffers below an absolute root, each a
 path and the text of the buffer the shared workspace selects, or an
 error when they are over 7 MiB in all. A root without an attached editor
 has none. Workers obtain buffer contents and provenance through
-`crates/app/vlied-engine/src/worker_client.rs`. Each retained command session
-reports its canonical root, kind, whether the session lock is held or
-the session is hibernated, its last measured file count, its lower bound
-of retained memo bytes, its canonical repository group identifier
-(`repo_group`), the count of interned entries shared across sibling
-sessions in that group (`shared_entries`), and its per-worktree attach
-delta size (`delta_files`, present when attached to a warm sibling). A
-hibernated session has no file count or memo bytes. A failed cold reload
-retires its previous watcher and settings and is not reported as
-hibernated. An attached editor root reports kind LSP, an active state,
-its indexed file count when known, its workspace actor's last measured
-memo bytes, its `repo_group`, `shared_entries`, and `delta_files`.
-Editors sharing an actor share its memory link and receive one relief
-request per budget-pressure episode. Each canonical root appears once,
-including when a finite command uses its editor endpoint. Unmeasured
-metrics are unavailable. Inspection prunes sessions whose roots have
-disappeared using `try_lock` and does not wait for an active session
-lock.
+`crates/app/vlied-engine/src/worker_client.rs`. Each retained command
+session reports its canonical root, kind, whether the session lock is
+held or the session is hibernated, its last measured file count, its
+lower bound of retained memo bytes, its canonical repository group
+identifier (`repo_group`), the count of interned entries shared across
+sibling sessions in that group (`shared_entries`), and its per-worktree
+attach delta size (`delta_files`, present when attached to a warm
+sibling). A hibernated session has no file count or memo bytes. A failed
+cold reload retires its previous watcher and settings and is not
+reported as hibernated. An attached editor root reports kind LSP, an
+active state, its indexed file count when known, its workspace actor's
+last measured memo bytes, its `repo_group`, `shared_entries`, and
+`delta_files`. Editors sharing an actor share its memory link and
+receive one relief request per budget-pressure episode. Each canonical
+root appears once, including when a finite command uses its editor
+endpoint. Unmeasured metrics are unavailable. Inspection prunes sessions
+whose roots have disappeared using `try_lock` and does not wait for an
+active session lock.
 
 Eviction and GC take each root's admission lock before acquiring a
 background permit. Eviction clears the retained command state under its

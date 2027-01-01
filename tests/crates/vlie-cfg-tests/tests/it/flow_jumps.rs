@@ -5,8 +5,8 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_diagnostics::DiagnosticKind;
-use vlie_runtime::depth;
 use vlie_hir::{WalkStep, file_functions, function_body, walk_body};
+use vlie_runtime::depth;
 use vlie_salsa::TestDb;
 
 #[test]

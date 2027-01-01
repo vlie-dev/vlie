@@ -258,8 +258,10 @@ type inference MUST report K06007 FunctionExpected.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
-  tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs, crates/infer/vlie-infer/src/lib.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
+  tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs,
+  crates/infer/vlie-infer/src/lib.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,

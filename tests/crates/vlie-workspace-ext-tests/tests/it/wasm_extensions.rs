@@ -15,9 +15,9 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 use vlie_diagnostics::{DiagnosticKind, Severity};
 use vlie_ext_abi::{ExtensionHost, ExtensionInfo};
-use vlie_salsa::TestDb;
 use vlie_ext_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 use vlie_ext_wasm::PackSource;
+use vlie_salsa::TestDb;
 use vlie_workspace_ext::{CollectedExtensions, ExtensionHosts, apply_collected_extensions};
 
 fn load(host: &mut CollectedExtensions, id: &str, annotation: &str, wat: &str) {

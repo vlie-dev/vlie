@@ -477,10 +477,11 @@ self-placeholders.
 
 ### Parameterized supertypes and raw types
 
-`parameterized_supertypes` (`crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs`) walks
-the superclass and interfaces of an applied type depth first,
-substituting declared supertype arguments and enclosing types. Kotlin
-source interface delegation contributes the declared interface with its
+`parameterized_supertypes`
+(`crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs`) walks the
+superclass and interfaces of an applied type depth first, substituting
+declared supertype arguments and enclosing types. Kotlin source
+interface delegation contributes the declared interface with its
 substituted type arguments, just as ordinary inheritance does. An
 intersection contributes each applied component followed by its
 ancestors. Other type forms return an empty slice.
@@ -632,8 +633,9 @@ report `LossyConversion` (`J08002`).
 ### Least upper bound
 
 `SubtypeChecker` exposes two LUB entry points in
-`crates/infer/vlie-ty-subtype/src/subtype_checker/lub.rs` (with memoization and
-recursion bounding keeping probe-set latency regression below 10%):
+`crates/infer/vlie-ty-subtype/src/subtype_checker/lub.rs` (with
+memoization and recursion bounding keeping probe-set latency regression
+below 10%):
 
 - **`jls_lub(&mut self, types: &[Type])`** (REQ-9737, `SPC-0570`
   REQ-5846/REQ-5847): Order-independent JLS §4.10.4 LUB for Java

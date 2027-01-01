@@ -1783,7 +1783,10 @@ fn kotlin_flow_codes(src: &str, name: &str) -> Vec<&'static str> {
     let config = vlie_salsa::DiagnosticsConfig::builder(
         std::collections::BTreeSet::new(),
         std::collections::BTreeSet::new(),
-        std::collections::BTreeMap::from([("K20003".to_string(), vlie_diagnostics::Severity::Warning)]),
+        std::collections::BTreeMap::from([(
+            "K20003".to_string(),
+            vlie_diagnostics::Severity::Warning,
+        )]),
         std::collections::BTreeMap::new(),
         true,
         None,

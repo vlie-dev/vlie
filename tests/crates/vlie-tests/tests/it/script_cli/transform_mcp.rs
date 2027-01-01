@@ -9,8 +9,10 @@ use vlie_testsuite::McpClient;
 
 use super::*;
 
-const JAVA: &str = include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Clock.java");
-const KOTLIN: &str = include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Use.kt");
+const JAVA: &str =
+    include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Clock.java");
+const KOTLIN: &str =
+    include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Use.kt");
 
 fn clock() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();

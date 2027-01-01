@@ -12,8 +12,8 @@ use std::process::Command;
 
 use vlie_fixtures::testing::lacks;
 
-use vlie_sync_core::config::{ClasspathItem, ProjectConfig};
 use super::*;
+use vlie_sync_core::config::{ClasspathItem, ProjectConfig};
 
 /// Writes `files` into a new temporary build and syncs it, or `None` without
 /// a `gradle` to run.

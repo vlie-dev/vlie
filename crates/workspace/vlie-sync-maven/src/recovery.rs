@@ -10,12 +10,12 @@ use std::process::Command;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use vlie_sync_core::{SyncError, SyncOptions};
 use super::effective::effective_pom_classpaths;
 use super::pom::{PomDependency, ReactorProject};
 use super::toolchain::LocalRepository;
 use super::tree::{module_report, tree_dependencies};
 use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, best_effort, maven_run};
+use vlie_sync_core::{SyncError, SyncOptions};
 
 /// One classpath per reactor module, in reactor order; `None` for a module
 /// whose classpath Maven didn't report.

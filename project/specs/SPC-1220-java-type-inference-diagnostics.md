@@ -105,8 +105,8 @@ or `Object`, while inference bound conflicts are covered by
 - **Message**:
   `"Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments."`
 
-Emitted by `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`) and
-`vlie-analysis-java-decl` (`generics.rs`):
+Emitted by `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`)
+and `vlie-analysis-java-decl` (`generics.rs`):
 
 - **Non-generic class**: fires on `new Foo<>` when the resolved class
   declares no type parameters (REQ-6019, REQ-6020).
@@ -264,20 +264,20 @@ interface reaches it (REQ-5413, JLS 15.13).
 - **Message**:
   `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
 
-Emitted by `vlie-infer-java-func` (`func.rs`), `vlie-infer-java-call` (`overload.rs`). Fires on
-the block body of an implicitly typed lambda argument (parameters
-omitted or declared `var`) that directly contains both a bare `return;`
-and a value `return expr;` (excluding returns inside nested lambdas or
-class bodies) when a candidate function type returns a value or an
-uninferred type (REQ-5520, JLS 15.27.2). Explicitly typed lambdas,
-`void`-returning targets, and lambdas outside invocations are checked by
-the lambda-return codes `J08009` and `J08042`–`J08044`, `J08048`. With a
-single candidate, one of them (REQ-6768) or `J11003` for a generic
-candidate (REQ-5638) also fires; with multiple candidates of the
-argument count, `J10007` fires once when at least one expects a value
-return, alongside `J11002` when no candidate remains applicable
-(REQ-5520). `J10007` lives exclusively in `vlie-infer` (never in syntax
-analysis) because javac logs
+Emitted by `vlie-infer-java-func` (`func.rs`), `vlie-infer-java-call`
+(`overload.rs`). Fires on the block body of an implicitly typed lambda
+argument (parameters omitted or declared `var`) that directly contains
+both a bare `return;` and a value `return expr;` (excluding returns
+inside nested lambdas or class bodies) when a candidate function type
+returns a value or an uninferred type (REQ-5520, JLS 15.27.2).
+Explicitly typed lambdas, `void`-returning targets, and lambdas outside
+invocations are checked by the lambda-return codes `J08009` and
+`J08042`–`J08044`, `J08048`. With a single candidate, one of them
+(REQ-6768) or `J11003` for a generic candidate (REQ-5638) also fires;
+with multiple candidates of the argument count, `J10007` fires once when
+at least one expects a value return, alongside `J11002` when no
+candidate remains applicable (REQ-5520). `J10007` lives exclusively in
+`vlie-infer` (never in syntax analysis) because javac logs
 `lambda.body.neither.value.nor.void.compatible` only inside
 `DeferredAttr`'s structural check against a non-`void` descriptor;
 consequently, a lambda argument whose enclosing call cannot be typed

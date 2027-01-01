@@ -138,9 +138,11 @@ pub(super) fn file_placement(
                 root: vlie_core::logical_path(&canonical),
             }
         }
-        vlie_project_model::JavaModulePlacement::Patch { name } => vlie_salsa::ModulePlacement::Patch {
-            name: smol_str::SmolStr::new(name),
-        },
+        vlie_project_model::JavaModulePlacement::Patch { name } => {
+            vlie_salsa::ModulePlacement::Patch {
+                name: smol_str::SmolStr::new(name),
+            }
+        }
     }
 }
 
@@ -289,7 +291,9 @@ pub(super) fn root_module_placement(
         // ADR-0547: javac compiles a file under a directory of
         // `--patch-module` into that module.
         root_javac
-            .and_then(|javac| javac.patched_module_with(path, workspace_root, &vlie_runtime::OsPathProbe))
+            .and_then(|javac| {
+                javac.patched_module_with(path, workspace_root, &vlie_runtime::OsPathProbe)
+            })
             .map(|name| vlie_salsa::ModulePlacement::Patch { name: name.clone() })
     }
 }

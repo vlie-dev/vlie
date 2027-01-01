@@ -3,9 +3,9 @@
 
 //! Gradle kotlin model tests.
 
-use vlie_sync_core::config::ClasspathItem;
 use super::*;
 use vlie_fixtures::testing::lacks;
+use vlie_sync_core::config::ClasspathItem;
 
 /// Syncs a producer and a consumer that both use the Kotlin plugin's model
 /// shape, and returns the classpath of each consumer source set. The

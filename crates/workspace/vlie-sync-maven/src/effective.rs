@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use vlie_sync_core::SyncError;
 use super::NO_BUILD_CACHE;
 use super::ant::is_classpath_artifact_type;
 use super::pom::{PomDependency, ReactorProject, module_id};
@@ -20,6 +19,7 @@ use super::tree::{
     extract_unresolvable_full_coordinates, managed_dependencies_of, normalized_classifier,
     write_synthetic_child_pom, write_synthetic_root_pom,
 };
+use vlie_sync_core::SyncError;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 struct BorrowedModuleDepKey<'a> {

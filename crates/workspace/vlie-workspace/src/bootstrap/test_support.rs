@@ -47,7 +47,9 @@ pub(super) fn java_module(
     }
 }
 
-pub(super) fn project(modules: Vec<vlie_project_model::ModuleConfig>) -> vlie_project_model::ProjectConfig {
+pub(super) fn project(
+    modules: Vec<vlie_project_model::ModuleConfig>,
+) -> vlie_project_model::ProjectConfig {
     vlie_project_model::ProjectConfig {
         model_features: 0,
         module_edges_complete: None,

@@ -28,7 +28,7 @@ such as `Uri`, `Position`, or LSP `TextEdit`.
   crates/ide/vlie-ide-view/src/hover/tests.rs,
   crates/ide/vlie-service/src/semantic_tokens/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/wire_tests/registration_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
 A service function MUST NOT block waiting for a higher availability
 level; it degrades to what the current level supports.
@@ -44,7 +44,7 @@ level; it degrades to what the current level supports.
   crates/ide/vlie-ide-view/src/hover/tests.rs,
   crates/ide/vlie-service/src/semantic_tokens/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/wire_tests/registration_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
 
 When semantic data is not ready, a service function MUST return its
 partial result as a success value, reserving errors for invalid
@@ -58,12 +58,15 @@ requests, cancellation, and internal failures.
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/driver/longest_first.rs,
   crates/analysis/vlie-analysis/src/driver/unit.rs,
-  crates/app/vlie-lsp-runtime/src/delivery.rs, crates/app/vlie-lsp-runtime/src/delivery/push.rs,
+  crates/app/vlie-lsp-runtime/src/delivery.rs,
+  crates/app/vlie-lsp-runtime/src/delivery/push.rs,
   crates/app/vlie-lsp-runtime/src/diagnostics_tests.rs,
   crates/ide/vlie-service/src/diagnostics/cache.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
-  crates/app/vlied-engine/src/waves/tests.rs, crates/app/vlied-engine/src/fmt/organize.rs,
-  crates/app/vlied-output/src/output/tests.rs, crates/app/vlied-engine/src/watch/session.rs,
+  crates/app/vlied-engine/src/waves/tests.rs,
+  crates/app/vlied-engine/src/fmt/organize.rs,
+  crates/app/vlied-output/src/output/tests.rs,
+  crates/app/vlied-engine/src/watch/session.rs,
   crates/app/vlie-lsp/src/pull_diagnostics.rs]
 
 When one diagnostic category panics, the service layer MUST return the
@@ -110,7 +113,8 @@ such as unknown types and missing methods on that type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
-  crates/app/vlie-lsp-runtime/src/delivery.rs, crates/app/vlied-engine/src/waves/tests.rs,
+  crates/app/vlie-lsp-runtime/src/delivery.rs,
+  crates/app/vlied-engine/src/waves/tests.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 
@@ -172,7 +176,8 @@ top-level class.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
-  crates/app/vlied-engine/src/transaction.rs, crates/app/vlied-engine/src/refactor/tests.rs]
+  crates/app/vlied-engine/src/transaction.rs,
+  crates/app/vlied-engine/src/refactor/tests.rs]
 
 A refactoring MUST be able to return its edits as a preview without
 applying them.

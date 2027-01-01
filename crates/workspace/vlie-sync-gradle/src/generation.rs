@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
+use super::invocation::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
 use vlie_sync_core::capture::CaptureKit;
 use vlie_sync_core::config::{FailedBuild, ProjectConfig};
 use vlie_sync_core::options::{SyncError, SyncOptions};
-use super::invocation::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
 
 #[path = "generation_tasks.rs"]
 mod tasks;

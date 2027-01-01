@@ -18,12 +18,12 @@ use std::sync::Arc;
 use salsa::Setter;
 use smol_str::SmolStr;
 use std::io::Read as _;
-use vlie_project_model::Config;
-use vlie_salsa::{Db, ExtensionConfigFile, ExtensionConfigFiles, VlieDatabase};
 use vlie_ext_starlark::{
     ExtensionOrigin, ExtensionSource, MANIFEST_FILE, Manifest, StarlarkHost,
     manifest::MAX_SOURCE_BYTES,
 };
+use vlie_project_model::Config;
+use vlie_salsa::{Db, ExtensionConfigFile, ExtensionConfigFiles, VlieDatabase};
 
 /// The directory, under a project's root, that holds its own extensions.
 pub const PROJECT_EXTENSIONS_DIR: &str = ".vlie/extensions";
@@ -526,10 +526,15 @@ pub fn apply_collected_extensions(
 }
 
 /// Explain that skipped extensions can affect generated member diagnostics.
-pub fn skipped_extensions_notice(skipped: &[PathBuf], policy: vlie_project_model::TrustPolicy) -> String {
+pub fn skipped_extensions_notice(
+    skipped: &[PathBuf],
+    policy: vlie_project_model::TrustPolicy,
+) -> String {
     let advice = match policy {
         vlie_project_model::TrustPolicy::UserList => " Run `vlie trust --grant` in the workspace.",
-        vlie_project_model::TrustPolicy::ClientUntrusted => " Grant workspace trust in your editor.",
+        vlie_project_model::TrustPolicy::ClientUntrusted => {
+            " Grant workspace trust in your editor."
+        }
         vlie_project_model::TrustPolicy::ClientTrusted => "",
     };
     format!(

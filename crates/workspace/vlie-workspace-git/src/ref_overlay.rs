@@ -19,10 +19,10 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{DiskRead, Vfs};
+pub use vlie_workspace::WorkingTreeSnapshot;
 use vlie_workspace::bootstrap::{
     BootstrapReport, VirtualRefOverlay, apply_workspace_scan, discover_workspace_with_ref_overlay,
 };
-pub use vlie_workspace::WorkingTreeSnapshot;
 
 use crate::git_scope::{GitFallback, GitRefDelta, GitScope};
 

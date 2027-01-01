@@ -10,9 +10,9 @@ states: [REQ-9833, REQ-9908, REQ-9807, REQ-5627]
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | Script classification, parsing and syntax checks, on-demand statement inference, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                                    |
+| Field                   | Value                                                                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | Script classification, parsing and syntax checks, on-demand statement inference, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                                               |
 | Owning crates / modules | `vlie-core` (`language.rs`), `vlie-parser` (`queries.rs`), `vlie-formatter`, `vlie-sync-gradle` (`model.rs`), `vlie-lsp` (`notebooks.rs`), `vlie-lsp-runtime` (`workspace.rs`), `vlie-analysis`, `vlie-hir`, `vlie-infer`, `vlie-service` |
 
 ## Scope
@@ -40,11 +40,11 @@ Vlie classifies Kotlin scripts, parses them with the Kotlin parser, and
 formats the declarations it recognizes.
 
 - **Language recognition**: `vlie_core::Language::KotlinScript`
-  (`crates/base/vlie-core/src/language.rs`) maps the `.kts` extension and
-  participates in string-template lexing.
+  (`crates/base/vlie-core/src/language.rs`) maps the `.kts` extension
+  and participates in string-template lexing.
 - **Parsing**: `vlie_parser::parse_text`
-  (`crates/syntax/vlie-parser/src/queries.rs`) is the one place that picks a
-  parser for a language. It routes `Language::KotlinScript` to
+  (`crates/syntax/vlie-parser/src/queries.rs`) is the one place that
+  picks a parser for a language. It routes `Language::KotlinScript` to
   `parse_kotlin_script`, whose `parse_script_file` accepts statements
   and expressions beside declarations at the top level. All of them are
   children of `KT_SOURCE_FILE`, so the item tree collects a script's
@@ -73,11 +73,12 @@ formats the declarations it recognizes.
   registers no-op handlers for `notebookDocument/didOpen`, `didChange`,
   `didSave`, and `didClose`, and `vlie-lsp` does not advertise
   `notebookDocumentSync` in server capabilities.
-- **Gradle build scripts**: `crates/app/vlie-lsp-runtime/src/disk_sync.rs`
-  classifies a file named `build.gradle`, `build.gradle.kts`,
-  `settings.gradle`, `settings.gradle.kts` or `pom.xml` as a build file
-  (`is_build_file`), by file name alone, and `disk_sync::files_changed`
-  checks it before any other rule, so a change to `build.gradle.kts` or
+- **Gradle build scripts**:
+  `crates/app/vlie-lsp-runtime/src/disk_sync.rs` classifies a file named
+  `build.gradle`, `build.gradle.kts`, `settings.gradle`,
+  `settings.gradle.kts` or `pom.xml` as a build file (`is_build_file`),
+  by file name alone, and `disk_sync::files_changed` checks it before
+  any other rule, so a change to `build.gradle.kts` or
   `settings.gradle.kts` is a sync trigger, a prompt or an automatic sync
   as `vlie.sync` says (`SPC-0264`), and is never synced as a source
   file. Any other `.kts` file is a source (`disk_sync::is_source`). In

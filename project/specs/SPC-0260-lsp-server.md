@@ -84,17 +84,18 @@ states:
 
 ## Status
 
-| Field              | Value                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| Implementation     | Implemented                                                                              |
-| Owning crate       | `crates/app/vlie-lsp`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`)                  |
+| Field              | Value                                                                                                 |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| Implementation     | Implemented                                                                                           |
+| Owning crate       | `crates/app/vlie-lsp`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`)                       |
 | Related boundaries | `crates/ide/vlie-service` (IDE services), `crates/analysis/vlie-analysis` (diagnostics), `vlie-store` |
 
 `crates/app/vlie-lsp` implements the LSP 3.18.0 stdio server, its
 eight-layer Tower middleware stack, typed router, capability filter,
 position codec, document synchronization, request executor, background
 job runner, refresh dispatcher, debug requests, and handlers for every
-incoming LSP 3.18.0 message (`tests/crates/vlie-lsp-tests/tests/it/conformance.rs`).
+incoming LSP 3.18.0 message
+(`tests/crates/vlie-lsp-tests/tests/it/conformance.rs`).
 
 ## Scope
 
@@ -162,29 +163,31 @@ exit code 1.
   compilation views, and restore them before another message can run.
   `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0 metaModel) with
   `async-lsp`'s main loop and untyped Tower layers through a Vlie-owned
-  typed `Router<ServerState>` (`crates/app/vlie-lsp-proto/src/router.rs`), the
-  typed `bridge::Client` (`crates/app/vlie-lsp-proto/src/bridge.rs`) and a
+  typed `Router<ServerState>`
+  (`crates/app/vlie-lsp-proto/src/router.rs`), the typed
+  `bridge::Client` (`crates/app/vlie-lsp-proto/src/bridge.rs`) and a
   Vlie-owned transport (see Transport). This keeps the `lsp-types` of
   `async-lsp` out of the server without maintaining a fork of it or
   giving up per-request Tower futures (`tower-lsp-server`) or the Tower
   middleware stack (`lsp-server`). Vlie owns `LifecycleLayer` and
   `ConcurrencyLayer` to avoid upstream lifecycle and main-loop
   `poll_ready` deadlock defects. The conformance suite
-  (`tests/crates/vlie-lsp-tests/tests/it/conformance.rs`) verifies against
-  `tests/data/lsp-3.18-messages.json` that every incoming 3.18.0 message
-  has a registered handler and every advertised capability has handlers
-  for the messages it gates (`REQ-9813`). The router looks up the method
-  first and returns `MethodNotFound` for unknown or `$/` requests. It
-  validates and decodes the registered method's parameter shape before
-  checking document refusal on the URI field that the method reads. A
-  number past 2147483647 in a field that LSP types as `uinteger` makes
-  the parameters invalid, and a position up to there that lies outside
-  the document is clamped as the position codec describes. Unknown
-  notification methods are ignored, and malformed known notification
-  parameters are logged and dropped. LSP batches are prohibited by the
-  protocol. Standing LSP version-tracking policy (`REQ-9811`): when the
-  LSP specification publishes a newer release beyond 3.18.0, record an
-  adoption or deferral decision within the next Vlie minor release.
+  (`tests/crates/vlie-lsp-tests/tests/it/conformance.rs`) verifies
+  against `tests/data/lsp-3.18-messages.json` that every incoming 3.18.0
+  message has a registered handler and every advertised capability has
+  handlers for the messages it gates (`REQ-9813`). The router looks up
+  the method first and returns `MethodNotFound` for unknown or `$/`
+  requests. It validates and decodes the registered method's parameter
+  shape before checking document refusal on the URI field that the
+  method reads. A number past 2147483647 in a field that LSP types as
+  `uinteger` makes the parameters invalid, and a position up to there
+  that lies outside the document is clamped as the position codec
+  describes. Unknown notification methods are ignored, and malformed
+  known notification parameters are logged and dropped. LSP batches are
+  prohibited by the protocol. Standing LSP version-tracking policy
+  (`REQ-9811`): when the LSP specification publishes a newer release
+  beyond 3.18.0, record an adoption or deferral decision within the next
+  Vlie minor release.
 - **Daemon recovery:** The daemon bridge mirrors the editor session and
   restores it on daemon loss, including unsaved document text and
   negotiated position encoding (SPC-0755).
@@ -229,14 +232,15 @@ exit code 1.
 
 ### Transport
 
-`vlie_lsp::transport::Session` (`crates/app/vlie-lsp-proto/src/transport.rs`)
-serves a client's two byte streams, for a direct session and for one in
-the daemon alike. It owns the read loop: it frames, validates and admits
-what the client sends, and it queues and writes what the server sends.
-`async-lsp`'s `MainLoop` stays as the dispatcher. It polls the request
-futures, calls the Tower stack, and delivers the server's own events.
-Its reader gets only messages the transport has admitted, and its writer
-appends to the transport's queue, so it touches no client stream.
+`vlie_lsp::transport::Session`
+(`crates/app/vlie-lsp-proto/src/transport.rs`) serves a client's two
+byte streams, for a direct session and for one in the daemon alike. It
+owns the read loop: it frames, validates and admits what the client
+sends, and it queues and writes what the server sends. `async-lsp`'s
+`MainLoop` stays as the dispatcher. It polls the request futures, calls
+the Tower stack, and delivers the server's own events. Its reader gets
+only messages the transport has admitted, and its writer appends to the
+transport's queue, so it touches no client stream.
 
 `MainLoop` can't own the client's streams. It allocates what a header
 declares, ends the session at the first body it can't decode, takes
@@ -497,10 +501,11 @@ While a document is poisoned:
 
 ### Server state and protocol caches
 
-`ServerState` (`crates/app/vlie-lsp-runtime/src/server.rs`) holds connection-local
-protocol state and borrows the writer's mutable `WorkspaceData` for each
-serialized turn. `WorkspaceData` contains `db: VlieDatabase`,
-`vfs: Vfs`, workspace `roots` and `source_roots`, `watch: watch::Watch`,
+`ServerState` (`crates/app/vlie-lsp-runtime/src/server.rs`) holds
+connection-local protocol state and borrows the writer's mutable
+`WorkspaceData` for each serialized turn. `WorkspaceData` contains
+`db: VlieDatabase`, `vfs: Vfs`, workspace `roots` and `source_roots`,
+`watch: watch::Watch`,
 `project_configs: Vec<(PathBuf, vlie_project::Config)>`,
 `usages: usages::Collector`,
 `diagnostics: Arc<Mutex<vlie_service::diagnostics::DiagnosticCache>>`,
@@ -530,15 +535,15 @@ diagnostic reports for workspace pulls live in the shared
 `vlie_service::diagnostics::DiagnosticCache` store held on
 `WorkspaceData` and owned below the LSP layer:
 
-| Cache                                          | Owning module                                         | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
-| ---------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `semantic: SemanticCache`                      | `semantic.rs`                                         | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
-| `completions: executor::Superseding`           | `executor/superseding.rs`                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
-| `delivery.published` / `published_descriptors` | `delivery.rs`                                         | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
-| `open` (`OpenDocument::version`)               | `server.rs`                                           | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
-| `library: library::Served`                     | `library.rs`                                          | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
-| `refresh.declarations`                         | `refresh.rs`                                          | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
-| `refresh.pending_declarations`                 | `refresh.rs`                                          | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
+| Cache                                          | Owning module                                                               | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
+| ---------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `semantic: SemanticCache`                      | `semantic.rs`                                                               | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
+| `completions: executor::Superseding`           | `executor/superseding.rs`                                                   | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
+| `delivery.published` / `published_descriptors` | `delivery.rs`                                                               | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
+| `open` (`OpenDocument::version`)               | `server.rs`                                                                 | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
+| `library: library::Served`                     | `library.rs`                                                                | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
+| `refresh.declarations`                         | `refresh.rs`                                                                | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
+| `refresh.pending_declarations`                 | `refresh.rs`                                                                | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
 | `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-runtime` (`guard.rs`, `idle.rs`), `vlie-ide-core` (`document.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
@@ -647,17 +652,18 @@ is the only caller of `registration::level_reached`. It registers the
 features the level unlocks and requests `Cause::LevelReached` refreshes,
 so a client holding answers from a lower level asks again (`REQ-1383`).
 
-Capability registration follows `crates/app/vlie-lsp-runtime/src/registration.rs`
-and the feature table in `registration/features.rs`. The negotiated
-client capability data is constructed in `capabilities/negotiated.rs`.
-Each `Feature` states its options once (`options: fn -> Value`),
-deriving both `advertised` (for `initialize`) and `register_options`
-(for `client/registerCapability`) from the negotiated option shape.
-Rename and code action providers use boolean static advertisements when
-prepare-rename or code action literals, respectively, are unsupported.
-Code action documentation is included only with documentation support.
-Clients declaring dynamic registration for a feature receive `Lexical`
-capabilities at `initialize` and higher-level capabilities via
+Capability registration follows
+`crates/app/vlie-lsp-runtime/src/registration.rs` and the feature table
+in `registration/features.rs`. The negotiated client capability data is
+constructed in `capabilities/negotiated.rs`. Each `Feature` states its
+options once (`options: fn -> Value`), deriving both `advertised` (for
+`initialize`) and `register_options` (for `client/registerCapability`)
+from the negotiated option shape. Rename and code action providers use
+boolean static advertisements when prepare-rename or code action
+literals, respectively, are unsupported. Code action documentation is
+included only with documentation support. Clients declaring dynamic
+registration for a feature receive `Lexical` capabilities at
+`initialize` and higher-level capabilities via
 `client/registerCapability` when `registration::level_reached` runs
 (`REQ-1303`); static clients receive all implemented capabilities in
 `initialize` (`REQ-8807`). A client explicitly listing semantic token
@@ -715,9 +721,9 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
 - **Empty-file, EOF, and empty-result safety (`REQ-8801`)**: Every LSP
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
-  out-of-bounds and EOF positions (`crates/app/vlie-lsp-proto/src/position.rs`)
-  and `on_document` empty fallbacks
-  (`crates/app/vlie-lsp-runtime/src/executor/requests.rs`).
+  out-of-bounds and EOF positions
+  (`crates/app/vlie-lsp-proto/src/position.rs`) and `on_document` empty
+  fallbacks (`crates/app/vlie-lsp-runtime/src/executor/requests.rs`).
 - **Document lifecycle (`document.rs`, `REQ-8797`–`REQ-8802`)**:
 - `didOpen` interns the file, sets its VFS overlay, writes it to Salsa
   at `Durability::LOW`, records its version, and calls
@@ -1191,8 +1197,8 @@ standalone server owns a private scheduler and transport runtime:
   order in `all_diagnostics`; references and locations sort by
   `(file, range.start)`; workspace symbols sort by score, name length,
   name, and `(file, range.start)`.
-  `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs` verifies that editing one
-  document does not recompute unaffected documents.
+  `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs` verifies that
+  editing one document does not recompute unaffected documents.
 
 ### Diagnostic delivery and partial results
 

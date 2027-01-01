@@ -29,10 +29,6 @@ use vlie_sync_core::options::{SyncError, SyncOptions};
 use vlie_sync_core::refinement::ExtractionScope;
 
 #[cfg(test)]
-use vlie_sync_core::config::ProjectConfig;
-#[cfg(test)]
-use vlie_sync_core::options::BuildTool;
-#[cfg(test)]
 use generation::{GenerationOutcome, GenerationState, apply_generation_outcome, run_generation};
 #[cfg(test)]
 use invocation::{
@@ -52,6 +48,10 @@ use model::{
 };
 #[cfg(test)]
 use std::process::Command;
+#[cfg(test)]
+use vlie_sync_core::config::ProjectConfig;
+#[cfg(test)]
+use vlie_sync_core::options::BuildTool;
 #[cfg(test)]
 use wrapper::GradleRelease;
 
@@ -113,7 +113,10 @@ impl vlie_sync_core::SyncBackend for GradleOnlyBackend {
 }
 
 #[cfg(test)]
-pub(crate) fn sync_gradle_full(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
+pub(crate) fn sync_gradle_full(
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<ProjectConfig, SyncError> {
     vlie_sync_core::sync_locked(
         root,
         options,

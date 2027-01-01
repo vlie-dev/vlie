@@ -3,11 +3,11 @@
 
 //! Release version policy shared by preparation and packaging.
 
-use std::io::Write as _;
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use semver::Version;
 use serde::Deserialize;
+use std::io::Write as _;
 
 /// Arguments for `cargo xtask release-version`.
 #[derive(Args)]
@@ -104,8 +104,12 @@ pub(super) fn check_reuse(v: &Version, tagged: &[Version]) -> Result<()> {
 pub fn run(args: &VersionArgs) -> Result<()> {
     let v = parse(&args.version)?;
     match args.field {
-        Field::Numeric => { let _ = writeln!(std::io::stdout(), "{}", numeric(&v)); },
-        Field::Prerelease => { let _ = writeln!(std::io::stdout(), "{}", !v.pre.is_empty()); },
+        Field::Numeric => {
+            let _ = writeln!(std::io::stdout(), "{}", numeric(&v));
+        }
+        Field::Prerelease => {
+            let _ = writeln!(std::io::stdout(), "{}", !v.pre.is_empty());
+        }
     }
     Ok(())
 }

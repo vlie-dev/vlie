@@ -9,7 +9,6 @@ use std::path::Path;
 
 #[test]
 fn committed_fixtures_exist() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/facts-sample.jsonl");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/facts-sample.jsonl");
     assert!(path.exists(), "missing fixture: {}", path.display());
 }

@@ -42,9 +42,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Owning modules | `crates/ide/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/workspace/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/base/vlie-runtime/src/filesystem/publish.rs` (`publish_workspace_file`, atomic file replacement relative to one opened parent directory). `crates/app/vlied`: `crates/app/vlied-output/src/output/baseline.rs` (`suppress_baseline`), `crates/app/vlied-output/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/app/vlied-output/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/app/vlied-output/src/output/gitlab.rs` (GitLab Code Quality), `crates/app/vlied-output/src/agent.rs` (`format_agent`), `crates/app/vlied-engine/src/diagnostics.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`, re-exported from `crates/app/vlied/src/lib.rs`), and `crates/app/vlied/src/command.rs`. |
 
 ## Scope
@@ -89,11 +89,11 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ## Behaviour
 
 Every formatter is a pure `&[FileDiagnostic] -> String` function
-dispatched by `vlied::output::render` (`crates/app/vlied-output/src/output.rs`) on
-`OutputFormat` (`src/cli.rs`), selectable via the global `--format` /
-`-f` option in both single-pass and `--watch` modes (`REQ-8869`,
-`REQ-3230`), and optionally written to a file via
-`vlie check --output <FILE>` (`-o`).
+dispatched by `vlied::output::render`
+(`crates/app/vlied-output/src/output.rs`) on `OutputFormat`
+(`src/cli.rs`), selectable via the global `--format` / `-f` option in
+both single-pass and `--watch` modes (`REQ-8869`, `REQ-3230`), and
+optionally written to a file via `vlie check --output <FILE>` (`-o`).
 
 | Format    | Encoding                            | Indexing                    | Use case                                          |
 | --------- | ----------------------------------- | --------------------------- | ------------------------------------------------- |
@@ -167,44 +167,47 @@ dispatched by `vlied::output::render` (`crates/app/vlied-output/src/output.rs`) 
   divergent files on stderr (SPC-0750).
 - **Severity vocabulary**: All formats share the four-level LSP
   vocabulary `error`, `warning`, `information`, and `hint`
-  (`severity_plain_label` in `crates/app/vlied-output/src/output.rs`), matching
-  `.vlie.toml` and `--min-severity` / `--fail-on` (`SPC-0230`). Each
-  `FileDiagnostic` carries its effective configured severity;
+  (`severity_plain_label` in `crates/app/vlied-output/src/output.rs`),
+  matching `.vlie.toml` and `--min-severity` / `--fail-on` (`SPC-0230`).
+  Each `FileDiagnostic` carries its effective configured severity;
   diagnostics disabled by config or below `--min-severity` are dropped
   before formatting.
 - **Determinism and ordering (`REQ-3216`)**: No timestamps are emitted.
-  Both `locate_all` (`crates/app/vlied-output/src/output.rs`) and `format_agent`
-  (`crates/app/vlied-output/src/agent.rs`) resolve byte offsets through
-  `vlie_parser::LineIndex` (`line_col` + `to_utf16_col`) and sort
-  diagnostics by `(path, start_line, start_col, code)` with ties broken
-  by `(end_line, end_col, message, module)`. Global deterministic
-  sorting buffers all diagnostics before printing so no format streams;
-  a streaming format must explicitly give up global sort order.
+  Both `locate_all` (`crates/app/vlied-output/src/output.rs`) and
+  `format_agent` (`crates/app/vlied-output/src/agent.rs`) resolve byte
+  offsets through `vlie_parser::LineIndex` (`line_col` + `to_utf16_col`)
+  and sort diagnostics by `(path, start_line, start_col, code)` with
+  ties broken by `(end_line, end_col, message, module)`. Global
+  deterministic sorting buffers all diagnostics before printing so no
+  format streams; a streaming format must explicitly give up global sort
+  order.
 - **Project-relative paths (`REQ-3217`)**: `relativize`
-  (`crates/app/vlied-engine/src/diagnostics.rs`) names text read from standard
-  input `<stdin>`, whatever directory it is checked in, and strips the
-  canonicalized `project_root` prefix from each file path (falling back
-  to the full path if outside the root). `compact`, `json`, `sarif`,
-  `agent`, `github`, and `gitlab` normalize backslashes to `/`.
+  (`crates/app/vlied-engine/src/diagnostics.rs`) names text read from
+  standard input `<stdin>`, whatever directory it is checked in, and
+  strips the canonicalized `project_root` prefix from each file path
+  (falling back to the full path if outside the root). `compact`,
+  `json`, `sarif`, `agent`, `github`, and `gitlab` normalize backslashes
+  to `/`.
 - **Column unit (`REQ-3213`, `REQ-3214`)**: All formatters convert line
   byte offsets from `LineIndex::line_col` to **UTF-16 code units** via
   `LineIndex::to_utf16_col` (`line_col_utf16` in
-  `crates/app/vlied-output/src/output.rs`), matching the LSP convention on both
-  ASCII and non-ASCII source (including multi-byte BMP characters and
-  non-BMP surrogate pairs). `json` and `agent` emit 0-indexed line and
-  UTF-16 `character` values (including `reportedAt` and
-  `relatedInformation`); `text`, `compact`, `sarif`, and `github` emit
-  1-indexed line and UTF-16 column values; `gitlab` emits 1-indexed line
-  numbers. CST spans inside `agent` (`partial_ast`, `enclosing_scope`,
-  `recovery`) remain `[start, end]` UTF-8 byte offsets.
+  `crates/app/vlied-output/src/output.rs`), matching the LSP convention
+  on both ASCII and non-ASCII source (including multi-byte BMP
+  characters and non-BMP surrogate pairs). `json` and `agent` emit
+  0-indexed line and UTF-16 `character` values (including `reportedAt`
+  and `relatedInformation`); `text`, `compact`, `sarif`, and `github`
+  emit 1-indexed line and UTF-16 column values; `gitlab` emits 1-indexed
+  line numbers. CST spans inside `agent` (`partial_ast`,
+  `enclosing_scope`, `recovery`) remain `[start, end]` UTF-8 byte
+  offsets.
 - **Multi-compilation views**: When a file belongs to multiple
   compilations (such as a Kotlin Multiplatform common source set),
   `vlie_service::diagnostics::merge_reported_views` reports a diagnostic
   present in every view once as-is, and appends
   ` [only in <sorted, comma-separated names>]` to the message when only
   a subset of views report it (`labelled_message` in
-  `crates/app/vlied-output/src/output.rs`). Every format carries this suffix in its
-  message field.
+  `crates/app/vlied-output/src/output.rs`). Every format carries this
+  suffix in its message field.
 - **Compilation-level diagnostics (`REQ-9996`)**: A diagnostic belonging
   to a build module's compilation as a whole (such as `-Werror`'s
   `J33002`, option/class-file checks, or classpath configuration
@@ -217,8 +220,9 @@ dispatched by `vlied::output::render` (`crates/app/vlied-output/src/output.rs`) 
 - **Schema stability (`REQ-3212`, `REQ-8860`)**: Machine-readable
   formats (`compact`, `json`, `sarif`, `agent`, `github`, `gitlab`) keep
   their diagnostic schemas stable across minor versions, guarded by
-  exact field-key snapshot tests in `crates/app/vlied-output/src/output/tests.rs`
-  and `crates/app/vlied-output/src/agent/tests.rs`.
+  exact field-key snapshot tests in
+  `crates/app/vlied-output/src/output/tests.rs` and
+  `crates/app/vlied-output/src/agent/tests.rs`.
 
 ### Result limit
 
@@ -449,10 +453,10 @@ To capture every finding in a baseline, use `--format json --limit 0`.
 ### `sarif` (SARIF 2.1.0)
 
 One SARIF 2.1.0 JSON document (`format_sarif` in
-`crates/app/vlied-output/src/output.rs`, `REQ-3228`). The single-pass check and
-`--output` use pretty-printed JSON. A watch on stdout emits one compact
-JSON line for every report, including empty reports. The document has
-the following structure.
+`crates/app/vlied-output/src/output.rs`, `REQ-3228`). The single-pass
+check and `--output` use pretty-printed JSON. A watch on stdout emits
+one compact JSON line for every report, including empty reports. The
+document has the following structure.
 
 - Top-level fields: `$schema`
   (`https://json.schemastore.org/sarif-2.1.0.json`), `version`
@@ -491,8 +495,8 @@ the following structure.
 ### `agent` (NDJSON, schema version 1)
 
 One compact JSON object per line (`format_agent` in
-`crates/app/vlied-output/src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction
-runs strictly inside `format_agent` by re-parsing
+`crates/app/vlied-output/src/agent.rs`, `REQ-3230`, `REQ-3218`). Context
+extraction runs strictly inside `format_agent` by re-parsing
 `FileDiagnostic::source` for files with complete reports once per call
 (cached by path, language, and live source allocation) with
 `ParseMode::Full`. Each source allocation shares a line index, and each
@@ -572,7 +576,8 @@ computes none, so the `fixes` of its batches are `[]`.
 ```
 
 One workflow command per diagnostic in `locate_all` order
-(`format_github` in `crates/app/vlied-output/src/output.rs`, `REQ-8857`):
+(`format_github` in `crates/app/vlied-output/src/output.rs`,
+`REQ-8857`):
 
 - **Level mapping**: `error` → `error`, `warning` → `warning`, and both
   `information` and `hint` → `notice`.
@@ -591,9 +596,9 @@ One workflow command per diagnostic in `locate_all` order
 ### `gitlab` (GitLab Code Quality)
 
 One deterministic JSON array (`output::format_gitlab`, implemented in
-`crates/app/vlied-output/src/output/gitlab.rs`, `REQ-8857`), emitting `[]` when
-there are no diagnostics or provenance records. The single-pass check
-and `--output` use pretty-printed JSON:
+`crates/app/vlied-output/src/output/gitlab.rs`, `REQ-8857`), emitting
+`[]` when there are no diagnostics or provenance records. The
+single-pass check and `--output` use pretty-printed JSON:
 
 ```json
 [

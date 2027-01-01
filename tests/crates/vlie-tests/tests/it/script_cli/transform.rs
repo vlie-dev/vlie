@@ -11,8 +11,10 @@ fn transform_previews_and_applies_java_and_kotlin_together() {
     let platform = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
-    let java = include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Clock.java");
-    let kotlin = include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Use.kt");
+    let java =
+        include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Clock.java");
+    let kotlin =
+        include_str!("../../../../../fixtures/transforms/replace-deprecated-call/p/Use.kt");
     write(path, "p/Clock.java", java);
     write(path, "p/Use.kt", kotlin);
     write(

@@ -7,9 +7,9 @@
 use vlie_test_support as _;
 
 mod prelude {
-    pub use std::sync::Arc;
     pub use rustc_hash::FxHashSet;
     pub use smallvec::SmallVec;
+    pub use std::sync::Arc;
     pub use vlie_core::{JavaNullness, JavaQualifier, JavaScopeDefault};
     pub use vlie_def::{ClassViewKey, Variance};
     pub use vlie_diagnostics::DiagnosticKind;
@@ -23,7 +23,9 @@ mod prelude {
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_ty_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
     pub use vlie_ty_hierarchy::supertypes;
-    pub use vlie_ty_members::functional::{self, FunctionalShape, SamRule, functional_shape, is_functional_interface};
+    pub use vlie_ty_members::functional::{
+        self, FunctionalShape, SamRule, functional_shape, is_functional_interface,
+    };
     pub use vlie_ty_overrides::java_nullability::{Flexibility, VariableBounds};
     pub use vlie_ty_subtype::subtype_checker::{SamDescriptorAdaptation, SubtypeChecker};
     pub use vlie_types::{
@@ -53,8 +55,8 @@ mod infer_compat {
     }
 
     pub mod supertypes {
-        pub use vlie_ty_hierarchy::supertypes::*;
         pub use vlie_ty_hierarchy::supertypes::raw::type_arg_from_supertype_arg;
+        pub use vlie_ty_hierarchy::supertypes::*;
     }
 
     pub mod java_nullability {

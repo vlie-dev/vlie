@@ -12,8 +12,8 @@ use vlie_vfs::{DiskReader, Vfs};
 use super::fast::{FastAttach, FastRebaseArgs, try_fast_rebase_attach};
 use super::snapshot::{SeededDiscoveryArgs, scan_target_generated, seeded_discovery_scan};
 use super::{FileSeed, SiblingBase};
-use vlie_workspace::bootstrap::{WorkspaceScan, discover_workspace_for_read, map_language};
 use crate::delta::{is_build_delta_path, worktree_delta_detailed};
+use vlie_workspace::bootstrap::{WorkspaceScan, discover_workspace_for_read, map_language};
 use vlie_workspace::interner::{ContentInterner, InternerPartition};
 
 pub(super) enum PreparedBody {
@@ -217,7 +217,8 @@ pub fn prepare_sibling_attach_with_progress(
             // `base.files` (for example a file committed in the base after its
             // session loaded), fall back to seeded discovery so it is indexed.
             let base_missing_unchanged_source = detailed.unchanged.keys().any(|rel| {
-                vlie_workspace::layout::walked_language(rel).is_some() && !base_rels.contains(rel.as_path())
+                vlie_workspace::layout::walked_language(rel).is_some()
+                    && !base_rels.contains(rel.as_path())
             });
 
             let can_fast_rebase = !build_changed
@@ -428,8 +429,10 @@ pub(super) mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (base_dir, siblings) = setup_worktrees(tmp.path(), 4, &["sib-b", "sib-c"]);
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
@@ -593,8 +596,10 @@ pub(super) mod tests {
         write_kmp_model(&sibling_dir);
 
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
@@ -695,8 +700,10 @@ pub(super) mod tests {
         let (base_dir, siblings) =
             setup_worktrees(tmp.path(), 6, &["sib-1", "sib-2", "sib-3", "sib-4"]);
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();

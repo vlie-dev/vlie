@@ -210,8 +210,12 @@ pub fn merge_nested_builds(
         let rel = rel.to_string_lossy().replace('\\', "/");
         if outer_tool == BuildSystem::Maven
             && tool == BuildSystem::Gradle
-            && super::ensure_workspace_trusted(&dir, options, super::selection::build_tool_display(tool, None))
-                .is_ok()
+            && super::ensure_workspace_trusted(
+                &dir,
+                options,
+                super::selection::build_tool_display(tool, None),
+            )
+            .is_ok()
         {
             let unbuilt = referenced_unpackaged_modules(root, outer, &dir);
             if !unbuilt.is_empty() {

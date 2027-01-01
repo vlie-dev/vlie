@@ -16,7 +16,9 @@ use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_compiler_options::PathProbe;
 use vlie_core::{ContentHash, ProcessOutput, ProcessRequest, ProcessRunner};
-use vlie_ext_abi::{CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput};
+use vlie_ext_abi::{
+    CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput,
+};
 use vlie_release_check::{Clock, ReleaseTransport};
 use vlie_salsa::{CompilationId, PersistedReader, TextLoad, TextLoader};
 
@@ -235,7 +237,10 @@ impl ProcessRunner for MockProcessRunner {
             Some(Err(err)) => Err(io::Error::new(err.kind(), err.to_string())),
             None => Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("no mock response scripted for {}", request.program.display()),
+                format!(
+                    "no mock response scripted for {}",
+                    request.program.display()
+                ),
             )),
         }
     }
@@ -441,7 +446,10 @@ impl vlie_ide_view::library::SourceArchive for MemorySourceArchive {
 
 #[cfg(feature = "ide")]
 impl vlie_ide_view::library::LibrarySourceReader for MemoryLibrarySourceReader {
-    fn open_archive(&self, archive: &Path) -> Option<Box<dyn vlie_ide_view::library::SourceArchive>> {
+    fn open_archive(
+        &self,
+        archive: &Path,
+    ) -> Option<Box<dyn vlie_ide_view::library::SourceArchive>> {
         if !self.archives.lock().contains(archive) {
             return None;
         }

@@ -327,7 +327,10 @@ fn prepare(root: &Path, args: &Prepare) -> Result<()> {
             .success(),
         "cargo update failed"
     );
-    let _ = writeln!(std::io::stdout(), "Prepared {v}. Review the changelog and manifests before tagging.");
+    let _ = writeln!(
+        std::io::stdout(),
+        "Prepared {v}. Review the changelog and manifests before tagging."
+    );
     Ok(())
 }
 

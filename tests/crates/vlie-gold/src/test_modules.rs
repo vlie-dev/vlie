@@ -56,7 +56,7 @@ pub(crate) fn check(
 mod tests {
     use smol_str::SmolStr;
     use vlie_core::Language;
-use vlie_fixtures::split_multi_file_fixture;
+    use vlie_fixtures::split_multi_file_fixture;
 
     use super::*;
     use crate::GoldWriter;

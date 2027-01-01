@@ -23,8 +23,8 @@ use serde_json::{Value, json};
 
 use super::server::{Framing, JsonRpcServer};
 use super::{canonical_path, file_uri, private_directory, signal_group};
-use vlie_xtask_core::actions;
 use crate::editor_test::copy_tree;
+use vlie_xtask_core::actions;
 use vlie_xtask_core::workspace::workspace_root;
 
 #[cfg(test)]

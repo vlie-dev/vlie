@@ -10,12 +10,12 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 
 ## Status
 
-| Metric            | Value                                                                                                                                        |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
-| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
-| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `110` (`K21001`: 27, `K21002`: 29, both: 10, `K21003`: 9, other codes only: 7, clean: 28)                                                    |
+| Metric            | Value                                                                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                                   |
+| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                                |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                           |
+| Gold fixtures     | `110` (`K21001`: 27, `K21002`: 29, both: 10, `K21003`: 9, other codes only: 7, clean: 28)                                                                  |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-syntax-check-kotlin` (`syntax_shape.rs`), `vlie-infer` (`expr.rs`), `vlie-infer-kt-dispatch` (`setter_access.rs`) |
 
 ## Scope
@@ -28,10 +28,10 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
 ## Boundary
 
 - `K21001`, and `K21002` for a local or a parameter, run in flow
-  analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`) over each function
-  body's CFG (`builder::kotlin_cfg`), reusing the shared `vlie-cfg`
-  definite-assignment and finality passes rather than separate
-  Kotlin-only dataflow passes because those passes consume only
+  analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`) over each
+  function body's CFG (`builder::kotlin_cfg`), reusing the shared
+  `vlie-cfg` definite-assignment and finality passes rather than
+  separate Kotlin-only dataflow passes because those passes consume only
   `CfgOp::Declare`, `CfgOp::Read`, and `CfgOp::Write` operations without
   depending on `clean_parse`. `builder::kotlin_cfg` stays free of
   `InferenceResult`, consuming the shared structural graph and typed
@@ -68,8 +68,8 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   reports `K21002`.
 - `K21002` for a property, a Java field, an enum entry and the implicit
   `it` runs in type inference
-  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`), which resolves the
-  target of a write.
+  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`), which
+  resolves the target of a write.
 - `K21003` runs in two complementary passes: syntax analysis
   (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) checks
   simple assignments (`=`) whose CST left-hand-side shape can never be
@@ -218,8 +218,8 @@ lint category, and `Counterpart::Kotlinc` in
 - **Stage and range**: flow analysis
   (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`), anchored on the write
   expression, and type inference
-  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`), anchored on the
-  property's name.
+  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`), anchored
+  on the property's name.
 - **Message template**:
   `"'{0}' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment."`
 - **Counterpart**:
@@ -244,11 +244,11 @@ lint category, and `Counterpart::Kotlinc` in
     `crates/infer/vlie-infer/src/lib.rs`) visits Kotlin
     `Expr::CompoundAssign` (`+=`, `-=`, `*=`, `/=`, `%=`) whose target
     is a definitely non-lvalue HIR expression and uses
-    `value_lacks_operators` (`crates/infer/vlie-infer-java-call/src/call.rs`),
-    which gates on `walk/resolve.rs::member_closure_complete` (treating
-    the class of a Kotlin function type as complete and checking
-    `DeclOrigin::Source`, `DeclOrigin::Local`, and
-    `DeclOrigin::Anonymous` supertypes through
+    `value_lacks_operators`
+    (`crates/infer/vlie-infer-java-call/src/call.rs`), which gates on
+    `walk/resolve.rs::member_closure_complete` (treating the class of a
+    Kotlin function type as complete and checking `DeclOrigin::Source`,
+    `DeclOrigin::Local`, and `DeclOrigin::Anonymous` supertypes through
     `vlie_resolve::resolved_supertypes_complete`) and delegates to
     `operator_selection::select` over the target's `member_classes`
     (including smart-cast intersections, function types, and local
@@ -264,9 +264,10 @@ lint category, and `Counterpart::Kotlinc` in
     `a[i]`), parenthesized LHS (`K01066`), and bare `super` (`K01064`)
     are skipped. (REQ-6603)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) for simple
-  assignments and type inference (`crates/infer/vlie-infer/src/lib.rs`)
-  for augmented assignments; anchored on the left-hand-side expression.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) for
+  simple assignments and type inference
+  (`crates/infer/vlie-infer/src/lib.rs`) for augmented assignments;
+  anchored on the left-hand-side expression.
 - **Message template**:
   `"The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property."`
 - **Counterpart**: `kotlinc["VARIABLE_EXPECTED"]` in `kind.rs`.

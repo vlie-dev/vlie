@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::router::Router;
-use crate::server::ServerState;
-use crate::uri;
-use crate::workspace::*;
-use gen_lsp_types::{
-    DeleteFilesParams, DidChangeWatchedFilesNotification, DidCreateFilesNotification,
-    DidDeleteFilesNotification, DidRenameFilesNotification, FileChangeType, RenameFilesParams, Uri,
-    WillCreateFilesRequest, WillDeleteFilesRequest, WillRenameFilesRequest,
-};
-use serde_json::json;
+//! Workspace and synchronization contracts on the actual LSP wire.
+
 use std::path::Path;
-use vlie_vfs::ChangeKind;
+
+use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
+use serde_json::{Value, json};
+use vlie_vfs::Vfs;
+
+use vlie_lsp::router::Router;
+use vlie_lsp::server::ServerState;
+use vlie_lsp::uri;
+use vlie_lsp::workspace::register;
+use vlie_lsp_runtime::guard::tests::Wire;
 
 #[tokio::test]
 async fn review_sync_unknown_watch_kind_does_not_change_the_document() {
@@ -32,7 +33,7 @@ async fn review_sync_unknown_watch_kind_does_not_change_the_document() {
     let filter = state.client().filter().clone();
     let mut router = Router::new(state, filter);
     register(&mut router);
-    crate::file_ops::register(&mut router);
+    vlie_lsp::register_handlers(&mut router);
     for path in [&java, &kotlin] {
         std::fs::write(path, "class Changed {}").unwrap();
     }
@@ -95,15 +96,11 @@ async fn file_operations_share_disk_validation() {
     let mut state = ServerState::for_test();
     state.roots = vec![root.to_path_buf()];
     state.workspace.vfs = Vfs::new().with_max_file_size(32);
-    vlie_workspace::bootstrap_workspace(
-        &mut state.workspace.db,
-        &mut state.workspace.vfs,
-        root,
-    );
+    vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, root);
     let filter = state.client().filter().clone();
     let mut router = Router::new(state, filter);
     register(&mut router);
-    crate::file_ops::register(&mut router);
+    vlie_lsp::register_handlers(&mut router);
     let uri = |path: &Path| uri::from_path(path);
     std::fs::rename(&b, &c).unwrap();
     std::fs::rename(&a, &b).unwrap();
@@ -138,17 +135,6 @@ async fn file_operations_share_disk_validation() {
     assert!(vfs.lookup(&a).is_none_or(|file| vfs.is_deleted(file)));
     assert!(vfs.lookup(&kt).is_none());
 }
-}
-
-#[cfg(test)]
-mod protocol_tests {
-//! Workspace and synchronization contracts on the actual LSP wire.
-
-use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
-use serde_json::{Value, json};
-
-use crate::wire_tests::Wire;
-use crate::uri;
 
 // A read-only writer fence, exposing state reached through actual messages.
 enum Inspect {}
@@ -160,11 +146,16 @@ impl Request for Inspect {
 }
 
 fn serve() -> Wire {
-    Wire::serve(|router| {
+    super::serve(|router| {
         router.request::<Inspect, _>(|state, params| {
-            let document = params.as_str().map(Uri::from).and_then(|uri| uri::to_path(&uri));
+            let document = params
+                .as_str()
+                .map(Uri::from)
+                .and_then(|uri| uri::to_path(&uri));
             let open = document.as_ref().and_then(|path| state.open.get(path));
-            let file = document.as_ref().and_then(|path| state.workspace.vfs.lookup(path));
+            let file = document
+                .as_ref()
+                .and_then(|path| state.workspace.vfs.lookup(path));
             let source = file.and_then(|id| state.workspace.db.lookup_file(id));
             std::future::ready(Ok(json!({
                 "open": open.is_some(), "version": open.map(|doc| doc.version),
@@ -360,9 +351,13 @@ async fn review_protocol_workspace_configuration_scope_folder_order_and_null() {
     })
     .await
     .expect("scope B applies where A returned null");
-    wire.notify("workspace/didChangeWorkspaceFolders", json!({"event":{
-        "removed":[{"uri":a,"name":"unrelated display name"}],"added":[{"uri":c,"name":"gamma"}]
-    }})).await;
+    wire.notify(
+        "workspace/didChangeWorkspaceFolders",
+        json!({"event":{
+            "removed":[{"uri":a,"name":"unrelated display name"}],"added":[{"uri":c,"name":"gamma"}]
+        }}),
+    )
+    .await;
     let second = wire
         .until(|m| m["method"] == "workspace/configuration")
         .await;

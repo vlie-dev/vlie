@@ -156,7 +156,9 @@ fn production_crates_stay_within_size_bounds() {
                 .to_string_lossy()
                 .replace('\\', "/");
             if !GENERATED_FILES.contains(&rel.as_str()) && lines > FILE_PROD_LINE_LIMIT {
-                oversized_files.push(format!("{rel}: {lines} lines (limit {FILE_PROD_LINE_LIMIT})"));
+                oversized_files.push(format!(
+                    "{rel}: {lines} lines (limit {FILE_PROD_LINE_LIMIT})"
+                ));
             }
         }
 

@@ -4,10 +4,10 @@
 //! `cargo xtask release sign-macos`, and the checks of a signed pair.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine as _;
@@ -63,7 +63,8 @@ pub(super) fn sign(args: &SignMacosArgs) -> Result<()> {
         sign_with(&secrets, platform, &binaries)?;
         SIGNED
     } else {
-        let _ = writeln!(std::io::stdout(), 
+        let _ = writeln!(
+            std::io::stdout(),
             "::warning title=Unsigned binary::{} is not signed or notarized: the repository has no Apple signing secrets",
             platform.name
         );

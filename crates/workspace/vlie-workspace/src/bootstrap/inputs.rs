@@ -119,11 +119,7 @@ pub struct WorkspaceInputs<'a> {
     pub captured: Option<vlie_sync_core::capture::CapturedModel>,
 }
 
-pub fn install_workspace_inputs(
-    db: &mut VlieDatabase,
-    vfs: &Vfs,
-    inputs: WorkspaceInputs<'_>,
-) {
+pub fn install_workspace_inputs(db: &mut VlieDatabase, vfs: &Vfs, inputs: WorkspaceInputs<'_>) {
     let WorkspaceInputs {
         workspace_root,
         workspace_descriptor,

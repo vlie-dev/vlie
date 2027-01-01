@@ -708,10 +708,11 @@ fn gradle_custom_test_archive_reaches_consumer_compilation() {
         .find(|comp| comp.name == "integrationTest")
         .unwrap();
     assert!(
-        test.classpath.contains(&vlie_sync_core::ClasspathItem::Compilation {
-            module: ":producer".into(),
-            compilation: "test".into(),
-        }),
+        test.classpath
+            .contains(&vlie_sync_core::ClasspathItem::Compilation {
+                module: ":producer".into(),
+                compilation: "test".into(),
+            }),
         "{:?}",
         test.classpath
     );
@@ -916,18 +917,20 @@ fn gradle_custom_test_artifacts_reach_kotlin_and_java_consumers() {
             .find(|c| c.name == comp_name)
             .unwrap();
         assert!(
-            comp.classpath.contains(&vlie_sync_core::ClasspathItem::Compilation {
-                module: ":driver-sync".into(),
-                compilation: "test".into(),
-            }),
+            comp.classpath
+                .contains(&vlie_sync_core::ClasspathItem::Compilation {
+                    module: ":driver-sync".into(),
+                    compilation: "test".into(),
+                }),
             "{module_id}/{comp_name}: {:?}",
             comp.classpath
         );
         assert!(
-            comp.classpath.contains(&vlie_sync_core::ClasspathItem::Compilation {
-                module: ":test-helper".into(),
-                compilation: "main".into(),
-            }),
+            comp.classpath
+                .contains(&vlie_sync_core::ClasspathItem::Compilation {
+                    module: ":test-helper".into(),
+                    compilation: "main".into(),
+                }),
             "missing transitive project dependency of testArtifacts in {module_id}/{comp_name}: {:?}",
             comp.classpath
         );

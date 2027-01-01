@@ -732,7 +732,8 @@ lambda, because the lambda makes that candidate inapplicable (JLS
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/analysis/vlie-analysis-java-hir/src/java/string_limits.rs,
+- tests:
+  [crates/analysis/vlie-analysis-java-hir/src/java/string_limits.rs,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_beyond_a_megabyte.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
@@ -758,7 +759,8 @@ that class, because javac 25's `Gen.checkStringConstant` reports
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/analysis/vlie-analysis-java-hir/src/java/string_limits.rs,
+- tests:
+  [crates/analysis/vlie-analysis-java-hir/src/java/string_limits.rs,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_concatenation_recipe.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_long_operand.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_pattern_switch_label.java,

@@ -607,7 +607,10 @@ fn a_directory_a_gold_crate_is_built_from_runs_every_gold() {
     graph.gold_crates = ["vlie-config", "vlie-lsp"].map(str::to_owned).into();
     for (path, golds) in [
         ("samples/acceptance/Main.java", true),
-        ("tests/crates/vlie-stubs-tests/tests/fixtures/iface/I.class", false),
+        (
+            "tests/crates/vlie-stubs-tests/tests/fixtures/iface/I.class",
+            false,
+        ),
         ("assets/icons/a.svg", false),
     ] {
         let mut scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
@@ -681,9 +684,24 @@ fn the_commit_tier_runs_the_suite_over_every_crate_it_links() {
         package("vlie-test-support", &[]),
     ]);
     for (krate, path, suite, gold) in [
-        ("vlie-store", "crates/base/vlie-store/src/lib.rs", true, true),
-        ("vlie-stubs", "crates/frontend/vlie-stubs/src/lib.rs", true, true),
-        ("vlie-service", "crates/ide/vlie-service/src/lib.rs", true, false),
+        (
+            "vlie-store",
+            "crates/base/vlie-store/src/lib.rs",
+            true,
+            true,
+        ),
+        (
+            "vlie-stubs",
+            "crates/frontend/vlie-stubs/src/lib.rs",
+            true,
+            true,
+        ),
+        (
+            "vlie-service",
+            "crates/ide/vlie-service/src/lib.rs",
+            true,
+            false,
+        ),
         (
             "vlie-test-support",
             "tests/crates/vlie-test-support/src/lib.rs",

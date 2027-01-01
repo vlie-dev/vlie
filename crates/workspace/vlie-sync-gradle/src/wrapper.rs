@@ -6,9 +6,9 @@
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
+use super::retry;
 use vlie_sync_core::options::{SyncError, SyncOptions};
 use vlie_sync_core::tool;
-use super::retry;
 
 /// A Gradle release, as its major and minor version.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

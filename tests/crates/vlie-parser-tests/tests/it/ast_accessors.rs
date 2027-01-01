@@ -17,13 +17,13 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 
 use rowan::NodeOrToken;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java::make as java_make;
 use vlie_parser::ast::kotlin::{labels, make as kotlin_make};
 use vlie_parser::{
     AstNode, ParseMode, SyntaxNode, SyntaxToken, lexer, parse_java, parse_java_module,
     parse_kotlin, parse_kotlin_script,
 };
+use vlie_syntax_kind::SyntaxKind;
 
 use grammar::{TreeGrammar, is_token};
 
@@ -71,8 +71,12 @@ struct Source {
 impl Language {
     fn grammar(self) -> TreeGrammar {
         TreeGrammar::new(match self {
-            Self::Java => include_str!("../../../../../crates/syntax/vlie-parser/src/grammar/java.ungram"),
-            Self::Kotlin => include_str!("../../../../../crates/syntax/vlie-parser/src/grammar/kotlin.ungram"),
+            Self::Java => {
+                include_str!("../../../../../crates/syntax/vlie-parser/src/grammar/java.ungram")
+            }
+            Self::Kotlin => {
+                include_str!("../../../../../crates/syntax/vlie-parser/src/grammar/kotlin.ungram")
+            }
         })
     }
 

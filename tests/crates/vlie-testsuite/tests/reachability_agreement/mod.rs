@@ -15,8 +15,8 @@
 use rustc_hash::FxHashSet;
 use vlie_cfg::{Cfg, CfgOp, Terminator};
 use vlie_core::Language;
-use vlie_diagnostics::DiagnosticKind;
 use vlie_def::InvocationKind;
+use vlie_diagnostics::DiagnosticKind;
 use vlie_gold::GoldWriter;
 use vlie_gold::diag::FileText;
 use vlie_hir::flow::{FlowControl, FlowEdgeKind, FlowPoint, FlowSkeleton, WhenCoverage};
@@ -481,8 +481,7 @@ fn check_java_completion<'db>(
         ..
     } = *check;
     let body = &bwsm.body;
-    let switches = vlie_cfg::SwitchCoverage::of_body(db, func, bwsm, infer);
-    let exhaustive = &switches.expected_exhaustive;
+    let exhaustive = infer.java_exhaustive_switches().iter().copied().collect();
 
     let mut mapped: FxHashSet<ExprId<'db>> = FxHashSet::default();
     let mut dead: FxHashSet<ExprId<'db>> = FxHashSet::default();
@@ -491,7 +490,7 @@ fn check_java_completion<'db>(
         dead.extend(vlie_cfg::unreachable_code(g).exprs);
     }
 
-    let walks = body_walks(db, fim, func, bwsm, exhaustive);
+    let walks = body_walks(db, fim, func, bwsm, &exhaustive);
     let reach = &walks.body;
     let excluded = excluded_ranges(bwsm);
     let judged = |stmt: StmtId<'db>| -> Option<ExprId<'db>> {

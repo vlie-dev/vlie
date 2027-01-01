@@ -3,10 +3,10 @@
 
 //! The steps of `cargo xtask verify` and their report.
 
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use std::io::Write as _;
 
 use anyhow::{Context, Result};
 
@@ -122,7 +122,8 @@ impl<'a> Runner<'a> {
     }
 
     pub(super) fn print_summary(&self, tier: Tier, total_elapsed: Duration) {
-        let _ = writeln!(std::io::stdout(), 
+        let _ = writeln!(
+            std::io::stdout(),
             "\n=== verify summary ({} | agents={} | jobs={}/{} | build_slots={}) ===",
             tier.label(),
             self.budget.active_agents,
@@ -137,13 +138,15 @@ impl<'a> Runner<'a> {
                 StepOutcome::Skip => "SKIP",
             };
             if rec.detail.is_empty() {
-                let _ = writeln!(std::io::stdout(), 
+                let _ = writeln!(
+                    std::io::stdout(),
                     "  [{tag}] {:36} {:6.2}s",
                     rec.name,
                     rec.elapsed.as_secs_f64()
                 );
             } else {
-                let _ = writeln!(std::io::stdout(), 
+                let _ = writeln!(
+                    std::io::stdout(),
                     "  [{tag}] {:36} {:6.2}s  ({})",
                     rec.name,
                     rec.elapsed.as_secs_f64(),
@@ -151,7 +154,11 @@ impl<'a> Runner<'a> {
                 );
             }
         }
-        let _ = writeln!(std::io::stdout(), "Total: {:.2}s", total_elapsed.as_secs_f64());
+        let _ = writeln!(
+            std::io::stdout(),
+            "Total: {:.2}s",
+            total_elapsed.as_secs_f64()
+        );
     }
 }
 

@@ -15,7 +15,8 @@ revised: 2026-12-19
 - tests: [crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
-  crates/workspace/vlie-workspace/src/lib.rs, tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  crates/workspace/vlie-workspace/src/lib.rs,
+  tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 Workspace bootstrap MUST analyze every recognized source file under the
@@ -59,7 +60,8 @@ module, the check MUST NOT report a diagnostic.
   crates/workspace/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/generator_tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
-  crates/workspace/vlie-workspace/src/lib.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
+  crates/workspace/vlie-workspace/src/lib.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When a file's owning module was discovered only by the workspace-root
 catch-all, was detected by convention for a Maven or Gradle workspace
@@ -81,7 +83,8 @@ continue to report them.
 - verification: behavioural
 - tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
   crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
-  crates/workspace/vlie-workspace/src/lib.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
+  crates/workspace/vlie-workspace/src/lib.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 For a file marked classpath-incomplete, the analyzer MUST still report
 syntax, structural, and non-classpath semantic diagnostics.
@@ -92,7 +95,8 @@ syntax, structural, and non-classpath semantic diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/lib.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
+- tests: [crates/workspace/vlie-workspace/src/lib.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The classpath-incomplete suppression MUST apply identically to
 `vlie check` and to the LSP, not only to `check-corpus`.
@@ -130,7 +134,8 @@ dropping an identical descriptor would hide both diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+- tests:
+  [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
@@ -149,7 +154,8 @@ errors on standard platform classes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+- tests:
+  [crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
@@ -170,7 +176,8 @@ class into an error.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/base_overlay.rs,
+- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/base_overlay.rs,
   crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
   tests/crates/vlie-def-tests/tests/it/warm_types.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
@@ -184,13 +191,15 @@ class into an error.
   crates/base/vlie-core/src/path.rs,
   crates/workspace/vlie-project-model/src/cache_identity.rs,
   tests/crates/vlie-project-tests/tests/it/template.rs,
-  crates/workspace/vlie-vfs/src/watcher.rs, crates/workspace/vlie-workspace-git/src/attach.rs,
+  crates/workspace/vlie-vfs/src/watcher.rs,
+  crates/workspace/vlie-workspace-git/src/attach.rs,
   crates/workspace/vlie-workspace/src/interner.rs,
   crates/workspace/vlie-workspace-git/src/ref_overlay/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   crates/app/vlied/src/daemon/host.rs,
   crates/app/vlied/src/daemon/root_watch.rs,
-  tests/crates/vlied-tests/tests/it/worktrees.rs, tests/crates/vlie-tests/tests/it/daemon/worktrees.rs]
+  tests/crates/vlied-tests/tests/it/worktrees.rs,
+  tests/crates/vlie-tests/tests/it/daemon/worktrees.rs]
 
 Vlie MUST share immutable stub, bytecode, and build-fingerprint caches
 across sibling Git worktrees via content-addressed storage keyed by

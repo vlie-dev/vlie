@@ -3,9 +3,9 @@
 
 //! Compatibility retries for legacy Gradle builds.
 
-use vlie_sync_core::environment::SyncEnvironment;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use vlie_sync_core::environment::SyncEnvironment;
 
 use rustc_hash::FxHashSet;
 

@@ -211,7 +211,9 @@ pub(super) fn is_named_input(path: &Path) -> bool {
 /// [`referenced_build_inputs`](super::referenced_build_inputs) finds the
 /// inputs that other build files name.
 pub fn is_build_input(relative: &Path) -> bool {
-    if relative == Path::new(vlie_project_model::config::CONFIG_FILE_NAME) || is_named_input(relative) {
+    if relative == Path::new(vlie_project_model::config::CONFIG_FILE_NAME)
+        || is_named_input(relative)
+    {
         return true;
     }
     let Some(dirs) = relative.parent() else {

@@ -6,7 +6,6 @@
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
 
-use vlie_sync_core::config::{ModuleCoordinates, SourceRootConfig};
 use super::ant::{
     SourceCopy, UnpackedArchive, parse_unpacked_archives, source_copies, xml_child_text,
 };
@@ -14,6 +13,7 @@ use super::compiler::{JavaLevel, parse_project_model, parse_test_java_level};
 use super::extras::{ExtraCompileExecution, parse_compiler_extras};
 use super::generated::{GeneratedDirectory, lifecycle_generated_dirs};
 use super::toolchain::{derive_gav_from_repository_path, toolchain_requirements};
+use vlie_sync_core::config::{ModuleCoordinates, SourceRootConfig};
 
 /// A `<repository>` declared in an effective POM, preserved when materializing
 /// missing external artifacts via a synthetic POM.

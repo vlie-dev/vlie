@@ -844,7 +844,10 @@ impl GoldWriter {
             }
             // A fixture names a missing path element by an absolute path, so
             // the directory it would be read against doesn't matter.
-            javac.find_missing_path_elements_with(std::path::Path::new("/"), &vlie_runtime::OsPathProbe);
+            javac.find_missing_path_elements_with(
+                std::path::Path::new("/"),
+                &vlie_runtime::OsPathProbe,
+            );
             javac
         };
         let javac = options_of(&args);
@@ -882,7 +885,11 @@ impl GoldWriter {
             let Some(name) = file.name.as_deref() else {
                 continue;
             };
-            if let Some(module) = javac.patched_module_with(std::path::Path::new(name), "".as_ref(), &vlie_runtime::OsPathProbe) {
+            if let Some(module) = javac.patched_module_with(
+                std::path::Path::new(name),
+                "".as_ref(),
+                &vlie_runtime::OsPathProbe,
+            ) {
                 placements.insert(
                     id,
                     vlie_salsa::ModulePlacement::Patch {
@@ -1074,9 +1081,7 @@ impl GoldWriter {
                 java_force_preview: force_preview,
                 java_release: header.release.is_some(),
                 // Apply the same feature switches a synced Kotlin module uses.
-                kotlin_features: vlie_core::KotlinFeatures::from_compiler_args(
-                    &header.kotlin_args,
-                ),
+                kotlin_features: vlie_core::KotlinFeatures::from_compiler_args(&header.kotlin_args),
                 ..TargetVersions::default()
             };
             if let Some(level) = header.release.or(header.source) {

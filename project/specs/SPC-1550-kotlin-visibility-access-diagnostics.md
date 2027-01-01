@@ -10,11 +10,11 @@ states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                  |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                        |
-| Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                                           |
-| Reserved codes       | **0**                                                                                                                                                                                  |
+| Field                | Value                                                                                                                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                          |
+| Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                                                                                                             |
+| Reserved codes       | **0**                                                                                                                                                                                                                                                    |
 | Emitting crates      | `vlie-analysis-kotlin` (`semantic/visibility.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-plugins` (`callable_ref_mod.rs`), `vlie-infer-kt-dispatch` (`setter_access.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 4 descriptors are declared in
@@ -47,8 +47,8 @@ in `SPC-1500`.
   invisible candidates before resolution so its diagnostics diverge from
   `K04002`.
 - `K04001` runs in semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`), as
-  `K04004` does for the types a declaration writes. `K04002` and
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`),
+  as `K04004` does for the types a declaration writes. `K04002` and
   `K04003` need the receiver's type, so inference reports them.
 - `K04002` emits from two stages:
 - `vlie-infer` (`crates/infer/vlie-infer-resolve/src/lib.rs`, `lib.rs`):
@@ -56,11 +56,11 @@ in `SPC-1500`.
   inaccessible members of source top-level owners at resolved field
   accesses and calls (skipping `protected`), and the bare-name fallback
   reports private top-level functions and properties from other files.
-- `vlie-formatter` (`kotlin/mod.rs`):
-  `resolve_kotlin_named_import` reports named imports targeting
-  inaccessible source or compiled top-level declarations (`private`,
-  non-friend `internal`, and cross-package Java `package-private`), and
-  Java static members the file can't import.
+- `vlie-formatter` (`kotlin/mod.rs`): `resolve_kotlin_named_import`
+  reports named imports targeting inaccessible source or compiled
+  top-level declarations (`private`, non-friend `internal`, and
+  cross-package Java `package-private`), and Java static members the
+  file can't import.
 - `K04004` runs in the `vlie-infer` walk
   (`crates/infer/vlie-infer-resolve/src/lib.rs`, `lib.rs`) for bare and
   qualified type references; it is the Kotlin counterpart of Java
@@ -73,8 +73,8 @@ Every code in this theme has `Error` severity and is non-configurable.
 ### K04001 ExposedVisibility
 
 - **Trigger**: `KotlinExposedVisibilityCheck`
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`) inspects
-  the types written in the header of every `KT_FUN_DECL`,
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`)
+  inspects the types written in the header of every `KT_FUN_DECL`,
   `KT_PROPERTY_DECL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`,
   `KT_TYPEALIAS_DECL` and secondary constructor: return, parameter,
   property, receiver, supertype, type-parameter bound and `typealias`
@@ -193,20 +193,20 @@ Every code in this theme has `Error` severity and is non-configurable.
 ### K04003 InvisibleSetter
 
 - **Trigger**: `setter_access::check`
-  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`) runs on the target of
-  every write that calls a setter: `=`, a compound assignment that
-  writes back, `++` and `--`, through any receiver, a safe call's
-  included, and of a top-level property named directly or through its
-  package qualifier. It reports a readable property whose `private`,
-  `protected` or `internal` setter is not visible there (`REQ-5753`).
-  The private setter of a top-level property is visible in its own file,
-  in every compilation that reads the file. An unreadable property
-  reports `K04002` instead, so the two never double-report. `plusAssign`
-  leaves the property as it is and isn't checked. A write to the
-  property of a Java getter checks the setter paired with it, whose
-  `private`, `protected` or package-private access, in source or in a
-  class file, may hide it (`REQ-9971`). Where the getter is hidden too,
-  the write reports `K04002` for it and no `K04003`.
+  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`) runs on
+  the target of every write that calls a setter: `=`, a compound
+  assignment that writes back, `++` and `--`, through any receiver, a
+  safe call's included, and of a top-level property named directly or
+  through its package qualifier. It reports a readable property whose
+  `private`, `protected` or `internal` setter is not visible there
+  (`REQ-5753`). The private setter of a top-level property is visible in
+  its own file, in every compilation that reads the file. An unreadable
+  property reports `K04002` instead, so the two never double-report.
+  `plusAssign` leaves the property as it is and isn't checked. A write
+  to the property of a Java getter checks the setter paired with it,
+  whose `private`, `protected` or package-private access, in source or
+  in a class file, may hide it (`REQ-9971`). Where the getter is hidden
+  too, the write reports `K04002` for it and no `K04003`.
 - **Compiler release**: The write of a compound assignment, `++` or `--`
   is reported for a compiler from 2.0.10 on, and `=` for every one
   (SPC-0180).
@@ -223,7 +223,8 @@ Every code in this theme has `Error` severity and is non-configurable.
   through the referencing file's compilation view, including private
   member types, package-private types outside their package, and
   internal types outside friend archives. Two sites call
-  `report_inaccessible_type` (`crates/infer/vlie-infer-resolve/src/lib.rs`):
+  `report_inaccessible_type`
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`):
   `resolve_name_as_type_id` for a bare single-segment name, and
   `kotlin_classify_qualifier` for each non-leading segment of a dotted
   qualifier, reporting at most once per reference. Semantic analysis
@@ -391,11 +392,11 @@ Resolution is unchanged: the reference binds the same declaration.
 - `K04002`: the resolved symbol binding is preserved without poisoning,
   so navigation and hover continue working at rejected sites. The
   `vlie-service` tests in
-  `tests/crates/vlie-service-tests/tests/it/invisible_reference.rs` cover hover and
-  go to definition on a `K04002`-flagged call to a `private` member of
-  another class and on an `internal` member from another module, each
-  answering with the declaration. They cover member accesses through a
-  receiver.
+  `tests/crates/vlie-service-tests/tests/it/invisible_reference.rs`
+  cover hover and go to definition on a `K04002`-flagged call to a
+  `private` member of another class and on an `internal` member from
+  another module, each answering with the declaration. They cover member
+  accesses through a receiver.
 - `K04003`: property reads remain valid and only the assignment is
   flagged.
 - `K04004`: the reference keeps its resolved type without poisoning, so

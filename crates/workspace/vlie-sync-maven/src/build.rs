@@ -9,18 +9,18 @@ use std::process::Command;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use vlie_sync_core::capture::{self, CaptureKit, KitError};
-use vlie_sync_core::config::{ProjectConfig, SourceRootConfig};
-use vlie_sync_core::model_file::load_project_config;
-use vlie_sync_core::nested::nested_build_roots;
-use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
-use vlie_sync_core::{ensure_workspace_trusted, tool};
 use super::compiler::JavaLevel;
 use super::pom::{ReactorIndex, ReactorProject};
 use super::reactor::{PomModule, reactor_poms};
 use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
 use super::toolchain::{HostJdk, LocalRepository, Toolchains};
 use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
+use vlie_sync_core::capture::{self, CaptureKit, KitError};
+use vlie_sync_core::config::{ProjectConfig, SourceRootConfig};
+use vlie_sync_core::model_file::load_project_config;
+use vlie_sync_core::nested::nested_build_roots;
+use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
+use vlie_sync_core::{ensure_workspace_trusted, tool};
 
 pub(super) const COMPILE_RECORDS: [&str; 2] = [
     "maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst",

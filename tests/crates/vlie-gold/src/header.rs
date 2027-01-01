@@ -116,7 +116,10 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use vlie_core::{JavaVersion, KotlinCompilerVersion, KotlinVersion};
-use vlie_diagnostics::{Category, DiagnosticGroup, DiagnosticKind, LevelTable, PathGlobs, PathLints, PathOverride, Severity};
+use vlie_diagnostics::{
+    Category, DiagnosticGroup, DiagnosticKind, LevelTable, PathGlobs, PathLints, PathOverride,
+    Severity,
+};
 use vlie_fixtures::{Verdict, fixture_header_line};
 
 use crate::annotations::Expectation;

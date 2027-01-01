@@ -31,7 +31,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 10 Kotlin version-gate codes (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`, of which flow analysis reports `K27013`) |
-| Owning crates  | `vlie-syntax-check-java` (`version_gates.rs`, `restricted.rs`), `vlie-syntax-check-kotlin` (`modifier.rs`, `version_gates.rs`, `feature_gates.rs`), `vlie-cfg` (`kotlin_jumps.rs`), `vlie-core` (`version.rs`) |
+| Owning crates  | `vlie-syntax-check-java` (`version_gates.rs`, `restricted.rs`), `vlie-syntax-check-kotlin` (`modifier.rs`, `version_gates.rs`, `feature_gates.rs`), `vlie-cfg` (`kotlin_jumps.rs`), `vlie-core` (`version.rs`)                                                                                                                 |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0480` (CST validator), `SPC-0180` (target language versions)                                                                                                                                                                                                                               |
 
 ## Scope
@@ -87,9 +87,9 @@ carries the resolved compilation settings per file:
   below. A method whose result type is named `record` is read as a
   record at every release (`SPC-0430`).
 - **Script routing and Kotlin flags**: `builtin_syntax_checks`
-  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) returns the Kotlin checks
-  for `Language::KotlinScript` as for `Language::Kotlin`, so `.kts`
-  files run every CST version gate. `TargetVersions` models
+  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) returns the Kotlin
+  checks for `Language::KotlinScript` as for `Language::Kotlin`, so
+  `.kts` files run every CST version gate. `TargetVersions` models
   `--enable-preview` and `-XDforcePreview` for Java, and in
   `kotlin_features` the language features that `-XXLanguage:+Feature`,
   `-XXLanguage:-Feature`, `-progressive` and opt-in flags such as
@@ -227,8 +227,9 @@ and accepts companion objects inside interfaces at every Kotlin target
   under `tests/diagnostics/java/27-version-gates/` at both rejecting and
   accepting target levels.
 - **Kotlin**: Kotlin version gates carry boundary unit tests using
-  `check_kotlin_with_version` (`crates/syntax/vlie-syntax/src/analysis/mod.rs`)
-  in `crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs` and
+  `check_kotlin_with_version`
+  (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) in
+  `crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs` and
   `feature_gates.rs`, and gold fixtures under
   `tests/diagnostics/kotlin/27-version-gates/`, a rejecting and an
   accepting one for each of `K27005`, `K27006`, `K27009`, `K27011`,

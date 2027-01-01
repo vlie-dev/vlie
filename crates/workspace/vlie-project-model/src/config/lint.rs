@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use smol_str::SmolStr;
 
-use vlie_diagnostics::{Category, DiagnosticGroup, PathGlobs, RuleParamSpec, RuleParamValue, Severity, UnknownGroup};
+use vlie_diagnostics::{
+    Category, DiagnosticGroup, PathGlobs, RuleParamSpec, RuleParamValue, Severity, UnknownGroup,
+};
 
 use super::{InvalidSetting, rules};
 

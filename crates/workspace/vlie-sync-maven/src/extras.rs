@@ -6,11 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_sync_core::config::SourceFilter;
 use super::compiler::{
     JavaLevel, compiler_plugin_args, has_empty_child, java_level_number, normalize_pom_path,
     read_compiler_args,
 };
+use vlie_sync_core::config::SourceFilter;
 
 /// An extra `maven-compiler-plugin` execution (other than `default-compile` /
 /// `default-testCompile`) that compiles its own `<compileSourceRoots>`, such as

@@ -49,18 +49,18 @@ jumps crossing non-inline lambdas. It defines ten error codes
   `LoopJumpTarget`, `ReturnLabelTarget`, `MultipleLabelsForbidden`, and
   `DuplicateLabel`.
 - Rules that need the callee of a lambda (`K19009`–`K19011`) run in flow
-  analysis (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) as a Kotlin-only
-  built-in pass, walking each HIR body alongside `InferenceResult` using
-  a task worklist and an explicit frame stack of loops, local/anonymous
-  functions, and lambdas (SPC-0620). The pass lives in `vlie-cfg` rather
-  than in `vlie-parser` syntax analysis (determining lambda transparency
-  requires resolved callee `inline`, `noinline`, and `crossinline`
-  modifiers, which would break the CST-only contract of syntax
-  analysis), in `vlie-infer` (keeping call typing separate from
-  control-flow frame tracking), or in a separate crate (a single
-  flow-stage check does not justify a dedicated crate). Java is gated
-  off because Java's structural syntax check treats every lambda body as
-  an opaque scope.
+  analysis (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) as a
+  Kotlin-only built-in pass, walking each HIR body alongside
+  `InferenceResult` using a task worklist and an explicit frame stack of
+  loops, local/anonymous functions, and lambdas (SPC-0620). The pass
+  lives in `vlie-cfg` rather than in `vlie-parser` syntax analysis
+  (determining lambda transparency requires resolved callee `inline`,
+  `noinline`, and `crossinline` modifiers, which would break the
+  CST-only contract of syntax analysis), in `vlie-infer` (keeping call
+  typing separate from control-flow frame tracking), or in a separate
+  crate (a single flow-stage check does not justify a dedicated crate).
+  Java is gated off because Java's structural syntax check treats every
+  lambda body as an opaque scope.
 - When two stages can detect the same Kotlin condition, one canonical
   diagnostic (by default the earlier structural syntax-analysis check)
   owns it and later stages stay silent so one root cause produces one
@@ -109,12 +109,12 @@ category and `Counterpart::Kotlinc` in
 #### K19001 BreakOutsideLoop
 
 - **Trigger**: `LoopJumpTarget`
-  (`crates/syntax/vlie-syntax-check-kotlin/src/label.rs`) visits a `break`,
-  labeled or not, with no loop around it. The body of a `for`, `while`
-  or `do`-`while` loop and the condition of a `do`-`while` are in the
-  loop; the condition of a `while` and the range of a `for` are not.
-  Every loop around the jump counts, whatever functions, classes and
-  lambdas are between them. (REQ-6501)
+  (`crates/syntax/vlie-syntax-check-kotlin/src/label.rs`) visits a
+  `break`, labeled or not, with no loop around it. The body of a `for`,
+  `while` or `do`-`while` loop and the condition of a `do`-`while` are
+  in the loop; the condition of a `while` and the range of a `for` are
+  not. Every loop around the jump counts, whatever functions, classes
+  and lambdas are between them. (REQ-6501)
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR`
   node.
 - **Message template**:
@@ -155,9 +155,9 @@ category and `Counterpart::Kotlinc` in
 #### K19009 ReturnNotAllowed
 
 - **Trigger**: `Walker::check_return` in
-  `crates/analysis/vlie-cfg/src/kotlin_jumps.rs` inspects every unlabeled
-  `Expr::Return`, a `return@f` to the function `f` around it included
-  (excluding labeled returns and entries in
+  `crates/analysis/vlie-cfg/src/kotlin_jumps.rs` inspects every
+  unlabeled `Expr::Return`, a `return@f` to the function `f` around it
+  included (excluding labeled returns and entries in
   `source_map.unresolved_jump_labels`) by walking the active frame stack
   from innermost outward:
 - `Frame::LocalFunction` (anonymous `fun { ... }` or local `fun`) stops
@@ -223,10 +223,10 @@ category and `Counterpart::Kotlinc` in
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
   (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution_labels.rs`).
 - **Stage and range**: flow analysis
-  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) and semantic analysis;
-  anchored on the return expression for disallowed `return` statements,
-  on the `ValueCall` convention-site identifier for implicit or infix
-  value invocations of an inlinable parameter, on the receiver
+  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) and semantic
+  analysis; anchored on the return expression for disallowed `return`
+  statements, on the `ValueCall` convention-site identifier for implicit
+  or infix value invocations of an inlinable parameter, on the receiver
   expression for explicit or infix `invoke` calls, and on the argument
   expression for disallowed inline-parameter forwarding. No quick fix is
   offered.
@@ -277,8 +277,8 @@ category and `Counterpart::Kotlinc` in
 #### K19007 MultipleLabelsForbidden
 
 - **Trigger**: `MultipleLabelsForbidden`
-  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) visits a
-  `KT_LABELED_EXPR` that directly contains another `KT_LABELED_EXPR`
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) visits
+  a `KT_LABELED_EXPR` that directly contains another `KT_LABELED_EXPR`
   child (`a@ b@ while (...) {}`), so it reports each label that another
   label follows: `a@ b@ c@` gives two reports. (REQ-6507)
 - **Stage and range**: syntax analysis; anchored on the reported label's
@@ -327,11 +327,11 @@ category and `Counterpart::Kotlinc` in
 - **Trigger**: `LoopJumpTarget` finds the loop of a `break` with a
   function, an anonymous function, an accessor or a class body between
   them. Otherwise `Walker::check_jump`
-  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) walks the active frame stack
-  outward for a Kotlin `Expr::Break` (labeled or unlabeled), stopping at
-  `Frame::LocalFunction` or the matching `Frame::Loop`, and emits
-  `K19010` when it finds a matching enclosing loop after crossing at
-  least one `Frame::Lambda { transparent: false }`. (REQ-6510)
+  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) walks the active
+  frame stack outward for a Kotlin `Expr::Break` (labeled or unlabeled),
+  stopping at `Frame::LocalFunction` or the matching `Frame::Loop`, and
+  emits `K19010` when it finds a matching enclosing loop after crossing
+  at least one `Frame::Lambda { transparent: false }`. (REQ-6510)
 - **Stage and range**: syntax and flow analysis; anchored on the break
   expression.
 - **Message template**:

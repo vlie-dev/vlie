@@ -49,9 +49,9 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Owning crates | `vlie-service` (`crates/ide/vlie-ide-refactor/src/fixes.rs`, `crates/ide/vlie-ide-refactor/src/fixes/batch.rs`, `crates/ide/vlie-ide-refactor/src/fixes/correspond.rs`, `crates/ide/vlie-ide-refactor/src/fixes/import.rs`, `crates/ide/vlie-ide-refactor/src/fixes/qualify.rs`, `crates/ide/vlie-ide-refactor/src/fixes/quick.rs`, `crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-nav/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-refactor/src/refactor/extract.rs`, `crates/ide/vlie-ide-change-sig/src/change_signature.rs`, `crates/ide/vlie-ide-view/src/signature.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-proto` (`resolve.rs`, `capabilities.rs`) |
 
 ## Scope
@@ -448,11 +448,11 @@ binds the simple name. Resolve verifies that the original byte range
 still spells the simple name and replaces just that range. A sole
 qualification is preferred like a sole import.
 
-`NameUse` (`crates/ide/vlie-ide-refactor/src/fixes/qualify.rs`) finds the name in
-the diagnostic's range, such as the type in a cast, and spells the
-qualified name for its place: a short string template `$name` becomes
-`${p.name}`, and a segment that is a Kotlin keyword takes backticks. It
-offers no qualification:
+`NameUse` (`crates/ide/vlie-ide-refactor/src/fixes/qualify.rs`) finds
+the name in the diagnostic's range, such as the type in a cast, and
+spells the qualified name for its place: a short string template `$name`
+becomes `${p.name}`, and a segment that is a Kotlin keyword takes
+backticks. It offers no qualification:
 
 - after `.`, `?.` or `::`, where Kotlin takes no package;
 - where the first segment of `<fqn>` doesn't mean a package: a type of
@@ -462,9 +462,9 @@ offers no qualification:
   scope too, also in the declaration's modifiers and in a static member,
   which can't use it. In Kotlin a type parameter obscures no package.
 
-`NamePlace` (`crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`) answers
-what a name means at a place for this fix, `ExpandStaticImport` and
-`ReplaceText`.
+`NamePlace` (`crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`)
+answers what a name means at a place for this fix, `ExpandStaticImport`
+and `ReplaceText`.
 
 `FixAll` coalesces additions and removals through one
 `ImportBlock::edit`, so simultaneous imports share one insertion. It
@@ -483,12 +483,12 @@ the combined transaction before delivery. Source actions and range
 refactorings cannot be batch members. The fixpoint loop combines each
 pass the same way.
 
-`run_fixpoint` (`crates/ide/vlie-ide-refactor/src/fixes/batch.rs`) drives the
-shared multi-pass fixpoint loop over one or more `FixpointTarget` files
-with `FixpointOptions { max_rounds }` (default `max_rounds = 8`) and a
-caller-supplied analysis callback returning `AnalyzedDiagnostics`. It
-skips generated-source files (`vlie_salsa::is_generated`), files with
-error-level syntax diagnostics
+`run_fixpoint` (`crates/ide/vlie-ide-refactor/src/fixes/batch.rs`)
+drives the shared multi-pass fixpoint loop over one or more
+`FixpointTarget` files with `FixpointOptions { max_rounds }` (default
+`max_rounds = 8`) and a caller-supplied analysis callback returning
+`AnalyzedDiagnostics`. It skips generated-source files
+(`vlie_salsa::is_generated`), files with error-level syntax diagnostics
 (`vlie_parser::queries::syntax_diagnostics`), and files with partial
 analysis. Each pass sorts eligible diagnostics in source order, collects
 sole safe quick fixes, coalesces import changes and drops overlapping
@@ -685,11 +685,13 @@ A Java constant is depended on when it is one of these:
 
 The extract-local conditions are exercised by
 `crates/ide/vlie-ide-refactor/src/refactor/extract/tests.rs`,
-`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/constants.rs` and
-`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/movement.rs`, the
-provider fixtures in
-`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the session
-checks in `tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
+`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/constants.rs`
+and
+`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/movement.rs`,
+the provider fixtures in
+`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the
+session checks in
+`tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
 
 | Condition   | Selection and expected behavior                                                                                               |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -903,9 +905,11 @@ function's Javadoc or KDoc comment. A documentation link that writes the
 parameter types, such as `{@link Box#size(int, int)}`, stays as written.
 
 The conditions are exercised by
-`crates/ide/vlie-ide-change-sig/src/change_signature/tests/`, the provider
-fixtures in `crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the
-session checks in `tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
+`crates/ide/vlie-ide-change-sig/src/change_signature/tests/`, the
+provider fixtures in
+`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the
+session checks in
+`tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                                          |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1465,10 +1469,11 @@ flowchart LR
    whose edit fails. A client with neither literal support nor apply
    edit obtains an empty list without computing actions.
 
-- **Capability filtering (`crates/app/vlie-lsp-proto/src/capabilities.rs`)**:
-  Strips `isPreferred` when the client lacks `isPreferredSupport`
-  (`REQ-9933`), and degrades `CodeAction` literals to `Command`s when
-  the client lacks `codeActionLiteralSupport`.
+- **Capability filtering
+  (`crates/app/vlie-lsp-proto/src/capabilities.rs`)**: Strips
+  `isPreferred` when the client lacks `isPreferredSupport` (`REQ-9933`),
+  and degrades `CodeAction` literals to `Command`s when the client lacks
+  `codeActionLiteralSupport`.
 - **Startup (`REQ-8807`, `REQ-1227`)**. Before `FullSemantic`,
   `codeAction/resolve` returns the incoming action unchanged and a valid
   `vlie.applyCodeAction` command returns `null` without sending
@@ -1541,12 +1546,12 @@ entered is always plain text.
 ### Verification contract
 
 The apply-and-reanalyze harness in the `vlie-service` tests
-(`crates/ide/vlie-ide-refactor/src/fixes/harness.rs`) checks every registered
-provider. For each fixture it offers the provider's actions, computes
-each transaction through the offering provider (using the full registry
-for Fix All), applies it to a fresh in-memory copy of the fixture, and
-runs the full diagnostic pipeline over every file before and after. A
-fixture fails when:
+(`crates/ide/vlie-ide-refactor/src/fixes/harness.rs`) checks every
+registered provider. For each fixture it offers the provider's actions,
+computes each transaction through the offering provider (using the full
+registry for Fix All), applies it to a fresh in-memory copy of the
+fixture, and runs the full diagnostic pipeline over every file before
+and after. A fixture fails when:
 
 - the provider offers no action, or an action fails to compute or
   changes nothing;
@@ -1562,12 +1567,12 @@ fixture fails when:
 
 A finding of the result is one the original had only when file, code and
 arguments agree and the edits account for its place
-(`crates/ide/vlie-ide-refactor/src/fixes/correspond.rs`). Outside replaced text,
-it stands at the range the edits move the original to. Inside replaced
-text, it stands in what the same edit wrote, on lines with the same text
-at the same column, as a reordered import line does. Each original
-finding accounts for one result, so an error moved to another site is
-new while their count stays.
+(`crates/ide/vlie-ide-refactor/src/fixes/correspond.rs`). Outside
+replaced text, it stands at the range the edits move the original to.
+Inside replaced text, it stands in what the same edit wrote, on lines
+with the same text at the same column, as a reordered import line does.
+Each original finding accounts for one result, so an error moved to
+another site is new while their count stays.
 
 Every provider in `PROVIDERS` has a fixture for each language it serves,
 and a meta test fails when one is missing. A snapshot test lists the

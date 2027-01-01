@@ -30,9 +30,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                        |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                           |
 | Owning crates / modules | `crates/ide/vlie-ide-view/src/render.rs`, `crates/ide/vlie-ide-view/src/hover.rs`, `crates/ide/vlie-ide-view/src/hover/`, `crates/ide/vlie-ide-view/src/signature.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-proto/src/capabilities.rs` |
 
 Hover and signature help return partial source information during
@@ -60,8 +60,8 @@ keyword renders the class name with the constructor parameters.
 ## Boundary
 
 `vlie-service` exposes plain (non-Salsa) entry points returning
-byte-offset data that `crates/app/vlie-lsp/src/assist.rs` converts to LSP
-responses:
+byte-offset data that `crates/app/vlie-lsp/src/assist.rs` converts to
+LSP responses:
 
 - `hover(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<HoverResult>`
   (`crates/ide/vlie-ide-view/src/hover.rs`)
@@ -83,9 +83,9 @@ the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
 
 Both `textDocument/hover` and `textDocument/signatureHelp` register
 dynamically at `AvailabilityLevel::OpenFilesParsed`
-(`crates/app/vlie-lsp-runtime/src/registration.rs`). `CapabilityFilter::apply`
-selects the first supported markup format in the client's
-`textDocument.hover.contentFormat` or
+(`crates/app/vlie-lsp-runtime/src/registration.rs`).
+`CapabilityFilter::apply` selects the first supported markup format in
+the client's `textDocument.hover.contentFormat` or
 `textDocument.signatureHelp.signatureInformation.documentationFormat`
 list, independently for each feature. If the first supported format is
 `plaintext`, or the client lists no supported format, Markdown content
@@ -134,8 +134,9 @@ same rules as below. The rest of the behavior below applies at
   element values).
 - In read-only library documents (`Document::Library`), `library_hover`
   resolves declared names and type references in headers or imports
-  through `library_symbol_at` (`crates/ide/vlie-ide-view/src/library.rs`) and
-  renders via `declaration_hover` against the document's archive view.
+  through `library_symbol_at`
+  (`crates/ide/vlie-ide-view/src/library.rs`) and renders via
+  `declaration_hover` against the document's archive view.
 - Both `hover` and `library_symbol_at` always set `HoverResult.range` to
   the range of the single hovered token, an identifier or a Kotlin
   operator (`REQ-1368`) — never `None` and never the enclosing qualified
@@ -226,8 +227,8 @@ same rules as below. The rest of the behavior below applies at
 
 `doc_comment(db, file, ast_id) -> Option<Arc<str>>` is a
 `#[salsa::tracked(lru = 128, returns(clone))]` query in
-`crates/ide/vlie-ide-view/src/hover.rs`, found through `def_location`, whose
-result is the declaration's documentation as CommonMark. It reads
+`crates/ide/vlie-ide-view/src/hover.rs`, found through `def_location`,
+whose result is the declaration's documentation as CommonMark. It reads
 `vlie_parser::queries::diet_cst` (the diet tree, which keeps a
 declaration's leading trivia and spares a full parse of a closed file)
 and takes the comment `vlie_parser::doc_comment::attached_comment`

@@ -9,10 +9,10 @@
 use crate::support::{fixtures, format_lossless, language, parse};
 use proptest::prelude::*;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_formatter::comments::Comments;
 use vlie_formatter::{FormatOptions, IndentStyle, format_source};
 use vlie_syntax::{SyntaxNode, SyntaxToken};
+use vlie_syntax_kind::SyntaxKind;
 
 /// The tokens of `source` that code can be inserted before: all but trivia and
 /// the parts of Kotlin strings.

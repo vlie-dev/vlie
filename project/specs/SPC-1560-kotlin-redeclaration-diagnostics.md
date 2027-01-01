@@ -10,11 +10,11 @@ states: [REQ-5801, REQ-5802, REQ-5803]
 
 ## Status
 
-| Field                | Value                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                             |
-| Implemented codes    | **3** (`3 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K05001`–`K05003`                |
-| Reserved codes       | **0**                                                                                       |
+| Field                | Value                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                           |
+| Implemented codes    | **3** (`3 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K05001`–`K05003`              |
+| Reserved codes       | **0**                                                                                     |
 | Emitting crate       | `vlie-analysis-kotlin` (`semantic/redeclaration.rs`, `semantic/redeclaration/package.rs`) |
 
 All 3 descriptors are declared in
@@ -54,9 +54,9 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
 - Member-level, local, and Kotlin script (`.kts`) declarations for
   `K05001` and `K05002`, as well as all `K05003` checks, run as
   single-file semantic analysis checks in
-  `crates/analysis/vlie-analysis-kotlin/src/semantic/redeclaration.rs` during
-  `semantic_diagnostics`, with scopes keyed by the enclosing CST parent
-  node's start offset (`node.parent.text_range.start`).
+  `crates/analysis/vlie-analysis-kotlin/src/semantic/redeclaration.rs`
+  during `semantic_diagnostics`, with scopes keyed by the enclosing CST
+  parent node's start offset (`node.parent.text_range.start`).
 - Cross-file duplicate classifiers reached through a named import are
   reported by `K03007` (`SPC-1540`); cross-file function overloads are
   outside `K05003`'s single-file pass.

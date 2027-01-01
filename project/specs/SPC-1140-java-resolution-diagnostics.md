@@ -53,9 +53,9 @@ states:
 
 Theme `06` defines **10 implemented codes** (`J06001`–`J06010`). Every
 code has `Error` severity and no lint category, matching
-`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. Fixture counts include
-Java sources across `tests/diagnostics/java/` that name the code,
-including negative cases.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. Fixture counts
+include Java sources across `tests/diagnostics/java/` that name the
+code, including negative cases.
 
 | Code     | Variant                            | Level | Fixtures | Emitting crates                               |
 | -------- | ---------------------------------- | ----- | -------- | --------------------------------------------- |
@@ -71,7 +71,9 @@ including negative cases.
 | `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-infer`                 |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`label.rs`),
-  `vlie-resolve` (`import_map.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer-checks` (`deprecation.rs`), and `vlie-analysis`
+  `vlie-resolve` (`import_map.rs`), `vlie-infer-resolve` (`lib.rs`),
+  `vlie-infer-java-call` (`call.rs`), `vlie-infer-checks`
+  (`deprecation.rs`), and `vlie-analysis`
   (`semantic/java/resolution.rs`, `semantic/java/annotations.rs`,
   `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
   `module_graph/services.rs`, and `lib.rs` aggregation).
@@ -320,13 +322,13 @@ misses and breaks the invariant.
 
 Method search covers the receiver type's own methods and those it
 inherits (JLS 15.12.2.1). `CallMembers`
-(`crates/infer/vlie-infer-java-call/src/call.rs`) gates `lookup_method_in_type` per
-declaring class (`contributes`) rather than by membership in
-`members_over_type_closure`'s deduplicated set, because the deduplicated
-set keeps one method per signature and a shallower interface
-redeclaration would otherwise hide a deeper interface's method with a
-more specific return type; in `members_over_type_closure_keyed`, a
-method declared by a subtype reached deeper in the BFS replaces an
+(`crates/infer/vlie-infer-java-call/src/call.rs`) gates
+`lookup_method_in_type` per declaring class (`contributes`) rather than
+by membership in `members_over_type_closure`'s deduplicated set, because
+the deduplicated set keeps one method per signature and a shallower
+interface redeclaration would otherwise hide a deeper interface's method
+with a more specific return type; in `members_over_type_closure_keyed`,
+a method declared by a subtype reached deeper in the BFS replaces an
 overridden method claimed earlier on a shorter path (JLS 8.4.8, 9.4.1).
 Neither a class nor a subinterface inherits an interface's `static`
 method (JLS 8.4.8, 9.4.1), so `Square.unit`, `square.unit`,

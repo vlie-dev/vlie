@@ -21,12 +21,12 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                           |
-| ----------------- | ----------------------------------------------------------------------------------------------- |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                             |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                     |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                           |
-| Gold fixtures     | `245` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them |
+| Metric            | Value                                                                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                   |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                           |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                 |
+| Gold fixtures     | `245` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                       |
 | Emitting crate    | `vlie-infer-resolve` (`lib.rs`), `vlie-infer-flow` (`flow.rs`), `vlie-infer-kt-conventions` (`unstable_smartcast.rs`) |
 
 ## Scope
@@ -84,25 +84,26 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### Shared machinery
 
-- `InferenceFlow` (`crates/infer/vlie-infer-ctx/src/refinements/mod.rs`) applies
-  smart-cast transfers to the persistent `FlowFacts` of graph nodes.
-  Facts and implications use their value representative as a key. Locals
-  use `BindingId` and properties use receiver identity and property
-  name. `resolve_narrow_target` selects a place for reads and writes,
-  and `resolve_fact_target` checks alias identity before it selects the
-  representative for guards. A guard on an unstable alias establishes no
-  fact; a use needing the missing type fact reports the ordinary
-  unresolved-reference, nullability, or argument diagnostic.
+- `InferenceFlow` (`crates/infer/vlie-infer-ctx/src/refinements/mod.rs`)
+  applies smart-cast transfers to the persistent `FlowFacts` of graph
+  nodes. Facts and implications use their value representative as a key.
+  Locals use `BindingId` and properties use receiver identity and
+  property name. `resolve_narrow_target` selects a place for reads and
+  writes, and `resolve_fact_target` checks alias identity before it
+  selects the representative for guards. A guard on an unstable alias
+  establishes no fact; a use needing the missing type fact reports the
+  ordinary unresolved-reference, nullability, or argument diagnostic.
   `resolve_narrow_target` selects the same place for implicit and
   explicit reads of a single receiver, including labeled `this`
   (`SPC-0560`). Facts transferred from a non-null safe-call or safe-cast
   result use these same keys and stability checks.
-- `resolve::member_smartcast` (`crates/infer/vlie-infer-resolve/src/lib.rs`),
-  invoked for `ResolvedName::Member` and `ResolvedName::Extension`
-  single-segment paths and (through `resolve::field_smartcast`) for
-  field-access reads, `this.x` and qualified paths `a.x` and `a.b.x`
-  (`SPC-0560`), checks for an active narrowing first and only then
-  queries `member_property_stability` or
+- `resolve::member_smartcast`
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`), invoked for
+  `ResolvedName::Member` and `ResolvedName::Extension` single-segment
+  paths and (through `resolve::field_smartcast`) for field-access reads,
+  `this.x` and qualified paths `a.x` and `a.b.x` (`SPC-0560`), checks
+  for an active narrowing first and only then queries
+  `member_property_stability` or
   `narrow_places::receiver_chain_stability`. It narrows a `Nullable` or
   platform (`Unknown`) member property and records any stability error
   (naming the offending intermediate or leaf property) in
@@ -116,39 +117,41 @@ lint category, and `Counterpart::Kotlinc` in
   ordinary lookup order. It returns the base type unchanged when the
   expression is an assignment target, which is a write to which no
   narrowing applies.
-- `resolve::local_smartcast` (`crates/infer/vlie-infer-resolve/src/lib.rs`),
-  invoked for `Path` (`infer_path`) and `LocalRef`
-  (`walk::expr::eval_one`) reads, defers `K17005` stability checks for
-  bindings with candidate closure writes (`pending_local_smartcasts`,
-  keyed by the read) until `InferenceContext::fixup`, where
-  `captured_mutable_locals` judges every recorded read against the
-  body's complete `in_place_closures` set and grounded stored-value
-  types, clears `InferenceResult::smart_casts` for every unstable read
-  (`SPC-0560`), and emits `K17005` only when `suppress_diagnostic` is
-  false. A use that takes the declared type sets that flag and leaves
-  the record (Values under an unstable smart cast); no use suppresses a
-  `K17006` implicit-invoke check. It is not applied to a plain
-  assignment target (looking through `Annotated`). An update also reads
-  its target and can require a smart cast when the operator depends on
-  the narrowed type. `local_property_instability` recognizes property
-  bindings in this local-looking representation, including mutable
-  primary constructor properties read in member initializers and `init`
-  blocks. Constructor header reads remain parameter reads.
+- `resolve::local_smartcast`
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`), invoked for `Path`
+  (`infer_path`) and `LocalRef` (`walk::expr::eval_one`) reads, defers
+  `K17005` stability checks for bindings with candidate closure writes
+  (`pending_local_smartcasts`, keyed by the read) until
+  `InferenceContext::fixup`, where `captured_mutable_locals` judges
+  every recorded read against the body's complete `in_place_closures`
+  set and grounded stored-value types, clears
+  `InferenceResult::smart_casts` for every unstable read (`SPC-0560`),
+  and emits `K17005` only when `suppress_diagnostic` is false. A use
+  that takes the declared type sets that flag and leaves the record
+  (Values under an unstable smart cast); no use suppresses a `K17006`
+  implicit-invoke check. It is not applied to a plain assignment target
+  (looking through `Annotated`). An update also reads its target and can
+  require a smart cast when the operator depends on the narrowed type.
+  `local_property_instability` recognizes property bindings in this
+  local-looking representation, including mutable primary constructor
+  properties read in member initializers and `init` blocks. Constructor
+  header reads remain parameter reads.
 - `flow::check_unsafe_implicit_invoke`
-  (`crates/infer/vlie-infer-flow/src/flow.rs`) checks a bare-call local callee
-  (`g`), reporting `K12006` when the narrowed type stays `Nullable` and
-  deferring `K17006` to `fixup` via `pending_local_smartcasts` when the
-  base type is `Nullable`, the narrowing reaches non-null, and the
-  binding has candidate closure writes. A local-looking property invokes
-  with its appropriate property stability diagnostic instead.
+  (`crates/infer/vlie-infer-flow/src/flow.rs`) checks a bare-call local
+  callee (`g`), reporting `K12006` when the narrowed type stays
+  `Nullable` and deferring `K17006` to `fixup` via
+  `pending_local_smartcasts` when the base type is `Nullable`, the
+  narrowing reaches non-null, and the binding has candidate closure
+  writes. A local-looking property invokes with its appropriate property
+  stability diagnostic instead.
 
 - `resolve::member_callee_cast`
   (`crates/infer/vlie-infer-resolve/src/lib.rs`) and
   `invoke::invoke_member_callee`
-  (`crates/infer/vlie-infer-kt-dispatch/src/invoke.rs`) check a member property
-  called as a value, bare (`f()`), through `this` (`this.f()`), or
-  through a qualified receiver (`c.f()`). A stable one is called at its
-  narrowed type. An unstable one holds a deferred `CalleeCast`
+  (`crates/infer/vlie-infer-kt-dispatch/src/invoke.rs`) check a member
+  property called as a value, bare (`f()`), through `this` (`this.f()`),
+  or through a qualified receiver (`c.f()`). A stable one is called at
+  its narrowed type. An unstable one holds a deferred `CalleeCast`
   diagnostic and commits its stability code only when the invocation
   fails on the declared type (or the declared type is nullable with no
   nullable-receiver `invoke` extension) and applies on the narrowed type
@@ -376,8 +379,8 @@ kotlinc does, and the first that applies names the code:
   delegation, custom getter and openness are judged by the ordinary
   property stability rule.
 - `member_type_from_index` and `lookup_field_in_type` in
-  `crates/infer/vlie-infer-resolve/src/lib.rs` read `member_type_ref` for
-  non-`Source` owners so both unqualified reads and `this`-qualified
+  `crates/infer/vlie-infer-resolve/src/lib.rs` read `member_type_ref`
+  for non-`Source` owners so both unqualified reads and `this`-qualified
   reads of members inherited from classpath bytecode ancestors resolve
   to their declared types. Bytecode-origin member-type resolution lives
   in these general lookup paths rather than in a smart-cast-only helper
@@ -402,15 +405,15 @@ kotlinc does, and the first that applies names the code:
   changes the type of a local `var` that a closure reassigns, when the
   read is unstable as **Position** describes. (REQ-6405, REQ-8517)
 - **Capture scan**: `compute_captured_mutated_locals`
-  (`crates/infer/vlie-infer-ctx/src/refinements/writes/scan.rs`) runs once per
-  Kotlin body before the inference walk and returns `CapturedLocals`:
-  each captured binding with its capturing writes, each with the closure
-  it runs in and the body and expression that store the value. A write
-  is an `Assign`, `CompoundAssign`, or increment/decrement whose target
-  names a mutable local of the body. The local and captured binding
-  lookup skips same-named local functions. It captures the local when it
-  can run after the code around it, following kotlinc's
-  `FirLocalVariableAssignmentAnalyzer`:
+  (`crates/infer/vlie-infer-ctx/src/refinements/writes/scan.rs`) runs
+  once per Kotlin body before the inference walk and returns
+  `CapturedLocals`: each captured binding with its capturing writes,
+  each with the closure it runs in and the body and expression that
+  store the value. A write is an `Assign`, `CompoundAssign`, or
+  increment/decrement whose target names a mutable local of the body.
+  The local and captured binding lookup skips same-named local
+  functions. It captures the local when it can run after the code around
+  it, following kotlinc's `FirLocalVariableAssignmentAnalyzer`:
   - The write is inside an `Expr::Lambda` (a lambda literal or a local
     function) that the local's declaring scope strictly encloses. The
     closure is the outermost such lambda. A lambda passed as a call
@@ -518,8 +521,8 @@ kotlinc does, and the first that applies names the code:
   `K17005`/`K17006` stability settles at `fixup` once
   `in_place_closures` covers every call in the body.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-infer-resolve/src/lib.rs`); anchored on the local-read
-  expression.
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`); anchored on the
+  local-read expression.
 - **Message template**:
   `"Smart cast to '{0}' is impossible because '{1}' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that."`
 - **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs`

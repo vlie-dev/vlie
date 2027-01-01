@@ -26,9 +26,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                                                                 |
+| Field          | Value                                                                                                                                                                                                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                            |
 | Owning modules | `crates/app/vlie-lsp-runtime/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/app/vlie-lsp-runtime/src/disk_sync.rs` (`disk_sync/{command,membership,rescan}.rs`), `crates/app/vlie-lsp-runtime/src/watch.rs` (`watch/registration.rs`), `crates/ide/vlie-ide-rename/src/file_moves.rs` |
 
 Workspace folder updates, editor settings (`workspace/configuration` +
@@ -90,8 +90,8 @@ configuration across a daemon restart (SPC-0755).
 - Outgoing URIs are mapped back under the client's workspace folder
   paths via `UriMapper` (`server.rs`), which converts stored
   `/`-separated logical paths back into native OS paths
-  (`vlie_core::path_from_logical`) before stripping the deepest
-  matching canonical workspace root (`Vfs::canonical_path`, keeping this
+  (`vlie_core::path_from_logical`) before stripping the deepest matching
+  canonical workspace root (`Vfs::canonical_path`, keeping this
   connection's spelling on ties) for existing files, diagnostic
   `relatedInformation` locations, and newly created paths
   (`UriMapper::path_uri`). Workspace-folder ownership lookups use
@@ -106,7 +106,7 @@ configuration across a daemon restart (SPC-0755).
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 
 - **Settings schema
-  (`crates/app/vlie-lsp-runtime/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**:
+  (`crates/app/vlie-lsp-proto/src/settings.rs::SETTINGS`, `REQ-9951`)**:
   All ten editor settings live in one static `SETTINGS` table read by
   `EditorSettings::from_sections` and exported as a JSON Schema (draft
   2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). The same table

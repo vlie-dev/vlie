@@ -28,9 +28,9 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)           |
+| Property                 | Value                                                                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)                                                                                                    |
 | Owning crate and modules | `vlie-infer-solver` (`src/`), `vlie-infer-kt-lookup` (`solve/mod.rs`), `vlie-infer-java-call` (`overload.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-ty-hierarchy` (`supertypes/mod.rs`), `vlie-salsa` (`core_types.rs`) |
 
 All 29 inventory behaviors are implemented in the constraint engine
@@ -101,8 +101,8 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
 ### Key implementation mechanisms
 
 - **Single-entry-point solving
-  (`crates/infer/vlie-infer-solve/src/lib.rs`)**: `walk/solve.rs` is the sole
-  entry point to constraint inference for call sites, with no
+  (`crates/infer/vlie-infer-solve/src/lib.rs`)**: `walk/solve.rs` is the
+  sole entry point to constraint inference for call sites, with no
   side-by-side shadow matcher or structural fallback path. Inventory
   rows 25–28 reflect call-site input modeling handled directly in the
   constraint engine and body walker, and edge cases such as
@@ -111,8 +111,8 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   `REQ-2464`) are resolved inside `walk/solve.rs`.
 - **Row 26 — location-keyed method type-parameter owners
   (`crates/base/vlie-salsa/src/core_types.rs`,
-  `crates/infer/vlie-ty-hierarchy/src/declared_bounds.rs`)**: Method, constructor,
-  function, and generic property type parameters use
+  `crates/infer/vlie-ty-hierarchy/src/declared_bounds.rs`)**: Method,
+  constructor, function, and generic property type parameters use
   `DeclOrigin::MethodTypeParams`,
   `DeclOrigin::BytecodeMethodTypeParams`, and
   `DeclOrigin::InnerMethodTypeParams`, all deriving structural
@@ -147,18 +147,20 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   resolution (`resolve_type_ref_in_body_scope` and
   `collect_rigid_type_param_owners`) covers inner methods, constructors,
   and generic properties/accessors through the full enclosing chain.
-  Unit tests in `crates/frontend/vlie-def-model/src/decl_queries/tests.rs`,
-  `crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs`, and
-  `crates/infer/vlie-infer-solver-kt/src/tests.rs` verify `PropertyWriter`'s
-  `getAnnotation(acls)` body-bound check (`REQ-2425`), self-recursive
-  bounded calls (`REQ-2442`), inner-class shadowing, local-class
-  primary-constructor property slot alignment, `@JvmName` and generic
-  property canonicalization across Java and Kotlin, local generic
-  constructors and nested objects in generic extension getters,
-  generic/overloaded `get` bracket-vs-direct-call parity with separate
-  same-index receiver/method parameters and cross-file bounds
-  (`REQ-2441`, `REQ-8553`), and invalid-slot/missing-declaration
-  recovery. Gold fixtures `MethodTypeParamOwnerAndBounds.java`,
+  Unit tests in
+  `crates/frontend/vlie-def-model/src/decl_queries/tests.rs`,
+  `crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs`,
+  and `crates/infer/vlie-infer-solver-kt/src/tests.rs` verify
+  `PropertyWriter`'s `getAnnotation(acls)` body-bound check
+  (`REQ-2425`), self-recursive bounded calls (`REQ-2442`), inner-class
+  shadowing, local-class primary-constructor property slot alignment,
+  `@JvmName` and generic property canonicalization across Java and
+  Kotlin, local generic constructors and nested objects in generic
+  extension getters, generic/overloaded `get` bracket-vs-direct-call
+  parity with separate same-index receiver/method parameters and
+  cross-file bounds (`REQ-2441`, `REQ-8553`), and
+  invalid-slot/missing-declaration recovery. Gold fixtures
+  `MethodTypeParamOwnerAndBounds.java`,
   `KotlinJvmNameAndGenericPropertyBounds.java`,
   `InferredTypeViolatesBounds_object-expression-generic-method-bound.kt`,
   and `InapplicableCandidate_generic_overloaded_index_get.kt` provide
@@ -179,14 +181,15 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
 - **`throws` inference**: `InferVar::throws`, `Problem::exceptions`, the
   `THROWS` resolution step, and `walk/checked.rs` handle exception-bound
   variables (`SPC-0570`).
-- **Supertype memoization** in `crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs`
-  uses one class view for the whole walk. `parameterized_supertypes`
-  keeps the caller's view if `view_matters` holds for the applied class
-  or any applied component of an intersection. Otherwise it pools the
-  view. When `ty.has_transient_capture(db)` is true, `closure_in_view`
-  calls the untracked `compute_supertypes` directly to keep
-  invocation-local captures out of the memo. Other closures use the
-  tracked query `supertypes_in_view(db, ty, view)`. The test
+- **Supertype memoization** in
+  `crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs` uses one class
+  view for the whole walk. `parameterized_supertypes` keeps the caller's
+  view if `view_matters` holds for the applied class or any applied
+  component of an intersection. Otherwise it pools the view. When
+  `ty.has_transient_capture(db)` is true, `closure_in_view` calls the
+  untracked `compute_supertypes` directly to keep invocation-local
+  captures out of the memo. Other closures use the tracked query
+  `supertypes_in_view(db, ty, view)`. The test
   `editing_a_supertype_invalidates_the_memo` checks invalidation after
   edits.
 
@@ -204,11 +207,11 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
    regression exceeding 10% on `elasticsearch` under `VLIE_TIMINGS=1`
    requires redesigning incorporation.
 4. **Single-entry-point discipline**: Every call site solves through
-   `crates/infer/vlie-infer-solve/src/lib.rs` with no parallel structural
-   fallback or shadow matcher; this design holds unless a confirmed
-   deterministic corpus pass reveals a regression on a stable project
-   (such as `vavr` or `rxjava`) that cannot be expressed inside the
-   constraint engine, or an edge case such as contradicted-target
+   `crates/infer/vlie-infer-solve/src/lib.rs` with no parallel
+   structural fallback or shadow matcher; this design holds unless a
+   confirmed deterministic corpus pass reveals a regression on a stable
+   project (such as `vavr` or `rxjava`) that cannot be expressed inside
+   the constraint engine, or an edge case such as contradicted-target
    re-solving proves unfixable inside `walk/solve.rs`.
 
 ## Failure paths

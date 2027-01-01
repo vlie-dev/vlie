@@ -12,8 +12,6 @@
 //! kinds; none decides by URI scheme.
 
 use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gen_lsp_types::{

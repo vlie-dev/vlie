@@ -9,12 +9,12 @@ use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, JavacStage, Severity};
 use vlie_fixtures::{VerdictDiagnostic, javac_column_offset};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_hir::{BodyWithSourceMap, Expr, file_functions, function_body};
 use vlie_parser::SyntaxNode;
 use vlie_parser::parser::SyntaxToken;
 use vlie_parser::positioning::token_at_offset;
 use vlie_salsa::SourceFile;
+use vlie_syntax_kind::SyntaxKind;
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::GoldWriter;

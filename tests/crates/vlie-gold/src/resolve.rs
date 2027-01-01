@@ -7,11 +7,11 @@
 
 use std::fmt::Write;
 
-use vlie_diagnostics::Diagnostic;
 use vlie_def::{
     AliasError, ClassItem, ClassViewKey, ExpandedAliasType, ExpandedTypeArg, Item, ItemLoc,
     ItemTree, MemberItem, TypeAliasLoc,
 };
+use vlie_diagnostics::Diagnostic;
 use vlie_hir::FunctionLoc;
 use vlie_resolve::types::CompletionCandidateKind;
 use vlie_resolve::types::{

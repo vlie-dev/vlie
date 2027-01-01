@@ -1601,8 +1601,8 @@ exercise Kotlin library metadata for generic factory, companion builder,
 overloaded extension, and inherited member callbacks. They cover nested
 and labeled receiver scopes, suspend function types with ordinary
 parameters, and calls through the declared receivers (REQ-7341,
-REQ-9716). `tests/crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs` also
-checks the inferred receiver types and labels, and that every call
+REQ-9716). `tests/crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs`
+also checks the inferred receiver types and labels, and that every call
 resolves. It exercises the common compilation view with a standalone
 metadata klib and a composite metadata archive, where hidden-deprecated
 overloads are excluded by fragment reconciliation (`SPC-0730`).

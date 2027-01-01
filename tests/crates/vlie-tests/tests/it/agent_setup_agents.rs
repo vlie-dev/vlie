@@ -56,7 +56,9 @@ const GOLDENS: &[AgentGolden] = &[
     AgentGolden {
         agent_id: "copilot",
         scope: Scope::Project,
-        before: include_str!("../../../../fixtures/agent_setup_agents/copilot-project.before.jsonc"),
+        before: include_str!(
+            "../../../../fixtures/agent_setup_agents/copilot-project.before.jsonc"
+        ),
         after: include_str!("../../../../fixtures/agent_setup_agents/copilot-project.after.jsonc"),
     },
     AgentGolden {
@@ -110,7 +112,9 @@ const GOLDENS: &[AgentGolden] = &[
     AgentGolden {
         agent_id: "continue",
         scope: Scope::Project,
-        before: include_str!("../../../../fixtures/agent_setup_agents/continue-project.before.yaml"),
+        before: include_str!(
+            "../../../../fixtures/agent_setup_agents/continue-project.before.yaml"
+        ),
         after: include_str!("../../../../fixtures/agent_setup_agents/continue-project.after.yaml"),
     },
     AgentGolden {

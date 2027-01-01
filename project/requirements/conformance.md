@@ -253,7 +253,8 @@ hides which one moved.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/tools/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
+- tests:
+  [crates/tools/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
   crates/tools/vlie-oracle/src/oracle/examples/mod.rs,
   crates/tools/vlie-oracle/src/oracle/javac.rs,
   crates/tools/vlie-oracle/src/oracle/report.rs,
@@ -857,7 +858,8 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/11-call-application/JupyterReceiverConformanceJson.kt,
   tests/diagnostics/kotlin/11-call-application/KspReceiverGradle.kt,
   tests/diagnostics/kotlin/11-call-application/MiskReceiverJavaCalls.kt,
-  tests/crates/vlie-tests/tests/it/multiplatform.rs, tests/crates/vlie-tests/tests/it/multiplatform/inline_callables.rs,
+  tests/crates/vlie-tests/tests/it/multiplatform.rs,
+  tests/crates/vlie-tests/tests/it/multiplatform/inline_callables.rs,
   tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
   tests/crates/vlie-infer-tests/tests/it/kotlin_constructors.rs,
   tests/crates/vlie-infer-tests/tests/it/kotlin_imports.rs,
@@ -1051,7 +1053,8 @@ rules of its own release, as javac 27 applies them for that release.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+- tests:
+  [crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
   tests/diagnostics/kotlin/12-nullability/MiskReceiverSam.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-annotations-of-one-type.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-declaration-annotations-first.kt,
@@ -1340,7 +1343,8 @@ every expression whose type is parameterized with a wildcard, so that
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
+- tests:
+  [tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java,
   tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
 
@@ -1611,7 +1615,8 @@ whether the class declares that constructor or gets a default one.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs,
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs,
   tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
@@ -2473,7 +2478,8 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
   crates/tools/vlie-oracle/src/oracle/project.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   crates/workspace/vlie-sync-maven/src/toolchain.rs,

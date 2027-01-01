@@ -5,13 +5,13 @@
 //! what a splice changes comes out formatted, and nothing else changes.
 
 use vlie_core::{JavaVersion, Language};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::java::make as java;
 use vlie_parser::ast::kotlin::make as kotlin;
 use vlie_parser::{AstNode, SyntaxElement, SyntaxNode};
 use vlie_salsa::TestDb;
 use vlie_service::formatting::{FormatOptions, IndentStyle};
 use vlie_service::transaction::{Layout, RefactoringTransaction, Splice, TransactionError, apply};
+use vlie_syntax_kind::SyntaxKind;
 
 /// The first node of `kind` spelled `text`.
 fn node(root: &SyntaxNode, kind: SyntaxKind, text: &str) -> SyntaxNode {

@@ -130,8 +130,8 @@ states:
 | Emitting crates               | `vlie-parser` (lexer for `J01102`, parser for `J01001`–`J01064`, `J01069`–`J01071`, `J01073`, `J01076`, `J01083`, `J01099`–`J01100`, CST validator for `J01025`, `J01065`–`J01068`, `J01072`, `J01075`, `J01077`–`J01082`, `J01084`–`J01095`, `J01101`, `J01103`–`J01104`, `J01106`, and `queries.rs` for `J01098`), `vlie-infer` (`J01072`, `J01105`, `J01107`), `vlie-analysis` (`J01097`) |
 
 All 101 descriptors in theme `01` have `Counterpart::Javac` mappings in
-`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in force, and
-gold fixtures under `tests/diagnostics/java/01-syntax/`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in
+force, and gold fixtures under `tests/diagnostics/java/01-syntax/`.
 
 ## Scope
 
@@ -172,10 +172,10 @@ sequence holes `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, and
 - **Severities**: Every code in theme `01` has default severity `Error`
   except `J01098` (`level = Warning`, `lint = "always"`,
   `stage = Parser`). `syntax_diagnostics`
-  (`crates/syntax/vlie-parser/src/queries.rs`) rewrites `J01083`'s extraneous
-  semicolon before an import into `J01098` below Java 21; a file whose
-  only parse finding is that semicolon counts as parsed so later stages
-  run.
+  (`crates/syntax/vlie-parser/src/queries.rs`) rewrites `J01083`'s
+  extraneous semicolon before an import into `J01098` below Java 21; a
+  file whose only parse finding is that semicolon counts as parsed so
+  later stages run.
 - **Stage gating (`SPC-0240`)**: Every parser and syntax-analysis code
   of theme `01` except `J01065`, `J01072`, `J01101`, `J01105`, and
   `J01107` belongs to `javac`'s lexer or parser stage, so an `Error`
@@ -502,8 +502,8 @@ per-context codes is Vlie-specific.
 - `J01076`:
   `"A 'case' or 'default' label appears outside a 'switch' block. Move it inside a 'switch' or remove it."`
 - `J01077`–`J01095` and `J01097`–`J01107`: each uses the message
-  template in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` (for example,
-  `J01077`'s
+  template in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
+  (for example, `J01077`'s
   `"A variable declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }'."`);
   `J01087` interpolates the restricted identifier and `J01097`
   interpolates the declaring class.
@@ -1202,7 +1202,7 @@ indexed types.
 | `J01098` | -                                                      | `unknown`    | The rule reads tokens or CST structure without resolving names or types.                                                                                                                                                                                    |
 | `J01098` | -                                                      | `binary`     | The rule reads source syntax without loading declarations from class files.                                                                                                                                                                                 |
 | `J01098` | `semicolon-before-import-below-release-21`             | `gate`       | The semicolon is a warning below release 21; J01083 reports the same syntax as an error from release 21.                                                                                                                                                    |
-| `J01098` | -                                                      | `configured` | Fixture headers cannot turn this code off. The configurable-check test `a_configurable_check_that_is_off_runs_zero_times` in `tests/crates/vlie-testsuite/tests/disabled_checks.rs` verifies that the warning is silenced by a rule override.                     |
+| `J01098` | -                                                      | `configured` | Fixture headers cannot turn this code off. The configurable-check test `a_configurable_check_that_is_off_runs_zero_times` in `tests/crates/vlie-testsuite/tests/disabled_checks.rs` verifies that the warning is silenced by a rule override.               |
 | `J01098` | -                                                      | `suppressed` | The report is in the import list, outside any declaration that can carry a suppression annotation.                                                                                                                                                          |
 | `J01098` | `import-with-single-semicolon`                         | `near-miss`  | import with single semicolon                                                                                                                                                                                                                                |
 | `J01084` | `brackets-after-a-varargs-name`                        | `fires`      | `int... values[]`                                                                                                                                                                                                                                           |

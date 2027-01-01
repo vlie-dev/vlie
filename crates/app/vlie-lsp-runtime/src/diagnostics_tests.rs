@@ -3,9 +3,17 @@
 
 use std::sync::Arc;
 
-use crate::diagnostics::*;
-use vlie_diagnostics::DiagnosticKind;
+use gen_lsp_types::{
+    Diagnostic as LspDiagnostic, DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, Message,
+};
+use vlie_analysis::UnitReport;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
+use vlie_lsp_proto::position::{Encoding, PositionCodec};
+use vlie_lsp_proto::uri_mapper::UriMapper;
+use vlie_parser::LineIndex;
 use vlie_salsa::DiagnosticsConfig;
+
+use crate::diagnostics::*;
 
 #[test]
 fn precomputed_findings_respect_the_configured_severity_floor() {

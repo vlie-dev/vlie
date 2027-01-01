@@ -54,10 +54,7 @@ pub fn collect_build_file_hashes(
 
 /// What [`collect_build_file_hashes`] reads, with the inputs it finds and
 /// can't hash, under the same keys.
-pub fn collect_build_file_states(
-    root: &Path,
-    config: Option<&ProjectConfig>,
-) -> BuildStates {
+pub fn collect_build_file_states(root: &Path, config: Option<&ProjectConfig>) -> BuildStates {
     collect_build_files(root, config).states
 }
 
@@ -267,7 +264,8 @@ impl BuildFileCollector {
         if !self.visited_dirs.insert(canon_dir.clone()) {
             return;
         }
-        let bazel = self.is_bazel || vlie_project_model::detector::has_bazel_workspace_marker(&canon_dir);
+        let bazel =
+            self.is_bazel || vlie_project_model::detector::has_bazel_workspace_marker(&canon_dir);
         self.walk(&canon_dir, Place::Build { bazel }, &canon_dir);
     }
 
@@ -343,7 +341,11 @@ impl BuildFileCollector {
     }
 
     /// Record the semantic sync table, keeping the configuration path watched.
-    fn record_sync_settings(&mut self, path: &Path, settings: &vlie_project_model::config::SyncSection) {
+    fn record_sync_settings(
+        &mut self,
+        path: &Path,
+        settings: &vlie_project_model::config::SyncSection,
+    ) {
         let canonical = resolved(path);
         self.inputs.add_file(path.to_path_buf());
         self.inputs.add_file(canonical.clone());

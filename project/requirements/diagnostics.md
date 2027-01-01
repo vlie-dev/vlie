@@ -36,8 +36,9 @@ and carry a `> **Reserved.**` note giving the reason it is deferred.
   tests/crates/vlie-testsuite/tests/it/main.rs]
 
 Diagnostic codes MUST be defined in
-`crates/base/vlie-diagnostics/src/diagnostics/`, with each descriptor in the
-`diagnostics!` table in `kind.rs` and derived metadata in `meta/mod.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/`, with each descriptor in
+the `diagnostics!` table in `kind.rs` and derived metadata in
+`meta/mod.rs`.
 
 ## REQ-0514
 
@@ -231,7 +232,8 @@ names, `"all"`, or other foreign-tool names.
 - tests: [crates/workspace/vlie-project-model/src/config/lint.rs,
   crates/workspace/vlie-workspace/src/config.rs,
   crates/app/vlie-lsp-runtime/src/server/project_config.rs,
-  tests/crates/vlie-lsp-tests/tests/it/delivery.rs, tests/crates/vlie-tests/tests/it/baseline_cli.rs]
+  tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
+  tests/crates/vlie-tests/tests/it/baseline_cli.rs]
 
 When `DiagnosticsConfig` names a baseline file, the service layer MUST
 NOT report a diagnostic the baseline records as pre-existing.
@@ -838,7 +840,8 @@ flicker.
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
   tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
   tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java,
-  tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A missing stdlib class or missing dependency class SHOULD be reported as
 a project or classpath configuration problem, not as an error in user

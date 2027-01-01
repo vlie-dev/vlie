@@ -91,7 +91,8 @@ has an implementation, the supertypes that declare the member.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-kotlin/src/hir/outer_receivers.rs,
+- tests:
+  [crates/analysis/vlie-analysis-kotlin/src/hir/outer_receivers.rs,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_available-binding.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_constructor-parameter-scope.kt,

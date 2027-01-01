@@ -38,7 +38,8 @@ states:
   `J24003`–`J24009`, `J24012`–`J24015`.
 - `vlie-analysis-jpms` (`module_graph/warnings.rs`): `J24010`.
 - `vlie-analysis-java-hir` (`java/this_escape/`): `J24011`.
-- `vlie-analysis-java-hir` (`java/construction.rs`): `J24001` and `J24002`.
+- `vlie-analysis-java-hir` (`java/construction.rs`): `J24001` and
+  `J24002`.
 
 ## Scope
 

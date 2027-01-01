@@ -143,8 +143,8 @@ mod tests {
     use std::io::Write as _;
 
     use super::*;
-    use vlie_sync_core::SyncOptions;
     use crate::ant::parse_unpacked_archives;
+    use vlie_sync_core::SyncOptions;
 
     #[test]
     fn filtered_ant_unzip_materializes_only_selected_entries_and_respects_clean() {

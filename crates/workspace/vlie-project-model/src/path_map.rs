@@ -229,11 +229,7 @@ impl SessionPaths {
     /// than a dependency library. Opening the result still requires a handle.
     /// # Errors
     /// Returns an error if translation or workspace containment fails.
-    pub fn workspace_model_target(
-        &self,
-        model_root: &Path,
-        path: &Path,
-    ) -> io::Result<PathBuf> {
+    pub fn workspace_model_target(&self, model_root: &Path, path: &Path) -> io::Result<PathBuf> {
         let target = self.model_target(model_root, path)?;
         require_under(&target, std::iter::once(self.root.as_path()))?;
         Ok(target)

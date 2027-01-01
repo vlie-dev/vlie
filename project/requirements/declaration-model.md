@@ -153,7 +153,8 @@ JVM nested class `Outer$Companion` it compiles to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_provider/kotlin_types.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_provider/kotlin_types.rs,
   tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt,
   tests/diagnostics/java/08-type-compatibility/JupyterErasedSupertype_JavaUse.java,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -271,7 +272,8 @@ MUST change and the queries downstream of it re-run.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+- tests:
+  [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
   crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/frontend/vlie-stubs/src/kotlin_builtins.rs,
   tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]

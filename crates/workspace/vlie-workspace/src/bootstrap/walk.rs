@@ -38,10 +38,7 @@ use super::*;
 /// A directory the walk can't read, for a reason other than its absence,
 /// is added to `unread`: the files under it are unknown, not gone, so a
 /// reconciliation keeps the members it holds (REQ-8266).
-pub fn walk_source_files(
-    root: &Path,
-    unread: &mut Vec<PathBuf>,
-) -> Vec<(PathBuf, FileLanguage)> {
+pub fn walk_source_files(root: &Path, unread: &mut Vec<PathBuf>) -> Vec<(PathBuf, FileLanguage)> {
     walk_source_files_inner(root, None, unread)
 }
 

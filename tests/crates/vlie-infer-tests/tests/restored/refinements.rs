@@ -1080,12 +1080,8 @@ fn typealias_nullable_nothing_comparison_narrows_subject() {
     ));
     assert!(!vlie_infer_ctx::refinements::is_null_only_type(db, nothing));
 
-    let func = vlie_hir::FunctionLoc::of_member(
-        db,
-        file.file_id(db),
-        vlie_def::ItemLoc::top_level(1),
-        0,
-    );
+    let func =
+        vlie_hir::FunctionLoc::of_member(db, file.file_id(db), vlie_def::ItemLoc::top_level(1), 0);
     let hir = vlie_hir::function_body(db, func);
     let mut ctx = InferenceContext::new(db, func, hir, imports);
     let body_expr = ctx.bwsm.body.body_expr.expect("body expr");

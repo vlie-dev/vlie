@@ -36,7 +36,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                               |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | `TreeSink`, lossless green/red Rowan CST, hex-aligned `SyntaxKind`, identifier model, auxiliary nodes, and diet CST stubs are implemented; only Kotlin `const val` initializers parse in full in diet mode, and Kotlin scripts parse under `KT_SOURCE_FILE` |
-| Owning crates  | `vlie-syntax` (`parser/tree_sink.rs`, `parser/mod.rs`), `vlie-syntax-kind` (`syntax_kind/mod.rs`, `syntax_kind/kind_impl.rs`) |
+| Owning crates  | `vlie-syntax` (`parser/tree_sink.rs`, `parser/mod.rs`), `vlie-syntax-kind` (`syntax_kind/mod.rs`, `syntax_kind/kind_impl.rs`)                                                                                                                               |
 | Related specs  | `SPC-0120` (Salsa database), `SPC-0190` (pipeline invariants), `SPC-0340` (formatter), `SPC-0350` (refactoring), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0440` (parser error recovery), `SPC-0470` (parse queries), `SPC-0480` (typed AST) |
 
 ## Scope
@@ -51,9 +51,9 @@ belong to `SPC-0470`.
 
 ## Boundary
 
-`TreeSink<'t>` (`crates/syntax/vlie-syntax/src/parser/tree_sink.rs`) consumes
-the parser's `Vec<Event>`, a `TokenSource<'t>`, and the original
-`&'t str`:
+`TreeSink<'t>` (`crates/syntax/vlie-syntax/src/parser/tree_sink.rs`)
+consumes the parser's `Vec<Event>`, a `TokenSource<'t>`, and the
+original `&'t str`:
 
 ```rust
 pub(crate) struct TreeSink<'t> {
@@ -175,14 +175,14 @@ nodes; see `SPC-0470`).
 Every Java and Kotlin composite `SyntaxKind` variant carries a doc
 comment (`REQ-8053`).
 
-`SyntaxKind` is a single shared `#[repr(u16)]` enum in `vlie-syntax-kind`
-(rather than per-crate discriminants) to avoid explicit cross-crate
-conversion layers between lexer, parser, and AST consumers, while
-hex-aligned per-language ranges prevent collisions and make language
-membership (`is_java_node`, `is_kotlin_node`) a single O(1) range
-comparison. Adding a `SyntaxKind` variant for any language recompiles
-every crate matching on `SyntaxKind`, and each language is bounded by
-its reserved hex block.
+`SyntaxKind` is a single shared `#[repr(u16)]` enum in
+`vlie-syntax-kind` (rather than per-crate discriminants) to avoid
+explicit cross-crate conversion layers between lexer, parser, and AST
+consumers, while hex-aligned per-language ranges prevent collisions and
+make language membership (`is_java_node`, `is_kotlin_node`) a single
+O(1) range comparison. Adding a `SyntaxKind` variant for any language
+recompiles every crate matching on `SyntaxKind`, and each language is
+bounded by its reserved hex block.
 
 Every Kotlin composite `SyntaxKind` (and Kotlin keyword) carries a `KT_`
 prefix because unprefixed Kotlin grammar names collide with Java

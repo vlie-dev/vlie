@@ -66,15 +66,24 @@ pub(super) fn check(binary: &Path) -> Result<()> {
 
     let result = (|| -> Result<()> {
         check_project(&binary, &project, daemon_dir.path())?;
-        let _ = writeln!(std::io::stdout(), "Release smoke: Java and Kotlin CLI diagnostics passed");
+        let _ = writeln!(
+            std::io::stdout(),
+            "Release smoke: Java and Kotlin CLI diagnostics passed"
+        );
         let _ = io::stdout().flush();
 
         check_lsp(&binary, &project, daemon_dir.path())?;
-        let _ = writeln!(std::io::stdout(), "Release smoke: LSP initialize, diagnostics, and shutdown passed");
+        let _ = writeln!(
+            std::io::stdout(),
+            "Release smoke: LSP initialize, diagnostics, and shutdown passed"
+        );
         let _ = io::stdout().flush();
 
         check_daemon(daemon_dir.path())?;
-        let _ = writeln!(std::io::stdout(), "Release smoke: the daemon ran both and left");
+        let _ = writeln!(
+            std::io::stdout(),
+            "Release smoke: the daemon ran both and left"
+        );
         Ok(())
     })();
 

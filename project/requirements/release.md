@@ -301,7 +301,8 @@ build IDs, reinstall, and reject a corrupted archive; native draft
 installer smoke tests MUST confirm download from the draft, signed
 attestation verification, and the installed final pair's version and
 matching build IDs. See
-[installer tests](../../tests/crates/vlie-xtask-tests/tests/it/installers.rs) and
+[installer tests](../../tests/crates/vlie-xtask-tests/tests/it/installers.rs)
+and
 [installer smoke checks](../../crates/tools/vlie-xtask-release/src/release/installer_smoke.rs).
 Release notes MUST link the passing preparation acceptance run.
 

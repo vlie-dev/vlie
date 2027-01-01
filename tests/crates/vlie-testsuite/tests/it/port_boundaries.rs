@@ -127,8 +127,14 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
         ("crates/base/vlie-config", &["ureq"]),
         ("crates/base/vlie-core", &["ureq", "vlie-config"]),
         ("crates/base/vlie-diagnostics", &["ureq", "vlie-config"]),
-        ("crates/base/vlie-compiler-options", &["ureq", "vlie-config"]),
-        ("crates/base/vlie-salsa", &["ureq", "vlie-config", "vlie-ext-wasm", "vlie-ext-starlark"]),
+        (
+            "crates/base/vlie-compiler-options",
+            &["ureq", "vlie-config"],
+        ),
+        (
+            "crates/base/vlie-salsa",
+            &["ureq", "vlie-config", "vlie-ext-wasm", "vlie-ext-starlark"],
+        ),
     ];
 
     let mut violations = Vec::new();
@@ -201,8 +207,12 @@ fn core_crates_do_not_call_os_process_or_http_directly() {
                         }
                     }
                     if group == "infer" {
-                        for fs_call in ["std::fs::", "fs::read(", "fs::read_to_string(", "File::open("]
-                        {
+                        for fs_call in [
+                            "std::fs::",
+                            "fs::read(",
+                            "fs::read_to_string(",
+                            "File::open(",
+                        ] {
                             if trimmed.contains(fs_call) {
                                 let rel = file.strip_prefix(root).unwrap_or(&file);
                                 violations.push(format!(

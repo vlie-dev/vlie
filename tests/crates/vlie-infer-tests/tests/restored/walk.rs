@@ -124,7 +124,8 @@ fn fixup_substitutes_inference_variables_in_every_compound_position() {
                 "solved {flavour:?} in {:?}",
                 ty.kind(db)
             );
-            let unresolved = crate::infer_compat::walk::substitute_solved_infer_vars(db, ty, &missing);
+            let unresolved =
+                crate::infer_compat::walk::substitute_solved_infer_vars(db, ty, &missing);
             assert_eq!(
                 unresolved,
                 expected_error,
@@ -178,7 +179,11 @@ fn fixup_settles_a_definitely_non_null_inference_variable() {
         Type::new_never(db, Nullability::NotNull)
     );
     assert_eq!(
-        crate::infer_compat::walk::substitute_solved_infer_vars(db, ty, &rustc_hash::FxHashMap::default()),
+        crate::infer_compat::walk::substitute_solved_infer_vars(
+            db,
+            ty,
+            &rustc_hash::FxHashMap::default()
+        ),
         Type::new_error(db)
     );
 }
@@ -306,8 +311,8 @@ fn checked_exception_walk_preserves_scoped_diagnostics() {
 #[test]
 fn checked_exception_walk_reports_deep_throw_on_default_stack() {
     use vlie_diagnostics::DiagnosticKind;
-    use vlie_runtime::depth;
     use vlie_hir::{HirNode, WalkStep, function_body, walk_body};
+    use vlie_runtime::depth;
 
     // Each unbraced while expands to a loop and a block in HIR. This makes
     // the HIR path deeper than the parser's statement nesting.
@@ -747,7 +752,11 @@ fn java_calls_kotlin_top_level_functions_by_their_jvm_names() {
          }",
     );
     db.seal_workspace();
-    assert_kinds(&db, java, &[vlie_diagnostics::DiagnosticKind::UnresolvedMethod]);
+    assert_kinds(
+        &db,
+        java,
+        &[vlie_diagnostics::DiagnosticKind::UnresolvedMethod],
+    );
 }
 
 /// ADR-0439: a Kotlin top-level function a Java static import names is a
@@ -3298,8 +3307,10 @@ fn generic_top_level_call_infers_return_type() {
         .find(|(_, e)| matches!(e, vlie_hir::Expr::Call { .. }))
         .and_then(|(id, _)| result.expr_types.get(id));
     assert!(
-        call_ty.is_some_and(|t| crate::infer_compat::kotlin_view::primitive_of(db.db(), t)
-            == Some(vlie_types::PrimitiveType::Int)),
+        call_ty.is_some_and(
+            |t| crate::infer_compat::kotlin_view::primitive_of(db.db(), t)
+                == Some(vlie_types::PrimitiveType::Int)
+        ),
         "id(5) must infer Int, got {:?}",
         call_ty.map(|t| t.kind(db.db()))
     );
@@ -3371,7 +3382,10 @@ fn completed_builder_without_body_bounds_publishes_its_type_arguments() {
         .insert(call, (owner, vec![ty]));
     let id = ctx.pcla.variable(call, 0);
     assert!(ctx.pcla.is_empty());
-    assert_eq!(crate::infer_compat::walk::complete_body_variables(&ctx).get(&id), Some(&ty));
+    assert_eq!(
+        crate::infer_compat::walk::complete_body_variables(&ctx).get(&id),
+        Some(&ty)
+    );
 }
 
 /// A rejected speculative attribution undoes pending bounds and every
@@ -3446,7 +3460,10 @@ fn rejected_pcla_trial_restores_body_state() {
     assert_eq!(ctx.pcla.bounds(id).count(), 1);
     assert_eq!(ctx.pcla.bounds(new_id).count(), 0);
     assert!(!ctx.pcla.committed(call));
-    assert_eq!(crate::infer_compat::walk::complete_body_variables(&ctx).get(&id), Some(&unit));
+    assert_eq!(
+        crate::infer_compat::walk::complete_body_variables(&ctx).get(&id),
+        Some(&unit)
+    );
     assert_eq!(ctx.pcla.substitute_fixed(ctx.db, variable), unit);
     assert_eq!(ctx.postponed_assignability.get(&id).map(Vec::len), Some(1));
     assert!(!ctx.postponed_consumed_args.contains(&lambda));
@@ -3971,7 +3988,8 @@ fn settled_unstable_captured_local_clears_smart_cast_marker() {
         !result
             .diagnostics
             .iter()
-            .any(|d| d.kind == vlie_diagnostics::DiagnosticKind::KCapturedVariableSmartcastImpossible),
+            .any(|d| d.kind
+                == vlie_diagnostics::DiagnosticKind::KCapturedVariableSmartcastImpossible),
         "interpolating a captured nullable local must emit no K17005: {:?}",
         result.diagnostics
     );
@@ -5307,12 +5325,13 @@ fn implicit_self_type_args_for_owner_substitutes_through_a_reparameterizing_chai
     );
     db.seal_workspace();
     let value_ctx = ctx_for_member(db.db(), sf, 0, 0);
-    let value_tid =
-        crate::infer_compat::walk::resolve::enclosing_owner_type_id(&value_ctx).expect("Value must have an owner id");
+    let value_tid = crate::infer_compat::walk::resolve::enclosing_owner_type_id(&value_ctx)
+        .expect("Value must have an owner id");
     let box_ctx = ctx_for_member(db.db(), sf, 4, 0);
 
-    let solved = crate::infer_compat::walk::resolve::implicit_self_type_args_for_owner(&box_ctx, value_tid)
-        .expect("Value's own T must be substitutable through Box's supertype chain");
+    let solved =
+        crate::infer_compat::walk::resolve::implicit_self_type_args_for_owner(&box_ctx, value_tid)
+            .expect("Value's own T must be substitutable through Box's supertype chain");
 
     let pr = box_ctx.type_printer();
     assert_eq!(
@@ -5382,7 +5401,8 @@ fn kotlin_trailing_lambda_pairs_with_the_callees_last_parameter() {
         TypeKind::Primitive(vlie_types::PrimitiveType::Int),
         Nullability::NotNull,
     );
-    let pairs = crate::infer_compat::walk::solve::argument_pairs(&ctx, &[other, lambda], &[lambda], false);
+    let pairs =
+        crate::infer_compat::walk::solve::argument_pairs(&ctx, &[other, lambda], &[lambda], false);
     assert_eq!(
         pairs,
         vec![(lambda, lambda)],
@@ -5923,8 +5943,9 @@ fn java_generic_constructor_type_parameter_is_rigid_in_its_body() {
     );
     db.seal_workspace();
     let ctx = ctx_for_member(db.db(), sf, 0, 0);
-    let (_, declared_owner) = crate::infer_compat::declared_bounds::function_type_params(db.db(), ctx.func)
-        .expect("the constructor declares type parameters");
+    let (_, declared_owner) =
+        crate::infer_compat::declared_bounds::function_type_params(db.db(), ctx.func)
+            .expect("the constructor declares type parameters");
     assert!(
         crate::infer_compat::walk::resolve::rigid_type_param_owners(&ctx).contains(&declared_owner),
         "the constructor's own type parameters must be rigid in its body"
@@ -6681,7 +6702,8 @@ fn unprojected_nested_capture_preserves_same_key_self_placeholder() {
         Nullability::NotNull,
     );
 
-    let projected = crate::infer_compat::walk::resolve::project_invocation_captures(db, view, outer_capture);
+    let projected =
+        crate::infer_compat::walk::resolve::project_invocation_captures(db, view, outer_capture);
     let TypeKind::Applied { base, args, .. } = projected.kind(db) else {
         panic!("expected projected Applied Box, got {projected:?}");
     };
@@ -7121,10 +7143,12 @@ fn kotlin_object_expression_generic_methods_share_inner_owner_and_bounds() {
         let fim = file_import_map(db_ref, sf);
         InferenceContext::new(db_ref, func, bwsm, fim)
     };
-    let owner0 = crate::infer_compat::walk::resolve::own_type_param_owner(&ctx_for_loc(first_method))
-        .expect("first object-expression pick has an owner");
-    let owner2 = crate::infer_compat::walk::resolve::own_type_param_owner(&ctx_for_loc(second_method))
-        .expect("second object-expression pick has an owner");
+    let owner0 =
+        crate::infer_compat::walk::resolve::own_type_param_owner(&ctx_for_loc(first_method))
+            .expect("first object-expression pick has an owner");
+    let owner2 =
+        crate::infer_compat::walk::resolve::own_type_param_owner(&ctx_for_loc(second_method))
+            .expect("second object-expression pick has an owner");
     assert_ne!(owner0, owner2);
     assert!(
         matches!(
@@ -7152,11 +7176,13 @@ fn kotlin_object_expression_generic_methods_share_inner_owner_and_bounds() {
     let base_tid = vlie_def::workspace_type_index(db_ref).lookup("", "Base")[0];
     let other_tid = vlie_def::workspace_type_index(db_ref).lookup("", "Other")[0];
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, owner0, 0).as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, owner0, 0)
+            .as_ref(),
         &[base_tid]
     );
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, owner2, 0).as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, owner2, 0)
+            .as_ref(),
         &[other_tid]
     );
 
@@ -7239,14 +7265,27 @@ fn missing_method_declaration_mints_no_error_type_param_owner() {
         InferenceContext::new(db_ref, func, bwsm, fim)
     };
     let default_ctx = ctx_for_loc(default_ctor);
-    assert!(crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&default_ctx).is_none());
+    assert!(
+        crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&default_ctx)
+            .is_none()
+    );
     assert!(crate::infer_compat::walk::resolve::own_type_param_owner(&default_ctx).is_none());
 
     // A field body and an out-of-range FunctionLoc member slot also return None.
     let field_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(0), 0);
-    assert!(crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&ctx_for_loc(field_loc)).is_none());
+    assert!(
+        crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&ctx_for_loc(
+            field_loc
+        ))
+        .is_none()
+    );
     let stale_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(0), 99);
-    assert!(crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&ctx_for_loc(stale_loc)).is_none());
+    assert!(
+        crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&ctx_for_loc(
+            stale_loc
+        ))
+        .is_none()
+    );
 
     // Local/anonymous class validation via HIR rejects fields and out-of-range slots.
     let host_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(0), 1);
@@ -7288,8 +7327,9 @@ fn kotlin_generic_extension_property_and_top_level_inner_class_share_canonical_o
 
     // Sibling 1: top-level generic function via `function_type_params`.
     let make_func = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(1), 0);
-    let (params, make_owner) = crate::infer_compat::declared_bounds::function_type_params(db_ref, make_func)
-        .expect("top-level generic Kotlin function exposes its type parameters");
+    let (params, make_owner) =
+        crate::infer_compat::declared_bounds::function_type_params(db_ref, make_func)
+            .expect("top-level generic Kotlin function exposes its type parameters");
     assert_eq!(params.len(), 1);
     assert_eq!(
         make_owner,
@@ -7302,17 +7342,25 @@ fn kotlin_generic_extension_property_and_top_level_inner_class_share_canonical_o
         )
     );
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, make_owner, 0).as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, make_owner, 0)
+            .as_ref(),
         &[base_tid]
     );
 
     // Sibling 2a: top-level generic extension property getter.
     let top_prop_getter =
         FunctionLoc::accessor(db_ref, file_id, vlie_def::ItemLoc::top_level(2), 0, false);
-    let (_, top_prop_owner) = crate::infer_compat::declared_bounds::function_type_params(db_ref, top_prop_getter)
-        .expect("top-level generic property exposes its type parameters");
+    let (_, top_prop_owner) =
+        crate::infer_compat::declared_bounds::function_type_params(db_ref, top_prop_getter)
+            .expect("top-level generic property exposes its type parameters");
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, top_prop_owner, 0).as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(
+            db_ref,
+            view,
+            top_prop_owner,
+            0
+        )
+        .as_ref(),
         &[base_tid]
     );
     assert!(
@@ -7344,8 +7392,13 @@ fn kotlin_generic_extension_property_and_top_level_inner_class_share_canonical_o
         }
     ));
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, inner_prop_owner, 0)
-            .as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(
+            db_ref,
+            view,
+            inner_prop_owner,
+            0
+        )
+        .as_ref(),
         &[base_tid]
     );
     assert!(
@@ -7391,11 +7444,13 @@ fn java_inner_class_type_parameter_shadows_enclosing_class_in_non_generic_method
         vlie_hir::local_class_type_id(db_ref, f_body, f_loc, 0).expect("f declares Local");
     assert_ne!(local_tid, outer_tid);
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, outer_tid, 0).as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, outer_tid, 0)
+            .as_ref(),
         &[a_tid]
     );
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, local_tid, 0).as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, local_tid, 0)
+            .as_ref(),
         &[b_tid]
     );
 
@@ -7476,8 +7531,9 @@ fn kotlin_local_class_primary_constructor_property_does_not_collide_with_generic
             },
         },
     );
-    let (_, getter_owner) = crate::infer_compat::declared_bounds::function_type_params(db_ref, getter_loc)
-        .expect("extension property getter exposes its InnerMethodTypeParams owner");
+    let (_, getter_owner) =
+        crate::infer_compat::declared_bounds::function_type_params(db_ref, getter_loc)
+            .expect("extension property getter exposes its InnerMethodTypeParams owner");
     assert!(
         matches!(
             getter_owner.origin(db_ref),
@@ -7490,11 +7546,19 @@ fn kotlin_local_class_primary_constructor_property_does_not_collide_with_generic
         getter_owner.origin(db_ref)
     );
     assert_eq!(
-        crate::infer_compat::declared_bounds::type_param_bound_classes(db_ref, view, getter_owner, 0).as_ref(),
+        crate::infer_compat::declared_bounds::type_param_bound_classes(
+            db_ref,
+            view,
+            getter_owner,
+            0
+        )
+        .as_ref(),
         &[base_tid]
     );
     assert!(
-        crate::infer_compat::inference(db_ref, getter_loc).diagnostics.is_empty(),
+        crate::infer_compat::inference(db_ref, getter_loc)
+            .diagnostics
+            .is_empty(),
         "extension property getter must read `this.tag()` cleanly"
     );
 
@@ -7506,11 +7570,15 @@ fn kotlin_local_class_primary_constructor_property_does_not_collide_with_generic
         },
     );
     assert!(
-        crate::infer_compat::inference(db_ref, use_loc).diagnostics.is_empty(),
+        crate::infer_compat::inference(db_ref, use_loc)
+            .diagnostics
+            .is_empty(),
         "Local.use calling `x.label` must resolve cleanly"
     );
     assert!(
-        crate::infer_compat::inference(db_ref, run_loc).diagnostics.is_empty(),
+        crate::infer_compat::inference(db_ref, run_loc)
+            .diagnostics
+            .is_empty(),
         "run must resolve cleanly"
     );
 }
@@ -7662,8 +7730,9 @@ fn java_local_generic_constructor_and_kotlin_nested_object_in_generic_getter_kee
             member: vlie_hir::InnerMember::Method(0),
         },
     );
-    let (_, ctor_owner) = crate::infer_compat::declared_bounds::function_type_params(db_ref, ctor_loc)
-        .expect("local generic constructor has InnerMethodTypeParams owner");
+    let (_, ctor_owner) =
+        crate::infer_compat::declared_bounds::function_type_params(db_ref, ctor_loc)
+            .expect("local generic constructor has InnerMethodTypeParams owner");
     assert!(matches!(
         ctor_owner.origin(db_ref),
         DeclOrigin::InnerMethodTypeParams {
@@ -7733,8 +7802,9 @@ fn java_local_generic_constructor_and_kotlin_nested_object_in_generic_getter_kee
     let kdb = kt_db.db();
     let kfile = kt_sf.file_id(kdb);
     let getter_loc = FunctionLoc::accessor(kdb, kfile, vlie_def::ItemLoc::top_level(1), 0, false);
-    let (_, prop_owner) = crate::infer_compat::declared_bounds::function_type_params(kdb, getter_loc)
-        .expect("top-level generic property has MethodTypeParams owner");
+    let (_, prop_owner) =
+        crate::infer_compat::declared_bounds::function_type_params(kdb, getter_loc)
+            .expect("top-level generic property has MethodTypeParams owner");
     let read_loc = getter_loc.child(
         kdb,
         vlie_hir::InnerStep {
@@ -7750,7 +7820,8 @@ fn java_local_generic_constructor_and_kotlin_nested_object_in_generic_getter_kee
         file_import_map(kdb, kt_sf),
     );
     assert!(
-        crate::infer_compat::walk::resolve::rigid_type_param_owners(&read_ctx).contains(&prop_owner),
+        crate::infer_compat::walk::resolve::rigid_type_param_owners(&read_ctx)
+            .contains(&prop_owner),
         "nested object inside generic property getter must keep the enclosing property owner rigid"
     );
     let read_res = crate::infer_compat::inference(kdb, read_loc);

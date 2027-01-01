@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::registration::*;
+use gen_lsp_types::ServerCapabilities;
+use serde_json::{Value, json};
+use vlie_salsa::AvailabilityLevel;
+use vlie_service::fixes::FixRegistry;
+
+use vlie_lsp::capabilities::{CapabilityFilter, Negotiated};
+use vlie_lsp::registration::{Feature, Registrations, features, minimum_execution_level};
 
 fn filter(capabilities: Value) -> CapabilityFilter {
     let filter = CapabilityFilter::new();
@@ -139,11 +145,6 @@ fn a_dynamic_client_gets_a_capability_at_its_level() {
             .is_empty()
     );
 }
-}
-
-#[cfg(test)]
-mod review_tests {
-use crate::registration::*;
 
 #[test]
 fn semantic_registration_requires_relative_format() {
@@ -227,12 +228,6 @@ fn dynamic_and_static_action_options_honor_documentation_support() {
         }
     }
 }
-}
-
-#[cfg(test)]
-mod wire_tests {
-use crate::registration::*;
-use crate::wire_tests::Wire;
 
 // LSP capability names, registration methods and provider properties.
 // Lexical features are advertised at initialize for every client.
@@ -431,7 +426,7 @@ fn initialize_params(dynamic: bool) -> Value {
 
 #[tokio::test]
 async fn review_every_provider_registers_once_with_the_same_wire_options() {
-    let mut static_wire = Wire::serve(|_| {});
+    let mut static_wire = super::serve(|_| {});
     static_wire
         .send_request(1, "initialize", initialize_params(false))
         .await;
@@ -506,7 +501,7 @@ async fn review_every_provider_registers_once_with_the_same_wire_options() {
     }
     assert!(caps.get("notebookDocumentSync").is_none());
 
-    let mut wire = Wire::serve(|_| {});
+    let mut wire = super::serve(|_| {});
     wire.send_request(1, "initialize", initialize_params(true))
         .await;
     let result = wire.response(1).await;
@@ -599,10 +594,15 @@ async fn review_initialize_position_encodings_and_optional_progress_token() {
         if let Some(offered) = offered {
             capabilities["general"] = json!({"positionEncodings": offered});
         }
-        let mut wire = Wire::serve(|_| {});
-        wire.send_request(1, "initialize", json!({"processId": null, "rootUri": null,
-            "capabilities": capabilities, "trace": "messages", "workDoneToken": "init-progress"
-        })).await;
+        let mut wire = super::serve(|_| {});
+        wire.send_request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": null,
+                "capabilities": capabilities, "trace": "messages", "workDoneToken": "init-progress"
+            }),
+        )
+        .await;
         let response = wire.response(1).await;
         assert_eq!(
             response["result"]["capabilities"]["positionEncoding"], expected,

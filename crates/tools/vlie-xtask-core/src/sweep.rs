@@ -95,7 +95,11 @@ fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
     for profile in subdirectories(target) {
         // Held for the whole profile, so no build starts while its units go.
         let Some(locks) = lock_profile(&profile, false)? else {
-            let _ = writeln!(std::io::stdout(), "skipped {}: a build holds it", profile.display());
+            let _ = writeln!(
+                std::io::stdout(),
+                "skipped {}: a build holds it",
+                profile.display()
+            );
             continue;
         };
         // Cargo leaves its lock in each profile it builds, so a directory
@@ -108,7 +112,12 @@ fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
         for unit in stale(&units, cutoff) {
             let bytes = size(&unit.path);
             if args.dry_run {
-                let _ = writeln!(std::io::stdout(), "{:>9}  {}", gib(bytes), unit.path.display());
+                let _ = writeln!(
+                    std::io::stdout(),
+                    "{:>9}  {}",
+                    gib(bytes),
+                    unit.path.display()
+                );
             } else if let Err(e) = remove(&unit.path) {
                 failures.push(format!("{}: {e}", unit.path.display()));
                 continue;

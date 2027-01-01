@@ -6,13 +6,13 @@
 use std::path::Path;
 use std::process::Command;
 
-use vlie_sync_core::download::{self, DownloadFailure};
-use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
-use vlie_sync_core::tool;
 use super::build::ModelLifecycle;
 use super::pom::{ReactorProject, parse_reactor};
 use super::reactor::reactor_poms;
 use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, maven_run};
+use vlie_sync_core::download::{self, DownloadFailure};
+use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
+use vlie_sync_core::tool;
 
 struct RemoveOnDrop(std::path::PathBuf);
 

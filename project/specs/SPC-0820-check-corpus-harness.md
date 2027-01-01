@@ -65,11 +65,11 @@ states:
 
 ## Status
 
-| Property             | Value                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                 |
+| Property             | Value                                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                                   |
 | Owning crate         | `vlie-corpus` (`crates/tools/vlie-corpus/src/check_corpus/*`, `crates/tools/vlie-corpus/src/corpus/toolchains.rs`, `crates/tools/vlie-corpus/src/rusage.rs`, `build.rs`) |
-| CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                            |
+| CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                                              |
 
 ## Scope
 
@@ -237,20 +237,20 @@ they mutate shared Git, Maven, and Gradle caches:
   `ensure_synced` calls `vlie_project::sync` (Maven or Gradle only),
   writing `.vlie/project.json` and stamping `.vlie/corpus-sync.stamp`
   with an XXH3-128 `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time
-  over `crates/workspace/vlie-project`, the `vlie-core` modules that shape the
-  model (`javac_args`, `jdk`, `kmp`, `path`, `version`, and `file_id`),
-  and `tools/vlie-capture`. The model includes available Maven generated
-  roots and compilation-specific flags for unavailable generator and
-  annotation processor outputs, and flags Gradle Android compilations
-  whose required platform SDK is unavailable. The corpus check consumes
-  the same incomplete-compilation diagnostic contract as workspace
-  bootstrap (REQ-3750, REQ-7028, SPC-0150). A model is re-synced
-  automatically on `--resync`, when it doesn't load, when its stamp
-  differs from the current fingerprint, or when any external archive or
-  class directory in `jar_pool` or `modules[*].dependencies` is absent
-  from disk (`REQ-7057`). A catalog entry can declare Maven user
-  properties or Gradle project properties, each with a name, value, and
-  reason. The `BuildPropertyTool` type covers these two property
+  over `crates/workspace/vlie-project`, the `vlie-core` modules that
+  shape the model (`javac_args`, `jdk`, `kmp`, `path`, `version`, and
+  `file_id`), and `tools/vlie-capture`. The model includes available
+  Maven generated roots and compilation-specific flags for unavailable
+  generator and annotation processor outputs, and flags Gradle Android
+  compilations whose required platform SDK is unavailable. The corpus
+  check consumes the same incomplete-compilation diagnostic contract as
+  workspace bootstrap (REQ-3750, REQ-7028, SPC-0150). A model is
+  re-synced automatically on `--resync`, when it doesn't load, when its
+  stamp differs from the current fingerprint, or when any external
+  archive or class directory in `jar_pool` or `modules[*].dependencies`
+  is absent from disk (`REQ-7057`). A catalog entry can declare Maven
+  user properties or Gradle project properties, each with a name, value,
+  and reason. The `BuildPropertyTool` type covers these two property
   destinations; Bazel sync settings use target patterns. The harness
   passes properties through validated `SyncOptions` for initial sync,
   explicit resync, and refresh of stale build files. The corpus sync

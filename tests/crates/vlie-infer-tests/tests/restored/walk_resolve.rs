@@ -10,8 +10,8 @@ use crate::prelude::*;
 use vlie_hir::{FunctionLoc, InnerClass, InnerMember, InnerStep};
 use vlie_salsa::TestDb;
 
-use crate::infer_compat::walk::resolve::*;
 use crate::infer_compat::capture_fixtures::{MutualCaptures, mutual_db};
+use crate::infer_compat::walk::resolve::*;
 
 #[test]
 fn projecting_mutually_bounded_captures_meets_each_once() {

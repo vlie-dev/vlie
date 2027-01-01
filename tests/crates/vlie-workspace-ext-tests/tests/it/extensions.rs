@@ -11,8 +11,8 @@ use vlie_def::queries::item_tree;
 use vlie_def::{
     ClassItem, ClassKind, Item, ItemLoc, ItemTree, MemberItem, Modifiers, Name, TypeRef, Visibility,
 };
-use vlie_salsa::TestDb;
 use vlie_ext_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
+use vlie_salsa::TestDb;
 use vlie_types::constant::Constant;
 
 use vlie_def::extensions::*;

@@ -80,8 +80,10 @@ fn multi_root_attach_avoids_preferred_id_collisions_with_existing_root() {
 
     let (base_two, siblings_two) = setup_worktrees(tmp.path(), 2, &["root-two"]);
     let interner = ContentInterner::new();
-    let partition_two =
-        InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_two));
+    let partition_two = InternerPartition::new(
+        TenantId::LOCAL,
+        vlie_project_model::repo_group_id(&base_two),
+    );
 
     let mut db_base = VlieDatabase::new();
     let mut vfs_base = Vfs::new();
@@ -183,7 +185,10 @@ fn disk_edits_propagate_to_salsa_after_sibling_attach_with_views() {
     write_kmp_model(&sibling_dir);
 
     let interner = ContentInterner::new();
-    let partition = InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+    let partition = InternerPartition::new(
+        TenantId::LOCAL,
+        vlie_project_model::repo_group_id(&base_dir),
+    );
 
     let mut db_a = VlieDatabase::new();
     let mut vfs_a = Vfs::new();

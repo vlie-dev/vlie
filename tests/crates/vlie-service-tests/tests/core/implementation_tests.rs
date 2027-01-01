@@ -89,10 +89,10 @@ fn property_override_implements_java_getter() {
 
 #[test]
 fn non_overridable_members_do_not_search_subtypes() {
-    use vlie_service::references::{Reference, ReferenceKind, find_references};
     use parking_lot::Mutex;
     use rowan::TextRange;
     use std::sync::Arc;
+    use vlie_service::references::{Reference, ReferenceKind, find_references};
 
     let at = |text: &str, name: &str, nth| {
         TextSize::from(text.match_indices(name).nth(nth).unwrap().0 as u32)
@@ -215,8 +215,12 @@ fn implementations_include_local_classes() {
         assert_eq!(items[0].name, "Local");
         assert!(items[0].symbol.is_none());
         // The item's selection finds the class again, and its supertypes.
-        let local = vlie_service::hierarchy::body_class_at(db.db(), file, at(text, "Local", 0)).unwrap();
-        assert_eq!(vlie_service::supertypes(db.db(), local).last(), Some(&shape));
+        let local =
+            vlie_service::hierarchy::body_class_at(db.db(), file, at(text, "Local", 0)).unwrap();
+        assert_eq!(
+            vlie_service::supertypes(db.db(), local).last(),
+            Some(&shape)
+        );
     }
 }
 

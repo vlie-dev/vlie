@@ -5,11 +5,6 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_sync_core::config::ProjectConfig;
-use vlie_sync_core::model_file::ModelError;
-use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
-use vlie_sync_core::refinement::ExtractionScope;
-use vlie_sync_core::{DownloadFailure, tool};
 use super::generation::{
     self, GenerationOutcome, GenerationState, remove_raw_files, run_generation, save_outcome,
 };
@@ -18,6 +13,11 @@ use super::jvm::{Jvms, fitting_java_home, supported_java_home, toolchain_paths_a
 use super::report;
 use super::retry;
 use super::wrapper::{GradleRelease, gradle_release};
+use vlie_sync_core::config::ProjectConfig;
+use vlie_sync_core::model_file::ModelError;
+use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
+use vlie_sync_core::refinement::ExtractionScope;
+use vlie_sync_core::{DownloadFailure, tool};
 
 /// Inputs shared across the Gradle generation and model-extraction phases.
 pub(super) struct ModelRunContext<'a> {

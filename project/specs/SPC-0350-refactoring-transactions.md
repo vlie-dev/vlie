@@ -45,9 +45,9 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                    |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                   |
 | Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-proto/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-engine/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-engine/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-engine/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-engine/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-runtime/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
@@ -307,8 +307,8 @@ pub enum TransactionError {
 `RefactoringTransaction` identifies files by `FileId` rather than
 `SourceFile` and holds no Salsa references, so it can cross threads and
 outlive the database snapshot it was built on. `ContentHash` is
-`vlie_core::ContentHash` (128-bit xxHash3), matching the hash carried
-by `vlie-vfs` and `SourceFile`.
+`vlie_core::ContentHash` (128-bit xxHash3), matching the hash carried by
+`vlie-vfs` and `SourceFile`.
 
 Builder and utility methods:
 
@@ -535,11 +535,11 @@ each file's URI and line index across a batch.
   physical source.
 - **Operation ordering**: emits `CreateFile` + initial
   `TextDocumentEdit` (mapping each created path through
-  `UriMapper::path_uri` after `vlie_core::path_from_logical`), then
-  each non-empty `FileEdit` converted through `Converter`, then
-  `RenameFile` for `moves` (only when the client declares `"rename"`,
-  omitted otherwise so text edits still apply under `SPC-0360`), and
-  finally `DeleteFile` for `deletes`.
+  `UriMapper::path_uri` after `vlie_core::path_from_logical`), then each
+  non-empty `FileEdit` converted through `Converter`, then `RenameFile`
+  for `moves` (only when the client declares `"rename"`, omitted
+  otherwise so text edits still apply under `SPC-0360`), and finally
+  `DeleteFile` for `deletes`.
 
 A placeholder of an option the server answered with its default becomes
 a `SnippetTextEdit` for a client that takes one (`SPC-0370`); every
@@ -768,10 +768,10 @@ against `db` (`ConvertError::MissingFile`,
 replacement, move, and delete, and propagating per-file `SourceEncoding`
 from the workspace's `DiskReader`, including for a single
 `vlie fix --apply` operation. The conversion restores native paths from
-logical transaction paths using `vlie_core::path_from_logical`
-(matching `vlie-script`'s staged preview and rename paths), including
-the backslash separators required by Windows verbatim paths. The preview
-and the range-refactoring preview use the same native path conversion to
+logical transaction paths using `vlie_core::path_from_logical` (matching
+`vlie-script`'s staged preview and rename paths), including the
+backslash separators required by Windows verbatim paths. The preview and
+the range-refactoring preview use the same native path conversion to
 compute relative labels and render slash-separated logical paths.
 
 `vlied::transaction::render_unified_diff(db, tx, base_dir)` renders a

@@ -222,7 +222,9 @@ fn next_lifecycle(dir: &tempfile::TempDir) -> ModelLifecycle {
 
 /// Rewrites the previous model of `dir` as `edit` leaves it.
 fn edit_model(dir: &tempfile::TempDir, edit: impl FnOnce(&mut ProjectConfig)) {
-    let mut model = vlie_sync_core::load_project_config(dir.path()).unwrap().unwrap();
+    let mut model = vlie_sync_core::load_project_config(dir.path())
+        .unwrap()
+        .unwrap();
     edit(&mut model);
     std::fs::write(
         dir.path().join(".vlie/project.json"),

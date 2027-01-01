@@ -39,7 +39,9 @@ mod synced;
 mod test_support;
 mod walk;
 
-pub use apply::{apply_workspace_scan, apply_workspace_scan_with_interner, intern_into_db_with_shared};
+pub use apply::{
+    apply_workspace_scan, apply_workspace_scan_with_interner, intern_into_db_with_shared,
+};
 pub(crate) use archives::processor_archives;
 use archives::{
     ArchiveMetadataCache, after_boot_companions, compute_authorized_file_hash, compute_file_hash,
@@ -52,18 +54,16 @@ pub use classpath::{
 use dedup::{CopyKeeper, earlier_copy_owner, shares_copy};
 #[cfg(test)]
 use discovery::discover_modules;
+pub(crate) use discovery::discover_workspace_with_snapshot;
 pub use discovery::{
     DiscoveredWorkspace, bootstrap_without_sources, discover_workspace,
     discover_workspace_for_read, discover_workspace_with_ref_overlay,
     discover_workspace_with_seeds, scan_workspace,
 };
-pub(crate) use discovery::discover_workspace_with_snapshot;
 pub use inputs::{WorkspaceInputs, install_workspace_inputs};
 #[cfg(test)]
 use model::resolve_synced_modules;
-pub use model::{
-    ModuleRoot, ModuleRoots, ResolvedModules, SourcePathRoots, resolve_modules,
-};
+pub use model::{ModuleRoot, ModuleRoots, ResolvedModules, SourcePathRoots, resolve_modules};
 use model::{
     file_placement, overlay_file_exists, resolve_modules_with_overlay, root_module_placement,
     root_target_versions, source_path_target_versions,
@@ -77,9 +77,9 @@ use platform::{
 };
 pub use scan::{FileSeed, FileView, ReadFile, SeededScanEntry, VirtualRefOverlay, WorkspaceScan};
 use synced::synced_modules;
+pub(crate) use walk::walk_source_files_pruned;
 use walk::walk_source_files_with_overlay;
 pub use walk::{map_language, walk_source_files};
-pub(crate) use walk::walk_source_files_pruned;
 
 /// Result of an initial [`bootstrap_workspace`] call.
 #[derive(Debug, Clone)]

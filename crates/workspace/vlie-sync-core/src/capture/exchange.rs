@@ -57,11 +57,7 @@ impl Drop for Running {
 
 impl CaptureKit {
     /// Runs `build`, answering its compile tasks' requests until it ends.
-    pub fn answering<T>(
-        &self,
-        options: &SyncOptions,
-        build: impl FnOnce() -> T,
-    ) -> T {
+    pub fn answering<T>(&self, options: &SyncOptions, build: impl FnOnce() -> T) -> T {
         let ended = Arc::new(AtomicBool::new(false));
         let options = options.clone().cancellable(Arc::clone(&ended));
         let (wake, woken) = sync_channel::<()>(0);

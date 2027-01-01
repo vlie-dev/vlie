@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
 
-use vlie_sync_core::build_inputs::resolved;
-use vlie_sync_core::config::{CompilationConfig, ModuleConfig, SourceFilter, SourceRootConfig};
 use super::ant::{recover_copies, xml_child_text};
 use super::compiler::{normalize_pom_path, source_root_config_impl};
 use super::pom::ReactorProject;
+use vlie_sync_core::build_inputs::resolved;
+use vlie_sync_core::config::{CompilationConfig, ModuleConfig, SourceFilter, SourceRootConfig};
 
 /// A directory declared by a lifecycle generator, including outputs that
 /// have not appeared on disk.

@@ -105,7 +105,8 @@ against the phase's wall time, never against `analysis - decode`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/counters.rs,
-  crates/app/vlied-engine/src/check/tests.rs, crates/app/vlied/src/main.rs,
+  crates/app/vlied-engine/src/check/tests.rs,
+  crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 On request, `vlie check` MUST report the time and the counted work of
@@ -143,7 +144,8 @@ re-executes.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/check.rs,
-  crates/tools/vlie-bench/src/bench/probe.rs, crates/app/vlied-engine/src/check/tests.rs]
+  crates/tools/vlie-bench/src/bench/probe.rs,
+  crates/app/vlied-engine/src/check/tests.rs]
 
 A memory measurement of `vlie check` MUST report the peak resident set,
 the memory Salsa's memos hold once analysis ends, and the stub cache's
@@ -160,7 +162,8 @@ difference.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-jpms/src/module_graph/diagnostics.rs,
+- tests:
+  [crates/analysis/vlie-analysis-jpms/src/module_graph/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/folder_diagnostics.rs,
   crates/base/vlie-runtime/src/counters.rs]
@@ -178,9 +181,11 @@ left analysis at 4.99 to 5.05 s, the same as with every warning shown.
 - status: approved
 - revised: 2026-12-31
 - verification: evaluation
-- tests: [crates/analysis/vlie-analysis-jpms/src/module_graph/diagnostics.rs,
+- tests:
+  [crates/analysis/vlie-analysis-jpms/src/module_graph/diagnostics.rs,
   crates/base/vlie-runtime/src/counters.rs,
-  tests/crates/vlie-testsuite/tests/counts.rs, crates/infer/vlie-infer/src/lib.rs]
+  tests/crates/vlie-testsuite/tests/counts.rs,
+  crates/infer/vlie-infer/src/lib.rs]
 
 On every probe project, the executions of each diagnostic check, as the
 counters of the crate that runs it count them, MUST NOT exceed the
@@ -503,7 +508,8 @@ that gave up first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/mod.rs,
   crates/tools/vlie-bench-harness/src/lsp_client.rs]
 
@@ -676,7 +682,8 @@ measures one case of the startup a user meets.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
 
 A server comparison MUST send every edit through
 `textDocument/didChange`, once in each text-document sync kind the
@@ -692,7 +699,8 @@ whole file on each keystroke where an incremental one sends a range.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
 
 A server comparison MUST type into a method body at 10 ms, 50 ms and 150
 ms between keystrokes, and report the server's CPU time per keystroke
@@ -709,7 +717,8 @@ an automated edit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
 
 A server comparison MUST time, from an edit, the arrival of correct
 diagnostics for the edited file and for every file that depends on the
@@ -726,7 +735,8 @@ the user needs.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs]
 
 A server comparison MUST report, for each edit, the time to the server's
 first diagnostics message apart from the time to diagnostics that pass
@@ -742,7 +752,8 @@ two can't be told apart unless both are on the page.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
 
 A server comparison MUST measure completion at an empty prefix and at
 each of one, two, and three typed characters, re-querying whenever the
@@ -767,7 +778,8 @@ incorrect regardless of latency.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
 
 A server comparison MUST time `completionItem/resolve` on a selected
 item, including the import edit for a type that isn't imported yet.
@@ -858,7 +870,8 @@ time measures a server no editor talks to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/stress/soak.rs,
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/stress/soak.rs,
   crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
@@ -893,7 +906,8 @@ usually picks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/stress/files.rs]
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/stress/files.rs]
 
 A server comparison MUST time how long each server takes to answer
 correctly after files change on disk outside the editor: one file
@@ -1026,7 +1040,8 @@ includes a download would make the first server measured look slowest.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/mod.rs,
-  crates/tools/vlie-bench-harness/src/install.rs, crates/tools/vlie-bench-harness/src/servers.rs]
+  crates/tools/vlie-bench-harness/src/install.rs,
+  crates/tools/vlie-bench-harness/src/servers.rs]
 
 A server comparison MUST run JVM-hosted servers on a JDK of the version
 it pins, installed by the comparison itself, and never on the JDK the
@@ -1198,7 +1213,8 @@ the cache during what the record calls a cold run.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-runtime/src/delivery.rs, crates/app/vlie-lsp-runtime/src/usages/tests.rs,
+  crates/app/vlie-lsp-runtime/src/delivery.rs,
+  crates/app/vlie-lsp-runtime/src/usages/tests.rs,
   crates/app/vlie-lsp/src/wire_tests/usages_contention.rs]
 
 When an edit cancels background collection of the workspace's symbol
@@ -1218,7 +1234,8 @@ index.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/formatting.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/mod.rs]
 
@@ -1259,7 +1276,8 @@ server that never offers the expected name to record a false pass.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
+- tests:
+  [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
   crates/tools/vlie-bench-harness/src/facts/edits.rs,
   crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs]
 
@@ -1629,7 +1647,8 @@ files changed and time of both.
 - status: approved
 - revised: 2026-12-28
 - verification: evaluation
-- tests: [crates/tools/vlie-xtask-release/src/release/first_use/tests.rs,
+- tests:
+  [crates/tools/vlie-xtask-release/src/release/first_use/tests.rs,
   crates/tools/vlie-xtask-core/src/report/tests/release.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_first_use.rs,
   .github/workflows/first-use.yml, .github/workflows/release-verify.yml]

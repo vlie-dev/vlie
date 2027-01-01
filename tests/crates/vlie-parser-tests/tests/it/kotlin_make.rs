@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::ast::kotlin::make::*;
 use vlie_parser::ast::kotlin::*;
 use vlie_parser::{AstNode, ParseMode, parse_kotlin, parse_kotlin_script};
+use vlie_syntax_kind::SyntaxKind;
 
 fn round_trip(node: &impl AstNode, before: &str, after: &str, expected: &str) {
     let syntax = node.syntax();

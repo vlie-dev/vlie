@@ -93,9 +93,9 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Owning crates        | `crates/ext/vlie-ext-abi` (versioned data model, host contract), `crates/ext/vlie-ext-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host), `crates/frontend/vlie-def-ext/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-def-ext/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-ext/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-ext/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-ext/src/scripts.rs` (script discovery), `crates/app/vlied-engine/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-java-meta/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-runtime/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
@@ -167,12 +167,12 @@ reads (`ClassDecl` and its member declarations), the member outputs
 (`PluginOutput`), typed evaluation failure (`PluginFailure`) and call
 outcome (`CallError`), transform file preconditions
 (`FilePrecondition`), and the interface version (`API_VERSION`). It
-depends only on `vlie-core` among Vlie crates and on no runtime,
-Salsa, or `rowan`, so code that reads a plugin's output needs no
-Starlark. The WebAssembly binding of the same model is `SPC-0333`.
+depends only on `vlie-core` among Vlie crates and on no runtime, Salsa,
+or `rowan`, so code that reads a plugin's output needs no Starlark. The
+WebAssembly binding of the same model is `SPC-0333`.
 
-`vlie-ext-starlark` depends on `vlie-ext-abi` and no other Vlie crate; it
-owns the manifest parser (`manifest.rs`), a script's argument
+`vlie-ext-starlark` depends on `vlie-ext-abi` and no other Vlie crate;
+it owns the manifest parser (`manifest.rs`), a script's argument
 declaration and its checks (`args.rs`), the Starlark prelude
 (`prelude.star`), conversion between Starlark values and the data model
 (`convert.rs`, `values.rs`), and the metered evaluator (`engine.rs`,
@@ -209,9 +209,9 @@ library = "org.projectlombok:lombok"
 library_versions = ">=1.18.0, <1.19.0"
 ```
 
-`Manifest::parse` (`crates/ext/vlie-ext-starlark/src/manifest.rs`) validates
-every manifest as untrusted input with `#[serde(deny_unknown_fields)]`
-before any Starlark runs:
+`Manifest::parse` (`crates/ext/vlie-ext-starlark/src/manifest.rs`)
+validates every manifest as untrusted input with
+`#[serde(deny_unknown_fields)]` before any Starlark runs:
 
 - `extension.id`: 1–64 ASCII characters drawn from lowercase letters,
   digits, `-`, and `_`.
@@ -254,13 +254,13 @@ seeded by the bundled manifest (see `SPC-0790`).
 `vlie_workspace::extensions::collect_extensions` and `apply_extensions`
 load the Starlark host, compose it with the WebAssembly host, and
 install the structural `ActiveExtensions` Salsa input for both
-`vlie check` (`crates/app/vlied-engine/src/load/config.rs`) and `vlie lsp`
-(`crates/app/vlie-lsp-runtime/src/server.rs`):
+`vlie check` (`crates/app/vlied-engine/src/load/config.rs`) and
+`vlie lsp` (`crates/app/vlie-lsp-runtime/src/server.rs`):
 
-| Source         | Location                                         | Loading                                                                                                                 |
-| -------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Source         | Location                                             | Loading                                                                                                                 |
+| -------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Bundled        | `extensions/<id>/` compiled into `vlie-ext-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                                        |
-| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`     | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
+| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`         | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
 
 No user-level extension directory is read. The loader checks workspace
 trust before reading or evaluating any in-project extension, including
@@ -748,9 +748,9 @@ parameter, field and return types, descriptions, errors, limits,
 stability and an example. The host takes a call's stability from that
 declaration (`REQ-0795`), and `api`, the hints of errors, the MCP
 resource `vlie://api` and the published reference,
-`crates/ext/vlie-script/reference.md`, are made from the same declarations.
-Tests hold each declaration to the signature of its binding, run every
-example and check the reference file.
+`crates/ext/vlie-script/reference.md`, are made from the same
+declarations. Tests hold each declaration to the signature of its
+binding, run every example and check the reference file.
 
 - A manifest without `script_api` admits the stable calls.
 - A `script_api` range that holds the current version also admits the
@@ -1023,12 +1023,12 @@ caller's error.
 #### Discovery and trust of scripts
 
 `vlie_workspace::collect_scripts` reads the bundled scripts
-(`vlie_ext_starlark::BUNDLED_SCRIPTS`) and those under a trusted workspace's
-`.vlie/extensions/`. It parses each entry file, which finds a syntax
-error or a `load`, and evaluates none. A project extension replaces a
-bundled one with the same `id`. Two project scripts with one name are
-both refused, and so is a project script that takes the name of a
-bundled one.
+(`vlie_ext_starlark::BUNDLED_SCRIPTS`) and those under a trusted
+workspace's `.vlie/extensions/`. It parses each entry file, which finds
+a syntax error or a `load`, and evaluates none. A project extension
+replaces a bundled one with the same `id`. Two project scripts with one
+name are both refused, and so is a project script that takes the name of
+a bundled one.
 
 An untrusted workspace's scripts are neither read nor listed. A call by
 a name that isn't bundled is refused there with a message that names
@@ -1186,25 +1186,26 @@ Key invariants and validation rules on plugin outputs:
   empty `TextRange` (no source tokens) with written names resolved
   lazily by consumers in the class's scope.
 - **Constructor `assigns` and `origin` (`constructor_init` in
-  `crates/frontend/vlie-def-ext/src/extensions.rs`)**: `assigns = None` opts out of
-  field-initialization checking. Passing `origin` when `assigns` is
-  `None`, naming an unknown field in `assigns`, or naming an `origin`
-  annotation not carried by the cause declaration fails the plugin on
-  that class (`J33058`). When `origin` is `None` with `assigns` present,
-  definite-assignment errors report at the cause declaration itself.
-  `PluginConstructorInit` models only a flat list of field assignments
-  after instance initializers — not `this(...)` constructor delegation,
-  conditional assignments, or pre-assignment field reads.
+  `crates/frontend/vlie-def-ext/src/extensions.rs`)**: `assigns = None`
+  opts out of field-initialization checking. Passing `origin` when
+  `assigns` is `None`, naming an unknown field in `assigns`, or naming
+  an `origin` annotation not carried by the cause declaration fails the
+  plugin on that class (`J33058`). When `origin` is `None` with
+  `assigns` present, definite-assignment errors report at the cause
+  declaration itself. `PluginConstructorInit` models only a flat list of
+  field assignments after instance initializers — not `this(...)`
+  constructor delegation, conditional assignments, or pre-assignment
+  field reads.
 - **Synthetic constant fields (`field_constant` in
-  `crates/ext/vlie-ext-starlark/src/convert.rs`)**: `field(..., constant = ...)`
-  requires both `static = True` and `final = True` and must fit the
-  field's declared type (`bool` for `boolean`, in-range `i64` for
-  `byte`/`short`/`char`/`int`/`long`, `i64` or `float` for
-  `float`/`double` with finite `f64`-to-`f32` overflow rejected, `str`
-  only for qualified `java.lang.String` — unqualified `String` is
-  rejected so a shadowing local `String` cannot be treated as a
-  constant). Any violation fails the plugin on that class (`J33058`). A
-  synthetic field with `constant` sets
+  `crates/ext/vlie-ext-starlark/src/convert.rs`)**:
+  `field(..., constant = ...)` requires both `static = True` and
+  `final = True` and must fit the field's declared type (`bool` for
+  `boolean`, in-range `i64` for `byte`/`short`/`char`/`int`/`long`,
+  `i64` or `float` for `float`/`double` with finite `f64`-to-`f32`
+  overflow rejected, `str` only for qualified `java.lang.String` —
+  unqualified `String` is rejected so a shadowing local `String` cannot
+  be treated as a constant). Any violation fails the plugin on that
+  class (`J33058`). A synthetic field with `constant` sets
   `FieldItem::has_initializer = true` for downstream plugins.
 
 ### Kotlin declaration API (2.0)
@@ -1248,8 +1249,8 @@ their original manifests.
 
 ### Salsa integration and downstream consumers
 
-`crates/frontend/vlie-def-ext/src/extensions.rs` exposes the tracked queries that
-feed every downstream Java stage:
+`crates/frontend/vlie-def-ext/src/extensions.rs` exposes the tracked
+queries that feed every downstream Java stage:
 
 - `loaded_extension(db, id)`: reads one extension's structural
   descriptor from `ActiveExtensions`. Its derived equality backdates
@@ -1350,13 +1351,13 @@ paths, `~/` paths, `<ENV>`-expanded paths, and `archive!/entry` zip/jar
 entries, bounded by the same size and total-file caps and deduplicated
 to terminate cycles (`REQ-1498`).
 
-In `crates/app/vlie-lsp-runtime/src/watch.rs`, the language server watches both the
-declared configuration file names under every workspace folder and any
-imported configuration files, including files of other names located
-inside or outside workspace folders and explicitly named missing files
-(through dynamic `workspace/didChangeWatchedFiles` or the native
-watcher). Startup watchers cover bundled manifest configuration names
-before indexing installs the host, then use the installed host
+In `crates/app/vlie-lsp-runtime/src/watch.rs`, the language server
+watches both the declared configuration file names under every workspace
+folder and any imported configuration files, including files of other
+names located inside or outside workspace folders and explicitly named
+missing files (through dynamic `workspace/didChangeWatchedFiles` or the
+native watcher). Startup watchers cover bundled manifest configuration
+names before indexing installs the host, then use the installed host
 descriptors. On any change, `reload_extension_config` re-reads the
 configuration, updates `ExtensionConfigFiles` in place only when files
 or imports changed, re-registers watchers if the imported path set

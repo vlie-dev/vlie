@@ -4,13 +4,13 @@
 //! How a Gradle sync fails and what it keeps when it half-succeeds, driven
 //! by a fake wrapper in a temporary build.
 
-use vlie_sync_core::config::FailedBuild;
 use std::path::Path;
 use std::time::Duration;
+use vlie_sync_core::config::FailedBuild;
 
+use super::*;
 use vlie_sync_core::config::{ProjectConfig, SourceRootConfig};
 use vlie_sync_core::model_file::load_project_config;
-use super::*;
 
 /// The JVMs of a host with nothing installed beyond the environment's own.
 fn no_jvms() -> Jvms {
@@ -446,8 +446,8 @@ fn a_gradle_resync_replaces_the_model_and_keeps_the_working_set() {
 #[test]
 fn a_rejected_model_is_not_recovered_by_the_next_sync() {
     let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
-    let options =
-        SyncOptions::new(root.clone()).with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
+    let options = SyncOptions::new(root.clone())
+        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     let mut flight = vlie_sync_core::InFlight::starting();
     vlie_sync_core::build_model(
         &root,
@@ -607,8 +607,8 @@ fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
     )
     .unwrap();
 
-    let options =
-        SyncOptions::new(root.clone()).with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
+    let options = SyncOptions::new(root.clone())
+        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     let synced = crate::sync_gradle_full(&root, &options).unwrap();
     assert!(synced.is_complete(), "{:?}", synced.failed_builds);
     let conv = synced
@@ -680,8 +680,8 @@ fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
 fn a_new_run_is_not_recorded_until_stale_output_is_removed() {
     let (_tmp, root) = build(&writes(&model(&[])));
     std::fs::create_dir_all(root.join(".vlie/sync-output.json")).unwrap();
-    let options =
-        SyncOptions::new(root.clone()).with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
+    let options = SyncOptions::new(root.clone())
+        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     let mut flight = vlie_sync_core::InFlight::starting();
     let result = vlie_sync_core::build_model(
         &root,

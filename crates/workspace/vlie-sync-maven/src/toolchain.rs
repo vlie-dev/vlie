@@ -3,15 +3,15 @@
 
 //! Maven toolchain, host JDK, and local repository lookup helpers.
 
-use vlie_sync_core::environment::SyncEnvironment;
-use vlie_sync_core::options::{BuildTool, SyncError};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use vlie_sync_core::environment::SyncEnvironment;
+use vlie_sync_core::options::{BuildTool, SyncError};
 
+use super::maven_run;
 use vlie_sync_core::SyncOptions;
 use vlie_sync_core::config::DependencyConfig;
 use vlie_sync_core::jdk::same_directory;
-use super::maven_run;
 
 /// A jar a POM names by its coordinates, whose file sits in the local
 /// repository at a path they decide: an unpacked artifact or an

@@ -35,7 +35,10 @@ fn discover_java_installations_finds_a_mise_managed_jdk() {
 
     let found = discover_java_installations_under(&[tmp.path().join("installs/java")], []);
     let real = jdk_dir.canonicalize().unwrap();
-    assert_eq!(found, vec![vlie_project_model::trust::strip_verbatim_prefix(&real)]);
+    assert_eq!(
+        found,
+        vec![vlie_project_model::trust::strip_verbatim_prefix(&real)]
+    );
 }
 
 /// A JDK installed by SDKMAN must be available to Gradle's JVM retry
@@ -49,8 +52,9 @@ fn discover_java_installations_finds_an_sdkman_jdk() {
             .join(".sdkman/candidates/java/25.0.2-tem")
             .canonicalize()
             .unwrap();
-        let found =
-            discover_java_installations(&vlie_sync_core::environment::SyncEnvironment::of_process());
+        let found = discover_java_installations(
+            &vlie_sync_core::environment::SyncEnvironment::of_process(),
+        );
         assert!(
             found.contains(&jdk),
             "SDKMAN JDK {jdk:?} missing from {found:?}"
@@ -133,7 +137,9 @@ fn discover_java_installations_covers_host_layouts_in_version_order() {
     );
     let expected: Vec<_> = installations
         .iter()
-        .map(|(jdk, _, _)| vlie_project_model::trust::strip_verbatim_prefix(&jdk.canonicalize().unwrap()))
+        .map(|(jdk, _, _)| {
+            vlie_project_model::trust::strip_verbatim_prefix(&jdk.canonicalize().unwrap())
+        })
         .collect();
     assert_eq!(found, expected);
     assert_eq!(java_home_at_least(&found, 20), Some(expected[3].clone()));
@@ -218,7 +224,10 @@ fn discover_java_installations_deduplicates_version_alias_symlinks() {
 
     let found = discover_java_installations_under(&[tmp.path().join("installs/java")], []);
     let real = real_jdk.canonicalize().unwrap();
-    assert_eq!(found, vec![vlie_project_model::trust::strip_verbatim_prefix(&real)]);
+    assert_eq!(
+        found,
+        vec![vlie_project_model::trust::strip_verbatim_prefix(&real)]
+    );
 }
 
 /// `mise` moves its installs with `MISE_DATA_DIR` and keeps them outside

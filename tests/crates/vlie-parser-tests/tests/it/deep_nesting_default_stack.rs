@@ -5,9 +5,9 @@
 //! parsers (`REQ-9889`).
 
 use vlie_diagnostics::DiagnosticKind;
+use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
 use vlie_runtime::depth;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_parser::{AstNode, ParseMode, SyntaxNode, parse_java, parse_kotlin};
 
 /// The stack size the Rust runtime gives a spawned thread by default. Setting
 /// it explicitly ensures `RUST_MIN_STACK` cannot widen the test stack.

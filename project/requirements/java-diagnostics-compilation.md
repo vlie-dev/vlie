@@ -1040,7 +1040,8 @@ a build whose javac reported nothing.
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-core/src/run.rs,
   tests/crates/vlie-project-tests/tests/it/capture_mode.rs,
-  crates/app/vlie-lsp-runtime/src/workspace/settings.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  crates/app/vlie-lsp-runtime/src/workspace/settings.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync MUST take its capture policy apart from the model it imports:
 `vlie sync --capture <on|off>` and the editor setting
@@ -1287,7 +1288,8 @@ one more `When` constant gets J33057.
 - revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
+- tests:
+  [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_no_source_path.java,

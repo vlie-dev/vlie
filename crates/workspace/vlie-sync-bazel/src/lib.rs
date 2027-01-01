@@ -27,12 +27,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use rustc_hash::FxHashSet;
 
+use vlie_project_model::wrapper::BuildSystem;
 use vlie_sync_core::Extracted;
 use vlie_sync_core::config::FailedBuild;
 use vlie_sync_core::download;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use vlie_sync_core::tool;
-use vlie_project_model::wrapper::BuildSystem;
 
 /// Bundled Starlark aspect body that reads `JavaInfo` from Bazel Java targets.
 const BUNDLED_ASPECT_BODY: &str = include_str!("vlie_aspect.bzl");
@@ -96,12 +96,7 @@ pub(crate) fn sync_bazel_full(
     root: &Path,
     options: &SyncOptions,
 ) -> Result<vlie_project_model::ProjectConfig, SyncError> {
-    vlie_sync_core::sync_locked(
-        root,
-        options,
-        Some(BuildSystem::Bazel),
-        &BazelOnlyBackend,
-    )
+    vlie_sync_core::sync_locked(root, options, Some(BuildSystem::Bazel), &BazelOnlyBackend)
 }
 
 /// Extract the project model of the Bazel workspace at `root`.

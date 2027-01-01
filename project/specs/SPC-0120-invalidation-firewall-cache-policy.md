@@ -10,9 +10,9 @@ states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                           |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — `ItemTree` firewall, LMDB warm-start bypass, LRU caps, pool/scale sizing, `gc_sweep`, and fixpoint eviction guard live                                |
+| Dimension            | Current state                                                                                                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — `ItemTree` firewall, LMDB warm-start bypass, LRU caps, pool/scale sizing, `gc_sweep`, and fixpoint eviction guard live                                     |
 | Owning crates        | `vlie-parser` (`src/queries.rs`), `vlie-def-model` (`decl_queries.rs`), `vlie-hir`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`, `vlie-core` (`memo_capacity`) |
 
 ## Scope
@@ -36,14 +36,14 @@ persistence lives in `SPC-0175`.
 | 1e2   | `full_parser_diagnostics`                                                                        | LRU `max(128, 8 * workers) * scale`                                                                      | Errors-only projection of `full_cst`; backdates when an edit leaves the parser errors equal (`REQ-8153`)                                                                                                                             |
 | 1f    | `syntax_check_diagnostics`                                                                       | LRU `max(128, 8 * workers) * scale`                                                                      | Built-in CST structural checks from `full_cst`; open or analyzed files only                                                                                                                                                          |
 | 1g    | `syntax_diagnostics`                                                                             | LRU `max(128, 8 * workers) * scale`                                                                      | Aggregated syntax-stage diagnostics from `lexer_diagnostics`, `full_parser_diagnostics`, and `syntax_check_diagnostics`                                                                                                              |
-| 2     | `item_tree`                                                                                      | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/frontend/vlie-def-item-tree/src/queries.rs`)                                                                                                                                                                     |
-| 2a    | `file_package`                                                                                   | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/frontend/vlie-def-item-tree/src/queries.rs`)                                                                                                                            |
-| 3     | `function_body`, `file_has_contract_candidate`, `function_contract`, `body_sites`, `body_syntax` | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, per-file contract text pre-scan, source contract extraction, and syntax sites (`crates/frontend/vlie-hir/src/lib.rs`, `crates/frontend/vlie-hir/src/contracts.rs`)                                                              |
-| 3a    | `declaration_ptrs`, `declaration_starts`, `body_base_offset_value`                               | LRU `max(128, 8 * workers) * scale`                                                                      | File declaration CST pointers, declaration starts, and per-body base offset projection (`crates/frontend/vlie-hir/src/bodies.rs`)                                                                                                             |
+| 2     | `item_tree`                                                                                      | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/frontend/vlie-def-item-tree/src/queries.rs`)                                                                                                                                                  |
+| 2a    | `file_package`                                                                                   | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/frontend/vlie-def-item-tree/src/queries.rs`)                                                                                                         |
+| 3     | `function_body`, `file_has_contract_candidate`, `function_contract`, `body_sites`, `body_syntax` | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, per-file contract text pre-scan, source contract extraction, and syntax sites (`crates/frontend/vlie-hir/src/lib.rs`, `crates/frontend/vlie-hir/src/contracts.rs`)                                            |
+| 3a    | `declaration_ptrs`, `declaration_starts`, `body_base_offset_value`                               | LRU `max(128, 8 * workers) * scale`                                                                      | File declaration CST pointers, declaration starts, and per-body base offset projection (`crates/frontend/vlie-hir/src/bodies.rs`)                                                                                                    |
 | 3b    | `flow_plan`, `flow_skeleton`                                                                     | LRU `max(128, 8 * workers) * scale`                                                                      | Type-independent control-flow projection and its graph. Equal plans after type-only edits keep the skeleton cached.                                                                                                                  |
 | 4     | `inference_acyclic`, `inference_cyclic`, `inference_complete`                                    | LRU 128 for acyclic bodies, persistent for fixpoints                                                     | Per-body type inference (`REQ-1065`)                                                                                                                                                                                                 |
-| 4a    | `body_inference_with_facts` (`body_lowering_facts`)                                              | LRU `max(128, 8 * workers) * scale`; opt-in only                                                         | Opt-in single-pass per-body inference + lowering facts and coercions (`crates/infer/vlie-infer-lowering/src/lowering_facts.rs`); never enters a cycle and never executes during batch `vlie check`                                                  |
-| 5     | `body_flow_graph`                                                                                | LRU `max(128, 8 * workers) * scale`                                                                      | Materialized diagnostic blocks and operations from the structural and typed flow stages (`crates/analysis/vlie-cfg/src/flow_body.rs`)                                                                                                         |
+| 4a    | `body_inference_with_facts` (`body_lowering_facts`)                                              | LRU `max(128, 8 * workers) * scale`; opt-in only                                                         | Opt-in single-pass per-body inference + lowering facts and coercions (`crates/infer/vlie-infer-lowering/src/lowering_facts.rs`); never enters a cycle and never executes during batch `vlie check`                                   |
+| 5     | `body_flow_graph`                                                                                | LRU `max(128, 8 * workers) * scale`                                                                      | Materialized diagnostic blocks and operations from the structural and typed flow stages (`crates/analysis/vlie-cfg/src/flow_body.rs`)                                                                                                |
 
 ## Behaviour
 
@@ -161,50 +161,50 @@ SourceFile input updated (body-only edit)
         (REQ-8153)
 ```
 
-`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs` enforces this firewall across
-every LSP request class in Java and Kotlin, verifying that a
-length-changing edit of one document's first method body, ahead of a
-second method, annotated members, a defaulted parameter and a sibling
-type, re-executes zero queries keyed by another document (`REQ-9880`).
-`item_tree_body_edit_no_change` and
+`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs` enforces this
+firewall across every LSP request class in Java and Kotlin, verifying
+that a length-changing edit of one document's first method body, ahead
+of a second method, annotated members, a defaulted parameter and a
+sibling type, re-executes zero queries keyed by another document
+(`REQ-9880`). `item_tree_body_edit_no_change` and
 `item_tree_kotlin_body_edit_no_change`
-(`crates/frontend/vlie-def-item-tree/src/queries.rs`) check the same edit's `ItemTree`
-equality directly. Because `ItemTree` discards body trivia and doc
-comment text (aside from the Java `@deprecated` block-tag bit),
-trivia-only edits inside bodies and comment-only edits anywhere that do
-not toggle `@deprecated` leave `ItemTree` and declaration readers
-(`file_import_map`, `resolution_diagnostics`, `type_decl`, supertypes,
-override tables, and `module_graph`) unchanged (`REQ-1371`).
+(`crates/frontend/vlie-def-item-tree/src/queries.rs`) check the same
+edit's `ItemTree` equality directly. Because `ItemTree` discards body
+trivia and doc comment text (aside from the Java `@deprecated` block-tag
+bit), trivia-only edits inside bodies and comment-only edits anywhere
+that do not toggle `@deprecated` leave `ItemTree` and declaration
+readers (`file_import_map`, `resolution_diagnostics`, `type_decl`,
+supertypes, override tables, and `module_graph`) unchanged (`REQ-1371`).
 `item_tree_doc_comment_edit_no_change` and
 `item_tree_deprecated_doc_tag_edit_changes`
-(`crates/frontend/vlie-def-item-tree/src/queries.rs`) check that a length-changing doc
-comment edit leaves `ItemTree` equal and that toggling `@deprecated`
-changes it.
+(`crates/frontend/vlie-def-item-tree/src/queries.rs`) check that a
+length-changing doc comment edit leaves `ItemTree` equal and that
+toggling `@deprecated` changes it.
 `a_doc_comment_edit_leaves_the_declaration_readers_memoized`,
 `toggling_a_deprecated_doc_tag_reruns_the_declaration_readers`, and
 `trivia_only_body_edits_leave_declaration_readers_memoized`
-(`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs`) log the executed queries: a
-comment edit above the imports and inside doc comments, or a
-whitespace-only or comment-only edit inside a Java method or Kotlin
-function body, re-extracts `unversioned_item_tree`, which backdates, so
-`item_tree` and the declaration readers stay memoized, while `full_cst`
-and body extraction queries (`function_body`, `body_sites`) can run
-again. A later unchanged body's relative HIR and sites backdate after
-whitespace, comment, and length-changing expression edits in an earlier
-body, keeping the acyclic, cyclic, and completing inference memos and
-hints memoized. File-facing diagnostics, hints and navigation receive
-the shifted positions.
+(`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs`) log the
+executed queries: a comment edit above the imports and inside doc
+comments, or a whitespace-only or comment-only edit inside a Java method
+or Kotlin function body, re-extracts `unversioned_item_tree`, which
+backdates, so `item_tree` and the declaration readers stay memoized,
+while `full_cst` and body extraction queries (`function_body`,
+`body_sites`) can run again. A later unchanged body's relative HIR and
+sites backdate after whitespace, comment, and length-changing expression
+edits in an earlier body, keeping the acyclic, cyclic, and completing
+inference memos and hints memoized. File-facing diagnostics, hints and
+navigation receive the shifted positions.
 `shifted_cyclic_and_completing_inference_stays_memoized` exercises the
 tracked cyclic and completing passes. When changing a type leaves the
 projected control structure equal, `flow_plan` backdates and
 `flow_skeleton` remains memoized as well.
 `type_only_edit_reuses_the_flow_skeleton`
-(`crates/frontend/vlie-hir/src/flow/tests.rs`) counts graph construction only in
-tests and compares the mutated graph with a fresh database. The
+(`crates/frontend/vlie-hir/src/flow/tests.rs`) counts graph construction
+only in tests and compares the mutated graph with a fresh database. The
 third-stage `materialized_flow_matches_fresh_database_after_type_edit`
-test (`crates/analysis/vlie-cfg/src/flow_body.rs`) checks memo reuse before an
-edit and compares the edited diagnostic graph with a fresh database
-(`REQ-8538`). Flow diagnostics and body uses can re-execute.
+test (`crates/analysis/vlie-cfg/src/flow_body.rs`) checks memo reuse
+before an edit and compares the edited diagnostic graph with a fresh
+database (`REQ-8538`). Flow diagnostics and body uses can re-execute.
 `declaration_ptrs` caches each file's declaration `CstPtr`s indexed by
 `FileAstId` for `O(depth)` per-body CST lookup. `declaration_starts`
 projects the file positions from it separately from the item tree, and
@@ -252,8 +252,8 @@ report, so building a valid stored file's import map parses nothing.
   176.7M to 186.5M), `memo_capacity` returns `Option<usize>` (`None`
   when the computed capacity equals `base`) and the default path
   (`memo_scale = 1` up to 16 workers) skips calling `set_lru_capacity`
-  (`crates/base/vlie-core/src/lib.rs`). Leaving default caps small in batch
-  mode and scaling only above 16 workers or with `memo_scale > 1`
+  (`crates/base/vlie-core/src/lib.rs`). Leaving default caps small in
+  batch mode and scaling only above 16 workers or with `memo_scale > 1`
   reflects how batch checking visits each file once (on `pmd`, every
   query executes once per input at 1 and 16 workers, while larger caps
   add RSS without speed because `full_cst` retains ~84% of allocations);
@@ -269,14 +269,14 @@ report, so building a valid stored file's import map parses nothing.
   confirmed usage-key slots remain associated with the file and
   workspace declaration fingerprint (`SPC-0290`).
 - **Explicit sweep (`gc_sweep`)**: Both `vlie check`
-  (`crates/app/vlied-engine/src/load.rs`, after shared workspace warmup) and
-  `vlie-lsp` (`crates/app/vlie-lsp-runtime/src/server/indexing.rs`, after installing
-  the classpath) call `db.gc_sweep` (`trigger_lru_eviction`) so closed
-  files keep their `ItemTree` and release transient diet CSTs
-  (`REQ-9897`). Explicit daemon GC also calls the sweep on each retained
-  command workspace under its session lock. Checks attached to an editor
-  analyze snapshots in waves, release them before writer sweeps, and
-  wake its idle reclamation ticker.
+  (`crates/app/vlied-engine/src/load.rs`, after shared workspace warmup)
+  and `vlie-lsp` (`crates/app/vlie-lsp-runtime/src/server/indexing.rs`,
+  after installing the classpath) call `db.gc_sweep`
+  (`trigger_lru_eviction`) so closed files keep their `ItemTree` and
+  release transient diet CSTs (`REQ-9897`). Explicit daemon GC also
+  calls the sweep on each retained command workspace under its session
+  lock. Checks attached to an editor analyze snapshots in waves, release
+  them before writer sweeps, and wake its idle reclamation ticker.
 - **Global queries and memory budget**: Global declaration and index
   queries are never evicted (`REQ-1061`) because evicting them would
   force full-workspace re-traversal. Bounding CST and body memos keeps
@@ -415,5 +415,5 @@ declarations invalidate the affected hierarchy.
 - **Fixpoint + LRU hazard**: Combining `lru` with `cycle_initial` or
   `cycle_fn` in Salsa 0.28 causes spurious
   `salsa::Cancelled::PropagatedPanic`;
-  `tests/crates/vlie-testsuite/tests/it/fixpoint_queries_never_evict.rs` fails
-  CI if any tracked query declares both.
+  `tests/crates/vlie-testsuite/tests/it/fixpoint_queries_never_evict.rs`
+  fails CI if any tracked query declares both.

@@ -33,11 +33,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                                                                                |
+| Field                | Value                                                                                                                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                                                                                              |
 | Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `changes.rs`, `interner.rs`, `working_set.rs`), `vlie-workspace-ext` (`extensions.rs`), `vlie-workspace-git` (`delta.rs`, `git_scope.rs`, `attach.rs`, `ref_overlay.rs`) |
-| Related crates       | `vlie-project-model` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                                                                |
+| Related crates       | `vlie-project-model` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                                                                                                        |
 
 ## Scope
 
@@ -237,9 +237,10 @@ cross a trust boundary and are validated before any VFS allocation:
 
 ### Source-root union and deduplication
 
-`resolve_modules` (`crates/workspace/vlie-workspace/src/bootstrap/model.rs`)
-unions up to three sources of source roots in priority order, with first
-writer winning for per-path metadata (`path_versions`, `path_modules`,
+`resolve_modules`
+(`crates/workspace/vlie-workspace/src/bootstrap/model.rs`) unions up to
+three sources of source roots in priority order, with first writer
+winning for per-path metadata (`path_versions`, `path_modules`,
 `path_compilations`, `path_placements`):
 
 1. **Synced project model (`.vlie/project.json`)**: Uses the build
@@ -515,20 +516,21 @@ compiled root:
   recomputed on re-index, so files claimed by a complete synced
   compilation, including a merged nested build (REQ-9762), regain full
   classpath diagnostics. At the shared diagnostic emission boundary,
-  `process_diagnostics` in `crates/analysis/vlie-analysis/src/composition.rs`,
-  only the 12 unresolved-symbol and import diagnostics
-  (`UnresolvedImport`, `PackageDoesNotExist`,
-  `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,
-  `UnresolvedName`, `UnresolvedMethod`, `UnresolvedField`,
-  `UnresolvedTypeRef`, `KUnresolvedImport`, `KUnresolvedTypeRef`,
-  `KUnresolvedReference`, `KUnresolvedReferenceWrongReceiver`) are
-  suppressed identically across `vlie check` and `vlie lsp` (REQ-1113,
-  REQ-1115), while syntax, structural, and intra-file semantic
-  diagnostics plus navigation and outline remain active (REQ-1114).
-  Keeping catch-all and incomplete synced views rather than excluding
-  them preserves navigation and local checks for partial syncs and
-  unrecognized layouts (REQ-1110), accepting the trade-off that genuine
-  unresolved references in classpath-incomplete views go unreported.
+  `process_diagnostics` in
+  `crates/analysis/vlie-analysis/src/composition.rs`, only the 12
+  unresolved-symbol and import diagnostics (`UnresolvedImport`,
+  `PackageDoesNotExist`, `StaticImportNotFromClassOrInterface`,
+  `UnresolvedQualifierSegment`, `UnresolvedName`, `UnresolvedMethod`,
+  `UnresolvedField`, `UnresolvedTypeRef`, `KUnresolvedImport`,
+  `KUnresolvedTypeRef`, `KUnresolvedReference`,
+  `KUnresolvedReferenceWrongReceiver`) are suppressed identically across
+  `vlie check` and `vlie lsp` (REQ-1113, REQ-1115), while syntax,
+  structural, and intra-file semantic diagnostics plus navigation and
+  outline remain active (REQ-1114). Keeping catch-all and incomplete
+  synced views rather than excluding them preserves navigation and local
+  checks for partial syncs and unrecognized layouts (REQ-1110),
+  accepting the trade-off that genuine unresolved references in
+  classpath-incomplete views go unreported.
 - **Configuration advisories:** `J33061` reports the number of
   classpath-incomplete source files per workspace root. `J33062` reports
   missing JVM JDK or Kotlin stdlib libraries once per workspace,

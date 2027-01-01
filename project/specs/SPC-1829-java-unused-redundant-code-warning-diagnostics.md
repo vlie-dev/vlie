@@ -29,10 +29,11 @@ states:
 - `vlie-parser` (`EmptyIfBody` in
   `crates/syntax/vlie-syntax-check-java/src/lint.rs` for `J29001`).
 - `vlie-infer` (`check_lints` post-pass in
-  `crates/infer/vlie-infer-checks/src/lint.rs` for `J29002`, `J29003`, `J29004`,
-  and `J29006`).
+  `crates/infer/vlie-infer-checks/src/lint.rs` for `J29002`, `J29003`,
+  `J29004`, and `J29006`).
 - `vlie-analysis` (`PotentialLambdaCheck` in
-  `crates/analysis/vlie-analysis-java-meta/src/redundant.rs` for `J29005`).
+  `crates/analysis/vlie-analysis-java-meta/src/redundant.rs` for
+  `J29005`).
 
 ## Scope
 

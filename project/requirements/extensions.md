@@ -14,7 +14,8 @@ revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/app/vlie-mcp/src/notify.rs,
-  tests/crates/vlie-mcp-tests/tests/it/scripts.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   crates/app/vlied/src/daemon/mcp/stream.rs]
 
 When the set of scripts available to a running MCP server changes, the
@@ -34,7 +35,8 @@ restarts.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
-  crates/app/vlied-engine/src/overlay/staged.rs, tests/crates/vlied-tests/tests/it/script.rs,
+  crates/app/vlied-engine/src/overlay/staged.rs,
+  tests/crates/vlied-tests/tests/it/script.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
@@ -85,7 +87,8 @@ than paying separate CLI process round trips for each step.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-mcp-tests/tests/it/scripts.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 An agent MUST be able to run a Starlark script against a workspace
 through Vlie's MCP server.
@@ -138,7 +141,8 @@ trips.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/script_cli.rs, tests/crates/vlie-tests/tests/it/script_surfaces.rs,
+- tests: [tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-tests/tests/it/script_surfaces.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs]
 
 An answer a Starlark script reads MUST equal what the CLI, MCP, and the
@@ -176,7 +180,8 @@ them.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
-  crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/script_cli.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-script-tests/tests/it/cancellation.rs]
 
 Every Starlark evaluation—whether an extension, plugin, or script—MUST
@@ -194,7 +199,8 @@ consumption or machine-dependent termination points.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A script result that exceeds its configured size bound MUST fail
 immediately with an error naming both the result's actual size and the
@@ -244,9 +250,12 @@ introduced by the edit.
 - tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
   crates/frontend/vlie-def-ext/src/extensions/tests.rs,
   tests/crates/vlie-script-tests/tests/it/cancellation.rs,
-  tests/crates/vlied-tests/tests/it/script.rs, crates/analysis/vlie-analysis/src/driver.rs,
-  crates/base/vlie-salsa/src/cancellation.rs, tests/crates/vlie-tests/tests/it/script_surfaces.rs,
-  tests/crates/vlie-tests/tests/it/daemon/ends.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
+  tests/crates/vlied-tests/tests/it/script.rs,
+  crates/analysis/vlie-analysis/src/driver.rs,
+  crates/base/vlie-salsa/src/cancellation.rs,
+  tests/crates/vlie-tests/tests/it/script_surfaces.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
 
 A canceled script run MUST terminate, release the analysis state it
 holds, and leave the script engine ready to execute subsequent scripts,
@@ -263,7 +272,8 @@ frames must leave the engine uncorrupted.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/ext/vlie-ext-starlark/src/args.rs,
-  tests/crates/vlie-script-tests/tests/it/arguments.rs, tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-script-tests/tests/it/arguments.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs]
 
 The CLI and MCP surfaces MUST both validate a script invocation's
@@ -281,8 +291,10 @@ instead of at the boundary.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/answers.rs,
-  tests/crates/vlie-mcp-tests/tests/it/scripts.rs, tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
-  tests/crates/vlie-tests/tests/it/mcp_process.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
+  tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  tests/crates/vlie-tests/tests/it/mcp_process.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A script's structured result MUST be delivered to the caller on a
 channel separate from the script's log output.
@@ -317,8 +329,10 @@ round trips to every query.
 - tests: [crates/workspace/vlie-workspace-ext/src/extensions.rs,
   crates/app/vlie-lsp-runtime/src/watch.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs,
-  crates/workspace/vlie-workspace-ext/src/scripts.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
-  tests/crates/vlie-tests/tests/it/script_cli.rs, crates/app/vlied-engine/src/workspace_session.rs,
+  crates/workspace/vlie-workspace-ext/src/scripts.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs,
+  crates/app/vlied-engine/src/workspace_session.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs]
 
 A script or extension supplied by a workspace, including processor
@@ -934,7 +948,8 @@ on-type indentation handled by the server).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-proto/src/logging.rs, tests/crates/vlie-tests/tests/it/lsp_process.rs,
+- tests: [crates/app/vlie-lsp-proto/src/logging.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   editors/vscode/test/integration/documents.test.ts,
   editors/vscode/test/manifest.test.ts]
@@ -1470,7 +1485,8 @@ same file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+- tests:
+  [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
 
@@ -1550,8 +1566,10 @@ edited after the lock was written can't change what runs.
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-runtime/src/server/tests.rs,
   crates/ext/vlie-ext-starlark/src/tests.rs,
-  crates/workspace/vlie-workspace-ext/src/extensions.rs, tests/crates/vlie-tests/tests/it/daemon.rs,
-  tests/crates/vlie-tests/tests/it/lsp_process.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
+  crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When an extension can't be loaded, because its manifest is invalid, its
 API range excludes Vlie's, its content doesn't match the lock, two
@@ -1881,7 +1899,8 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-runtime/src/workspace.rs, crates/app/vlie-lsp-runtime/src/watch.rs,
+  crates/app/vlie-lsp-runtime/src/workspace.rs,
+  crates/app/vlie-lsp-runtime/src/watch.rs,
   crates/workspace/vlie-workspace-ext/src/extensions.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs]
 
@@ -2173,8 +2192,10 @@ at run time, so the code the host admitted is the only code that runs.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/script_cli.rs,
-  tests/crates/vlie-script-tests/tests/it/limits.rs, crates/ext/vlie-ext-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-script-tests/tests/it/limits.rs,
+  crates/ext/vlie-ext-wasm/src/tests.rs]
 
 Every extension call MUST run under limits on statements or fuel
 (including loop iterations inside expressions), heap or linear memory,
@@ -2191,7 +2212,8 @@ extension cannot starve the analysis of other files.
 - tests: [crates/analysis/vlie-analysis-java-meta/src/extensions.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
   crates/workspace/vlie-workspace-ext/src/extensions.rs,
-  crates/ext/vlie-ext-starlark/src/tests.rs, crates/ext/vlie-ext-wasm/src/tests.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/ext/vlie-ext-wasm/src/tests.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/wasm_extensions.rs]
 
 When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST
@@ -2208,7 +2230,8 @@ continue unchanged.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
-  crates/ext/vlie-ext-wasm/src/tests.rs, crates/ext/vlie-ext-wasm/src/imports.rs,
+  crates/ext/vlie-ext-wasm/src/tests.rs,
+  crates/ext/vlie-ext-wasm/src/imports.rs,
   tests/crates/vlie-ext-abi-tests/tests/it/wit.rs]
 
 Every name, parameter, and member the host exposes to extension code

@@ -16,10 +16,10 @@ use serde_json::json;
 
 use super::BUILD_INFO;
 use vlie_xtask_core::actions;
+use vlie_xtask_core::workspace::workspace_root;
 use vlie_xtask_release::release::archive;
 use vlie_xtask_release::release::checksums::{self, SUMS};
 use vlie_xtask_release::release::platforms::Platform;
-use vlie_xtask_core::workspace::workspace_root;
 
 /// The builds of a night: what follows `release-binaries-` in the name of the
 /// artifact, and the platform. `binaries.yml` names the first three after the

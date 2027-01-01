@@ -1361,9 +1361,8 @@ fn maven_daemon_selection_and_model_parity() {
             .unwrap()
             .unwrap();
         let path = match launcher {
-            vlie_sync_core::Launcher::Wrapper { path, .. } | vlie_sync_core::Launcher::System(path) => {
-                path
-            }
+            vlie_sync_core::Launcher::Wrapper { path, .. }
+            | vlie_sync_core::Launcher::System(path) => path,
         };
         assert_eq!(path.file_name().unwrap(), expected);
         std::fs::write(root.join("launcher.log"), "").unwrap();

@@ -136,11 +136,7 @@ impl CaptureKit {
     /// # Errors
     ///
     /// Why the JDK gives no plugin; what it compiles then runs uncaptured.
-    pub fn for_jdk(
-        &self,
-        java_home: &Path,
-        options: &SyncOptions,
-    ) -> Result<CaptureKit, KitError> {
+    pub fn for_jdk(&self, java_home: &Path, options: &SyncOptions) -> Result<CaptureKit, KitError> {
         if jdk::same_directory(java_home, &self.jdk) {
             return Ok(self.clone());
         }

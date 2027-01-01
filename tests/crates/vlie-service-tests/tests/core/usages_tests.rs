@@ -12,8 +12,8 @@ use salsa::Setter;
 use vlie_core::{ContentHash, FileId};
 use vlie_salsa::{AvailabilityLevel, Language, VlieDatabase, Workspace};
 
-use vlie_service::usages::*;
 use vlie_service::references::find_references;
+use vlie_service::usages::*;
 
 const LIB: &str = "package p;\npublic class Lib { public static int twice(int v) { return v; } }";
 const USER: &str = "package q;\nclass User { int f() { return p.Lib.twice(p.Lib.twice(1)); } }";

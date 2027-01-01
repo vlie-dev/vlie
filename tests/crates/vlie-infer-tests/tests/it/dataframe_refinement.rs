@@ -40,8 +40,8 @@ fn configure(db: &mut TestDb, files: &[FileId], plugin: Option<&str>) {
 fn configure_classpath(fixture: &mut TestDb) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-stubs-tests/tests/fixtures/stdlib-slice.jar");
-    let hash = vlie_runtime::hash_archive(&path)
-        .expect("the stdlib-slice fixture archive is readable");
+    let hash =
+        vlie_runtime::hash_archive(&path).expect("the stdlib-slice fixture archive is readable");
     let classpath = ClasspathInput::new(
         fixture.db(),
         Arc::from([JarEntry::new(path, *hash.as_bytes())]),

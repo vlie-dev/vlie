@@ -51,9 +51,9 @@ states:
 
 ## Status
 
-| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Owning crates and modules | `crates/frontend/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-def-model/src/decl_queries.rs`, `crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`, `crates/frontend/vlie-def-model/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-engine/src/load.rs`, `crates/app/vlied-engine/src/check.rs`, `crates/app/vlied/src/command.rs` |
 
 ## Scope
@@ -114,8 +114,8 @@ trades predictable startup cost for mid-analysis latency and potential
 pool thundering herd, which `prefetch_archives` and the per-archive
 single-flight `OnceLock` memo mitigate.
 
-`crates/frontend/vlie-stubs/src/{queries.rs, jdk_modules.rs}` exposes seven
-`#[salsa::tracked(returns(clone))]` queries (plus the readers
+`crates/frontend/vlie-stubs/src/{queries.rs, jdk_modules.rs}` exposes
+seven `#[salsa::tracked(returns(clone))]` queries (plus the readers
 `jdk_module_descriptors_for_file` and
 `jdk_module_descriptors_for_release`, and the per-compilation JDK
 archive selectors `jdk_module_archive_for_file`,
@@ -254,7 +254,8 @@ scan and open-file identities up to 1,024, JDK module descriptor lists
 up to 64, and proprietary package tables up to 16. In-flight values
 retain their slots until callers release them.
 
-`MergedClassIndex` (`crates/frontend/vlie-stubs/src/queries.rs`) provides:
+`MergedClassIndex` (`crates/frontend/vlie-stubs/src/queries.rs`)
+provides:
 
 - `location(fqn) -> Option<&ClassLocation>`: the pool's first copy in
   classpath order, implementing JVM shadowing and negative caching
@@ -302,14 +303,14 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
 - **Multi-copy listing:** `vlie_def::class_copies(db, tid)` lists every
   `ClassLocation` for `tid` in pool order.
 - **Archive ranking order
-  (`crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`):** The internal
-  `class_views(db, compilations, classpath)` query maps each compilation
-  to an `Arc<ClassView>`. Equal views share one allocation. Readers use
-  `class_view`, `archives_in`, and `class_copy_named` through the public
-  declaration API. A dense `Box<[u32]>` holds one rank per pool archive.
-  `HIDDEN` excludes an archive and `UNRANKED` searches it after ranked
-  archives in pool order. Each `ClassView` ranks archives in strict
-  order:
+  (`crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`):**
+  The internal `class_views(db, compilations, classpath)` query maps
+  each compilation to an `Arc<ClassView>`. Equal views share one
+  allocation. Readers use `class_view`, `archives_in`, and
+  `class_copy_named` through the public declaration API. A dense
+  `Box<[u32]>` holds one rank per pool archive. `HIDDEN` excludes an
+  archive and `UNRANKED` searches it after ranked archives in pool
+  order. Each `ClassView` ranks archives in strict order:
 
 1. The compilation's own `--patch-module` archive files
    (`vlie_salsa::Compilation::patches`, never source directories), in
@@ -500,8 +501,8 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, and `Semeru`
   directories under `%ProgramFiles%`, `%ProgramW6432%`, and
   `%ProgramFiles(x86)%`. The system roots and bundle layouts live in
-  `vlie-core::jdk` and are shared with Gradle sync. A directory of
-  JDKs gives its newest, sorted by the version numbers in each name. The
+  `vlie-core::jdk` and are shared with Gradle sync. A directory of JDKs
+  gives its newest, sorted by the version numbers in each name. The
   `PATH` step takes the first `java` or `java.exe` file, resolves its
   links, and uses the parent of its `bin` directory as the home, so a
   package manager's shim reaches the JDK it points to. No step starts a
@@ -552,11 +553,11 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
   JAR entry. A class directory without a root `module-info.class` is no
   module.
 - **Class directory JPMS rule
-  (`crates/frontend/vlie-stubs/src/automatic_module.rs`):** A class directory is
-  a JPMS module only when it contains a root `module-info.class`
-  (exploded module, with no automatic module name). The descriptor is
-  read through an authorized handle with the same entry size limit as an
-  archive descriptor.
+  (`crates/frontend/vlie-stubs/src/automatic_module.rs`):** A class
+  directory is a JPMS module only when it contains a root
+  `module-info.class` (exploded module, with no automatic module name).
+  The descriptor is read through an authorized handle with the same
+  entry size limit as an archive descriptor.
 - **Fingerprint freshness:** Fingerprints are content identities
   computed before class metadata is read. Class directory snapshots hash
   the tree once per retained content identity; each class read verifies
@@ -669,9 +670,10 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 ### Class-file facts and corruption checks
 
-`parse_class_from_bytes` (`crates/frontend/vlie-stubs/src/class_parser.rs`)
-decodes the bytecode facts required for Java and Kotlin semantic
-checking (detailed in `SPC-0730`):
+`parse_class_from_bytes`
+(`crates/frontend/vlie-stubs/src/class_parser.rs`) decodes the bytecode
+facts required for Java and Kotlin semantic checking (detailed in
+`SPC-0730`):
 
 - Reads generic `Signature` attributes, including enclosing-class type
   arguments on parameterized inner classes (`REQ-9770`).
@@ -717,9 +719,9 @@ checking (detailed in `SPC-0730`):
 ### Prefetching
 
 `vlie_stubs::Prefetch` and `prefetch_archives`
-(`crates/frontend/vlie-stubs/src/prefetch.rs`) warm per-archive indexes in
-classpath order without holding a Salsa database handle, a snapshot, or
-any syntax node; workers receive owned `JarEntry` values:
+(`crates/frontend/vlie-stubs/src/prefetch.rs`) warm per-archive indexes
+in classpath order without holding a Salsa database handle, a snapshot,
+or any syntax node; workers receive owned `JarEntry` values:
 
 - **Priority is flat classpath order.** `scan_classpath` lists the JDK
   platform archives (`ct.sym` view, jimage, or `rt.jar`, with boot
@@ -771,9 +773,9 @@ any syntax node; workers receive owned `JarEntry` values:
   time, so the prefetch serves thundering-herd avoidance under
   concurrency and clean warm-up and phase attribution rather than raw
   speedup. `vlie check` (`crates/app/vlied-engine/src/load.rs`,
-  `crates/app/vlied-engine/src/check.rs`) starts it during workspace load and,
-  after resolving the analyzed file set (`only`, working set and
-  severity-gated unbuilt-file exclusion), decides whether to join it
+  `crates/app/vlied-engine/src/check.rs`) starts it during workspace
+  load and, after resolving the analyzed file set (`only`, working set
+  and severity-gated unbuilt-file exclusion), decides whether to join it
   (`PrefetchPolicy::decide`, `REQ-8884`). It joins only when the check
   is not a single-file `--file` check, the classpath has bytes on disk,
   and the analyzed source bytes times 8 (`PREFETCH_ARCHIVE_WEIGHT`)
@@ -787,16 +789,16 @@ any syntax node; workers receive owned `JarEntry` values:
   `file_analysis` subtracts only the analysis-side time recorded by
   `stub_decode_elapsed`, including a wait for an archive a worker is
   still building. `vlie check --watch`
-  (`crates/app/vlied-engine/src/watch/session.rs`) and `Session::open` join nothing
-  and hold the running prefetch for the session. The language server
-  (`crates/app/vlie-lsp-runtime/src/server/indexing.rs`) starts it after
-  `apply_classpath` installs a classpath, sized by the analysis job
-  count, and holds the pool in `ServerState`. The next installed
-  classpath replaces its queue, a reload (`supersede_indexing`) and the
-  `shutdown` request cancel it, and the session's end drops it with the
-  state. After `shutdown`, a classpath that is still being indexed is
-  installed without warming. The event loop only swaps the queue and
-  spawns threads.
+  (`crates/app/vlied-engine/src/watch/session.rs`) and `Session::open`
+  join nothing and hold the running prefetch for the session. The
+  language server (`crates/app/vlie-lsp-runtime/src/server/indexing.rs`)
+  starts it after `apply_classpath` installs a classpath, sized by the
+  analysis job count, and holds the pool in `ServerState`. The next
+  installed classpath replaces its queue, a reload
+  (`supersede_indexing`) and the `shutdown` request cancel it, and the
+  session's end drops it with the state. After `shutdown`, a classpath
+  that is still being indexed is installed without warming. The event
+  loop only swaps the queue and spawns threads.
 
 ### Bounded LRU and asynchronous stub persistence
 
@@ -807,8 +809,8 @@ any syntax node; workers receive owned `JarEntry` values:
 (`SPC-0120`); evicted stubs reload from the persistent LMDB cache. Stub
 and JDK module descriptor disk writes are queued to the background
 `vlie-stub-cache` writer thread
-(`crates/frontend/vlie-stubs/src/cache_writer.rs`, `SPC-0170`) rather than
-executing synchronously inside the tracked query (`REQ-3114`). Only
+(`crates/frontend/vlie-stubs/src/cache_writer.rs`, `SPC-0170`) rather
+than executing synchronously inside the tracked query (`REQ-3114`). Only
 `lookup_class_stub` attempts to queue stubs. A full queue refuses the
 write and leaves the memo's stub eligible for a later enqueue.
 `jar_symbol_index` skips the classes no source can name, takes built-in
@@ -832,12 +834,13 @@ it requests.
   replacement.
 - **Tests.** Hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`
   tests run unconditionally in
-  `tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs` and unit tests in
-  `crates/frontend/vlie-stubs/src/queries.rs` and
+  `tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs` and unit
+  tests in `crates/frontend/vlie-stubs/src/queries.rs` and
   `crates/frontend/vlie-def-model/src/decl_queries/tests.rs`,
-  `crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs`, and
-  `crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`. Tests of
-  `kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
+  `crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs`,
+  and
+  `crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs`.
+  Tests of `kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
   `kotlinx-serialization-core-jvm`, and the JDK jimage skip locally when
   their external artifacts are absent and fail under `CI`, which
   provisions each at a pinned version and hash

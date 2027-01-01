@@ -24,9 +24,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                             |
+| Field          | Value                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| Implementation | Implemented                                                                                      |
 | Owning modules | `crates/ide/vlie-ide-view/src/lenses.rs`, `crates/app/vlie-lsp/src/{lenses,commands,actions}.rs` |
 
 Reference and implementation code lenses (Java and Kotlin), lazy
@@ -65,8 +65,8 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 - **Registration**: `textDocument/codeLens` (with
   `resolveProvider: true`) registers at `FullSemantic`
-  (`crates/app/vlie-lsp-runtime/src/registration.rs`). Library documents list
-  reference lenses for their resolved declarations, with symbols
+  (`crates/app/vlie-lsp-runtime/src/registration.rs`). Library documents
+  list reference lenses for their resolved declarations, with symbols
   identifying the document's archive view.
 - **References lens (`REQ-9837`)**: Placed on the declaration name range
   of every class, interface, enum, record, annotation, object, method,

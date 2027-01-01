@@ -10,9 +10,9 @@ use std::fmt::Write as _;
 use crate::support::{Code, fixture_dir, fixtures, format_lossless, language, parse};
 use text_size::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_formatter::range::format_ranges;
 use vlie_formatter::{FormatOptions, IndentStyle, TextEdit, format_range, line_indentation};
+use vlie_syntax_kind::SyntaxKind;
 
 fn size(offset: usize) -> TextSize {
     TextSize::try_from(offset).expect("test input is small")

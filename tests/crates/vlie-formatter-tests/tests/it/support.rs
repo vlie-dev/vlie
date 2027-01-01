@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 
 use rowan::NodeOrToken;
 use vlie_core::Language;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_formatter::{FormatOptions, format_source_at};
 use vlie_syntax::{ParseMode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 /// A source file in `tests/fixtures/`.
 pub struct Fixture {

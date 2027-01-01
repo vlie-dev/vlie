@@ -5,9 +5,9 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -89,7 +89,10 @@ pub(super) fn merge(args: &MergeArgs) -> Result<()> {
     let mut command = Command::new(&tool);
     command.arg("merge").arg(output_argument(&args.out));
     for ((scenario, count), weight) in SCENARIOS.iter().zip(&counts).zip(weights(&counts)) {
-        let _ = writeln!(std::io::stdout(), "{scenario}: {count} counts, weight {weight}");
+        let _ = writeln!(
+            std::io::stdout(),
+            "{scenario}: {count} counts, weight {weight}"
+        );
         let mut input = OsString::from(format!("--weighted-input={weight},"));
         input.push(args.profiles.join(format!("{scenario}.profdata")));
         command.arg(input);

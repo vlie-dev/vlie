@@ -34,9 +34,9 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — batch, streaming, and resuming entry points, standalone and shared Rayon pools, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                                |
+| Dimension            | Current state                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — batch, streaming, and resuming entry points, standalone and shared Rayon pools, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                                                                                    |
 | Owning crate         | `crates/analysis/vlie-analysis/src/driver.rs`, `crates/analysis/vlie-analysis/src/driver/{schedule,unit,costs,longest_first,pool}.rs` and `crates/analysis/vlie-analysis/src/driver/longest_first/plan.rs` (with `crates/tools/vlie-xtask-verify/src/check_jobs.rs` and `tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs`) |
 
 ## Scope
@@ -200,9 +200,9 @@ finish in any order. The caller delivers reports in caller order on both
 paths.
 
 `Schedule::LongestFirst`
-(`crates/analysis/vlie-analysis/src/driver/longest_first.rs`) forces bodies and
-collects files on one work list and one analysis pool, with no barrier
-between forcing and collection:
+(`crates/analysis/vlie-analysis/src/driver/longest_first.rs`) forces
+bodies and collects files on one work list and one analysis pool, with
+no barrier between forcing and collection:
 
 - **Body granularity and LPT ordering**: Heavy-tailed file costs (where
   the top 10% of files hold 54–72% of analysis cost) make naive chunking
@@ -300,9 +300,10 @@ between forcing and collection:
   behind the last wave's barrier. Diagnostics and timings are
   reassembled in caller order, so the report does not depend on the cost
   order.
-- **Shared warm-up and wave batching (`crates/app/vlied-engine/src/waves.rs`)**.
-  During startup, `vlie check` loads item trees in groups of 512 files
-  and sweeps transient syntax after each full group. The shared queries
+- **Shared warm-up and wave batching
+  (`crates/app/vlied-engine/src/waves.rs`)**. During startup,
+  `vlie check` loads item trees in groups of 512 files and sweeps
+  transient syntax after each full group. The shared queries
   (`module_graph`, `workspace_type_index`, `classpath_module_names`)
   reuse those declarations and finish indexing the final partial group
   before the driver runs. Because Salsa charges a shared query to
@@ -392,15 +393,17 @@ between forcing and collection:
 - **LRU memo-capacity scaling**: Salsa LRU memo capacities scale with
   pool worker count
   (`vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)`
-  in `crates/app/vlied-engine/src/load.rs`, `SPC-0120`) so concurrent workers do
-  not evict each other's hot entries and turn memo hits into re-parses.
+  in `crates/app/vlied-engine/src/load.rs`, `SPC-0120`) so concurrent
+  workers do not evict each other's hot entries and turn memo hits into
+  re-parses.
 - **Bounded prefetch and worker ceiling (`REQ-7385`, `REQ-3121`)**:
   Classpath archive prefetch (`vlie_stubs::prefetch_archives` in
-  `crates/app/vlied-engine/src/load.rs` for `vlie check`, and `Prefetch::replace`
-  in `crates/app/vlie-lsp-runtime/src/server/indexing.rs` for the language server)
-  runs on the shared scheduler's background lane when one is active.
-  Each worker requires a background permit, up to `min(4, jobs)`. A
-  standalone CLI check uses a private bounded I/O pool
+  `crates/app/vlied-engine/src/load.rs` for `vlie check`, and
+  `Prefetch::replace` in
+  `crates/app/vlie-lsp-runtime/src/server/indexing.rs` for the language
+  server) runs on the shared scheduler's background lane when one is
+  active. Each worker requires a background permit, up to
+  `min(4, jobs)`. A standalone CLI check uses a private bounded I/O pool
   (`vlie-prefetch-{i}`) and at most `jobs` CPU-bound analysis workers. A
   new archive list is handed to the workers already alive, so reloads
   never add threads beyond the cap (`SPC-0740`).
@@ -500,8 +503,8 @@ The driver supports cancellation of in-flight batches in two modes
   by key and are never iterated.
 - **Jobs invariance (`REQ-1078`, `REQ-7370`, `REQ-7401`, `REQ-7402`,
   `REQ-8540`)**:
-- `tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs` analyzes every file
-  of the diagnostics gold suite's recursion fixtures
+- `tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs`
+  analyzes every file of the diagnostics gold suite's recursion fixtures
   (`tests/diagnostics/{java,kotlin}/10-type-inference/`: self-recursion
   including explicit type arguments, overload probes in both declaration
   orders, and direct two-member and indirect `a -> b -> c -> a` cycles
@@ -514,14 +517,15 @@ The driver supports cancellation of in-flight batches in two modes
   states: `K10001` on every member of each Kotlin cycle and at each call
   that reaches one, and the one `J08001` each Java fixture states in its
   last cycle member.
-- `cargo xtask check-jobs` (`crates/tools/vlie-xtask-verify/src/check_jobs.rs`) runs
-  `vlie check` on a real corpus project at `--jobs 1` twice (determinism
-  control, `REQ-8540`), `--jobs 2`, and `--jobs 0` (all cores),
-  alongside `cargo xtask check-corpus --verify-determinism`
-  (`crates/tools/vlie-corpus/src/check_corpus/check.rs`). It compares both the
-  exit status and the diagnostics on stdout, and fails when a run exits
-  with a status other than `0` or `1`, because such a run analyzed
-  nothing.
+- `cargo xtask check-jobs`
+  (`crates/tools/vlie-xtask-verify/src/check_jobs.rs`) runs `vlie check`
+  on a real corpus project at `--jobs 1` twice (determinism control,
+  `REQ-8540`), `--jobs 2`, and `--jobs 0` (all cores), alongside
+  `cargo xtask check-corpus --verify-determinism`
+  (`crates/tools/vlie-corpus/src/check_corpus/check.rs`). It compares
+  both the exit status and the diagnostics on stdout, and fails when a
+  run exits with a status other than `0` or `1`, because such a run
+  analyzed nothing.
 - On merge groups, manual verification, and eligible nightly runs,
   `.github/workflows/build-and-test.yml` runs `jobs-invariance` with the
   downloaded `xtask` and `vlie` binaries. It invokes

@@ -29,9 +29,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Owning modules | `crates/ide/vlie-ide-core/src/{callables,scope,declarations,portable,dependencies,dependents,symbol,usages}.rs`, `crates/ide/vlie-ide-view/src/{workspace_symbols,text_search}.rs`, `crates/frontend/vlie-resolve/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-def-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-def-model/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
@@ -969,23 +969,24 @@ set. JDK module descriptors use a separate fingerprint key.
 | Word filter update, one file                 | Under 1 ms  | `REQ-1319`             | Timed after a declaration edit                                                                                                                                   |
 | Warm start reusing persisted library indexes | Under 2 s   | `REQ-1320`             | `vlie bench workspace` reports it over 50,000 files and 400 archives; two processes over one isolated library cache build no class or symbol index on the second |
 
-`cargo xtask bench lsp` (`crates/tools/vlie-bench-servers/src/lsp.rs`) and
-`cargo xtask bench workspace` provide the measurement harness;
+`cargo xtask bench lsp` (`crates/tools/vlie-bench-servers/src/lsp.rs`)
+and `cargo xtask bench workspace` provide the measurement harness;
 `vlie bench workspace` searches the classpath's types and members and
 reports the cold first search, the hot first and later searches, the
 warm start (time to `FullyParsed` plus the first search) and the indexes
-built on a hot run (`SPC-0830`). `tests/crates/vlie-service-tests/tests/scale.rs`
-checks bounded results and edits across 50,000 files and reuse of
-persisted workspace indexes across 10,000 files. The scale test uses the
-same mimalloc allocator as the server and sweeps transient parse trees
-after indexing. Its debug timing bounds are separate from the release
-targets. Optimized tests time a repeated search, the edited module's
-`unit_index` rebuild, and the per-file word-filter update separately.
-The restart test starts two processes over one isolated library cache
-and a classpath of an archive and a 20,000-class directory: the first
-builds each class index and symbol index and finds a dependency type and
-member, and the second builds none of either, reads them from the store,
-finds the same symbols, and completes within the budget.
+built on a hot run (`SPC-0830`).
+`tests/crates/vlie-service-tests/tests/scale.rs` checks bounded results
+and edits across 50,000 files and reuse of persisted workspace indexes
+across 10,000 files. The scale test uses the same mimalloc allocator as
+the server and sweeps transient parse trees after indexing. Its debug
+timing bounds are separate from the release targets. Optimized tests
+time a repeated search, the edited module's `unit_index` rebuild, and
+the per-file word-filter update separately. The restart test starts two
+processes over one isolated library cache and a classpath of an archive
+and a 20,000-class directory: the first builds each class index and
+symbol index and finds a dependency type and member, and the second
+builds none of either, reads them from the store, finds the same
+symbols, and completes within the budget.
 
 ## Failure paths
 

@@ -110,8 +110,7 @@ fn reported(library: Library) -> Option<Vec<(String, String)>> {
     let (file, _) = db.add_file_at("Use.kt", USE, Language::Kotlin);
     let mut jars = vec![jdk.clone()];
     for path in paths {
-        let hash =
-            vlie_runtime::hash_classpath_entry_cached(&path).expect("a classpath jar");
+        let hash = vlie_runtime::hash_classpath_entry_cached(&path).expect("a classpath jar");
         jars.push(JarEntry::new(path, *hash.as_bytes()));
     }
     let classpath = ClasspathInput::new(db.db(), Arc::from(jars));

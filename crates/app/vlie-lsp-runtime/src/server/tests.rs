@@ -728,7 +728,7 @@ async fn background_usage_collection_runs_no_full_parses() {
         let mut state = ServerState::new(client);
         let logs = log_queries(&mut state);
         let mut router = Router::new(state, filter);
-        register(&mut router);
+        register_core(&mut router);
         router.event::<Begin>(|state, Begin(root)| {
             state.roots = vec![root];
             let progress = Progress::unreported(state.client.clone());
@@ -1039,7 +1039,7 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
     let mut tx = vlie_service::transaction::RefactoringTransaction::new("create");
     tx.creates
         .push((absent_logical.to_string(), "class Created {}\n".to_owned()));
-    let cx = crate::edits::EditContext::of(&state);
+    let cx = edit_context(&state);
     let edit = crate::edits::to_workspace_edit(&state.workspace.db, &tx, &cx).unwrap();
     let expected_uri = uri::from_path(&client_inner.join("src").join("Created.java"));
     let changes = edit.document_changes.expect("documentChanges");

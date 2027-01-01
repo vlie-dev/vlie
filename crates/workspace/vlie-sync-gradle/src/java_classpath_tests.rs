@@ -3,10 +3,10 @@
 
 //! Gradle java classpath tests.
 
-use vlie_sync_core::config::ClasspathItem;
-use vlie_sync_core::config::CompilationConfig;
 use super::*;
 use vlie_fixtures::testing::lacks;
+use vlie_sync_core::config::ClasspathItem;
+use vlie_sync_core::config::CompilationConfig;
 
 /// A file dependency `main` and `test` both compile against, as
 /// `gradleApi()` or `files(..)` is, reaches `test`'s classpath too, not

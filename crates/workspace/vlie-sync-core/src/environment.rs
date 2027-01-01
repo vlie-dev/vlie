@@ -369,10 +369,7 @@ impl SyncEnvironment {
         root: &Path,
         timeout: Duration,
     ) -> Result<Vec<(OsString, OsString)>, EnvironmentError> {
-        let runner = TimedLoginShellRunner {
-            env: self,
-            timeout,
-        };
+        let runner = TimedLoginShellRunner { env: self, timeout };
         self.login_shell_variables_with(root, &runner)
     }
 
@@ -449,7 +446,10 @@ struct TimedLoginShellRunner<'a> {
 }
 
 impl vlie_core::ProcessRunner for TimedLoginShellRunner<'_> {
-    fn output(&self, request: &vlie_core::ProcessRequest) -> std::io::Result<vlie_core::ProcessOutput> {
+    fn output(
+        &self,
+        request: &vlie_core::ProcessRequest,
+    ) -> std::io::Result<vlie_core::ProcessOutput> {
         let mut command = Command::new(&request.program);
         command
             .args(&request.args)
@@ -461,16 +461,17 @@ impl vlie_core::ProcessRunner for TimedLoginShellRunner<'_> {
         }
         own_process_group(&mut command);
         self.env.apply(&mut command);
-        let mut child = command.spawn().map_err(|e| {
-            std::io::Error::new(e.kind(), format!("didn't start: {e}"))
-        })?;
+        let mut child = command
+            .spawn()
+            .map_err(|e| std::io::Error::new(e.kind(), format!("didn't start: {e}")))?;
         let listing = read_listing(&mut child, self.timeout);
         kill_process_group(&mut child);
         let status = child.wait()?;
         match listing {
             Ok(body) => {
-                let mut stdout =
-                    Vec::with_capacity(LOGIN_SHELL_START.len() + body.len() + LOGIN_SHELL_END.len());
+                let mut stdout = Vec::with_capacity(
+                    LOGIN_SHELL_START.len() + body.len() + LOGIN_SHELL_END.len(),
+                );
                 stdout.extend_from_slice(LOGIN_SHELL_START);
                 stdout.extend_from_slice(&body);
                 stdout.extend_from_slice(LOGIN_SHELL_END);

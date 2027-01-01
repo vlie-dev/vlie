@@ -25,8 +25,8 @@ use sha2::{Digest as _, Sha256};
 
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
-use vlie_xtask_verify::verify::jobs::{TestJobsArgs, plan};
 use vlie_xtask_core::workspace::workspace_root;
+use vlie_xtask_verify::verify::jobs::{TestJobsArgs, plan};
 
 const PREFIX: &str = "debug-build-v2-";
 /// What describes a build, in the artifact with its programs and in the one

@@ -101,9 +101,7 @@ fn the_inference_graph_never_calls_the_dispatcher() {
     let dispatcher_root = infer_root.join("vlie-infer/src/lib.rs");
     let offenders: Vec<String> = files
         .iter()
-        .filter(|f| {
-            *f != &dispatcher_root && f.file_name().is_some_and(|n| n != "tests.rs")
-        })
+        .filter(|f| *f != &dispatcher_root && f.file_name().is_some_and(|n| n != "tests.rs"))
         .flat_map(|f| {
             let text = sources::read(f);
             text.lines()

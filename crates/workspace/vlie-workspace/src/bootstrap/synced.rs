@@ -441,9 +441,7 @@ pub(super) fn synced_modules(
                 .compiler
                 .as_ref()
                 .map(|c| vlie_core::TargetVersions {
-                    java: module_level
-                        .map(vlie_core::JavaVersion)
-                        .unwrap_or_default(),
+                    java: module_level.map(vlie_core::JavaVersion).unwrap_or_default(),
                     kotlin: detected_kotlin.unwrap_or_default(),
                     // REQ-3418: the features the module's kotlinc arguments
                     // turn on or off decide a feature-gated level.

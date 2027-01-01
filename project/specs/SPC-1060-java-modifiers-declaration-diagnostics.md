@@ -30,14 +30,14 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                                                             |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **17** descriptors (**16** `Error`, **1** `Warning`): `J02001`–`J02017`                                                                                                                                                                                                                                                                           |
+| Field                         | Value                                                                                                                                                                                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented codes (`kind.rs`) | **17** descriptors (**16** `Error`, **1** `Warning`): `J02001`–`J02017`                                                                                                                                                                                               |
 | Emitting crates               | `vlie-syntax-check-java` (`var.rs`, `params.rs`, `method.rs`, `modifier.rs`, `structure.rs`, `version_gates.rs`), `vlie-parser-java` (`declarations/04_class_body_and_members.rs`, `module_info.rs`), `vlie-analysis` (`semantic/java/lambda_params.rs` for `J02002`) |
 
 All 17 descriptors in theme `02` have `Counterpart::Javac` mappings in
-`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in force, and
-gold fixtures under
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in
+force, and gold fixtures under
 `tests/diagnostics/java/02-modifiers-and-declaration/`.
 
 ## Scope
@@ -56,8 +56,8 @@ in `SPC-1000`.
   `crates/syntax/vlie-syntax-check-java/src/`. The Java parser stays
   permissive for well-bracketed illegal declaration forms (such as
   `abstract void f {}` or `var x[] = y;`) and leaves rejection to CST
-  validator checks under `crates/syntax/vlie-syntax-check-java/src/` so the
-  intact CST remains usable for navigation, hover, and later checks
+  validator checks under `crates/syntax/vlie-syntax-check-java/src/` so
+  the intact CST remains usable for navigation, hover, and later checks
   without parser-recovery damage, while keeping CST-decidable rules out
   of `vlie-analysis` so they require neither name resolution nor type
   inference. In addition, the parser emits `J02016` for body-less

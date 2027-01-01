@@ -77,11 +77,11 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                      |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Owning crates / modules | `crates/tools/vlie-bench-harness/src/lsp_client.rs`, `crates/tools/vlie-bench-harness/src/lsp_client/` (`framing.rs`, `in_flight.rs`, `outbox.rs`, `process.rs`, `tree.rs`), `crates/tools/vlie-bench-harness/src/servers.rs`, `crates/tools/vlie-bench-harness/src/install.rs`, `crates/tools/vlie-bench-harness/src/facts/`, `crates/tools/vlie-bench-servers/src/servers/`, `crates/tools/vlie-bench-harness/servers/`, `tools/javac-oracle/JavacOracle.java` |
-| Governing ADRs          | —                                                                                                                                                                                                                                                                                                                                                                    |
+| Governing ADRs          | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Scope
 
@@ -113,31 +113,31 @@ through code review.
 
 ### Surface and file layout
 
-| Surface / path                                       | Role                                                                                                                                                                                                                                    |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cargo xtask bench servers`                          | Entry point in `vlie-bench` (forwarded by `vlie-xtask`)                                                                                                                                                                                 |
-| `--server <id>,...`                                  | Comma-separated server description IDs; default: all descriptions in `crates/tools/vlie-bench-harness/servers/`; an ID no description has is an error                                                                                                 |
-| `--project <name>`                                   | Single corpus project overriding the default five (`jackson-databind`, `rxjava`, `spoon`, `guava`, `checkstyle`)                                                                                                                        |
-| `--group <A-Q>,...`                                  | Comma-separated scenario groups (`A`–`Q`, either case); default: all; another letter is a usage error                                                                                                                                   |
-| `--runs <n>`                                         | Runs per project and server, at least `1`; default `3`                                                                                                                                                                                  |
-| `--rounds <n>`                                       | Rounds per per-request scenario per session (round 0 reported separately, rounds `1..` pooled warm), at least `1`; default `3`                                                                                                          |
-| `--positions <n>`                                    | Positions sampled per per-request scenario per round, at least `1`; default `20`                                                                                                                                                        |
-| `--heap <size>`                                      | Maximum JVM heap (`-Xmx`) for every JVM-hosted server; default `8g`                                                                                                                                                                     |
-| `--milestone-timeout <minutes>`                      | Timeout per startup milestone before `timeout`, from `1` to `10080`; default `30`                                                                                                                                                       |
-| `--max-unresolved <n>`                               | Maximum unresolved-symbol errors `javac` may report before refusing facts; default `0`                                                                                                                                                  |
-| `--corpus <dir>`                                     | Corpus root overriding `tests/.cache/check-corpus`                                                                                                                                                                                      |
-| `--label <name>`                                     | Suffix for the saved record, without `/`, `\` or `..`; default `servers`                                                                                                                                                                |
-| `--prune`                                            | Remove installations not pinned by any server description or `jdk.toml`, then exit                                                                                                                                                      |
-| `VLIE_BENCH_TRACE=<dir>`                             | Optional environment variable writing raw timestamped LSP message traces (`<server>-<session>-<state>.jsonl`) and failed-check diagnostics (`failures.jsonl`)                                                                           |
+| Surface / path                                                     | Role                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo xtask bench servers`                                        | Entry point in `vlie-bench` (forwarded by `vlie-xtask`)                                                                                                                                                                                 |
+| `--server <id>,...`                                                | Comma-separated server description IDs; default: all descriptions in `crates/tools/vlie-bench-harness/servers/`; an ID no description has is an error                                                                                   |
+| `--project <name>`                                                 | Single corpus project overriding the default five (`jackson-databind`, `rxjava`, `spoon`, `guava`, `checkstyle`)                                                                                                                        |
+| `--group <A-Q>,...`                                                | Comma-separated scenario groups (`A`–`Q`, either case); default: all; another letter is a usage error                                                                                                                                   |
+| `--runs <n>`                                                       | Runs per project and server, at least `1`; default `3`                                                                                                                                                                                  |
+| `--rounds <n>`                                                     | Rounds per per-request scenario per session (round 0 reported separately, rounds `1..` pooled warm), at least `1`; default `3`                                                                                                          |
+| `--positions <n>`                                                  | Positions sampled per per-request scenario per round, at least `1`; default `20`                                                                                                                                                        |
+| `--heap <size>`                                                    | Maximum JVM heap (`-Xmx`) for every JVM-hosted server; default `8g`                                                                                                                                                                     |
+| `--milestone-timeout <minutes>`                                    | Timeout per startup milestone before `timeout`, from `1` to `10080`; default `30`                                                                                                                                                       |
+| `--max-unresolved <n>`                                             | Maximum unresolved-symbol errors `javac` may report before refusing facts; default `0`                                                                                                                                                  |
+| `--corpus <dir>`                                                   | Corpus root overriding `tests/.cache/check-corpus`                                                                                                                                                                                      |
+| `--label <name>`                                                   | Suffix for the saved record, without `/`, `\` or `..`; default `servers`                                                                                                                                                                |
+| `--prune`                                                          | Remove installations not pinned by any server description or `jdk.toml`, then exit                                                                                                                                                      |
+| `VLIE_BENCH_TRACE=<dir>`                                           | Optional environment variable writing raw timestamped LSP message traces (`<server>-<session>-<state>.jsonl`) and failed-check diagnostics (`failures.jsonl`)                                                                           |
 | `crates/tools/vlie-bench-harness/servers/<id>.toml`                | Committed declarative server descriptions (`vlie`, `jdtls`, `nbcode`, `java-language-server`)                                                                                                                                           |
 | `crates/tools/vlie-bench-harness/servers/jdk.toml`                 | Pinned shared Eclipse Temurin JDK 25 release and per-platform SHA-256 digests                                                                                                                                                           |
 | `crates/tools/vlie-bench-harness/servers/client-capabilities.json` | Standard LSP `ClientCapabilities` sent to every server in `initialize`                                                                                                                                                                  |
-| `tools/javac-oracle/JavacOracle.java`                | Single-file `javac` compiler API program that extracts project facts                                                                                                                                                                    |
-| `~/.cache/vlie/bench/install/`                       | Downloaded/built server installations and the pinned JDK, keyed by pinned version                                                                                                                                                       |
-| `~/.cache/vlie/bench/facts/`                         | Cached facts JSONL files (`<project>-<xxh3-128>.jsonl`), keyed by sources, model, classpath contents, JDK, and oracle program                                                                                                           |
-| `target/bench/<revision>-servers-<label>.json`       | Saved comparison record (git-ignored, never committed)                                                                                                                                                                                  |
-| `target/bench/servers/<server>-<project>/logs/`      | Stderr logs of the model import (`import.log`) and of each session (`priming.log`, `run<n>-cold.log`, `run<n>-cold.m3.log`, `run<n>-cold.q5.log`, `run<n>-warm.log`, `run<n>-first-<kind>.log`), and live `progress.jsonl` (`REQ-3985`) |
-| Exit status                                          | `0` when everything asked for was measured, whatever the outcome of its samples; `1` when a server or a project was skipped, after the record of the rest is saved, and when nothing could be measured; `2` on CLI usage error          |
+| `tools/javac-oracle/JavacOracle.java`                              | Single-file `javac` compiler API program that extracts project facts                                                                                                                                                                    |
+| `~/.cache/vlie/bench/install/`                                     | Downloaded/built server installations and the pinned JDK, keyed by pinned version                                                                                                                                                       |
+| `~/.cache/vlie/bench/facts/`                                       | Cached facts JSONL files (`<project>-<xxh3-128>.jsonl`), keyed by sources, model, classpath contents, JDK, and oracle program                                                                                                           |
+| `target/bench/<revision>-servers-<label>.json`                     | Saved comparison record (git-ignored, never committed)                                                                                                                                                                                  |
+| `target/bench/servers/<server>-<project>/logs/`                    | Stderr logs of the model import (`import.log`) and of each session (`priming.log`, `run<n>-cold.log`, `run<n>-cold.m3.log`, `run<n>-cold.q5.log`, `run<n>-warm.log`, `run<n>-first-<kind>.log`), and live `progress.jsonl` (`REQ-3985`) |
+| Exit status                                                        | `0` when everything asked for was measured, whatever the outcome of its samples; `1` when a server or a project was skipped, after the record of the rest is saved, and when nothing could be measured; `2` on CLI usage error          |
 
 ```mermaid
 flowchart LR
@@ -154,9 +154,9 @@ flowchart LR
 
 ### The LSP client
 
-`crates/tools/vlie-bench-harness/src/lsp_client.rs` and the modules under
-`crates/tools/vlie-bench-harness/src/lsp_client/` form the sole LSP client in
-`vlie-bench`, shared by `bench servers` and `bench lsp`:
+`crates/tools/vlie-bench-harness/src/lsp_client.rs` and the modules
+under `crates/tools/vlie-bench-harness/src/lsp_client/` form the sole
+LSP client in `vlie-bench`, shared by `bench servers` and `bench lsp`:
 
 - **Byte-level clocks (`REQ-3930`, `REQ-3932`, `REQ-3977`):** Using a
   custom byte-clocked client rather than a third-party LSP library
@@ -205,14 +205,15 @@ flowchart LR
 
 No code path names a specific server (`REQ-3970`). Every server —
 including Vlie itself through `vlie.toml` — runs through the same
-declarative description format in `crates/tools/vlie-bench-harness/servers/<id>.toml`
-(`crates/tools/vlie-bench-harness/src/servers.rs`) and the same LSP client so Vlie
-receives no privileged code path. If a reference server requires launch
-or readiness logic that declarative TOML fields cannot express, add a
-named hook via a new decision rather than hardcoding server names in
-shared code. Review pinned server versions in
-`crates/tools/vlie-bench-harness/servers/*.toml` at each Vlie release so comparisons
-do not run against stale reference servers.
+declarative description format in
+`crates/tools/vlie-bench-harness/servers/<id>.toml`
+(`crates/tools/vlie-bench-harness/src/servers.rs`) and the same LSP
+client so Vlie receives no privileged code path. If a reference server
+requires launch or readiness logic that declarative TOML fields cannot
+express, add a named hook via a new decision rather than hardcoding
+server names in shared code. Review pinned server versions in
+`crates/tools/vlie-bench-harness/servers/*.toml` at each Vlie release so
+comparisons do not run against stale reference servers.
 
 | Field               | Content                                                                                                                                                                                                                                                                                                                             |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -228,7 +229,8 @@ do not run against stale reference servers.
 | `readiness`         | Per-milestone (`initialize`, `syntax`, `semantic`, `diagnostics`, `indexed`, `settled`) JSON-RPC notification matchers (`method`, optional JSON `pointer`, optional `equals`)                                                                                                                                                       |
 | `diagnostics_delay` | Quoted upstream diagnostic debounce/scheduling behavior with source reference                                                                                                                                                                                                                                                       |
 
-Committed server descriptions (`crates/tools/vlie-bench-harness/servers/`):
+Committed server descriptions
+(`crates/tools/vlie-bench-harness/servers/`):
 
 | ID                     | Server                                               | Pinned version      | License      | Import                | Persists state                                                                      |
 | ---------------------- | ---------------------------------------------------- | ------------------- | ------------ | --------------------- | ----------------------------------------------------------------------------------- |
@@ -237,8 +239,8 @@ Committed server descriptions (`crates/tools/vlie-bench-harness/servers/`):
 | `nbcode`               | Apache NetBeans `nbcode`                             | `31.0.1`            | `Apache-2.0` | `self`                | Yes (`{state}`)                                                                     |
 | `java-language-server` | `java-language-server`                               | `0.2.49+58daaa29a0` | `MIT`        | `self`                | No (`persists = false`)                                                             |
 
-Installation (`crates/tools/vlie-bench-harness/src/install.rs`) runs before any
-measurement clock starts (`REQ-3971`, `REQ-3973`):
+Installation (`crates/tools/vlie-bench-harness/src/install.rs`) runs
+before any measurement clock starts (`REQ-3971`, `REQ-3973`):
 
 - Installs the pinned shared Eclipse Temurin JDK 25 (`servers/jdk.toml`,
   currently `jdk-25.0.5.1+2`) for the host platform (`macos-aarch64`,
@@ -249,14 +251,14 @@ measurement clock starts (`REQ-3971`, `REQ-3973`):
   `JAVA_HOME`/`PATH` (`REQ-3974`), with `--heap` (default `8g`) and
   `-XX:+UseG1GC` (`REQ-3940`).
 - Downloads archives/VSIX/Git tarballs via `curl --compressed`
-  (`crates/tools/vlie-bench-harness/src/install.rs::fetch`) so gzip-encoded downloads
-  (such as VS Marketplace VSIXs) are decoded before SHA-256
-  verification, verifies SHA-256 (deleting and skipping the server on
-  mismatch, `REQ-3972`), unpacks via `tar` or `unzip`, runs any `build`
-  commands with `JAVA_HOME` set to the pinned JDK, verifies `entry`, and
-  writes a `.vlie-bench-installed` fingerprint marker. An installation
-  whose marker or entry (`bin/java` for the JDK) is missing is installed
-  again.
+  (`crates/tools/vlie-bench-harness/src/install.rs::fetch`) so
+  gzip-encoded downloads (such as VS Marketplace VSIXs) are decoded
+  before SHA-256 verification, verifies SHA-256 (deleting and skipping
+  the server on mismatch, `REQ-3972`), unpacks via `tar` or `unzip`,
+  runs any `build` commands with `JAVA_HOME` set to the pinned JDK,
+  verifies `entry`, and writes a `.vlie-bench-installed` fingerprint
+  marker. An installation whose marker or entry (`bin/java` for the JDK)
+  is missing is installed again.
 - A download fails when its host doesn't connect, or sends nothing, for
   60 s. It has no limit on its whole length.
 - `--prune` removes any cached server or JDK version not pinned by the
@@ -386,20 +388,21 @@ fallback). Revisit `JavacOracle` facts or matching rules if more than 1%
 of samples on a reference project fail for every compared server
 simultaneously due to `javac`/server disagreement.
 
-Position selection (`crates/tools/vlie-bench-harness/src/facts/positions.rs`,
-`REQ-3951`) orders candidate sites in each `Category` by path and byte
-offset, taking first, last, and evenly spaced entries up to
-`--positions` with UTF-16 columns, producing identical positions for
-every server on a given revision.
+Position selection
+(`crates/tools/vlie-bench-harness/src/facts/positions.rs`, `REQ-3951`)
+orders candidate sites in each `Category` by path and byte offset,
+taking first, last, and evenly spaced entries up to `--positions` with
+UTF-16 columns, producing identical positions for every server on a
+given revision.
 
 Judgment rules (`crates/tools/vlie-bench-harness/src/judge.rs`,
-`crates/tools/vlie-bench-harness/src/facts/check.rs`) stay deliberately loose on full
-ranges, diagnostic codes and wording, and hover prose beyond declared
-types so every correct server passes regardless of cosmetic formatting;
-subset checks (such as references on a common name) record the returned
-count beside pass/fail, and edit expectations (signature edits, removed
-imports, planted syntax errors) are derived from cached facts by
-construction rather than a second `javac` compile:
+`crates/tools/vlie-bench-harness/src/facts/check.rs`) stay deliberately
+loose on full ranges, diagnostic codes and wording, and hover prose
+beyond declared types so every correct server passes regardless of
+cosmetic formatting; subset checks (such as references on a common name)
+record the returned count beside pass/fail, and edit expectations
+(signature edits, removed imports, planted syntax errors) are derived
+from cached facts by construction rather than a second `javac` compile:
 
 - **Locations, symbols, and diagnostics:** A location passes if it names
   the expected file and its range contains the expected identifier;
@@ -462,19 +465,20 @@ construction rather than a second `javac` compile:
 ### Scenarios
 
 Each scenario is declared as a Rust `Spec` value in
-`crates/tools/vlie-bench-servers/src/servers/catalog.rs` and implemented under
-`crates/tools/vlie-bench-servers/src/servers/scenarios/` rather than an external
-data file because paced edits, cancellation, and file-system events
-require timed sequences. The full catalog runs by default (never a
-random subset) so runs stay comparable over time, using `--project` and
-`--group` to narrow interactive runs; if a full 5-project, 4-server run
-exceeds 24 hours on the reference machine, split the catalog into a
-default set and an extended set by a new decision. The default projects
-are `jackson-databind`, `rxjava`, `spoon`, `guava`, and `checkstyle`
-(pure-Java modules, Maven/Gradle, no native modules, `REQ-3979`). Each
-new Java LSP request class Vlie gains adds a scenario to `CATALOG` and
-the table below; unit test `the_catalog_matches_the_specification`
-enforces exact parity between `CATALOG` and this table:
+`crates/tools/vlie-bench-servers/src/servers/catalog.rs` and implemented
+under `crates/tools/vlie-bench-servers/src/servers/scenarios/` rather
+than an external data file because paced edits, cancellation, and
+file-system events require timed sequences. The full catalog runs by
+default (never a random subset) so runs stay comparable over time, using
+`--project` and `--group` to narrow interactive runs; if a full
+5-project, 4-server run exceeds 24 hours on the reference machine, split
+the catalog into a default set and an extended set by a new decision.
+The default projects are `jackson-databind`, `rxjava`, `spoon`, `guava`,
+and `checkstyle` (pure-Java modules, Maven/Gradle, no native modules,
+`REQ-3979`). Each new Java LSP request class Vlie gains adds a scenario
+to `CATALOG` and the table below; unit test
+`the_catalog_matches_the_specification` enforces exact parity between
+`CATALOG` and this table:
 
 | Group | Identifiers and what each measures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -527,8 +531,8 @@ child that exited stays in the sum.
 
 ### Report, record, and testing
 
-`crates/tools/vlie-bench-servers/src/servers/record.rs` and `stats.rs` summarize
-and serialize every run:
+`crates/tools/vlie-bench-servers/src/servers/record.rs` and `stats.rs`
+summarize and serialize every run:
 
 - **Per-request scenarios (`REQ-3948`, `REQ-3949`):** Pools warm
   `passed` samples across runs and prints `p50`, `p95`, `p99`, `max`,

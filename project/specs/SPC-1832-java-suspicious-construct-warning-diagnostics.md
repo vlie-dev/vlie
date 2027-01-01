@@ -33,11 +33,13 @@ states:
   `crates/syntax/vlie-syntax-check-java/src/dangling.rs` for `J32005`).
 - `vlie-infer` (`crates/infer/vlie-infer/src/lib.rs` for `J32001`;
   `crates/infer/vlie-infer-checks/src/identity.rs` for `J32006`).
-- `vlie-cfg` (`crates/analysis/vlie-cfg/src/try_resources.rs` for `J32003` and
-  `J32004`).
-- `vlie-analysis` (`crates/analysis/vlie-analysis-java-hir/src/divzero.rs` for
-  `J32002`; `RequiresIdentityTypeCheck` in
-  `crates/analysis/vlie-analysis-java-meta/src/identity.rs` for `J32006`).
+- `vlie-cfg` (`crates/analysis/vlie-cfg/src/try_resources.rs` for
+  `J32003` and `J32004`).
+- `vlie-analysis`
+  (`crates/analysis/vlie-analysis-java-hir/src/divzero.rs` for `J32002`;
+  `RequiresIdentityTypeCheck` in
+  `crates/analysis/vlie-analysis-java-meta/src/identity.rs` for
+  `J32006`).
 
 ## Scope
 
@@ -228,8 +230,8 @@ type variables would allow unifying both checks into one visitor:
   variables, and untyped lambda parameters (at the declaration's first
   token); diamond creations (at the class type), including diamond
   anonymous classes (`is_diamond_anonymous` in
-  `crates/infer/vlie-infer-checks/src/identity.rs`), which check their inferred
-  superclass type twice at the class type (`visitNewClass` and
+  `crates/infer/vlie-infer-checks/src/identity.rs`), which check their
+  inferred superclass type twice at the class type (`visitNewClass` and
   `attribClass`) and check their implicit `super(...)` constructor call
   at the class body (`anonymous_super_call`); method reference target
   types (at the qualifier); arguments to calls, creations,

@@ -25,9 +25,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                              |
+| Field          | Value                                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | Implemented                                                                                                                                                                                                  |
 | Owning modules | `crates/ide/vlie-service/src/diagnostics.rs`, `crates/ide/vlie-service/src/diagnostics/cache.rs`, `crates/app/vlie-lsp-runtime/src/delivery.rs`, `delivery/`, `diagnostics.rs`, `diagnostics/`, `refresh.rs` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,

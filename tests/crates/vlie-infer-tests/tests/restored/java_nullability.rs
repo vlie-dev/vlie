@@ -50,7 +50,13 @@ fn null_marked_keeps_a_bare_variable_distinct_from_explicit_non_null() {
             nullness,
             read_only: None,
         }
-        .apply(ctx.nullability_scope(), ty, Some(&default), bounds, Flexibility::default())
+        .apply(
+            ctx.nullability_scope(),
+            ty,
+            Some(&default),
+            bounds,
+            Flexibility::default(),
+        )
         .ty
     };
     let bare = variable.with_top_nullability(db, Nullability::NotNull);

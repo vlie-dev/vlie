@@ -46,10 +46,7 @@ fn fallback_gradle_user_home_with(
 /// effective local repository (`<localRepository>` in the settings files
 /// that apply, else `~/.m2/repository`, together with any existing `.locks`
 /// directory) cannot be written by this process.
-pub fn fallback_maven_local_repo(
-    environment: &SyncEnvironment,
-    root: &Path,
-) -> Option<PathBuf> {
+pub fn fallback_maven_local_repo(environment: &SyncEnvironment, root: &Path) -> Option<PathBuf> {
     fallback_maven_local_repo_in(environment, root, || {
         writable_fallback_dir(&Path::new("m2").join("repository"))
     })

@@ -65,7 +65,8 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
 ## Boundary
 
 - `InferenceResult` and its compact side-table types (`ExprTypeMap`,
-  `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir` (`inference.rs`), `vlie-hir-def` (`sparse.rs`); the `inference`
+  `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir`
+  (`inference.rs`), `vlie-hir-def` (`sparse.rs`); the `inference`
   dispatcher and Salsa queries `inference_acyclic`, `inference_cyclic`,
   `inference_complete`, `body_inference_with_facts` (behind
   `body_lowering_facts`), `implicit_return` (the tracked fixpoint query
@@ -82,7 +83,8 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   diagnostics) sits above `vlie-infer` and does not feed back into
   inference.
 - Every generic call is solved by the constraint engine in
-  `crates/infer/vlie-infer-solver/src/` via `walk/solve.rs` (`SPC-0570`).
+  `crates/infer/vlie-infer-solver/src/` via `walk/solve.rs`
+  (`SPC-0570`).
 - Body-level Java name, receiver, value-position, `var`-initializer,
   abstract-instantiation, and return-value diagnostics stay as model
   by-products in `vlie-infer` rather than separate `vlie-analysis`
@@ -202,7 +204,8 @@ flowchart TD
     `argument_targets`, `functional_targets`, `lambda_targets`,
     `reference_sites`, `intrinsic_signatures`, `lambda_receiver_scopes`,
     `captured_mutable_locals`, and validated Java/Kotlin `coercions`),
-    extracted in `crates/infer/vlie-infer-lowering/src/lowering_facts.rs`.
+    extracted in
+    `crates/infer/vlie-infer-lowering/src/lowering_facts.rs`.
   - Never enters a Salsa cycle. Default batch checking leaves
     `collect_lowering_facts = false`, never executes
     `body_inference_with_facts`, and stores `None` for lowering facts in
@@ -348,9 +351,9 @@ fail silently).
   wrappers as references when paired with references per JLS 15.21), and
   HIR retention of unary `+` so `+b` promotes.
 - **Java raw-type field access**: In `field_type_through_receiver`
-  (`crates/infer/vlie-infer-resolve/src/lib.rs`), non-static instance fields
-  reached through a raw receiver or raw supertype take their erased
-  declared type (`member_of_raw_type` and `erasure`, JLS 4.8,
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`), non-static instance
+  fields reached through a raw receiver or raw supertype take their
+  erased declared type (`member_of_raw_type` and `erasure`, JLS 4.8,
   `REQ-2347`), while static fields (including interface and annotation
   fields) keep their declared type.
 - **Class literals**: Java `Foo.class` types as `java.lang.Class<Foo>`
@@ -660,8 +663,8 @@ calls (`REQ-1474`, `REQ-1495`), and helper calls (`REQ-1494`).
 ### Phase 4: Fixup and compact `InferenceResult`
 
 `InferenceContext::fixup_with_lowering_facts`
-(`crates/infer/vlie-infer-ctx/src/lib.rs`) converts every transient `InferTy`
-into a ground `Type<'db>` and packs the output into
+(`crates/infer/vlie-infer-ctx/src/lib.rs`) converts every transient
+`InferTy` into a ground `Type<'db>` and packs the output into
 `vlie_hir::InferenceResult`:
 
 | `InferTy`           | Resolution in `InferenceTable::resolve_completely`                                                          |
@@ -767,10 +770,10 @@ During fixup:
   materialization of the completed structural and typed flow.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
-  property of a Java getter, `vlie-infer-kt-dispatch` (`setter_access.rs`)
-  records the setter it calls, keyed by the target. `call_resolutions`
-  keeps the getter the write reads first. A plain `=` records the setter
-  in `call_resolutions`.
+  property of a Java getter, `vlie-infer-kt-dispatch`
+  (`setter_access.rs`) records the setter it calls, keyed by the target.
+  `call_resolutions` keeps the getter the write reads first. A plain `=`
+  records the setter in `call_resolutions`.
 - **`java_property_calls` contract (`SparseSet<ExprId>`)**: The Kotlin
   calls of the value of a Java getter's property, `r.callback(1)`
   (`walk/invoke.rs`). `call_resolutions` holds the getter, so this set

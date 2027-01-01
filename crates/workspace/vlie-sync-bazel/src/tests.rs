@@ -13,12 +13,12 @@ use rustc_hash::FxHashSet;
 use serde_json::json;
 
 use super::{BUNDLED_ASPECT_BODY, aspect_source, bep, extract_with_bazel, model};
+use crate::sync_bazel_full as sync;
 use vlie_project_model::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
 use vlie_sync_core::config::{ClasspathItem, CompilationConfig, ProjectConfig};
 use vlie_sync_core::hashes::collect_build_file_hashes;
 use vlie_sync_core::model_file::load_project_config;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
-use crate::sync_bazel_full as sync;
 use vlie_sync_core::{needs_first_sync, sync_alone, untrusted_refusal};
 
 fn write_file(path: &Path, content: &str) {
@@ -49,7 +49,8 @@ fn write_executable(path: &Path, script: &str) {
 }
 
 fn trusted_options(root: &Path) -> SyncOptions {
-    SyncOptions::new(root.to_path_buf()).with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted)
+    SyncOptions::new(root.to_path_buf())
+        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted)
 }
 
 /// REQ-9519: Bazel workspace markers (`MODULE.bazel`, `WORKSPACE.bazel`,
@@ -1474,11 +1475,11 @@ esac
 /// `.vlie.toml` marks a published `.vlie/project.json` stale.
 #[test]
 fn bazel_target_scope_affects_request_fingerprint_and_published_model_freshness() {
+    use vlie_project_model::wrapper::BuildSystem;
     use vlie_sync_core::fingerprint::Inputs;
     use vlie_sync_core::freshness::{Freshness, model_freshness};
     use vlie_sync_core::model_file::write_project_config;
     use vlie_sync_core::run::SyncRequest;
-    use vlie_project_model::wrapper::BuildSystem;
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -2226,10 +2227,7 @@ EOF
             ["sample.KaptProcessor", "sample.Processor"]
         );
         for compilation in [kotlin, java] {
-            assert_eq!(
-                compilation.target_platform,
-                vlie_core::TargetPlatform::Jvm
-            );
+            assert_eq!(compilation.target_platform, vlie_core::TargetPlatform::Jvm);
             assert!(!compilation.classpath_incomplete);
         }
         let archives = |compilation: &CompilationConfig| {

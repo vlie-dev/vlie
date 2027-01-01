@@ -85,7 +85,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | Java 27 and Kotlin 2.5 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin_script` under `KT_SOURCE_FILE`, and `queries::parse_text` routes `Language::Java` files to `parse_java_at`  |
-| Owning crate   | `vlie-parser` (`crates/syntax/vlie-parser/src/parser/`)                                                                                                                                                                                                             |
+| Owning crate   | `vlie-parser` (`crates/syntax/vlie-parser/src/parser/`)                                                                                                                                                                                                      |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0440` (error recovery), `SPC-0450` (TreeSink and CST), `SPC-0460` (CST validator), `SPC-0470` (parse queries), `SPC-0170` (subtree reparse), `SPC-0180` (language versions), `SPC-0830` (benchmarks) |
 
 ## Scope
@@ -100,31 +100,32 @@ to `SPC-0450`, and Salsa parse queries belong to `SPC-0470`.
 
 Both the Java and Kotlin parsers are hand-written recursive-descent
 parsers with Pratt expression parsing sharing one `Parser` core
-(`crates/syntax/vlie-syntax/src/parser/core.rs` and the modules in `core/`).
-Expression, statement, annotation, type, Java pattern, and declaration
-parsing run on one unified explicit heap-backed task stack per language
-(`java/driver/` and `kotlin/driver/`) that holds one `DepthGuard` per
-nesting level, so deeply nested inputs parse up to `MAX_DEPTH` on a
-default-size 2 MiB thread stack without overflowing (`REQ-9889`). A
-top-level Kotlin function's body starts a fresh nesting budget; each
-function nested in a body or an expression takes a level of that budget.
-Parameters, receivers, clauses and headers are plain functions that
-start a driver of their own for the types and expressions in them, so
-each entry into a driver from native code takes a level of the smaller
-native budget, `depth::enter_native` (`MAX_NATIVE_DEPTH = 256`). A chain
-such as `a.b.c` or `a + b + c` nests to the left without any nesting in
-the parser, so `TreeSink` opens at most `MAX_TREE_HEIGHT = 12_000` nodes
-inside each other, which keeps the tree droppable on the same stack.
-Hand-written parsing with Pratt expressions is chosen over parser
-generators (`lalrpop`) or Tree-sitter because IDE-grade error recovery,
-contextual and soft keywords, and Kotlin newline sensitivity require
-direct control over grammar recovery and lookahead. The higher
-maintenance cost is mitigated by shared event, marker, and token-set
-infrastructure and reference-compiler corpus conformance tests.
+(`crates/syntax/vlie-syntax/src/parser/core.rs` and the modules in
+`core/`). Expression, statement, annotation, type, Java pattern, and
+declaration parsing run on one unified explicit heap-backed task stack
+per language (`java/driver/` and `kotlin/driver/`) that holds one
+`DepthGuard` per nesting level, so deeply nested inputs parse up to
+`MAX_DEPTH` on a default-size 2 MiB thread stack without overflowing
+(`REQ-9889`). A top-level Kotlin function's body starts a fresh nesting
+budget; each function nested in a body or an expression takes a level of
+that budget. Parameters, receivers, clauses and headers are plain
+functions that start a driver of their own for the types and expressions
+in them, so each entry into a driver from native code takes a level of
+the smaller native budget, `depth::enter_native`
+(`MAX_NATIVE_DEPTH = 256`). A chain such as `a.b.c` or `a + b + c` nests
+to the left without any nesting in the parser, so `TreeSink` opens at
+most `MAX_TREE_HEIGHT = 12_000` nodes inside each other, which keeps the
+tree droppable on the same stack. Hand-written parsing with Pratt
+expressions is chosen over parser generators (`lalrpop`) or Tree-sitter
+because IDE-grade error recovery, contextual and soft keywords, and
+Kotlin newline sensitivity require direct control over grammar recovery
+and lookahead. The higher maintenance cost is mitigated by shared event,
+marker, and token-set infrastructure and reference-compiler corpus
+conformance tests.
 
 Deterministic CI work-count gating lives in
-`tests/crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and
-keystroke measurements run via `cargo xtask bench parse`,
+`tests/crates/vlie-testsuite/tests/counts.rs`, and local parser
+throughput and keystroke measurements run via `cargo xtask bench parse`,
 `cargo xtask bench keystroke`, and `cargo xtask bench compare`
 (`SPC-0830`, targeting 100 MB/s parser throughput). Nightly CI also
 checks the minimum keystroke reparse time against the 5 ms budget for
@@ -182,12 +183,13 @@ and exposes `tree -> T`, `green -> &GreenNode`,
 
 ### Token source
 
-`TokenSource<'t>` (`crates/syntax/vlie-syntax/src/parser/token_source.rs`)
-holds the cumulative byte start offset of each raw token (with no end
-sentinel), computed from the raw lexer tokens or borrowed from a
-finished lex (`SPC-0470`), while `raw_offset` derives the end offset
-past the last token from the final token's start and length. It makes
-one pass over the tokens to record the raw indices of non-trivia tokens
+`TokenSource<'t>`
+(`crates/syntax/vlie-syntax/src/parser/token_source.rs`) holds the
+cumulative byte start offset of each raw token (with no end sentinel),
+computed from the raw lexer tokens or borrowed from a finished lex
+(`SPC-0470`), while `raw_offset` derives the end offset past the last
+token from the final token's start and length. It makes one pass over
+the tokens to record the raw indices of non-trivia tokens
 (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
 `LINE_COMMENT`, `BLOCK_COMMENT`, and `DOC_COMMENT`. `SHEBANG` and `BOM`
 are meaningful tokens, which the source-file grammars consume. Raw
@@ -206,10 +208,10 @@ tokens remain accessible for trivia attachment by `TreeSink`.
 
 ### Parser core
 
-`Parser<'t>` (`crates/syntax/vlie-syntax/src/parser/core.rs`) holds the state
-below and the cursor operations. The modules in `core/` add the rest:
-`errors.rs` the emitters and duplicate suppression, `recovery.rs` the
-skips and the depth budgets, `diet.rs` the elided bodies,
+`Parser<'t>` (`crates/syntax/vlie-syntax/src/parser/core.rs`) holds the
+state below and the cursor operations. The modules in `core/` add the
+rest: `errors.rs` the emitters and duplicate suppression, `recovery.rs`
+the skips and the depth budgets, `diet.rs` the elided bodies,
 `kotlin_state.rs` newline and body context, `groups.rs` the bracket
 lookahead, and `speculation.rs` the answers of speculative parses.
 
@@ -261,9 +263,10 @@ Core operations:
 
 `rollback` counts itself in `rollbacks` and the events it takes back in
 `events_discarded`, next to the `parse_events` of finished parses
-(`SPC-0830`). `tests/crates/vlie-testsuite/tests/counts.rs` pins all three on
-the counting fixture (`REQ-8077`) and keeps the discarded events of its
-Kotlin sources under 5% of the events emitted (`REQ-8127`).
+(`SPC-0830`). `tests/crates/vlie-testsuite/tests/counts.rs` pins all
+three on the counting fixture (`REQ-8077`) and keeps the discarded
+events of its Kotlin sources under 5% of the events emitted
+(`REQ-8127`).
 
 Java and Kotlin share one parser infrastructure (`Parser`, `Marker`,
 `Event`, `TokenSource`, `TreeSink`) rather than per-language machinery
@@ -797,8 +800,8 @@ diagnostics come from `full_cst`, which parses every initializer.
 
 ### Incremental reparse
 
-`crates/syntax/vlie-syntax/src/parser/reparse.rs` implements body-level CST
-reparsing for single open-document edits (`REQ-1693`):
+`crates/syntax/vlie-syntax/src/parser/reparse.rs` implements body-level
+CST reparsing for single open-document edits (`REQ-1693`):
 
 1. `find_reparse_boundary` locates the innermost reparse-boundary
    ancestor whose brace interior (`{`..`}` excluding the braces

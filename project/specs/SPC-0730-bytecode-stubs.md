@@ -154,8 +154,8 @@ flowchart LR
 
 ### `ClassStub` and `MemberStub` model
 
-`crates/frontend/vlie-stubs/src/class_stub.rs` defines the serialized stub model
-(persisted in `vlie-store`'s `stubs` table via `rkyv`,
+`crates/frontend/vlie-stubs/src/class_stub.rs` defines the serialized
+stub model (persisted in `vlie-store`'s `stubs` table via `rkyv`,
 `CACHE_FORMAT_VERSION = 94`):
 
 | Type                  | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -226,8 +226,9 @@ Design invariants for the stub model:
 
 ### Class-file and generic signature parsing
 
-`parse_class_from_bytes` in `crates/frontend/vlie-stubs/src/class_parser.rs`
-parses raw class bytes with `cafebabe`:
+`parse_class_from_bytes` in
+`crates/frontend/vlie-stubs/src/class_parser.rs` parses raw class bytes
+with `cafebabe`:
 
 - **Attribute resilience (`REQ-8662`):** Unknown attributes are
   tolerated by ignoring them in the attribute match loop, whatever their
@@ -303,8 +304,8 @@ parses raw class bytes with `cafebabe`:
   between classpath uses (`J06009`) and annotation-processor-generated
   class roots (`J33047`).
 - **Generic signatures (`REQ-8663`):**
-  `crates/frontend/vlie-stubs/src/signature.rs` parses JVM `Signature` attributes
-  (JVMS 4.7.9.1) for classes, methods, and fields, preserving
+  `crates/frontend/vlie-stubs/src/signature.rs` parses JVM `Signature`
+  attributes (JVMS 4.7.9.1) for classes, methods, and fields, preserving
   bounded/multi-bounded type parameters, `TypeRef::TypeVariable`, `?` /
   `? extends` / `? super` wildcards, array dimensions, generic `throws`
   clauses (overriding erased `Exceptions`), and enclosing class type
@@ -367,12 +368,13 @@ parses raw class bytes with `cafebabe`:
   classes) or `EnclosingMethod` (for local/anonymous classes), remaining
   `None` for top-level classes even when their simple name contains `$`.
 - **Integration coverage (`REQ-8939`):**
-  `tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs` tests committed
-  hermetic `java-fixtures.jar` and `kotlin-fixtures.jar` alongside JDK
-  `jimage`/`ct.sym` and three real Kotlin JARs (`kotlin-stdlib`,
-  `kotlinx-coroutines-core-jvm`, `kotlinx-serialization-core-jvm`), each
-  parsing at least ten classes. A real JAR absent locally skips its
-  tests, and one absent under `CI` fails them.
+  `tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs` tests
+  committed hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`
+  alongside JDK `jimage`/`ct.sym` and three real Kotlin JARs
+  (`kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
+  `kotlinx-serialization-core-jvm`), each parsing at least ten classes.
+  A real JAR absent locally skips its tests, and one absent under `CI`
+  fails them.
 - **Module descriptors (`jdk_modules/descriptor.rs`):**
   `module_descriptor_from_class_bytes` decodes a `module-info.class` or
   `module-info.sig` `Module` attribute into a serializable
@@ -762,9 +764,9 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
     javac sees only the class file's own fields: `lookup_field_in_type`
     answers `None` and the read reports `J06006`.
   - `declared_return`
-    (`crates/infer/vlie-ty-subtype/src/member_parameters/overrides.rs`) answers
-    `None`, "unknown", for a class-file method whose return type is
-    absent, so an override check compares nothing against it.
+    (`crates/infer/vlie-ty-subtype/src/member_parameters/overrides.rs`)
+    answers `None`, "unknown", for a class-file method whose return type
+    is absent, so an override check compares nothing against it.
 - **jimage reader errors (`jimage.rs`):** Unsupported format versions
   fail with `JImageError::UnsupportedVersion { major, minor }`,
   malformed tables fail with `JImageError::Malformed`, and

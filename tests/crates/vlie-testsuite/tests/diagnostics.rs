@@ -60,7 +60,9 @@ use std::sync::OnceLock;
 use libtest_mimic::{Arguments, Failed};
 use vlie_core::Language;
 use vlie_diagnostics::{CompilerKeyMap, Severity};
-use vlie_fixtures::{FixtureCompiler, ReferencePins, Verdict, carries_javac_verdict, fixture_source_hash};
+use vlie_fixtures::{
+    FixtureCompiler, ReferencePins, Verdict, carries_javac_verdict, fixture_source_hash,
+};
 use vlie_gold::annotations::{
     StatedEdit, check_fixture_expectations, parse_annotations, split_edits,
 };

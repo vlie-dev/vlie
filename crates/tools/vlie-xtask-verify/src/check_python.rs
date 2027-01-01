@@ -5,10 +5,10 @@
 //! documented allowlist and corpus/test-data trees, and calls of Python in the
 //! workflows, the local actions, and `tools/`.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::LazyLock;
-use std::io::Write as _;
 
 use anyhow::{Context, Result};
 use regex::Regex;
@@ -72,20 +72,28 @@ pub fn run(args: &CheckPythonArgs) -> Result<ExitCode> {
         }
     }
     for call in &calls {
-        let _ = writeln!(std::io::stderr(), "error: Python is called outside the Sublime Text checks: {call}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "error: Python is called outside the Sublime Text checks: {call}"
+        );
     }
 
     for path in &report.disallowed {
-        let _ = writeln!(std::io::stderr(), "error: tracked Python file is not allowed: {path}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "error: tracked Python file is not allowed: {path}"
+        );
     }
-    let _ = writeln!(std::io::stdout(), 
+    let _ = writeln!(
+        std::io::stdout(),
         "Python file policy: {} allowed, {} excluded (corpus/test data), {} disallowed.",
         report.allowed,
         report.excluded,
         report.disallowed.len(),
     );
     if !report.disallowed.is_empty() {
-        let _ = writeln!(std::io::stderr(), 
+        let _ = writeln!(
+            std::io::stderr(),
             "Only the following tracked Python files are allowed outside corpus and test data:"
         );
         for (path, reason) in ALLOWED_PYTHON_FILES {

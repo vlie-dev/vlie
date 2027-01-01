@@ -617,7 +617,13 @@ fn discover_modules_inner(
                 // stated on the module or on this root's compilation.
                 let patched = module.java_module.clone().or_else(|| {
                     root_javac
-                        .and_then(|javac| javac.patched_module_with(&path, workspace_root, &vlie_runtime::OsPathProbe))
+                        .and_then(|javac| {
+                            javac.patched_module_with(
+                                &path,
+                                workspace_root,
+                                &vlie_runtime::OsPathProbe,
+                            )
+                        })
                         .map(|name| vlie_project_model::JavaModulePlacement::Patch {
                             name: name.to_string(),
                         })

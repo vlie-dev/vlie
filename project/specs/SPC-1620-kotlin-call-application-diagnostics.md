@@ -28,8 +28,8 @@ states:
   all actively emitted, all with `Counterpart::Kotlinc`, with gold
   fixtures under `tests/diagnostics/kotlin/11-call-application/`.
 - **Emitting crates:**
-- `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-conventions` (`kotlin_call_diagnostics.rs`):
-  `K11001`–`K11009`, `K11011`.
+- `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-conventions`
+  (`kotlin_call_diagnostics.rs`): `K11001`–`K11009`, `K11011`.
 - `vlie-cfg` (`kotlin_flow.rs`): `K11010`.
 
 ## Scope
@@ -115,11 +115,12 @@ emitted.
 severity `Warning` (`REQ-9200`, configurable and gated by
 `vlie_salsa::check_enabled`, `REQ-3915`). Every descriptor in this theme
 carries `Counterpart::Kotlinc` in
-`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. None of `K11001`–`K11011`
-offers a quick fix, because choosing a different overload, supplying or
-removing an argument, correcting a parameter label, removing a spread,
-moving a trailing lambda inside parentheses, or restructuring
-`inline`/`tailrec` recursion has no single evident edit.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. None of
+`K11001`–`K11011` offers a quick fix, because choosing a different
+overload, supplying or removing an argument, correcting a parameter
+label, removing a spread, moving a trailing lambda inside parentheses,
+or restructuring `inline`/`tailrec` recursion has no single evident
+edit.
 
 | Code     | Descriptor                           | Level   | Counterpart                                                                      | Stage         | Status  |
 | -------- | ------------------------------------ | ------- | -------------------------------------------------------------------------------- | ------------- | ------- |
@@ -144,8 +145,8 @@ moving a trailing lambda inside parentheses, or restructuring
   across multiple inline functions. (REQ-6101)
 - Message:
   `"An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion."`
-- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`); FIR
-  `RECURSION_IN_INLINE`.
+- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`);
+  FIR `RECURSION_IN_INLINE`.
 
 ### K11002 InvalidArgumentCount
 
@@ -278,10 +279,10 @@ moving a trailing lambda inside parentheses, or restructuring
   `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference
   (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-infer-kt-plugins/src/callable_ref_mod.rs`, and for the receiver
-  form `crates/infer/vlie-infer-java-call/src/call.rs` for a call and
-  `crates/infer/vlie-infer-resolve/src/lib.rs` for a property access); FIR
-  `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
+  `crates/infer/vlie-infer-kt-plugins/src/callable_ref_mod.rs`, and for
+  the receiver form `crates/infer/vlie-infer-java-call/src/call.rs` for
+  a call and `crates/infer/vlie-infer-resolve/src/lib.rs` for a property
+  access); FIR `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
 
 ### K11004 UnknownNamedArgument
 
@@ -320,8 +321,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Trigger: `diagnose_kt_mapping_errors` finds a named argument against a
   candidate declared in Java — either a Java source file or a Java
   bytecode class without `@kotlin.Metadata` (`candidate_is_java` in
-  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`) — without
-  accessible Kotlin parameter names, when no candidate in
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`) —
+  without accessible Kotlin parameter names, when no candidate in
   `KotlinSelection` maps cleanly (`Mapped` or `Unmapped`). On
   direct-receiver calls where a Java member rejected named arguments and
   no applicable Kotlin extension matched,
@@ -390,14 +391,15 @@ moving a trailing lambda inside parentheses, or restructuring
   counting its own check executions, `REQ-3915`), the inference walk
   records calls resolved to their containing function in
   `InferenceResult::self_recursive_calls`; `flow_diagnostics`
-  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`) walks the CFG of a `tailrec`
-  function, inspects blocks where `block.exception.is_some`, and scans
-  `block.ops` for `CfgOp::Expr(call_expr)` entries whose `call_expr` is
-  in `infer.self_recursive_calls`. (REQ-6110, REQ-9200)
+  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`) walks the CFG of a
+  `tailrec` function, inspects blocks where `block.exception.is_some`,
+  and scans `block.ops` for `CfgOp::Expr(call_expr)` entries whose
+  `call_expr` is in `infer.self_recursive_calls`. (REQ-6110, REQ-9200)
 - Level: `Warning` (configurable).
 - Message:
   `"Tail recursion is not supported inside a 'try' block. Move the recursive call out of 'try', or drop 'tailrec'."`
-- Emission: flow analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); FIR
+- Emission: flow analysis
+  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); FIR
   `TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`.
 
 ### K11011 VarargOutsideParentheses

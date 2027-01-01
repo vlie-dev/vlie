@@ -9,11 +9,11 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::LazyLock;
 use std::time::Duration;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, ensure};
 use regex::Regex;

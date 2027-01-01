@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::window::*;
+use std::collections::BTreeMap;
+
+use gen_lsp_types::{TraceValue, Uri};
+use serde_json::json;
+
+use vlie_lsp::window::{TelemetryEvent, Trace, log_debug, log_info, show_document, trace};
+use vlie_lsp_runtime::guard::tests::Wire;
 
 /// REQ-9829: an event serializes to a name, counts, durations and the
 /// version, and nothing else.
@@ -24,75 +30,16 @@ fn a_telemetry_event_holds_only_counts_durations_and_the_version() {
 }
 
 #[test]
-fn completed_and_abandoned_progress_release_their_flags() {
-    let state = ServerState::for_test();
-    let mut window = Window::default();
-    for _ in 0..100 {
-        let (_, progress) = window.reserve_progress(state.client.clone());
-        assert_eq!(window.progress.lock().len(), 1);
-        let worker = progress.clone();
-        progress.end("Done");
-        assert!(window.progress.lock().is_empty());
-        drop(worker);
-    }
-    let (_, silent) = window.reserve_progress(state.client.clone());
-    window.cancel_progress();
-    assert!(silent.is_cancelled());
-    drop(silent);
-    assert!(window.progress.lock().is_empty());
-}
-
-#[tokio::test]
-async fn a_finished_progress_cannot_report_from_a_stale_worker() {
-    use crate::wire_tests::Wire;
-
-    let (client, mut wire) = Wire::capture();
-    let mut window = Window::default();
-    let (name, mut progress) = window.reserve_progress(client.clone());
-    progress.token = Some(ProgressToken::String(name.clone()));
-    let worker = progress.clone();
-    progress.send(serde_json::to_value(WorkDoneProgressBegin {
-        title: "Indexing".to_owned(),
-        cancellable: Some(true),
-        message: None,
-        percentage: None,
-    }));
-    worker.report("Scanning", Some(10));
-    progress.end("Superseded");
-    worker.report("Stale", Some(20));
-    worker.end("Stale end");
-    log_info(&client, "barrier");
-    wire.until(|message| message["method"] == "window/logMessage")
-        .await;
-    let kinds: Vec<_> = wire
-        .seen()
-        .iter()
-        .filter(|message| {
-            message["method"] == "$/progress" && message["params"]["token"] == name
-        })
-        .map(|message| message["params"]["value"]["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, ["begin", "report", "end"]);
-}
-
-#[test]
 fn trace_values_map_to_levels() {
     assert_eq!(Trace::from_value(&TraceValue::Off), Trace::Off);
     assert_eq!(Trace::from_value(&TraceValue::Messages), Trace::Messages);
     assert_eq!(Trace::from_value(&TraceValue::Verbose), Trace::Verbose);
 }
-}
-
-#[cfg(test)]
-mod wire_tests {
-use crate::window::*;
-use crate::wire_tests::Wire;
-use serde_json::json;
 
 #[tokio::test]
 async fn review_window_refused_progress_is_silent_and_telemetry_is_opt_in() {
     for telemetry in [false, true] {
-        let mut wire = Wire::serve(|_| {});
+        let mut wire = super::serve(|_| {});
         wire.initialize_with(
             json!({"processId": null, "rootUri": null, "trace": "messages",
                 "initializationOptions": {"telemetry": telemetry},
@@ -129,13 +76,9 @@ async fn review_window_refused_progress_is_silent_and_telemetry_is_opt_in() {
         );
         wire.send(json!({"jsonrpc": "2.0", "id": registered["id"], "result": null}))
             .await;
-        assert!(
-            !wire
-                .seen()
-                .iter()
-                .any(|message| message["method"] == "$/progress"
-                    && message["params"]["token"] == token)
-        );
+        assert!(!wire.seen().iter().any(
+            |message| message["method"] == "$/progress" && message["params"]["token"] == token
+        ));
         let events: Vec<_> = wire
             .seen()
             .iter()
@@ -189,7 +132,7 @@ async fn review_set_trace_updates_message_and_verbose_delivery() {
         const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/traceProbe");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
-    let mut wire = Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router.request::<TraceProbe, _>(|state, _| {
             trace(state, "trace probe", || "verbose detail".to_owned());
             log_debug(state, "debug probe");

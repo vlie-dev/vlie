@@ -74,16 +74,17 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   coroutine receivers are resolved in `vlie-resolve`; body inference
   consumes those resolved receiver types. A lambda's implicit receiver
   cannot be bound during HIR lowering (`Expr::Lambda` in
-  `crates/frontend/vlie-hir-def/src/expr.rs` holds only the receiver type an
-  anonymous or local function writes) because the expected function type
-  is unknown until the enclosing call's signature is inferred. Instead,
-  `vlie-infer` populates
+  `crates/frontend/vlie-hir-def/src/expr.rs` holds only the receiver
+  type an anonymous or local function writes) because the expected
+  function type is unknown until the enclosing call's signature is
+  inferred. Instead, `vlie-infer` populates
   `InferenceContext::lambda_receiver_scopes: FxHashMap<ScopeIdx, LambdaReceiver>`,
   keyed by the lambda's own scope, and `InferenceContext::implicit_its`
   once per lambda inside `walk::func::bind_lambda_implicit_scope`
-  (`crates/infer/vlie-infer-java-func/src/func.rs`), invoked by `schedule_lambda`
-  for inline lambdas (Cases A and B) and by `infer_lambda_deferred` for
-  Phase 2 deferred lambdas (Case C) before walking the lambda body.
+  (`crates/infer/vlie-infer-java-func/src/func.rs`), invoked by
+  `schedule_lambda` for inline lambdas (Cases A and B) and by
+  `infer_lambda_deferred` for Phase 2 deferred lambdas (Case C) before
+  walking the lambda body.
 - Call signature resolution must run before lambda argument scheduling
   so the expected `T. -> R` receiver is on `expected_stack` when
   `schedule_lambda` runs. `InferenceContext::fixup` keeps the solved
@@ -121,8 +122,8 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   the forward expression walk in `vlie-infer`. Inference has no
   dependency on the diagnostic graph of `vlie-cfg` (`REQ-7900`).
 - Kotlin generic call solving runs through `KotlinPolicy`
-  (`crates/infer/vlie-infer-solver-kt/src/lib.rs`) on the shared constraint
-  engine, keeping nullability significant and omitting Java
+  (`crates/infer/vlie-infer-solver-kt/src/lib.rs`) on the shared
+  constraint engine, keeping nullability significant and omitting Java
   boxing/unboxing rewrites.
 
 ## Behaviour

@@ -15,10 +15,10 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use vlie_config::sync::validate_workspace_relative_path;
 
-use vlie_runtime::filesystem;
+pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel};
 use vlie_core::{JavaVersion, KotlinVersion, ParseKotlinVersionError};
 use vlie_diagnostics::{DiagnosticKind, InvalidGlob, RuleParamSpec};
-pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel};
+use vlie_runtime::filesystem;
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
@@ -516,10 +516,7 @@ fn inherited_config_files_with_user(start_dir: &Path, user: Option<PathBuf>) -> 
 
 /// The places discovery looks for a configuration, the preferred one first:
 /// `start_dir` and its accessible ancestors, then the user's file.
-pub fn config_candidates(
-    start_dir: &Path,
-    user: Option<PathBuf>,
-) -> impl Iterator<Item = PathBuf> {
+pub fn config_candidates(start_dir: &Path, user: Option<PathBuf>) -> impl Iterator<Item = PathBuf> {
     // A relative directory's own ancestors end at the working directory.
     let start = std::path::absolute(start_dir).unwrap_or_else(|_| start_dir.to_path_buf());
     std::iter::successors(Some(start), |dir| dir.parent().map(Path::to_path_buf))

@@ -4,10 +4,10 @@
 //! `cargo xtask release publish-npm`: the `coc-vlie` package.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -121,7 +121,10 @@ fn retry<T>(wait: Duration, mut check: impl FnMut() -> Result<T>) -> Result<T> {
         if attempt == ATTEMPTS {
             return Err(error);
         }
-        let _ = writeln!(std::io::stderr(), "The registry isn't ready (attempt {attempt}): {error:#}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "The registry isn't ready (attempt {attempt}): {error:#}"
+        );
         std::thread::sleep(wait);
     }
     unreachable!("the last attempt returns")

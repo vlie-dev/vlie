@@ -3,11 +3,11 @@
 
 //! Gradle model tests.
 
+use super::test_support::{empty_project_config, jar, module};
+use super::*;
 use vlie_sync_core::config::DependencyRef;
 use vlie_sync_core::config::ModuleDepConfig;
 use vlie_sync_core::config::SourceRootConfig;
-use super::test_support::{empty_project_config, jar, module};
-use super::*;
 
 /// Regression: `buildSrc` is never a member of `rootProject.allprojects`,
 /// so its own model is synced separately (with `buildSrc` itself as the

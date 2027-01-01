@@ -22,7 +22,5 @@ pub use delta::{
     worktree_delta_detailed,
 };
 pub use git_scope::{GitChange, GitChangeKind, GitChangeScope, GitFallback, GitRefDelta, GitScope};
-pub use ref_overlay::{
-    RefOverlayReport, bootstrap_ref_overlay, bootstrap_ref_overlay_from_delta,
-};
+pub use ref_overlay::{RefOverlayReport, bootstrap_ref_overlay, bootstrap_ref_overlay_from_delta};
 pub use vlie_workspace::WorkingTreeSnapshot;

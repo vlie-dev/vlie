@@ -78,15 +78,17 @@ states:
   notice `J33063`.
 - **Reserved codes:** 0.
 - **Emitting crate (`vlie-analysis`):**
-- `crates/analysis/vlie-analysis-jpms/src/configuration.rs` (`J33061`–`J33062`).
-- `crates/analysis/vlie-analysis-jpms/src/compilation.rs` (`J33001`–`J33024`,
-  `J33036`–`J33042`, `J33044`–`J33047`, `J33053`–`J33055`, `J33064`).
-- `crates/analysis/vlie-analysis-jpms/src/external.rs` (`J33025`–`J33035`,
-  `J33039`–`J33043`).
-- `crates/analysis/vlie-analysis-jpms/src/processing.rs` (`J33036`–`J33042`,
-  `J33044`–`J33046`, `J33053`).
-- `crates/analysis/vlie-analysis-jpms/src/class_files.rs` (`J33048`–`J33052`,
-  `J33056`–`J33057`).
+- `crates/analysis/vlie-analysis-jpms/src/configuration.rs`
+  (`J33061`–`J33062`).
+- `crates/analysis/vlie-analysis-jpms/src/compilation.rs`
+  (`J33001`–`J33024`, `J33036`–`J33042`, `J33044`–`J33047`,
+  `J33053`–`J33055`, `J33064`).
+- `crates/analysis/vlie-analysis-jpms/src/external.rs`
+  (`J33025`–`J33035`, `J33039`–`J33043`).
+- `crates/analysis/vlie-analysis-jpms/src/processing.rs`
+  (`J33036`–`J33042`, `J33044`–`J33046`, `J33053`).
+- `crates/analysis/vlie-analysis-jpms/src/class_files.rs`
+  (`J33048`–`J33052`, `J33056`–`J33057`).
 - `crates/analysis/vlie-analysis-java-meta/src/extensions.rs`
   (`J33058`–`J33060`).
 
@@ -382,8 +384,8 @@ places no files and emits no `J25046`).
   javac's, so groups compiled by different JDKs report different
   minimums. The gold harness compiles each fixture with javac 27.0.1.1
   or an older release pin, which can't state an older compiler, so
-  `crates/app/vlied-engine/src/check/toolchain_tests.rs` verifies the legacy rule
-  on project models reduced from joda-time, cglib, and
+  `crates/app/vlied-engine/src/check/toolchain_tests.rs` verifies the
+  legacy rule on project models reduced from joda-time, cglib, and
   reactive-streams-jvm.
 - **Per-compilation deduplication:** A build module is any module with
   entries in `CompilerOptions::by_module` or `by_compilation`, which
@@ -850,10 +852,10 @@ compilation theme `33` without a `javac` counterpart). The fixture
 Lombok plugin passing its tick budget on a class javac accepts; unit
 tests in `vlie-analysis` pin the tick and heap budget messages and the
 attribution of unsupported outputs, and tests in `vlie-ext-starlark` and
-`tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs` cover the failure causes.
-A WebAssembly pack that exhausts fuel, exceeds its linear memory cap or
-traps gives the same warning, with the pack and rule in the failure
-message (REQ-1429, SPC-0333). The workspace test
+`tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs` cover the
+failure causes. A WebAssembly pack that exhausts fuel, exceeds its
+linear memory cap or traps gives the same warning, with the pack and
+rule in the failure message (REQ-1429, SPC-0333). The workspace test
 `failed_wasm_calls_report_warnings_and_other_extensions_continue` checks
 its attribution and isolation. Level: Warning. Message:
 `"The extension '{0}' failed on class '{1}', so Vlie shows none of the members it adds there: {2}"`

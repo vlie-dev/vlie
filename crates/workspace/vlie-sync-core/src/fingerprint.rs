@@ -54,11 +54,7 @@ impl Inputs {
     /// # Errors
     ///
     /// When the sync is canceled or JDK discovery doesn't end.
-    pub fn gather(
-        root: &Path,
-        tool: BuildTool,
-        options: &SyncOptions,
-    ) -> Result<Self, SyncError> {
+    pub fn gather(root: &Path, tool: BuildTool, options: &SyncOptions) -> Result<Self, SyncError> {
         let jdk = jdk::find(root, tool, options)?.ok();
         let mut inputs = Self::read(root, tool, jdk.as_deref());
         inputs.sync_settings = options.settings_digest();
@@ -114,12 +110,7 @@ impl Inputs {
     /// Whether `config`, a model published after these inputs were read, is
     /// a model of them: the checkout at `root` still states them, and the
     /// build read each build file as they name it.
-    pub fn held_by(
-        &self,
-        root: &Path,
-        options: &SyncOptions,
-        config: &ProjectConfig,
-    ) -> bool {
+    pub fn held_by(&self, root: &Path, options: &SyncOptions, config: &ProjectConfig) -> bool {
         let read = config.build_files.as_ref().is_some_and(|read| {
             self.build_files
                 .iter()

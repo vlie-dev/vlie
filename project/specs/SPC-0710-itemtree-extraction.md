@@ -26,9 +26,9 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                      |
+| Aspect                    | State                                                                                                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                        |
 | Owning crates and modules | `vlie-def-item-tree` (`item_tree.rs`, `ast_ids.rs`, `decl_syntax.rs`, `import_spans.rs`, `persist.rs`, `collector/mod.rs`, `collector/types.rs`, `collector/java/`, `collector/kotlin/`), `vlie-def-model` (`decl_queries.rs`), `vlie-hir` (`lower/entry.rs` consumer) |
 
 ## Scope
@@ -44,9 +44,9 @@ specified in `SPC-0700` and `SPC-0720`. Bytecode stubs live in
 
 ## Boundary
 
-`ItemTree` (`crates/frontend/vlie-def-item-tree/src/item_tree.rs`) is a plain, serializable
-Rust struct returned as `Arc<ItemTree>` by the Salsa tracked query
-`vlie_def::queries::item_tree(db, file)`:
+`ItemTree` (`crates/frontend/vlie-def-item-tree/src/item_tree.rs`) is a
+plain, serializable Rust struct returned as `Arc<ItemTree>` by the Salsa
+tracked query `vlie_def::queries::item_tree(db, file)`:
 
 ```rust
 pub struct ItemTree {

@@ -88,7 +88,8 @@ also invalidate the affected graph facts.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-jpms/src/module_graph/descriptor_tests.rs,
+- tests:
+  [crates/analysis/vlie-analysis-jpms/src/module_graph/descriptor_tests.rs,
   crates/frontend/vlie-def-model/src/module_imports.rs,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_type_of_test_descriptor_export.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_test_source_of_module_negative.java,

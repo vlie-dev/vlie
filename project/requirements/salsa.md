@@ -50,7 +50,8 @@ that already has one; an existing input is updated through its setters.
 - verification: behavioural
 - tests: [crates/base/vlie-salsa/src/vfs_bridge.rs,
   tests/crates/vlie-parser-tests/tests/it/edit_durability.rs,
-  crates/base/vlie-salsa/src/db.rs, crates/base/vlie-salsa/src/db/rebuild.rs,
+  crates/base/vlie-salsa/src/db.rs,
+  crates/base/vlie-salsa/src/db/rebuild.rs,
   tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
   crates/app/vlie-lsp/src/wire_tests/document_tests.rs]
@@ -388,7 +389,8 @@ once per session.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs, crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
+- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+  crates/frontend/vlie-def-item-tree/src/persist/tests.rs,
   crates/frontend/vlie-resolve/src/subtype_edges.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   tests/crates/vlied-tests/tests/it/worktrees.rs]
@@ -409,7 +411,8 @@ persisted index.
   crates/ide/vlie-ide-core/src/declarations.rs,
   crates/ide/vlie-ide-core/src/dependencies/graph.rs,
   crates/frontend/vlie-stubs/src/class_references.rs,
-  crates/frontend/vlie-resolve/src/subtype_edges.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
+  crates/frontend/vlie-resolve/src/subtype_edges.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When a file changes, a persisted index MUST invalidate every entry that
 depends on it, including entries in other files, such as subtypes of a
@@ -422,8 +425,10 @@ changed supertype.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/frontend/vlie-def-item-tree/src/persist/workspace.rs,
-  tests/crates/vlie-store-tests/tests/it/processes.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/doctor_cli.rs, crates/app/vlied-output/src/doctor.rs,
+  tests/crates/vlie-store-tests/tests/it/processes.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/doctor_cli.rs,
+  crates/app/vlied-output/src/doctor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 A persisted workspace index SHOULD live under `~/.cache/vlie/`, keyed on

@@ -33,8 +33,8 @@ fn a_nested_build_runs_on_the_projects_wrapper() {
         vlie_test_support::write_executable(&path, "#!/bin/sh\n").unwrap();
         path
     };
-    let options =
-        SyncOptions::new(project.clone()).with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
+    let options = SyncOptions::new(project.clone())
+        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     wrapper(&outside);
     assert_ne!(
         find_gradle(&nested, &options).ok(),

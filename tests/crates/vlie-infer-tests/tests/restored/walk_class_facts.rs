@@ -178,7 +178,11 @@ fn class_aliases_do_not_join_shadowed_implicit_parameters() {
     );
     let diagnostics: Vec<_> = vlie_hir::inner_class_bodies(db, owner, class)
         .into_iter()
-        .flat_map(|func| crate::infer_compat::inference(db, func).diagnostics.to_vec())
+        .flat_map(|func| {
+            crate::infer_compat::inference(db, func)
+                .diagnostics
+                .to_vec()
+        })
         .collect();
     assert_eq!(
         diagnostics

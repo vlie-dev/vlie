@@ -25,13 +25,14 @@ states:
 ## Status
 
 - **Implemented codes:** 19 descriptors in
-  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` (`K13001`–`K13019`), all
-  `Error` and `Counterpart::Kotlinc`. All 19 are actively emitted and
-  covered by gold fixtures under `tests/diagnostics/kotlin/`, mostly in
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
+  (`K13001`–`K13019`), all `Error` and `Counterpart::Kotlinc`. All 19
+  are actively emitted and covered by gold fixtures under
+  `tests/diagnostics/kotlin/`, mostly in
   `13-overriding-and-inheritance/`.
 - **Emitting crate:** `vlie-analysis`
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance.rs` and the
-  `inheritance/` modules).
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance.rs`
+  and the `inheritance/` modules).
 
 ## Scope
 

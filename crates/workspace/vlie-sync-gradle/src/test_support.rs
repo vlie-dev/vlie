@@ -3,9 +3,9 @@
 
 //! Gradle test support.
 
+use super::*;
 use vlie_sync_core::config::DependencyConfig;
 use vlie_sync_core::config::ModuleConfig;
-use super::*;
 
 pub(super) fn empty_project_config() -> ProjectConfig {
     ProjectConfig {

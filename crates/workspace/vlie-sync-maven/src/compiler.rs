@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_sync_core::config::SourceRootConfig;
 use super::ant::{interpolate, managed_version};
 use super::toolchain::{JarArtifact, LocalRepository};
+use vlie_sync_core::config::SourceRootConfig;
 
 /// The Java language level a Maven module compiles at: `release` when it
 /// compiles with `--release`, which also picks the platform classes, and

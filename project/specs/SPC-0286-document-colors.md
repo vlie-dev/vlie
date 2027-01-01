@@ -10,10 +10,10 @@ states: [REQ-9844, REQ-9845]
 
 ## Status
 
-| Aspect            | State                                                                                                       |
-| ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| Aspect            | State                                                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates     | `crates/ide/vlie-ide-view/src/colors.rs`, `crates/app/vlie-lsp/src/colors.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs` |
-| Provided requests | `textDocument/documentColor` (`REQ-9844`), `textDocument/colorPresentation` (`REQ-9845`)                    |
+| Provided requests | `textDocument/documentColor` (`REQ-9844`), `textDocument/colorPresentation` (`REQ-9845`)                                         |
 
 ## Scope
 

@@ -6,8 +6,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::prelude::*;
 use crate::infer_compat::subtype_checker::*;
+use crate::prelude::*;
 use vlie_def::ClassViewKey;
 use vlie_salsa::{DeclOrigin, FqName, TestDb};
 use vlie_types::{PrimitiveType, TypeArg};
@@ -1226,9 +1226,13 @@ fn sam_shape_counts_mixed_language_primitive_overrides() {
         ("IntArray", Nullability::NotNull, "Int[]"),
         ("IntArray", Nullability::Nullable, "Int[]"),
     ] {
-        let ty =
-            crate::infer_compat::kotlin_view::kotlin_class(db.db(), ClassViewKey::POOL, name, Box::default())
-                .unwrap();
+        let ty = crate::infer_compat::kotlin_view::kotlin_class(
+            db.db(),
+            ClassViewKey::POOL,
+            name,
+            Box::default(),
+        )
+        .unwrap();
         let ty = Type::new(db.db(), ty.kind(db.db()).clone(), nullable);
         assert_eq!(
             crate::infer_compat::parameter_erasure_name(db.db(), ClassViewKey::POOL, ty),
@@ -1286,7 +1290,8 @@ fn sam_shape_counts_mixed_language_primitive_overrides() {
                 _ => None,
             })
             .unwrap();
-        let ty = crate::infer_compat::kotlin_member_type(db.db(), kotlin_view, receiver, param_ref).unwrap();
+        let ty = crate::infer_compat::kotlin_member_type(db.db(), kotlin_view, receiver, param_ref)
+            .unwrap();
         crate::infer_compat::parameter_erasure_name(db.db(), kotlin_view, ty)
     };
     assert_eq!(erased_param("prim").as_deref(), Some("Int"));
@@ -1332,7 +1337,13 @@ fn sam_shape_preserves_nullable_and_definitely_non_null_parameter_erasures() {
         let base = id(base);
         for owner in [sub, base] {
             assert_eq!(
-                crate::infer_compat::erased_parameter_names(db.db(), ClassViewKey::POOL, sub, owner, 0),
+                crate::infer_compat::erased_parameter_names(
+                    db.db(),
+                    ClassViewKey::POOL,
+                    sub,
+                    owner,
+                    0
+                ),
                 Some(Box::from([expected.to_owned()])),
                 "erasure of {:?}",
                 owner.fqn(db.db())
@@ -1346,7 +1357,13 @@ fn sam_shape_preserves_nullable_and_definitely_non_null_parameter_erasures() {
     let bounds = id("MethodBounds");
     for (index, expected) in [(0, "java.lang.Integer"), (1, "Int")] {
         assert_eq!(
-            crate::infer_compat::erased_parameter_names(db.db(), ClassViewKey::POOL, bounds, bounds, index),
+            crate::infer_compat::erased_parameter_names(
+                db.db(),
+                ClassViewKey::POOL,
+                bounds,
+                bounds,
+                index
+            ),
             Some(Box::from([expected.to_owned()]))
         );
     }
@@ -2139,8 +2156,10 @@ fn a_java_primitive_and_the_kotlin_class_are_unrelated() {
 fn a_kotlin_number_has_no_widening() {
     let db = new_db();
     let db = db.db();
-    let int = crate::infer_compat::kotlin_view::value_type(db, ClassViewKey::POOL, PrimitiveType::Int);
-    let long = crate::infer_compat::kotlin_view::value_type(db, ClassViewKey::POOL, PrimitiveType::Long);
+    let int =
+        crate::infer_compat::kotlin_view::value_type(db, ClassViewKey::POOL, PrimitiveType::Int);
+    let long =
+        crate::infer_compat::kotlin_view::value_type(db, ClassViewKey::POOL, PrimitiveType::Long);
     let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
     assert!(chk.is_assignable(int, int));
     assert!(!chk.is_assignable(int, long));
@@ -2224,10 +2243,14 @@ fn declared_invariance_leaves_arg_unchanged() {
     let db = new_db();
     let db = db.db();
     let arg = TypeArg::Invariant(int_ty(db));
-    let promoted = crate::infer_compat::subtype_checker::promote_by_declared_variance(Some(Variance::Invariant), &arg);
+    let promoted = crate::infer_compat::subtype_checker::promote_by_declared_variance(
+        Some(Variance::Invariant),
+        &arg,
+    );
     assert!(matches!(promoted, TypeArg::Invariant(_)));
     // No declaration (unknown arity) also leaves it unchanged.
-    let promoted_none = crate::infer_compat::subtype_checker::promote_by_declared_variance(None, &arg);
+    let promoted_none =
+        crate::infer_compat::subtype_checker::promote_by_declared_variance(None, &arg);
     assert!(matches!(promoted_none, TypeArg::Invariant(_)));
 }
 
@@ -2259,12 +2282,18 @@ fn declared_variance_does_not_override_use_site_projection() {
     let db = db.db();
     let star = TypeArg::Star;
     assert!(matches!(
-        crate::infer_compat::subtype_checker::promote_by_declared_variance(Some(Variance::Covariant), &star),
+        crate::infer_compat::subtype_checker::promote_by_declared_variance(
+            Some(Variance::Covariant),
+            &star
+        ),
         TypeArg::Star
     ));
     let contra = TypeArg::Contravariant(int_ty(db));
     assert!(matches!(
-        crate::infer_compat::subtype_checker::promote_by_declared_variance(Some(Variance::Covariant), &contra),
+        crate::infer_compat::subtype_checker::promote_by_declared_variance(
+            Some(Variance::Covariant),
+            &contra
+        ),
         TypeArg::Contravariant(_)
     ));
 }
@@ -2641,10 +2670,20 @@ fn kotlin_captured_intersection_nullability_respects_all_nullable_vs_mixed() {
         Nullability::NotNull,
     );
 
-    assert!(crate::infer_compat::kotlin_view::holds_null(db, view, all_null));
-    assert!(crate::infer_compat::kotlin_view::holds_null(db, view, cap_all_null));
-    assert!(!crate::infer_compat::kotlin_view::holds_null(db, view, mixed));
-    assert!(!crate::infer_compat::kotlin_view::holds_null(db, view, cap_mixed));
+    assert!(crate::infer_compat::kotlin_view::holds_null(
+        db, view, all_null
+    ));
+    assert!(crate::infer_compat::kotlin_view::holds_null(
+        db,
+        view,
+        cap_all_null
+    ));
+    assert!(!crate::infer_compat::kotlin_view::holds_null(
+        db, view, mixed
+    ));
+    assert!(!crate::infer_compat::kotlin_view::holds_null(
+        db, view, cap_mixed
+    ));
 
     let mut chk = SubtypeChecker::new(db, view);
     assert!(!chk.is_subtype(cap_all_null, any));
@@ -2673,7 +2712,9 @@ fn kotlin_captured_intersection_nullability_respects_all_nullable_vs_mixed() {
         Nullability::NotNull,
     );
     let dnn_cap = crate::infer_compat::kotlin_view::definitely_non_null(db, view, cap_string_n);
-    assert!(!crate::infer_compat::kotlin_view::holds_null(db, view, dnn_cap));
+    assert!(!crate::infer_compat::kotlin_view::holds_null(
+        db, view, dnn_cap
+    ));
     assert!(chk.is_subtype(dnn_cap, any));
     assert!(chk.is_subtype(dnn_cap, string_ty));
     assert!(!chk.is_subtype(dnn_cap, int_ty));

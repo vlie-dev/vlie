@@ -654,7 +654,8 @@ measured per-project peak memory as well as from the core count.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-corpus/src/check_corpus/mod.rs,
-  crates/tools/vlie-corpus/src/main.rs, tests/crates/vlie-corpus-tests/tests/it/cli.rs]
+  crates/tools/vlie-corpus/src/main.rs,
+  tests/crates/vlie-corpus-tests/tests/it/cli.rs]
 
 When run detached, the harness MUST deliver on completion the exit code,
 the report and the difference against the most recent earlier run's

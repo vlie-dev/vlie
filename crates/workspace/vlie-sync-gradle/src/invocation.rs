@@ -8,10 +8,10 @@ use std::process::Command;
 
 use rustc_hash::FxHashSet;
 
+use super::wrapper::GradleRelease;
 use vlie_sync_core::capture::CaptureKit;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use vlie_sync_core::tool;
-use super::wrapper::GradleRelease;
 
 /// The options every model run passes Gradle `release`, a release the
 /// wrapper doesn't name being taken as a current one.
@@ -206,7 +206,8 @@ pub(super) fn invoke_gradle(
         .as_ref()
         .filter(|_| args.iter().any(|a| a.as_os_str() == "vlieGenerate"));
     CaptureKit::apply_or_clear(kit, &mut cmd);
-    if let Some(home) = vlie_sync_core::process::fallback_gradle_user_home(options.sync_environment())
+    if let Some(home) =
+        vlie_sync_core::process::fallback_gradle_user_home(options.sync_environment())
     {
         cmd.env("GRADLE_USER_HOME", home);
     }

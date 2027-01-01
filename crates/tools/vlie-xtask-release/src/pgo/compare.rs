@@ -4,18 +4,18 @@
 //! `cargo xtask pgo compare`: what the optimization passes gain.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::Serialize;
 
 use super::require_executable;
-use vlie_xtask_core::actions;
 use crate::release::passes::Passes;
 use crate::release::pgo_train::{self, FilterArgs, RunArgs};
+use vlie_xtask_core::actions;
 
 #[derive(Args)]
 pub(crate) struct CompareArgs {

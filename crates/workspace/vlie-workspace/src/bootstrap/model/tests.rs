@@ -255,9 +255,9 @@ fn bootstrap_threads_class_output_dir_into_salsa_compilation() {
         ClassOutputDirectory::Present(root.clone())
     );
     let reports_missing_output = |db: &VlieDatabase| {
-        vlie_analysis::compilation_diagnostics(db)
-            .iter()
-            .any(|d| d.diagnostic.kind == vlie_diagnostics::DiagnosticKind::OutputDirRequiredWithModule)
+        vlie_analysis::compilation_diagnostics(db).iter().any(|d| {
+            d.diagnostic.kind == vlie_diagnostics::DiagnosticKind::OutputDirRequiredWithModule
+        })
     };
     assert!(!reports_missing_output(&db));
 

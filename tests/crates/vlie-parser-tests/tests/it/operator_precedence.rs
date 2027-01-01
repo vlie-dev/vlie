@@ -3,8 +3,8 @@
 
 //! Generated checks of Kotlin operator nodes.
 
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::{AstNode, ParseMode, parse_kotlin};
+use vlie_syntax_kind::SyntaxKind;
 
 const KOTLIN_OPERATOR_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_BINARY_EXPR,

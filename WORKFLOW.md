@@ -342,7 +342,8 @@ optimization on every platform, and `bolt` for the layout by BOLT of the
 Linux engines except x64 musl. With one of them, `measure` times the
 engine against the plain `dist` engine on the training projects. To turn
 a pass on for releases, change what `Passes::of_run` in
-`crates/tools/vlie-xtask-release/src/release/passes.rs` gives a run that publishes.
+`crates/tools/vlie-xtask-release/src/release/passes.rs` gives a run that
+publishes.
 
 npm authenticates the publishing job by trusted publishing, with no
 stored token. An owner of the `coc-vlie` npm package sets this up once,

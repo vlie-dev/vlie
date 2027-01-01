@@ -20,12 +20,12 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
-| State                   | Implemented                                                                                                    |
+| Field                   | Value                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State                   | Implemented                                                                                                                                                        |
 | Owning crate and module | `vlie-ty-base`: `crates/infer/vlie-ty-base/src/type_printer.rs` (re-exported as `vlie_ty_base::{TypePrinter, TypePart}` and `vlie_infer::{TypePrinter, TypePart}`) |
-| Parent specification    | `SPC-0500` (type representation)                                                                               |
-| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints) |
+| Parent specification    | `SPC-0500` (type representation)                                                                                                                                   |
+| Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints)                                                     |
 
 `TypePrinter` and structured `TypePart` rendering cover all 13
 `TypeKind` variants, Kotlin and Java styles, nullability suffixes,
@@ -43,8 +43,9 @@ help, and inlay hints in Kotlin or Java style. It is a child of
 
 ## Boundary
 
-- `TypePrinter` and `TypePart` live in `vlie-ty-base` (`type_printer.rs`) and are re-exported
-  at the crate roots of `vlie-ty-base` and `vlie-infer`.
+- `TypePrinter` and `TypePart` live in `vlie-ty-base`
+  (`type_printer.rs`) and are re-exported at the crate roots of
+  `vlie-ty-base` and `vlie-infer`.
 - `Type` does not implement `std::fmt::Display` because rendering a
   Salsa-interned type requires `&dyn Db` (to resolve class and
   type-parameter names) together with a caller-selected language style,

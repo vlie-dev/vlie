@@ -190,7 +190,8 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
         cargo_env.push(("KOTLIN_STDLIB", kotlin_stdlib));
     }
 
-    let _ = writeln!(std::io::stdout(), 
+    let _ = writeln!(
+        std::io::stdout(),
         "vlie verify: tier={} | active_agents={} | jobs={}/{} | changed_files={} | changed_crates={:?}",
         tier.label(),
         budget.active_agents,
@@ -200,7 +201,10 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
         scope.changed_crates
     );
     if !scope.git_available {
-        let _ = writeln!(std::io::stdout(), "  note: Git change scope unavailable; running all applicable checks");
+        let _ = writeln!(
+            std::io::stdout(),
+            "  note: Git change scope unavailable; running all applicable checks"
+        );
     }
 
     let mut runner = Runner::new(&root, &budget, args.dry_run);
@@ -585,7 +589,10 @@ pub fn run(args: &VerifyArgs) -> Result<()> {
     if auto_sweep && !args.dry_run {
         // The checks decide the result, and a sweep only frees space.
         if let Err(error) = sweep::run(&SweepArgs::default_auto()) {
-            let _ = writeln!(std::io::stderr(), "warning: sweeping the build directory failed: {error:#}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: sweeping the build directory failed: {error:#}"
+            );
         }
     }
 

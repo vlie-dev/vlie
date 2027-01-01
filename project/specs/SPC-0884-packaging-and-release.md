@@ -429,10 +429,9 @@ commits publishes nothing.
   `MAY_FAIL` in `crates/tools/vlie-xtask/src/nightly/parts.rs` is the
   only list of these parts, and without an entry every part has to pass.
   The memory budgets are a workflow of their own, `memory.yml`, so a
-  failed test in
-  `build-and-test.yml` still stops the publication. A failed night runs
-  again on the same commit, and a commit that is published already isn't
-  published a second time.
+  failed test in `build-and-test.yml` still stops the publication. A
+  failed night runs again on the same commit, and a commit that is
+  published already isn't published a second time.
 - The report fails with each failed part, and also for a part that
   passed with a figure outside its budget. Its output `failed` names the
   parts that its failures come from (`SPC-0830`), and these count as

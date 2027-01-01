@@ -25,6 +25,8 @@ fn language_from_extension_maps_jvm_extensions_and_unknown() {
 fn module_info_path_matches_exact_file_name_only() {
     assert!(is_java_module_info_path("module-info.java"));
     assert!(is_java_module_info_path("src/main/java/module-info.java"));
-    assert!(!is_java_module_info_path("src/main/java/my-module-info.java"));
+    assert!(!is_java_module_info_path(
+        "src/main/java/my-module-info.java"
+    ));
     assert!(!is_java_module_info_path("src/main/java/module-info.kt"));
 }

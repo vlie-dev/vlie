@@ -8,10 +8,10 @@ mod dependabot;
 #[cfg(test)]
 mod tests;
 
+use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::sync::LazyLock;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;

@@ -253,7 +253,10 @@ fn dependabot_updates_every_locked_package_and_action() {
         }
     }
     assert!(checked > 5, "only {checked} files were checked");
-    for path in ["crates/frontend/vlie-hir/Cargo.toml", "editors/zed/Cargo.lock"] {
+    for path in [
+        "crates/frontend/vlie-hir/Cargo.toml",
+        "editors/zed/Cargo.lock",
+    ] {
         assert!(supported.contains(path), "{path}");
     }
 }

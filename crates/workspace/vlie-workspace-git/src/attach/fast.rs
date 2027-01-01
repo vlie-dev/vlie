@@ -18,12 +18,14 @@ use super::snapshot::{
     ScanTemplate, SiblingFile, publish_sibling_base, relativize_encodings, relativize_paths,
 };
 use super::{AttachReport, SiblingBase};
+use crate::delta::UnchangedFileStats;
 use vlie_workspace::bootstrap::{
     BootstrapReport, ModuleRoots, SourceLayout, WorkspaceInputs, install_workspace_inputs,
     intern_into_db_with_shared, map_language, resolve_modules,
 };
-use crate::delta::UnchangedFileStats;
-use vlie_workspace::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
+use vlie_workspace::interner::{
+    ContentInterner, InternedFile, InternerPartition, SessionRetention,
+};
 use vlie_workspace::working_set::{RootModules, WorkingSet};
 
 pub(super) struct FastAttachFile {
@@ -472,8 +474,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (base_dir, siblings) = setup_worktrees(tmp.path(), 4, &["sib-b"]);
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();
@@ -545,8 +549,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (base_dir, siblings) = setup_worktrees(tmp.path(), 2, &["sib-b"]);
         let interner = ContentInterner::new();
-        let partition =
-            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&base_dir));
+        let partition = InternerPartition::new(
+            TenantId::LOCAL,
+            vlie_project_model::repo_group_id(&base_dir),
+        );
 
         let mut db_a = VlieDatabase::new();
         let mut vfs_a = Vfs::new();

@@ -148,7 +148,8 @@ and responses only.
 - tests: [tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
-  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Normal analysis MUST NOT start a JVM. Vlie MAY start a JVM only to
@@ -203,7 +204,8 @@ engine hosted by `vlied`.
 - tests: [crates/tools/vlie-bench/src/bench/memory.rs,
   crates/tools/vlie-bench-harness/src/lsp_client/process.rs,
   tests/crates/vlie-def-tests/tests/it/warm_top_levels.rs,
-  tests/crates/vlie-def-tests/tests/it/warm_types.rs, crates/app/vlie-lsp-runtime/src/idle.rs,
+  tests/crates/vlie-def-tests/tests/it/warm_types.rs,
+  crates/app/vlie-lsp-runtime/src/idle.rs,
   crates/app/vlie-lsp-runtime/src/idle/mapped_pages.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -358,15 +360,21 @@ duplicate import resolution or cyclic optional features.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/lsp_process/scheduling.rs,
-  crates/base/vlie-core/src/path.rs, crates/base/vlie-runtime/src/scheduler.rs,
+  crates/base/vlie-core/src/path.rs,
+  crates/base/vlie-runtime/src/scheduler.rs,
   crates/analysis/vlie-analysis/src/driver/pool.rs,
-  crates/app/vlied/src/daemon/host.rs, crates/app/vlied/src/daemon/listen.rs,
-  crates/app/vlied/src/daemon/reclaim.rs, crates/app/vlie-lsp-runtime/src/host_link.rs,
+  crates/app/vlied/src/daemon/host.rs,
+  crates/app/vlied/src/daemon/listen.rs,
+  crates/app/vlied/src/daemon/reclaim.rs,
+  crates/app/vlie-lsp-runtime/src/host_link.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address.rs, tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs, tests/crates/vlie-tests/tests/it/ipc_protocol.rs,
-  tests/crates/vlie-ipc-tests/tests/it/remote.rs, crates/base/vlie-config/src/lib.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  tests/crates/vlie-tests/tests/it/ipc_protocol.rs,
+  tests/crates/vlie-ipc-tests/tests/it/remote.rs,
+  crates/base/vlie-config/src/lib.rs,
   crates/base/vlie-ipc/src/address.rs, crates/base/vlie-ipc/src/wire.rs,
   crates/workspace/vlie-project-model/src/path_map.rs,
   tests/crates/vlie-project-tests/tests/confined_discovery.rs,
@@ -378,11 +386,13 @@ duplicate import resolution or cyclic optional features.
   crates/workspace/vlie-workspace/src/config.rs,
   crates/workspace/vlie-workspace/src/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
-  crates/app/vlie-lsp-proto/src/uri.rs, crates/app/vlied/src/daemon/path_stream.rs,
+  crates/app/vlie-lsp-proto/src/uri.rs,
+  crates/app/vlied/src/daemon/path_stream.rs,
   crates/app/vlied-output/src/output/path_translation.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
-  crates/app/vlied-engine/src/workspace_session/tests.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
 Vlie MUST ship a thin client executable (`vlie`) and a multiplexed
@@ -427,8 +437,11 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
-  crates/app/vlied-engine/src/load/tests.rs, crates/app/vlied-engine/src/watch/tests.rs,
-  tests/crates/vlie-tests/tests/it/lsp_process.rs, tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
+  crates/app/vlied-engine/src/load/tests.rs,
+  crates/app/vlied-engine/src/watch/tests.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When a dependency is missing or cannot be resolved, `vlie sync` and
 every command that reads the synced model, such as `vlie check`, MUST

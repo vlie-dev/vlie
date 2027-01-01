@@ -78,7 +78,11 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let _ = write!(std::io::stdout(), "checking {name} at jobs {} ... ", JOB_COUNTS.join(", "));
+        let _ = write!(
+            std::io::stdout(),
+            "checking {name} at jobs {} ... ",
+            JOB_COUNTS.join(", ")
+        );
         let _ = std::io::stdout().flush();
 
         let mut baseline: Option<Run> = None;
@@ -143,7 +147,8 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
         );
     }
 
-    let _ = writeln!(std::io::stdout(), 
+    let _ = writeln!(
+        std::io::stdout(),
         "\n{} project(s) identical across {} runs each.",
         projects.len(),
         JOB_COUNTS.len()

@@ -9,8 +9,8 @@ use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
 use super::{WorkingTreeSnapshot, bootstrap_ref_overlay_from_delta};
-use vlie_workspace::bootstrap::bootstrap_workspace;
 use crate::git_scope::{GitFallback, GitScope};
+use vlie_workspace::bootstrap::bootstrap_workspace;
 
 fn run_git(dir: &Path, args: &[&str]) {
     let output = Command::new("git")

@@ -26,14 +26,14 @@ states:
 
 ## Status
 
-| Field              | Value                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation     | **Implemented** — powers all `vlie-lsp` IDE features and the persisted workspace indexes shared with `vlie check`                                                   |
+| Field              | Value                                                                                                                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation     | **Implemented** — powers all `vlie-lsp` IDE features and the persisted workspace indexes shared with `vlie check`                                                                                                     |
 | Owning crate       | `crates/ide/vlie-service` facade over `crates/ide/vlie-ide-{core,view,edit,completion,rename,change-sig,refactor-sig,refactor}`; index persistence via `crates/frontend/vlie-def-item-tree::persist` and `vlie-store` |
-| Related boundaries | `crates/analysis/vlie-analysis` (diagnostics), `crates/ext/vlie-script` (script host), `crates/syntax/vlie-formatter` (formatting), `crates/app/vlie-lsp` (LSP adapter & capability gating) |
+| Related boundaries | `crates/analysis/vlie-analysis` (diagnostics), `crates/ext/vlie-script` (script host), `crates/syntax/vlie-formatter` (formatting), `crates/app/vlie-lsp` (LSP adapter & capability gating)                           |
 
-`crates/ide/vlie-service` powers every IDE feature of `vlie-lsp` as well as
-the persisted workspace indexes shared with `vlie check`.
+`crates/ide/vlie-service` powers every IDE feature of `vlie-lsp` as well
+as the persisted workspace indexes shared with `vlie check`.
 `vlie-analysis` computes diagnostics, and `vlie-service` prepares the
 reported findings shared by CLI batch, watch, and LSP.
 
@@ -85,10 +85,10 @@ flowchart LR
   from an immutable snapshot, `&VlieDatabase` or `&dyn Db`, and never
   mutates database inputs. Edits are returned as
   `RefactoringTransaction` values
-  (`crates/ide/vlie-ide-edit/src/transaction.rs`) validated against current
-  file content hashes and, by default, full-parse error counts before a
-  front end applies or sends them. The script transaction mode can omit
-  syntax verification while retaining all structural checks.
+  (`crates/ide/vlie-ide-edit/src/transaction.rs`) validated against
+  current file content hashes and, by default, full-parse error counts
+  before a front end applies or sends them. The script transaction mode
+  can omit syntax verification while retaining all structural checks.
 - **Unified document, symbol, and spelling models**:
 - `SyntaxDocument` (`document.rs`) lets syntax-only requests serve both
   workspace `SourceFile`s and read-only `LibraryDocument`s

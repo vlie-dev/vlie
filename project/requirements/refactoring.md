@@ -83,7 +83,8 @@ edits.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
-  tests/crates/vlie-tests/tests/it/script_cli/transform.rs, tests/crates/vlied-tests/tests/it/script.rs,
+  tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
+  tests/crates/vlied-tests/tests/it/script.rs,
   crates/app/vlied/src/script_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -165,7 +166,8 @@ broken, uncompilable state.
 - verification: behavioural
 - tests: [tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
-  crates/app/vlied-engine/src/transaction.rs, tests/crates/vlied-tests/tests/it/script.rs]
+  crates/app/vlied-engine/src/transaction.rs,
+  tests/crates/vlied-tests/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
 the Starlark script's edits were computed.
@@ -211,7 +213,8 @@ the sole safeguard.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/fix_cli.rs, crates/ide/vlie-ide-edit/src/transaction.rs]
+- tests: [tests/crates/vlie-tests/tests/it/fix_cli.rs,
+  crates/ide/vlie-ide-edit/src/transaction.rs]
 
 Vlie MUST refuse any Starlark script edit targeting a library,
 decompiled, or generated file, regardless of which operation produced
@@ -246,7 +249,8 @@ editing existing ones.
 - verification: behavioural
 - tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
-  crates/workspace/vlie-workspace-ext/src/scripts.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
+  crates/workspace/vlie-workspace-ext/src/scripts.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A Starlark script MUST be able to declare file-selection preconditions
 specifying which files it applies to so that Vlie skips all non-matching
@@ -327,7 +331,8 @@ schemas.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
-  tests/crates/vlie-tests/tests/it/script_cli/transform.rs, tests/crates/vlied-tests/tests/it/script.rs]
+  tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
+  tests/crates/vlied-tests/tests/it/script.rs]
 
 A script run from the CLI MUST NOT modify any file on disk unless the
 invocation explicitly requests applying its edits.
@@ -472,7 +477,8 @@ region it changes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+- tests:
+  [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs]
 
 When the symbol at the cursor is a JDK or library symbol with no source
@@ -498,7 +504,8 @@ take any name Kotlin can write in backticks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-rename/src/rename/member_identity_tests.rs,
+- tests:
+  [crates/ide/vlie-ide-rename/src/rename/member_identity_tests.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs]
 
 When the new name already exists in a scope that contains a reference,
@@ -651,7 +658,8 @@ missing `@Override`, MUST carry that edit as a fix.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests: [crates/app/vlied-output/src/output.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs]
 
@@ -829,7 +837,8 @@ longer emits.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/api_change.rs, tests/crates/vlie-script-tests/tests/it/edits.rs]
+- tests: [tests/crates/vlie-tests/tests/it/api_change.rs,
+  tests/crates/vlie-script-tests/tests/it/edits.rs]
 
 One `vlie_eval` call MUST be able to change the signature of a Java
 method together with its Java and Kotlin overrides, calls, and method

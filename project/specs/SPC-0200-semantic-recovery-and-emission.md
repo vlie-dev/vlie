@@ -38,9 +38,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** — core recovery, emission stages, recursion guard, and `all_diagnostics` aggregation are live                                                                                                                                                                                                                                                                                                                                                        |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Implemented** — core recovery, emission stages, recursion guard, and `all_diagnostics` aggregation are live                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Owning crates / modules | `vlie-runtime` (`depth.rs`), `vlie-hir-def` (`lower/ctx.rs`, `expr.rs`), `vlie-resolve` (`import_map.rs`, `resolve/`, `types.rs`, `constant.rs`), `vlie-types` (`kind.rs`), `vlie-infer` (`lib.rs`, `expr.rs`), `vlie-ty-base` (`table.rs`), `vlie-infer-ctx` (`context.rs`), `vlie-ty-hierarchy` (`supertypes.rs`), `vlie-ty-subtype` (`subtype_checker/`), `vlie-cfg-core` (`builder.rs`, `dataflow.rs`), `vlie-cfg` (`flow_diagnostics.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`, `hir.rs`), `vlie-analysis-jpms` (`module_graph/diagnostics.rs`, `external.rs`), `vlie-analysis-nav` (`suppression.rs`) |
 
 ## Scope
@@ -214,34 +214,35 @@ rules apply to the stages that remain available.
 - `vlie_analysis::semantic::builtin_semantic_checks` dispatches per
   language over one shared pre-order CST walk (`Dispatch` indexed by
   `SyntaxKind`):
-- **Java** (`crates/analysis/vlie-analysis-java-hir/src/java/mod.rs`): 32 modules
-  covering generics, compatibility, string limits, redeclaration/binary
-  names, unresolved declaration types, version gates, synthetic names,
-  processor extensions, preview features, lambda parameters,
-  `this`/receiver/static context, inheritance/overrides/name clashes,
-  varargs, ambiguous overloads, annotations/values, class kinds
+- **Java** (`crates/analysis/vlie-analysis-java-hir/src/java/mod.rs`):
+  32 modules covering generics, compatibility, string limits,
+  redeclaration/binary names, unresolved declaration types, version
+  gates, synthetic names, processor extensions, preview features, lambda
+  parameters, `this`/receiver/static context, inheritance/overrides/name
+  clashes, varargs, ambiguous overloads, annotations/values, class kinds
   (records, sealed, enums, local/implicit classes), class-file access,
   initializers, exceptions, construction/forward references, modules,
   checked `throws`/catch, serialization, deprecation, auxiliary classes,
   raw types, identity (`@RequiresIdentity`), redundant constructs,
   `this`-escape, unused imports, and doc comments.
-- **Kotlin** (`crates/analysis/vlie-analysis-kotlin/src/semantic/mod.rs`): 12
+- **Kotlin**
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/mod.rs`): 12
   modules covering redeclaration/overloads, construction/delegation,
   resolution/labels, generics, expansive inheritance,
   inheritance/overrides/value/data/sealed class rules, delegated
   properties, visibility, receivers, operators/infix, and opt-in usage.
 - `vlie_analysis::hir::builtin_hir_checks`
-  (`crates/analysis/vlie-analysis/src/hir.rs`) provides the Layer 2 non-recursive
-  body-walk registry (`HirCheck` / `HirVisitor` over `HirContext`).
-  `builtin_hir_checks` holds the Java division check and the Kotlin
-  literal checks of `SPC-1932`, `builtin_hir_file_checks` holds the
-  file-level `HirFileCheck`s that read inference results (type-dependent
-  version gates, synthetic names, `this` escape, anonymous-class
-  constructors, early construction-context uses, constant string limits,
-  local annotation values, Kotlin unused imports, and Kotlin outer-class
-  receivers), and `hir_diagnostics` also forwards lowering diagnostics
-  from `BodySourceMap::diagnostics` (such as `JInternalLimit` /
-  `KInternalLimit`). Structural HIR validation
+  (`crates/analysis/vlie-analysis/src/hir.rs`) provides the Layer 2
+  non-recursive body-walk registry (`HirCheck` / `HirVisitor` over
+  `HirContext`). `builtin_hir_checks` holds the Java division check and
+  the Kotlin literal checks of `SPC-1932`, `builtin_hir_file_checks`
+  holds the file-level `HirFileCheck`s that read inference results
+  (type-dependent version gates, synthetic names, `this` escape,
+  anonymous-class constructors, early construction-context uses,
+  constant string limits, local annotation values, Kotlin unused
+  imports, and Kotlin outer-class receivers), and `hir_diagnostics` also
+  forwards lowering diagnostics from `BodySourceMap::diagnostics` (such
+  as `JInternalLimit` / `KInternalLimit`). Structural HIR validation
   (`vlie_hir::validate_body`) runs in `vlie-corpus` and in CLI checks
   with `--strict` (`SPC-0750`).
 - **Post-processing in `all_diagnostics`**:
@@ -300,8 +301,8 @@ rules apply to the stages that remain available.
 
 ### Recursion depth and stack limits
 
-`vlie_runtime::depth` (`crates/base/vlie-runtime/src/depth.rs`) provides one
-thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
+`vlie_runtime::depth` (`crates/base/vlie-runtime/src/depth.rs`) provides
+one thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
 `DepthGuard` (`REQ-9889`):
 
 - **Parser** (`vlie-parser` Java and Kotlin expression, statement, type,
@@ -339,10 +340,12 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   `file_flow_diagnostics`—handles deeply nested Java and Kotlin input up
   to `MAX_DEPTH` on a 2 MiB thread, the Rust runtime's default. The
   `deep_nesting_default_stack` tests in
-  `tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs` and
-  `tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs` and the
-  `deep_analysis` tests in `crates/analysis/vlie-analysis-java-hir/src/tests.rs` cover
-  Java and Kotlin.
+  `tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs`
+  and
+  `tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs`
+  and the `deep_analysis` tests in
+  `crates/analysis/vlie-analysis-java-hir/src/tests.rs` cover Java and
+  Kotlin.
 
 ## Failure paths
 
@@ -350,13 +353,14 @@ Every semantic stage produces recoverable values rather than aborting
 (`REQ-1200`).
 
 1. **Poison, don't fail**: Resolution exposes `ResolvedName::Error`
-   (`crates/frontend/vlie-resolve/src/types.rs`) and `ImportTarget::Unresolved`;
-   typing interns `TypeKind::Error` (`crates/frontend/vlie-types/src/kind.rs`,
-   canonically `NotNull`) as a single interned unit placeholder so Salsa
-   `PartialEq` backdating stays intact. `TypeKind::Error` is absorbing
-   across subtyping, assignability, operations, casts, and calls
-   (`REQ-8399`), so incomplete code never panics subtyping and one root
-   cause emits one diagnostic (`REQ-3408`). Every type operation handles
+   (`crates/frontend/vlie-resolve/src/types.rs`) and
+   `ImportTarget::Unresolved`; typing interns `TypeKind::Error`
+   (`crates/frontend/vlie-types/src/kind.rs`, canonically `NotNull`) as
+   a single interned unit placeholder so Salsa `PartialEq` backdating
+   stays intact. `TypeKind::Error` is absorbing across subtyping,
+   assignability, operations, casts, and calls (`REQ-8399`), so
+   incomplete code never panics subtyping and one root cause emits one
+   diagnostic (`REQ-3408`). Every type operation handles
    `TypeKind::Error` explicitly and every diagnostic check skips
    error-typed operands; if an unrelated failure turns a checkable
    expression into `TypeKind::Error` and masks a real diagnostic, narrow
@@ -377,14 +381,15 @@ Every semantic stage produces recoverable values rather than aborting
    (for example via `resolve_name_in_body_any`) and report the misuse
    (`REQ-1204`).
 5. **Conservative dataflow**: The worklist solver
-   (`crates/analysis/vlie-cfg-core/src/dataflow.rs`) iterates in RPO/PO order up to a
-   hard cap (`MAX_ITERATIONS = 10_000`) and returns its best-effort
-   snapshot if the cap is reached (`REQ-1205`). `CfgBuilder` retains
-   unreachable blocks, which the solver analyzes from the vacuous state
-   or the facts at a preceding Kotlin jump so findings after dead code
-   still surface (`SPC-0620`), and lowers `Expr::Missing` as an inert
-   `CfgOp::Expr` leaf so malformed sub-expressions do not corrupt
-   sibling bindings' definite-assignment state.
+   (`crates/analysis/vlie-cfg-core/src/dataflow.rs`) iterates in RPO/PO
+   order up to a hard cap (`MAX_ITERATIONS = 10_000`) and returns its
+   best-effort snapshot if the cap is reached (`REQ-1205`). `CfgBuilder`
+   retains unreachable blocks, which the solver analyzes from the
+   vacuous state or the facts at a preceding Kotlin jump so findings
+   after dead code still surface (`SPC-0620`), and lowers
+   `Expr::Missing` as an inert `CfgOp::Expr` leaf so malformed
+   sub-expressions do not corrupt sibling bindings' definite-assignment
+   state.
 6. **Capped and cycle-safe graph walks**: Supertype walks
    (`vlie-infer/src/supertypes.rs`), subtyping
    (`SubtypeChecker::visited`), inheritance/permits/module walks, and

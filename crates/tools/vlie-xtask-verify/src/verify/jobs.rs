@@ -18,8 +18,8 @@
 //! out in turn, which spreads each topic over all of the gold jobs.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
 use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -476,7 +476,12 @@ pub(super) mod tests {
         // The crates that use an analysis crate, and the suite over its
         // diagnostics, but not those whose tests run builds.
         let def = selected(&["crates/frontend/vlie-def/src/lib.rs"]);
-        for krate in ["vlie-def", "vlie-def-tests", "vlie-resolve", "vlie-testsuite"] {
+        for krate in [
+            "vlie-def",
+            "vlie-def-tests",
+            "vlie-resolve",
+            "vlie-testsuite",
+        ] {
             assert!(def.iter().any(|name| name == krate), "{krate}: {def:?}");
         }
         for krate in ["vlie-project", "vlie-workspace"] {
@@ -512,7 +517,10 @@ pub(super) mod tests {
         let (_, graph) = workspace();
         for (krate, path) in [
             ("vlie-service", "crates/ide/vlie-service/src/lib.rs"),
-            ("vlie-test-support", "tests/crates/vlie-test-support/src/lib.rs"),
+            (
+                "vlie-test-support",
+                "tests/crates/vlie-test-support/src/lib.rs",
+            ),
         ] {
             let scope = scope(&graph, &[path]);
             assert!(!scope.run_meta_testsuite, "{krate}");

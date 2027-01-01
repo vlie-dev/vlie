@@ -9,7 +9,6 @@ use rowan::{TextRange, TextSize};
 use salsa::plumbing::AsId;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_def::{ClassWalkEvent, Item, ItemLoc, TypeRef, queries::item_tree, walk_class};
 use vlie_hir::{
     AnnotationRef, Binding, BindingId, Body, BodySourceMap, CstPtr, Expr, ExprId, ExprSet,
@@ -20,6 +19,7 @@ use vlie_hir::{
 };
 use vlie_parser::{AstNode, ParseMode, parse_java};
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId, VlieDatabase};
+use vlie_syntax_kind::SyntaxKind;
 
 #[test]
 fn cst_ptr_to_node_returns_none_for_out_of_range_root() {

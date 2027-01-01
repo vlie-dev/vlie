@@ -30,13 +30,13 @@ states:
 | Aspect         | Current state                                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | `cargo xtask codegen` generates `ast/java/generated.rs` and `ast/kotlin/generated.rs` from `java.ungram` and `kotlin.ungram` with `rustfmt` normalization and CI drift checks (`REQ-9462`) |
-| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parser` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`) |
+| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parser` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`)                                |
 | Related specs  | `SPC-0110` (Salsa database), `SPC-0400` (parsing pipeline), `SPC-0450` (TreeSink and lossless CST), `SPC-0470` (parse queries)                                                             |
 
 ## Scope
 
-`crates/syntax/vlie-ast-java/src/` provides generated typed navigation over
-Vlie's untyped `SyntaxNode` CST (`SPC-0450`) and Java and Kotlin
+`crates/syntax/vlie-ast-java/src/` provides generated typed navigation
+over Vlie's untyped `SyntaxNode` CST (`SPC-0450`) and Java and Kotlin
 constructors for new typed fragments. A consumer that wants the child in
 a named slot reads it through these wrappers. One that has to see what
 an error left, or that goes through a tree by kind, walks the raw
@@ -48,10 +48,11 @@ accessors and traits are public API for user customizations.
 - **Generated files (`REQ-1800`)**: `cargo xtask codegen` generates
   `crates/syntax/vlie-ast-java/src/generated.rs` and
   `crates/syntax/vlie-ast-kotlin/src/generated.rs` from
-  `crates/syntax/vlie-parser/src/grammar/java.ungram` and `kotlin.ungram`, and
-  from the same grammars the accessor tables of the parser's tests,
-  `tests/crates/vlie-parser-tests/tests/it/ast_accessors/java.rs` and `kotlin.rs`.
-  Hand edits are overwritten on the next codegen run.
+  `crates/syntax/vlie-parser/src/grammar/java.ungram` and
+  `kotlin.ungram`, and from the same grammars the accessor tables of the
+  parser's tests,
+  `tests/crates/vlie-parser-tests/tests/it/ast_accessors/java.rs` and
+  `kotlin.rs`. Hand edits are overwritten on the next codegen run.
 - **Module wrappers**:
   - `crates/syntax/vlie-ast-java/src/lib.rs` re-exports `generated::*`,
     exports `make`, and provides hand-written navigation helpers on
@@ -65,14 +66,14 @@ accessors and traits are public API for user customizations.
   - `crates/syntax/vlie-ast-kotlin/src/lib.rs` re-exports `generated::*`
     and exports `labels` and `make`.
 - **Parse entry point roots**: all Java parse entry points in
-  `crates/syntax/vlie-syntax/src/parser/mod.rs` (`parse_java`, `parse_java_at`,
-  `parse_java_module`, `parse_java_type`, `parse_java_type_params`, and
-  `parse_java_expr`) complete their root as `SOURCE_FILE` and return
-  `Parse<ast::java::SourceFile>`. All Kotlin parse entry points
-  (`parse_kotlin`, `parse_kotlin_script`, `parse_kotlin_type`, and
-  `parse_kotlin_expr`) complete their root as `KT_SOURCE_FILE` and
-  return `Parse<ast::kotlin::KtSourceFile>`. Callers receive the
-  generated typed root directly from `Parse::tree`.
+  `crates/syntax/vlie-syntax/src/parser/mod.rs` (`parse_java`,
+  `parse_java_at`, `parse_java_module`, `parse_java_type`,
+  `parse_java_type_params`, and `parse_java_expr`) complete their root
+  as `SOURCE_FILE` and return `Parse<ast::java::SourceFile>`. All Kotlin
+  parse entry points (`parse_kotlin`, `parse_kotlin_script`,
+  `parse_kotlin_type`, and `parse_kotlin_expr`) complete their root as
+  `KT_SOURCE_FILE` and return `Parse<ast::kotlin::KtSourceFile>`.
+  Callers receive the generated typed root directly from `Parse::tree`.
 - **Wrapper shape**: each concrete CST node kind becomes a newtype
   struct over `SyntaxNode` implementing `AstNode`; each pure grouping
   alternation becomes an enum whose `AstNode::cast` tries variants in
@@ -128,9 +129,10 @@ pub enum Item {
   generated files drift frequently enough that build-time generation
   becomes cheaper than catching drift, or if Rust gains compile-time
   accessor generation without build-script overhead slowing every build.
-- **Determinism (`REQ-8055`)**: `crates/tools/vlie-xtask-verify/src/codegen/mod.rs`
-  generates output from `java.ungram` and `kotlin.ungram` and pipes it
-  through `rustfmt --edition 2024`, keeping generated files fmt-clean so
+- **Determinism (`REQ-8055`)**:
+  `crates/tools/vlie-xtask-verify/src/codegen/mod.rs` generates output
+  from `java.ungram` and `kotlin.ungram` and pipes it through
+  `rustfmt --edition 2024`, keeping generated files fmt-clean so
   repeated runs produce byte-identical output and exact byte comparison
   for drift detection stays meaningful. `rustfmt` runs in the workspace
   root, so its toolchain and configuration never depend on the directory
@@ -140,15 +142,16 @@ pub enum Item {
   output against the committed files without writing and fail, naming
   each stale file, whenever a grammar edit lands without regeneration.
 - **Kind and token resolution**: codegen reads
-  `crates/syntax/vlie-syntax-kind/src/syntax_kind/mod.rs`. A node name with a
-  declared `SyntaxKind` becomes a struct, and any other must be an
-  alternation of nodes, which becomes an enum. A quoted text in a rule
-  is the token whose doc comment starts with that text in backticks, as
-  in ``/// `>>>` (Java unsigned right shift)``, in the keyword range of
-  the grammar's language or among the shared delimiters and operators; a
-  lower-case kind name such as `'ident'` or `'int_literal'` is any token
-  of that kind; any other word is an identifier token with that text,
-  such as `'record'`. Codegen fails for a text that is none of these.
+  `crates/syntax/vlie-syntax-kind/src/syntax_kind/mod.rs`. A node name
+  with a declared `SyntaxKind` becomes a struct, and any other must be
+  an alternation of nodes, which becomes an enum. A quoted text in a
+  rule is the token whose doc comment starts with that text in
+  backticks, as in ``/// `>>>` (Java unsigned right shift)``, in the
+  keyword range of the grammar's language or among the shared delimiters
+  and operators; a lower-case kind name such as `'ident'` or
+  `'int_literal'` is any token of that kind; any other word is an
+  identifier token with that text, such as `'record'`. Codegen fails for
+  a text that is none of these.
 
 ### The grammars describe the trees
 
@@ -161,8 +164,8 @@ children, the roots of parsed fragments, and in Kotlin a loop,
 assignment, or named function in the place of an expression and the
 `suspend` ahead of a nullable type in parentheses.
 
-The tests in `tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs` hold the
-parsers and the grammars together. They match every node of the
+The tests in `tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs`
+hold the parsers and the grammars together. They match every node of the
 error-free fixtures under `tests/layers` and `tests/diagnostics`, and of
 snippets for the slots those leave empty, with its rule, except a node
 that holds an `ERROR` node. They compare what each accessor in the
@@ -428,11 +431,11 @@ statement lowering reads positional operands and bodies (`BinaryExpr`
 lhs/rhs, call arguments, `if`/`while`/`do` bodies) via documented raw
 `node.children` walks so recovery-wrapped operands keep their source
 pointers (`REQ-1808`). Kotlin expression-operand lowering
-(`crates/frontend/vlie-hir-lower-kotlin/src/lower/lower_kotlin/expr/mod.rs`) stays fully raw
-on `node.children`/`children_with_tokens`, and across CST consumers kind
-dispatchers, predicate lookups, soft-keyword scans, qualified-name
-recursion, operator-token scans, ancestor traversals, and `.any` error
-checks stay on raw CST APIs by design.
+(`crates/frontend/vlie-hir-lower-kotlin/src/lower/lower_kotlin/expr/mod.rs`)
+stays fully raw on `node.children`/`children_with_tokens`, and across
+CST consumers kind dispatchers, predicate lookups, soft-keyword scans,
+qualified-name recursion, operator-token scans, ancestor traversals, and
+`.any` error checks stay on raw CST APIs by design.
 
 Positional raw walks in lowering carry code comments explaining why
 typed accessors are avoided (to prevent regressions that drop `ERROR`

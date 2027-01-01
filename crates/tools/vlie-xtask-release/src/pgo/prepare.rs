@@ -3,20 +3,20 @@
 
 //! `cargo xtask pgo prepare`: the training projects with their models.
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 
 use super::family::{Family, Process, list};
-use vlie_xtask_core::actions;
 use crate::release::pgo_train::{FilterArgs, selected};
 use crate::release::{capture, tools};
+use vlie_xtask_core::actions;
 use vlie_xtask_core::workspace::workspace_root;
 
 /// How often a project is tried. A repository can refuse a request when there
@@ -165,7 +165,12 @@ fn succeeds(name: &str, pause: Duration, prepare: impl Fn(&str) -> Result<()>) -
     for attempt in 1..=ATTEMPTS {
         match prepare(name) {
             Ok(()) => return true,
-            Err(error) => { let _ = writeln!(std::io::stdout(), "{error:#} (attempt {attempt} of {ATTEMPTS})"); },
+            Err(error) => {
+                let _ = writeln!(
+                    std::io::stdout(),
+                    "{error:#} (attempt {attempt} of {ATTEMPTS})"
+                );
+            }
         }
         if attempt < ATTEMPTS {
             thread::sleep(pause * attempt);

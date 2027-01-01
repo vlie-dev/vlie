@@ -456,11 +456,7 @@ impl ChangeScope {
     }
 
     /// Classifies an explicit list of changed repository-relative paths.
-    pub fn classify(
-        graph: &WorkspaceGraph,
-        files: Vec<String>,
-        git_available: bool,
-    ) -> Self {
+    pub fn classify(graph: &WorkspaceGraph, files: Vec<String>, git_available: bool) -> Self {
         let mut changed_crates = BTreeSet::new();
         let mut dependencies_changed = false;
         let mut run_all_crates = !git_available;

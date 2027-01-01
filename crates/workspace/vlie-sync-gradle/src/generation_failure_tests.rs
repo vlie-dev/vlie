@@ -107,9 +107,11 @@ fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
     // REQ-8698: template::store must not store an incomplete generator model.
     let cache = tempfile::TempDir::new().unwrap();
     let cache_options = options.with_cache_root(cache.path().to_path_buf());
-    if let Some(inputs) =
-        vlie_sync_core::template::inputs(&root, vlie_project_model::wrapper::BuildSystem::Gradle, &cache_options)
-    {
+    if let Some(inputs) = vlie_sync_core::template::inputs(
+        &root,
+        vlie_project_model::wrapper::BuildSystem::Gradle,
+        &cache_options,
+    ) {
         vlie_sync_core::template::store(&root, &cache_options, &inputs, &synced);
         let lock = vlie_sync_core::run::await_sync_lock(&root, &cache_options).unwrap();
         assert!(

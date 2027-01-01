@@ -57,8 +57,8 @@ pub(crate) fn processor_archives<'a>(
         .into_iter()
         .flat_map(|javac| javac.processor_path.iter().flatten())
         .filter(|path| seen.insert(path.as_path()))
-        .filter_map(|path| {
-            match vlie_runtime::hash_authorized_classpath_entry_cached(path) {
+        .filter_map(
+            |path| match vlie_runtime::hash_authorized_classpath_entry_cached(path) {
                 Ok(hash) => Some(vlie_salsa::JarEntry::new(path.clone(), *hash.as_bytes())),
                 Err(error) => {
                     if !matches!(
@@ -73,8 +73,8 @@ pub(crate) fn processor_archives<'a>(
                     }
                     None
                 }
-            }
-        })
+            },
+        )
         .collect()
 }
 /// A compilation's `archives` with the JDK 8 boot class path archives

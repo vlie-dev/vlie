@@ -10,10 +10,10 @@ mod tests;
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};
 
@@ -52,7 +52,10 @@ pub fn run(args: &LicenseHeadersArgs) -> Result<ExitCode> {
     if let Some(notice) = &args.copyright
         && (!args.apply || !is_one_line_notice(notice))
     {
-        let _ = writeln!(std::io::stderr(), "error: --copyright requires --apply and a non-empty single-line notice");
+        let _ = writeln!(
+            std::io::stderr(),
+            "error: --copyright requires --apply and a non-empty single-line notice"
+        );
         return Ok(ExitCode::from(2));
     }
     let notice = args.apply.then(|| {

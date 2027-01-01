@@ -110,12 +110,13 @@ target is the compiling JDK’s release in Java 23–27 and preview is off.
 - With preview off or at a release below the compiling JDK’s release,
   `PatternMatchingVersionCheck` gates syntactic primitive `TYPE_PATTERN`
   nodes while `JavaPrimitivePatternsGateCheck`
-  (`crates/analysis/vlie-analysis-java-hir/src/java/version_gates.rs`, a HIR-analysis
-  file check) reuses `preview_use::primitive_pattern_uses` to gate
-  type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double` switch
-  selectors and compatible constant case labels, primitive `instanceof`
-  operands, and primitive-converting record pattern components);
-  `keep_first_use_of_each_feature` keeps at most one report per file.
+  (`crates/analysis/vlie-analysis-java-hir/src/java/version_gates.rs`, a
+  HIR-analysis file check) reuses `preview_use::primitive_pattern_uses`
+  to gate type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double`
+  switch selectors and compatible constant case labels, primitive
+  `instanceof` operands, and primitive-converting record pattern
+  components); `keep_first_use_of_each_feature` keeps at most one report
+  per file.
 - A module compiled with `-XDforcePreview` makes every feature of the
   table its release has a preview, as javac's `Preview.isPreview` does
   for every feature `checkSourceLevel` checks (REQ-6810): with preview
@@ -130,8 +131,8 @@ target is the compiling JDK’s release in Java 23–27 and preview is off.
   `Attr.visitTypeTest` checks both through `Feature.allowedInSource`,
   which the option doesn't change.
 - A row whose message reads "see Messages" uses the message declared in
-  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`; `J27015` and `J27016`
-  interpolate the restricted identifier name.
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`; `J27015` and
+  `J27016` interpolate the restricted identifier name.
 
 ## Behaviour
 
@@ -217,14 +218,14 @@ type identifiers and the release that restricted each are one table in
 When Java source uses a language feature that its module's release
 doesn't have, it is reported as an Error, and as a disabled preview
 feature where the release has the feature only as a preview and preview
-isn't enabled (REQ-9742). One feature table, static data in
-`vlie-core` beside `JavaVersion`, lists every Java language feature
-that changes what source is legal, with the release that finalized it
-and the releases in which it was a preview; it is the only place a
-release number for a gate is written. Every gate reads it: the CST
-validator's gates in this theme, the `_` rules of JLS 3.9 and 6.1, and
-later stages that gate a construct, such as module imports. A gate's
-minimum is the release that finalized the construct.
+isn't enabled (REQ-9742). One feature table, static data in `vlie-core`
+beside `JavaVersion`, lists every Java language feature that changes
+what source is legal, with the release that finalized it and the
+releases in which it was a preview; it is the only place a release
+number for a gate is written. Every gate reads it: the CST validator's
+gates in this theme, the `_` rules of JLS 3.9 and 6.1, and later stages
+that gate a construct, such as module imports. A gate's minimum is the
+release that finalized the construct.
 
 A use has three outcomes:
 

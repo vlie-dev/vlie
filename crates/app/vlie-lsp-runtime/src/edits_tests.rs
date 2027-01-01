@@ -3,8 +3,7 @@
 
 use crate::server::ServerState;
 use crate::uri;
-use vlie_core::FileId;
-use vlie_lsp_proto::edits::{EditContext, to_workspace_edit};
+use vlie_lsp_proto::edits::to_workspace_edit;
 use vlie_lsp_proto::position::Encoding;
 use vlie_lsp_proto::uri_mapper::OpenDocument;
 use vlie_service::transaction::RefactoringTransaction;

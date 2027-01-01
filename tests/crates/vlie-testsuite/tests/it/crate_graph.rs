@@ -375,35 +375,36 @@ fn resolve_feature_closure(
         feat_queue.push((root_pkg.to_owned(), "default".to_owned()));
     }
 
-    let enable_dep = |pkg: &str,
-                      dep: &DepSpec,
-                      manifests: &BTreeMap<String, PackageManifest>,
-                      enabled_deps: &mut BTreeSet<(String, String)>,
-                      pkg_queue: &mut Vec<String>,
-                      feat_queue: &mut Vec<(String, String)>,
-                      weak_features: &BTreeMap<(String, String), Vec<String>>| {
-        if !enabled_deps.insert((pkg.to_owned(), dep.key.clone())) {
-            return;
-        }
-        if manifests.contains_key(&dep.package) {
-            pkg_queue.push(dep.package.clone());
-            if dep.default_features
-                && manifests
-                    .get(&dep.package)
-                    .is_some_and(|m| m.features.contains_key("default"))
-            {
-                feat_queue.push((dep.package.clone(), "default".to_owned()));
+    let enable_dep =
+        |pkg: &str,
+         dep: &DepSpec,
+         manifests: &BTreeMap<String, PackageManifest>,
+         enabled_deps: &mut BTreeSet<(String, String)>,
+         pkg_queue: &mut Vec<String>,
+         feat_queue: &mut Vec<(String, String)>,
+         weak_features: &BTreeMap<(String, String), Vec<String>>| {
+            if !enabled_deps.insert((pkg.to_owned(), dep.key.clone())) {
+                return;
             }
-            for f in &dep.features {
-                feat_queue.push((dep.package.clone(), f.clone()));
-            }
-            if let Some(weak) = weak_features.get(&(pkg.to_owned(), dep.key.clone())) {
-                for f in weak {
+            if manifests.contains_key(&dep.package) {
+                pkg_queue.push(dep.package.clone());
+                if dep.default_features
+                    && manifests
+                        .get(&dep.package)
+                        .is_some_and(|m| m.features.contains_key("default"))
+                {
+                    feat_queue.push((dep.package.clone(), "default".to_owned()));
+                }
+                for f in &dep.features {
                     feat_queue.push((dep.package.clone(), f.clone()));
                 }
+                if let Some(weak) = weak_features.get(&(pkg.to_owned(), dep.key.clone())) {
+                    for f in weak {
+                        feat_queue.push((dep.package.clone(), f.clone()));
+                    }
+                }
             }
-        }
-    };
+        };
 
     while !pkg_queue.is_empty() || !feat_queue.is_empty() {
         while let Some(pkg) = pkg_queue.pop() {
@@ -564,9 +565,7 @@ fn shipped_binaries_depend_on_no_test_or_dev_tools() {
         if let Some(deps) = table.get("dependencies").and_then(toml::Value::as_table) {
             for (dep, spec) in deps {
                 if let Some(features) = spec.get("features").and_then(toml::Value::as_array)
-                    && features
-                        .iter()
-                        .any(|f| f.as_str() == Some("test-utils"))
+                    && features.iter().any(|f| f.as_str() == Some("test-utils"))
                 {
                     feature_leaks.push(format!("{rel}: [dependencies].{dep} enables test-utils"));
                 }
@@ -597,7 +596,10 @@ fn the_client_depends_on_transport_and_configuration() {
 /// in every dependency section, because `vlie-workspace` bridges them.
 #[test]
 fn vfs_and_salsa_do_not_depend_on_each_other() {
-    let graph = dependencies(&["dependencies", "build-dependencies", "dev-dependencies"], true);
+    let graph = dependencies(
+        &["dependencies", "build-dependencies", "dev-dependencies"],
+        true,
+    );
     for (krate, other) in [("vlie-vfs", "vlie-salsa"), ("vlie-salsa", "vlie-vfs")] {
         assert!(
             !graph[krate].iter().any(|d| d == other),
@@ -670,9 +672,9 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-infer-solver", 42),
     ("vlie-infer-solver-kt", 49),
     ("vlie-ipc", 41),
-    ("vlie-lsp", 134),
-    ("vlie-lsp-proto", 67),
-    ("vlie-lsp-runtime", 244),
+    ("vlie-lsp", 111),
+    ("vlie-lsp-proto", 68),
+    ("vlie-lsp-runtime", 245),
     ("vlie-mcp", 22),
     ("vlie-oracle", 149),
     ("vlie-parser", 125),
@@ -798,12 +800,7 @@ fn no_tests_directories_under_crates_or_root_it() {
             continue;
         }
         if !is_root && dir.join("tests").exists() {
-            stray.push(
-                dir.strip_prefix(root)
-                    .unwrap_or(&dir)
-                    .display()
-                    .to_string(),
-            );
+            stray.push(dir.strip_prefix(root).unwrap_or(&dir).display().to_string());
         }
         let manifest = dir.join("Cargo.toml");
         let src = dir.join("src");
@@ -823,7 +820,9 @@ fn no_tests_directories_under_crates_or_root_it() {
                     added_tests.push(format!("{name}: {limit} -> {count} (+{})", count - limit));
                 }
                 Some(limit) if count < limit => {
-                    shrunk_tests.push(format!("{name}: {limit} -> {count} (update INLINE_TEST_COUNTS)"));
+                    shrunk_tests.push(format!(
+                        "{name}: {limit} -> {count} (update INLINE_TEST_COUNTS)"
+                    ));
                 }
                 Some(_) => {}
             }
@@ -832,7 +831,9 @@ fn no_tests_directories_under_crates_or_root_it() {
     }
     for (&name, &limit) in &expected {
         if !observed.contains_key(name) {
-            shrunk_tests.push(format!("{name}: {limit} -> 0 (remove from INLINE_TEST_COUNTS)"));
+            shrunk_tests.push(format!(
+                "{name}: {limit} -> 0 (remove from INLINE_TEST_COUNTS)"
+            ));
         }
     }
 

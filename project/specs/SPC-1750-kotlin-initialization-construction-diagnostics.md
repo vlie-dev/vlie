@@ -10,13 +10,13 @@ states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 
 ## Status
 
-| Metric            | Value                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------ |
-| Theme             | `24` (`initialization-and-construction`, compiler rule)                                                |
-| Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                            |
-| Reserved codes    | `0`                                                                                                    |
-| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                       |
-| Gold fixtures     | `32` fixtures in the theme directory                                                                   |
+| Metric            | Value                                                                                               |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| Theme             | `24` (`initialization-and-construction`, compiler rule)                                             |
+| Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                         |
+| Reserved codes    | `0`                                                                                                 |
+| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                    |
+| Gold fixtures     | `32` fixtures in the theme directory                                                                |
 | Emitting crates   | `vlie-syntax-check-kotlin` (`class_object.rs`), `vlie-analysis-kotlin` (`semantic/construction.rs`) |
 
 ## Scope
@@ -31,11 +31,11 @@ superclass constructor runs. Five error codes (`K24001` through
 ## Boundary
 
 - `K24001`, `K24003`, and `K24004` run in syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`), deciding
-  from CST structure alone.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`),
+  deciding from CST structure alone.
 - `K24002` and `K24005` run in semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`) as
-  structural CST-level graph and name walks over `KT_CLASS_DECL`. A
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`)
+  as structural CST-level graph and name walks over `KT_CLASS_DECL`. A
   constructor delegation graph over one class and name references in
   super-call argument lists are decidable structurally without full
   overload resolution or a constructor super-call CFG. Dropping
@@ -81,7 +81,8 @@ lint category, and `Counterpart::Kotlinc` in
 
 - **Trigger**: `InitBlockContextCheck` visits `KT_INIT_BLOCK` and fires
   when `SyntaxContext::kotlin_init_block_allowed` is `false`. The Kotlin
-  declaration stack (`crates/syntax/vlie-syntax/src/analysis/context.rs`) sets
+  declaration stack
+  (`crates/syntax/vlie-syntax/src/analysis/context.rs`) sets
   `init_block_allowed` to `false` at the file root, inside interfaces
   (`KT_CLASS_DECL` with `KT_INTERFACE_KW`), and inside non-member
   executable or statement scopes (`KT_FUN_DECL`,
@@ -90,8 +91,8 @@ lint category, and `Counterpart::Kotlinc` in
   `true` inside non-interface `KT_CLASS_DECL`, `KT_OBJECT_DECL`, and
   `KT_OBJECT_LITERAL`. (REQ-6751)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`); anchored
-  on the `KT_INIT_BLOCK`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`);
+  anchored on the `KT_INIT_BLOCK`.
 - **Message template**:
   `"An 'init' block is only valid inside a class, object, or companion object. Interfaces and annotation classes cannot have one."`
 - **Counterpart**: `kotlinc["ANONYMOUS_INITIALIZER_IN_INTERFACE"]` in
@@ -111,8 +112,9 @@ lint category, and `Counterpart::Kotlinc` in
   recovery or whose count matches more than one constructor are dropped.
   (REQ-6752)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`); anchored
-  on each participating constructor's `KT_CONSTRUCTOR_DELEGATION_CALL`.
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`);
+  anchored on each participating constructor's
+  `KT_CONSTRUCTOR_DELEGATION_CALL`.
 - **Message template**:
   `"Cyclic constructor delegation: these constructors delegate to each other. Break the cycle so one constructor delegates to the primary."`
 - **Counterpart**: `kotlinc["CYCLIC_CONSTRUCTOR_DELEGATION_CALL"]` in
@@ -125,8 +127,8 @@ lint category, and `Counterpart::Kotlinc` in
   `KT_CLASS_BODY` whose `KT_CONSTRUCTOR_DELEGATION_CALL` contains a
   `KT_SUPER_KW` token. (REQ-6753)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`); anchored
-  on the `KT_CONSTRUCTOR_DELEGATION_CALL`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`);
+  anchored on the `KT_CONSTRUCTOR_DELEGATION_CALL`.
 - **Message template**:
   `"An enum constructor cannot delegate to a superclass constructor with 'super'. Delegate to another enum constructor with 'this(...)', or remove the 'super' call."`
 - **Counterpart**:
@@ -143,8 +145,8 @@ lint category, and `Counterpart::Kotlinc` in
   primary constructor and are not flagged; interfaces and
   `KT_OBJECT_DECL` declarations are excluded. (REQ-6754)
 - **Stage and range**: syntax analysis
-  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`); anchored
-  on each offending `KT_DELEGATION_SPECIFIER`.
+  (`crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs`);
+  anchored on each offending `KT_DELEGATION_SPECIFIER`.
 - **Message template**:
   `"A supertype is initialized here, but the class has no primary constructor. Add a primary constructor, or initialize the supertype from each secondary constructor with 'super(...)'."`
 - **Counterpart**:
@@ -169,8 +171,8 @@ lint category, and `Counterpart::Kotlinc` in
   destructuring, or implicit `it`, and `KT_FOR_STMT` loop variables).
   (REQ-6755)
 - **Stage and range**: semantic analysis
-  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`); anchored
-  on the offending `KT_NAME_EXPR` or `KT_NAME_REF`.
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`);
+  anchored on the offending `KT_NAME_EXPR` or `KT_NAME_REF`.
 - **Message template**:
   `"Cannot access '{0}' before the instance is initialized (before the super constructor call). Reorder so the super call runs first."`
 - **Counterpart**: `kotlinc["INSTANCE_ACCESS_BEFORE_SUPER_CALL"]` in

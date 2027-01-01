@@ -162,7 +162,8 @@ compiles.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/references_tests.rs]
+- tests:
+  [tests/crates/vlie-service-tests/tests/core/references_tests.rs]
 
 Find references MUST limit its candidate files by the symbol's
 visibility: the declaring file for a private or local symbol, or a
@@ -601,7 +602,8 @@ name resolution for the open file is available.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
+- tests:
+  [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
   crates/frontend/vlie-resolve/src/word_filter.rs]
 
 Find-references SHOULD narrow the files it resolves to those whose
@@ -629,7 +631,8 @@ restart, so that a warm start does not rebuild them.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
+- tests:
+  [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
   crates/ide/vlie-ide-view/src/text_search/tests.rs,
   tests/crates/vlie-service-tests/tests/core/usages_tests.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs,
@@ -704,7 +707,8 @@ Java accessor methods that share the property override relation.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
+- tests:
+  [tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-service-tests/tests/it/overload_navigation.rs]
 
 Go-to-definition MUST navigate from local variables, parameters, fields,
@@ -717,7 +721,8 @@ overloaded or ambiguous reference.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/implementation_tests.rs,
+- tests:
+  [tests/crates/vlie-service-tests/tests/core/implementation_tests.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs]
 
 Go-to-type-definition MUST navigate to the definition of the inferred

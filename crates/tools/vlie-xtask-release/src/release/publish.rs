@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::io::Write as _;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -108,7 +108,10 @@ pub(super) fn draft(args: &PublishDraftArgs) -> Result<()> {
             target.tag
         );
         for (name, id) in foreign(&assets, &release)? {
-            let _ = writeln!(std::io::stdout(), "deleting {name}, which is not an asset of this run");
+            let _ = writeln!(
+                std::io::stdout(),
+                "deleting {name}, which is not an asset of this run"
+            );
             github.delete(&format!("releases/assets/{id}"))?;
         }
         let mut upload = release_command(&github, "upload", &target.tag);

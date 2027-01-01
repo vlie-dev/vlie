@@ -165,7 +165,8 @@ ConflictingUpperBounds.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-kotlin/src/semantic/generics/bounds.rs,
+- tests:
+  [crates/analysis/vlie-analysis-kotlin/src/semantic/generics/bounds.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_direct-cyclic-type-parameter-bound.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CyclicUpperBound_indirect-cyclic-type-parameter-bound.kt,

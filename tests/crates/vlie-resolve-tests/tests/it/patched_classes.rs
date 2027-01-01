@@ -29,7 +29,8 @@ fn id(name: &str) -> CompilationId {
 }
 
 fn fixture_jar() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs-tests/tests/fixtures/java-fixtures.jar")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs-tests/tests/fixtures/java-fixtures.jar")
 }
 
 /// An archive holding the fixture jar's `com.example.Box$Lid` alone,

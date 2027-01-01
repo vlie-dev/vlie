@@ -85,8 +85,5 @@ mod partial_tests;
 mod poison_tests;
 mod priority_tests;
 mod reference_retries;
-mod registration_tests;
 mod router_tests;
 mod usages_contention;
-mod window_tests;
-mod workspace_protocol_tests;

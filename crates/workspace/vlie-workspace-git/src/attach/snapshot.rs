@@ -11,7 +11,10 @@ use std::time::SystemTime;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Setter as _;
-use vlie_core::{ContentHash, FileId, SnapshotIdentityError, SnapshotIdentityNamespace, TargetVersions, Undecodable};
+use vlie_core::{
+    ContentHash, FileId, SnapshotIdentityError, SnapshotIdentityNamespace, TargetVersions,
+    Undecodable,
+};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::{DiskRead, DiskReader, FileLanguage, SourceEncoding, Vfs};
 
@@ -20,7 +23,9 @@ use vlie_workspace::bootstrap::{
     ModuleRoots, SeededScanEntry, SourceLayout, WorkspaceScan, discover_workspace_with_seeds,
     map_language, walk_source_files,
 };
-use vlie_workspace::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
+use vlie_workspace::interner::{
+    ContentInterner, InternedFile, InternerPartition, SessionRetention,
+};
 
 /// One indexed disk file recorded on a warm [`SiblingBase`].
 ///
@@ -573,7 +578,8 @@ mod tests {
         vfs.load_file(live_id).unwrap();
 
         let interner = ContentInterner::new();
-        let partition = InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&root));
+        let partition =
+            InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&root));
         let entry = interner.intern(
             partition,
             vfs.content_hash(live_id),

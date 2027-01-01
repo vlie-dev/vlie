@@ -229,7 +229,10 @@ fn every_requirement_test_link_exists() {
         requirements_with_tests >= 2750,
         "expected at least 2,750 requirements with `- tests:`, found {requirements_with_tests}"
     );
-    assert!(total_paths >= 10000, "unexpectedly few test paths: {total_paths}");
+    assert!(
+        total_paths >= 10000,
+        "unexpectedly few test paths: {total_paths}"
+    );
     assert!(
         missing.is_empty(),
         "{} requirement `- tests:` entries point to missing paths:\n    {}",

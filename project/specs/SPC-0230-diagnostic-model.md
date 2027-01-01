@@ -30,9 +30,9 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Owning crates / modules | `crates/base/vlie-diagnostics/src/diagnostics/` (`diagnostic.rs`, `descriptor.rs`, `keymap.rs`, `kind.rs`, `category.rs`, `meta/mod.rs`, `severity.rs`), `crates/syntax/vlie-syntax/src/positioning.rs`, `crates/syntax/vlie-parser/src/queries.rs`, `crates/frontend/vlie-hir/src/lib.rs`, `crates/frontend/vlie-hir-def/src/source_map.rs`, `crates/frontend/vlie-resolve/src/import_map.rs`, `crates/infer/vlie-infer/src/lib.rs`, `crates/infer/vlie-infer-ctx/src/lib.rs`, `crates/analysis/vlie-cfg/src/flow_diagnostics.rs`, `crates/analysis/vlie-cfg/src/initializers.rs`, `crates/analysis/vlie-analysis/src/` (`composition.rs`, `composition/javac.rs`, `semantic.rs`, `hir.rs`, `module_graph/diagnostics.rs`, `external.rs`, `compilation.rs`, `configuration.rs`, `class_files.rs`), `tests/crates/vlie-gold/src/diag.rs`, `crates/app/vlie-lsp-proto/src/diagnostics.rs` |
 
 The unified `Diagnostic` type, static descriptor table, range trimming,
@@ -68,8 +68,8 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 Every pipeline stage reports diagnostics through the single owned
 `Diagnostic` struct in
-`crates/base/vlie-diagnostics/src/diagnostics/diagnostic.rs` (REQ-1245). No syntax
-node or token ever crosses a Salsa query boundary.
+`crates/base/vlie-diagnostics/src/diagnostics/diagnostic.rs` (REQ-1245).
+No syntax node or token ever crosses a Salsa query boundary.
 
 ```rust
 // crates/base/vlie-diagnostics/src/diagnostics/diagnostic.rs
@@ -141,8 +141,8 @@ pub struct RelatedInformation {
 - **Design rationale**: Configuration, suppression, CLI/LSP/SARIF
   output, and gold tests all key off `DiagnosticKind` codes; per-stage
   error types would require lossy conversions at every consumer. Placing
-  `Diagnostic` in `vlie-diagnostics` makes it available to every stage while
-  keeping `salsa` out of `vlie-core`.
+  `Diagnostic` in `vlie-diagnostics` makes it available to every stage
+  while keeping `salsa` out of `vlie-core`.
 - **Cost**: Adding a diagnostic edits `vlie-diagnostics`, triggering
   downstream rebuilds, and every `Diagnostic` carries one empty
   `Option<Box<DiagnosticContext>>` pointer when no extras are attached.
@@ -150,8 +150,9 @@ pub struct RelatedInformation {
 ### Static descriptor table and severity levels
 
 All built-in diagnostics are declared once in the static `diagnostics!`
-macro table in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, below every
-analysis crate and computed by no Salsa query (REQ-3415, REQ-3417).
+macro table in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`,
+below every analysis crate and computed by no Salsa query (REQ-3415,
+REQ-3417).
 
 Each table entry specifies, in this order:
 
@@ -316,9 +317,9 @@ of the folders the compilation has files in (`SPC-0266`).
 is declared
 `level = Warning => Error @ "ForbidParenthesizedLhsInAssignments"`.
 
-`Severity` (`crates/base/vlie-diagnostics/src/diagnostics/severity.rs`) defines
-the four LSP `DiagnosticSeverity` levels in severity order: `Error`,
-`Warning`, `Information`, and `Hint` (REQ-3424).
+`Severity` (`crates/base/vlie-diagnostics/src/diagnostics/severity.rs`)
+defines the four LSP `DiagnosticSeverity` levels in severity order:
+`Error`, `Warning`, `Information`, and `Hint` (REQ-3424).
 `SeverityOverrides::resolve_in(kind, base, origin)` resolves the
 effective severity of a diagnostic whose level before configuration is
 `base`, in a file of `SourceOrigin::Written` or `Generated` (`resolve`
@@ -407,21 +408,21 @@ call, or the block around a Kotlin `when` that declares its subject),
 `InferenceContext::expr_range` intentionally stays empty because callers
 use emptiness to detect synthetic expressions. Diagnostic emitters
 instead call `InferenceContext::expr_diagnostic_range`
-(`crates/infer/vlie-infer-ctx/src/lib.rs`), which checks `expr_range`, falls
-back to `BodySourceMap::report_site`
-(`crates/frontend/vlie-hir-def/src/source_map.rs`), and then walks `Call` and
-`FieldAccess` receiver chains and `LocalRef` -> `binding_range` so every
-diagnostic highlights real, actionable source text rather than an
-invisible zero-width synthetic position (REQ-3405).
+(`crates/infer/vlie-infer-ctx/src/lib.rs`), which checks `expr_range`,
+falls back to `BodySourceMap::report_site`
+(`crates/frontend/vlie-hir-def/src/source_map.rs`), and then walks
+`Call` and `FieldAccess` receiver chains and `LocalRef` ->
+`binding_range` so every diagnostic highlights real, actionable source
+text rather than an invisible zero-width synthetic position (REQ-3405).
 
 #### Related locations
 
 Conflict diagnostics carry secondary locations in
 `DiagnosticContext::related` (REQ-3420). Cross-file locations are
 resolved through `vlie_hir::decl_name_ranges(db, file)`
-(`crates/frontend/vlie-hir/src/lib.rs`), a memoized query mapping item-tree
-`FileAstId`s to trimmed declaration name ranges so `ItemTree` stays
-range-free. Emitters attaching related locations:
+(`crates/frontend/vlie-hir/src/lib.rs`), a memoized query mapping
+item-tree `FileAstId`s to trimmed declaration name ranges so `ItemTree`
+stays range-free. Emitters attaching related locations:
 
 - `J05002` attaches the first declaration in the same file.
 - `J13004`, `J13005`, and `J13007` attach the overridden method when its
@@ -440,9 +441,10 @@ in `kind.rs` (REQ-3421, REQ-3432):
   `K50001`, `K12012`, `K09018`, and `K20003`.
 - `tag = Deprecated` is set on `J25040`, `J25041`, `J30001`, and
   `J30002`.
-- CLI `json` and `sarif` formatters (`crates/app/vlied-output/src/output.rs`) emit
-  `tags` and `relatedInformation` (and `json` also emits `reportedAt`
-  when `reported_at != range.start`).
+- CLI `json` and `sarif` formatters
+  (`crates/app/vlied-output/src/output.rs`) emit `tags` and
+  `relatedInformation` (and `json` also emits `reportedAt` when
+  `reported_at != range.start`).
 - `vlie-lsp/src/diagnostics.rs` emits the descriptor's optional
   `Unnecessary` or `Deprecated` tag, a `codeDescription` link to the
   diagnostic page and `relatedInformation` for resolvable related source
@@ -589,10 +591,10 @@ J19001 JBreakOutsideSwitchOrLoop 'break' outside switch or loop 3:9..3:15 "break
    detection, emission stage, and recovery in its theme specification
    under `project/specs/` (REQ-1250).
 2. Add one descriptor entry to `diagnostics!` in
-   `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with its code, compiler
-   counterpart (or `vlie_only`), message template, and any non-default
-   `theme`, `level`, `tag`, `lint`, `mandatory`, `default`, `doclint`,
-   or `stage`. A configurable diagnostic's check asks
+   `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with its code,
+   compiler counterpart (or `vlie_only`), message template, and any
+   non-default `theme`, `level`, `tag`, `lint`, `mandatory`, `default`,
+   `doclint`, or `stage`. A configurable diagnostic's check asks
    `vlie_salsa::check_enabled` before it runs, raises
    `vlie_runtime::counters::record_check` only when it runs, and has a
    fixture in `tests/crates/vlie-testsuite/tests/disabled_checks.rs`
@@ -621,8 +623,8 @@ J19001 JBreakOutsideSwitchOrLoop 'break' outside switch or loop 3:9..3:15 "break
   (`Category::Internal`), and exceeding `vlie_runtime::depth::MAX_DEPTH`
   emits `J90002`/`K90002` (REQ-9888, REQ-9889).
 - **HIR integrity**: `vlie_hir::validate_body`
-  (`crates/frontend/vlie-hir/src/lib.rs`) checks arena index bounds and that
-  every `Expr::SafeCall` targets an `Expr::Call` or `Expr::FieldAccess`
-  on lowered bodies for testing and verification (`SPC-0610`).
-  `vlie check --strict` reports structural violations on stderr as a
-  failed run with exit `2` (`SPC-0750`).
+  (`crates/frontend/vlie-hir/src/lib.rs`) checks arena index bounds and
+  that every `Expr::SafeCall` targets an `Expr::Call` or
+  `Expr::FieldAccess` on lowered bodies for testing and verification
+  (`SPC-0610`). `vlie check --strict` reports structural violations on
+  stderr as a failed run with exit `2` (`SPC-0750`).

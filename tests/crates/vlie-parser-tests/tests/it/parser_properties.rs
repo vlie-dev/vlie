@@ -14,13 +14,13 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 use rowan::{GreenNode, TextRange};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parser::lexer::{LexOutput, java, kotlin};
 use vlie_parser::token_cache::TokenSnapshot;
 use vlie_parser::{
     AstNode, Diagnostic, Language, ParseMode, SyntaxNode, TextEdit, apply_edits,
     incremental_reparse, parse_java, parse_java_module, parse_kotlin,
 };
+use vlie_syntax_kind::SyntaxKind;
 
 /// Fragments that steer generated input toward declarations, bodies and
 /// unbalanced brackets, where recovery does most of its work.

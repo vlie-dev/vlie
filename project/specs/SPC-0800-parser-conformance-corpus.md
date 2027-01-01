@@ -35,9 +35,9 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                               |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | **Live**                                                                                                                                            |
+| Field         | Value                                                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | **Live**                                                                                                                                                    |
 | Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-fixtures` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/tools/vlie-xtask/src/main.rs` forwarder) |
 
 `cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and
@@ -140,9 +140,9 @@ cargo xtask corpus toolchains
   stale-entry scope for a given corpus file or directory. External
   sources keep their absolute paths in the report and have no
   cache-relative allowlist.
-- `dump` (`crates/tools/vlie-corpus/src/corpus/dump.rs`) writes the `javac`
-  parse-only manifest (see below) for every `.java` file of the Java
-  cache to `--out`, which defaults to
+- `dump` (`crates/tools/vlie-corpus/src/corpus/dump.rs`) writes the
+  `javac` parse-only manifest (see below) for every `.java` file of the
+  Java cache to `--out`, which defaults to
   `tests/corpus-javac-manifest.json`. It is the only subcommand that
   starts a JVM, runs
   `tools/javac-parse-manifest/JavacParseManifest.java` on the `java` on
@@ -166,11 +166,11 @@ cargo xtask corpus toolchains
   JSON report carries only the failure messages; the artifacts carry the
   text. A write error is a warning that does not fail the check
   (`REQ-8938`).
-- `corpus compare` (`crates/tools/vlie-corpus/src/corpus/compare.rs`) loads
-  two reports through `StoredReport` (`check/stored.rs`) and prints
-  `mismatches: <baseline> -> <candidate> (net <delta>)`, each newly
-  failing unit, and the number and the first 25 of the baseline's files
-  and units missing from the candidate (`REQ-7918`).
+- `corpus compare` (`crates/tools/vlie-corpus/src/corpus/compare.rs`)
+  loads two reports through `StoredReport` (`check/stored.rs`) and
+  prints `mismatches: <baseline> -> <candidate> (net <delta>)`, each
+  newly failing unit, and the number and the first 25 of the baseline's
+  files and units missing from the candidate (`REQ-7918`).
   `StoredReport::parse` requires `schema_version` (which must equal the
   writer's `4`), `totals`, `projects`, and every compared field, so
   malformed JSON, a file that is not a report, a renamed field, another
@@ -201,9 +201,9 @@ cargo xtask corpus toolchains
   the successful installation, the command fails before touching Maven
   toolchains. Otherwise it merges missing JDKs into
   `~/.m2/toolchains.xml` and backs up an existing file before writing
-  (`crates/tools/vlie-corpus/src/corpus/toolchains.rs`). A file that is not
-  well-formed XML with a `<toolchains>` root is an error and stays as it
-  is, and so is a merge whose result is not well-formed.
+  (`crates/tools/vlie-corpus/src/corpus/toolchains.rs`). A file that is
+  not well-formed XML with a `<toolchains>` root is an error and stays
+  as it is, and so is a merge whose result is not well-formed.
 
 | `mise` task                                      | Underlying command                                                 | Purpose                                                        |
 | ------------------------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -216,8 +216,8 @@ cargo xtask corpus toolchains
 
 ### Project and unit extraction
 
-`crates/tools/vlie-corpus/src/corpus/check_common.rs` builds a `CorpusProject`
-for each scanned `.java` or `.kt` file:
+`crates/tools/vlie-corpus/src/corpus/check_common.rs` builds a
+`CorpusProject` for each scanned `.java` or `.kt` file:
 
 ```rust
 pub(crate) struct CorpusProject {
@@ -281,8 +281,8 @@ Extraction rules:
 
 ### Unified check pipeline
 
-`crates/tools/vlie-corpus/src/corpus/check/mod.rs` runs projects in parallel
-on an owned Rayon thread pool sized with
+`crates/tools/vlie-corpus/src/corpus/check/mod.rs` runs projects in
+parallel on an owned Rayon thread pool sized with
 `vlie_runtime::depth::stack_size`, executing units within each project
 sequentially:
 
@@ -422,8 +422,8 @@ Java repository and `git_ref`), and `rejected` (sorted `path`,
 `REQ-7081`).
 
 `corpus check` loads the manifest through `JavacManifest::load`
-(`crates/tools/vlie-corpus/src/corpus/check/javac.rs`) before scanning. A
-missing, malformed, or unsupported manifest, an entry outside `java/`,
+(`crates/tools/vlie-corpus/src/corpus/check/javac.rs`) before scanning.
+A missing, malformed, or unsupported manifest, an entry outside `java/`,
 or `sources` that differ from the pinned `upstream_sources("java")` refs
 is an error, so the manifest must be regenerated whenever a pinned Java
 source moves. A scan of the whole cache prints a warning when the cache
@@ -458,8 +458,9 @@ counted and listed in the report without failing the check.
 
 ### Allowlist
 
-`Allowlist::load` (`crates/tools/vlie-corpus/src/corpus/check/report.rs`)
-reads `tests/corpus-allowlist.json` (`REQ-3718`):
+`Allowlist::load`
+(`crates/tools/vlie-corpus/src/corpus/check/report.rs`) reads
+`tests/corpus-allowlist.json` (`REQ-3718`):
 
 ```json
 {

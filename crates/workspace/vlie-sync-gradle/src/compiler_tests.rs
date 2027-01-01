@@ -3,9 +3,9 @@
 
 //! Gradle compiler tests.
 
-use vlie_sync_core::config::ModuleConfig;
 use super::*;
 use vlie_fixtures::testing::lacks;
+use vlie_sync_core::config::ModuleConfig;
 
 /// REQ-9761: an archive another project builds for a compile classpath,
 /// as elasticsearch's shadow jar of the opensaml security API, is built

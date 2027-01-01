@@ -1448,7 +1448,8 @@ never to a parameter that is not a functional interface (JLS 15.12.2.1).
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
+- tests:
+  [tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
   tests/layers/types/kotlin/SamConversion.kt]
 
 When deciding whether an interface is functional, an abstract method
@@ -2358,7 +2359,8 @@ the `Function` method, as javac 25 does.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
+- tests:
+  [tests/crates/vlie-types-tests/tests/it/cross_language_mapping.rs]
 
 The common-supertype (LUB) computation MUST treat a postponed
 builder-receiver variable (`TypeKind::InferVar` with

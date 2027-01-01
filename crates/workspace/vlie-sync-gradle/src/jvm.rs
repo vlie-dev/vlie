@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
 use vlie_runtime::jdk_feature_version;
 
-use vlie_sync_core::options::SyncOptions;
 use super::retry;
 use super::wrapper::GradleRelease;
+use vlie_sync_core::options::SyncOptions;
 
 /// The JVMs a Gradle sync can run Gradle on.
 pub(super) struct Jvms {

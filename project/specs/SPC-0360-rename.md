@@ -21,11 +21,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                    |
+| Property          | Value                                                                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                          |
 | Owning crates     | `vlie-service` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-nav/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-proto` (`edits.rs`) |
-| Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                         |
+| Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                        |
 
 ## Scope
 
@@ -49,9 +49,9 @@ encoding are specified in `SPC-0350`. Cursor resolution (`symbols_at`)
 and cross-language reference collection (`find_references`, `Spellings`)
 are specified in `SPC-0280` and `SPC-0290`. File-move-triggered
 refactoring (`workspace/willRenameFiles`) reuses `rename` and
-`facade_edits` from `crates/ide/vlie-ide-rename/src/file_moves.rs` across the
-physical source's compilation views, combining their edits in the
-validated physical transaction (SPC-0266).
+`facade_edits` from `crates/ide/vlie-ide-rename/src/file_moves.rs`
+across the physical source's compilation views, combining their edits in
+the validated physical transaction (SPC-0266).
 
 The script host's `ctx.edits.rename(declaration, new_name)` and
 `tx.rename_symbol(target, new_name)` resolve the workspace declaration
@@ -81,9 +81,10 @@ executing the rename. Synthetic members that borrow another
 declaration's location are refused. Constructors select their class and
 record accessors share the record component's name.
 
-`crates/ide/vlie-ide-rename/src/rename.rs` exposes the rename entry points and
-error type. `rename` builds and validates a `RefactoringTransaction`
-(`SPC-0350`) directly rather than returning a separate edit struct:
+`crates/ide/vlie-ide-rename/src/rename.rs` exposes the rename entry
+points and error type. `rename` builds and validates a
+`RefactoringTransaction` (`SPC-0350`) directly rather than returning a
+separate edit struct:
 
 ```rust
 pub fn prepare_rename(
