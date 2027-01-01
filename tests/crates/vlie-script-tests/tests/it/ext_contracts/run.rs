@@ -31,7 +31,8 @@ mod cases {
             base: VlieDatabase,
             _: &[StagedChange],
             _: Arc<CallCancellation>,
-            _: &mut dyn FnMut(&StagedSnapshot),
+            _: &mut Option<StagedSnapshot>,
+            _: &mut dyn FnMut(&VlieDatabase, Option<&StagedSnapshot>),
         ) -> Result<VlieDatabase, OverlayError> {
             Ok(base)
         }

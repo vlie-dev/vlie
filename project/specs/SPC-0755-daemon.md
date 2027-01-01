@@ -1056,19 +1056,20 @@ anew and reads one of these states:
   or `commit`) ends with status `conflict`. A query of the run that
   waited for another thread's query, which the edit cancelled, counts as
   cancelled by the edit too. Each staged read and semantic gate validates
-  the workspace revision and builds a private draft, or builds the draft
-  from the copy the script read (`SPC-0350`). A change of the workspace
-  before validation restarts a read-only run on a copy as well, and ends
-  a staging run or transform with `conflict`. Draft analysis by another
-  script leaves this script's read handles and revision valid.
+  the workspace revision and reads a private draft of the proposed
+  source state, or reads a draft built from the copy the script read
+  (`SPC-0350`). A change of the workspace before validation restarts a
+  read-only run or returned transform on a copy. A staging run ends
+  with `conflict`. Draft analysis by another script leaves this script's
+  read handles and revision valid.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so
   sessions and commands on one root take turns and share one warm
   database (`REQ-0760`). The script reads the state the call began with,
   and the next call sees what changed on disk meanwhile (`REQ-0766`).
-  Staged reads and the semantic gate build isolated drafts from the
-  session's inputs, leaving its warm database and texts intact.
+  Staged reads and the semantic gate reuse isolated drafts of matching
+  proposed inputs, leaving the session's warm database and texts intact.
 - **A state loaded apart**, when the editor's workspace can't serve the
   call: it is still indexing, its indexing failed, its configuration or
   trust decision differs, or it has other folders, whose files the

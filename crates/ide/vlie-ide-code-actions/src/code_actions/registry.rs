@@ -56,12 +56,13 @@ impl CodeActionRegistry {
     /// Run the same validated diagnostic repair fixpoint with this registry.
     pub fn run_fixpoint(
         self,
-        db: &mut AnalysisDraft,
+        workspace: &VlieDatabase,
+        draft: &mut Option<AnalysisDraft>,
         targets: &[super::FixpointTarget],
         options: &super::FixpointOptions,
         analyze: impl FnMut(&VlieDatabase, vlie_core::FileId) -> super::AnalyzedDiagnostics,
     ) -> super::FixpointResult {
-        super::batch::run_fixpoint_with(self.providers(), db, targets, options, analyze)
+        super::batch::run_fixpoint_with(self.providers(), workspace, draft, targets, options, analyze)
     }
 
     /// The kinds the registry's providers offer, once each in registry

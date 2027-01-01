@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_ide_invalidation::dependencies::graph::Condensation;
+use vlie_ide_invalidation::dependencies::graph::{Condensation, work_probe};
 
 fn graph(edges: &[&[u32]]) -> Vec<Vec<u32>> {
     edges.iter().map(|&e| e.into()).collect()
@@ -100,8 +100,15 @@ fn a_deep_chain_uses_no_stack_and_no_unbounded_walk() {
     let after = Condensation::of(&successors, &own);
     assert_ne!(after.fingerprint(0), before.fingerprint(0));
     let none = vec![false; after.component_count()];
+    work_probe::take();
     assert!(after.reaches_all([0], [1000], &none));
+    let nearby = work_probe::take();
+    assert_eq!(nearby.nodes, 1000);
+    assert_eq!(nearby.edges, 1000);
     assert!(!after.reaches_all([0], [DEPTH - 1], &none));
+    let distant = work_probe::take();
+    assert_eq!(distant.edges, (1 << 14) + 1);
+    assert_eq!(distant.nodes, distant.edges);
 }
 
 /// Repeated edges between two components are kept once, so the

@@ -344,11 +344,13 @@ scoped thread pool and join all workers before returning.
 
 Trial edits use the owning `AnalysisDraft` type, which rebuilds independent
 Salsa storage from workspace inputs at the same memory cost described
-above. Fixpoint and temporary source operations accept a mutable draft;
-semantic admission owns its draft for the entire check. Draft analysis
-can change its inputs without cancelling editor snapshots. The draft's
-lifetime owns all trial memos and input changes, which disappear on
-return, panic, or cancellation.
+above. Before-state diagnostics and admission read the workspace through
+its warm read handles. The first changed trial input constructs the
+draft. An empty or refused transaction and a check without fixes
+construct none. Fixpoint passes reuse one draft, and temporary source
+operations accept a mutable draft. Draft analysis can change its inputs
+without cancelling editor snapshots. The draft owns all trial memos and
+input changes, which disappear on return, panic, or cancellation.
 
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
 `crates/base/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and

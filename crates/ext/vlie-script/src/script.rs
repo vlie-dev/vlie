@@ -464,6 +464,14 @@ fn attempt(
         Module::with_temp_heap(|module| evaluate(invocation, &run, &module, &log))
     })
     .and_then(|result| result);
+    if !run.is_stopped()
+        && let Ok(result) = &result
+        && let Some(tx) = result.transaction.as_deref()
+        && (result.gate_pending || invocation.script.is_transform()
+            || invocation.script.evaluation().is_some_and(|(_, verify)| verify == Verify::NoNewErrors))
+    {
+        run.retain_staged_trial(tx);
+    }
     let stop = run.stop_reason();
     drop(run);
     let result = match stop {

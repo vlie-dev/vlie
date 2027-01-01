@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use vlie_lsp_session::session::SessionEndpoint;
 use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_salsa::{CallCancellation, VlieDatabase};
-use vlie_script::{OverlayError, StagedChange, StagedSnapshot, StagedTurns};
+use vlie_script::{OverlayError, StagedChange, StagedInputs, StagedSnapshot, StagedTurns};
 use vlie_vfs::Vfs;
 use vlie_workspace::SourceLayout;
 
@@ -18,17 +18,18 @@ use super::analysis::{CheckAnalysis, map_overlay_error};
 use super::{CheckSettings, Gated};
 use crate::overlay::{CreatedFiles, StagedLoaded, with_staged_turn};
 
-/// The script's view of staged state that a turn lent it.
+/// The script's owned view of a staged state.
 fn snapshot(
     settings: &CheckSettings,
     layout: Arc<SourceLayout>,
     lent: StagedLoaded,
 ) -> StagedSnapshot {
-    let analysis = CheckAnalysis::staged(settings.clone(), lent.vfs, layout, lent.config);
+    let analysis = CheckAnalysis::staged(settings.clone(), Arc::clone(&lent.vfs), layout, lent.config);
     StagedSnapshot {
         db: lent.db,
         analysis: Some(Arc::new(analysis)),
         checked: lent.checked,
+        inputs: Some(StagedInputs { vfs: lent.vfs, sources: lent.sources }),
     }
 }
 
@@ -49,7 +50,8 @@ impl StagedTurns for SessionTurns {
         base: VlieDatabase,
         changes: &[StagedChange],
         cancellation: Arc<CallCancellation>,
-        read: &mut dyn FnMut(&StagedSnapshot),
+        cached: &mut Option<StagedSnapshot>,
+        read: &mut dyn FnMut(&VlieDatabase, Option<&StagedSnapshot>),
     ) -> Result<VlieDatabase, OverlayError> {
         // Release the old handle and read the validated workspace revision.
         drop(base);
@@ -59,17 +61,19 @@ impl StagedTurns for SessionTurns {
             vfs: &self.vfs,
             layout: &self.layout,
         };
-        with_staged_turn(
-            workspace,
-            &self.settings.project_root,
-            changes,
-            &cancellation,
-            &self.created,
-            |lent| {
-                read(&snapshot(&self.settings, Arc::clone(&self.layout), lent));
-            },
-        )
-        .map_err(map_overlay_error)?;
+        if cached.is_none() && !changes.is_empty() {
+            *cached = Some(with_staged_turn(
+                workspace,
+                &self.settings.project_root,
+                changes,
+                &cancellation,
+                &self.created,
+                |lent| snapshot(&self.settings, Arc::clone(&self.layout), lent),
+            ).map_err(map_overlay_error)?);
+        }
+        let mut handle = db.clone();
+        handle.set_call(Some(cancellation));
+        read(&handle, cached.as_ref());
         Ok(db.clone())
     }
 }
@@ -90,7 +94,8 @@ impl StagedTurns for EditorTurns {
         base: VlieDatabase,
         changes: &[StagedChange],
         cancellation: Arc<CallCancellation>,
-        read: &mut dyn FnMut(&StagedSnapshot),
+        cached: &mut Option<StagedSnapshot>,
+        read: &mut dyn FnMut(&VlieDatabase, Option<&StagedSnapshot>),
     ) -> Result<VlieDatabase, OverlayError> {
         // Release the old handle and read the validated workspace revision.
         drop(base);
@@ -98,28 +103,36 @@ impl StagedTurns for EditorTurns {
         let (turn_root, changes, revision) = (root.clone(), changes.to_vec(), self.revision);
         let stopped = Arc::clone(&cancellation);
         let created = Arc::clone(&self.created);
-        let (turn, _) = self
-            .editor
-            .lend(
-                root,
-                &cancellation,
-                move |state, lender| {
-                    state.staged_read_turn(revision, |workspace| {
+        let needs_draft = cached.is_none() && !changes.is_empty();
+        let (turn, _) = self.editor.lend(
+            root,
+            &cancellation,
+            move |state, lender| {
+                state.staged_read_turn(revision, |workspace| {
+                    let staged = if needs_draft {
                         let gated = Gated {
                             db: workspace.db,
                             vfs: workspace.vfs,
                             layout: workspace.layout,
                         };
-                        with_staged_turn(gated, &turn_root, &changes, &stopped, &created, |lent| {
-                            lender.lend(lent);
-                        })
-                        .map(|()| workspace.db.clone())
-                        .map_err(map_overlay_error)
-                    })
-                },
-                |lent| read(&snapshot(&self.settings, Arc::clone(&self.layout), lent)),
-            )
-            .map_err(session_error)?;
+                        Some(with_staged_turn(gated, &turn_root, &changes, &stopped, &created, |lent| lent)
+                            .map_err(map_overlay_error)?)
+                    } else {
+                        None
+                    };
+                    lender.lend((workspace.db.clone(), staged));
+                    Ok::<_, OverlayError>(workspace.db.clone())
+                })
+            },
+            |(mut base, staged)| {
+                base.set_call(Some(Arc::clone(&cancellation)));
+                if let Some(staged) = staged {
+                    *cached = Some(snapshot(&self.settings, Arc::clone(&self.layout), staged));
+                }
+                read(&base, cached.as_ref());
+            },
+        )
+        .map_err(session_error)?;
         turn.map_err(session_error)?
     }
 }

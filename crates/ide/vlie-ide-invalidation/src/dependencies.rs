@@ -73,6 +73,8 @@ impl DeclarationGraph {
 /// every input equal, so only a declaration change builds it again.
 #[salsa::tracked(returns(clone))]
 fn declaration_graph(db: &dyn Db) -> Arc<DeclarationGraph> {
+    #[cfg(feature = "test-utils")]
+    graph::work_probe::record(|work| work.builds += 1);
     let sources: Vec<SourceFile> = db
         .workspace()
         .map(|w| w.files(db).to_vec())

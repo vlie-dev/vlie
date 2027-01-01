@@ -491,8 +491,10 @@ refactorings cannot be batch members. The fixpoint loop combines each
 pass the same way.
 
 `run_fixpoint` (`crates/ide/vlie-ide-code-actions/src/code_actions/batch.rs`)
-takes an `AnalysisDraft` with independent Salsa storage and drives the
-shared multi-pass fixpoint loop over one or more
+reads the before-state diagnostics from the workspace's warm query
+memos. It creates an `AnalysisDraft` with independent Salsa storage at
+the first proposed change and reuses it for every subsequent pass. It
+drives the shared multi-pass fixpoint loop over one or more
 `FixpointTarget` files with `FixpointOptions { max_rounds }` (default
 `max_rounds = 8`) and a caller-supplied analysis callback returning
 `AnalyzedDiagnostics`. It skips generated-source files
@@ -509,8 +511,9 @@ what the other files see, so each file found sound before it is analyzed
 again, and one analyzed after it is not. After a pass that another one
 can follow, the files it left unchanged are analyzed again too. The loop
 stops when a pass changes nothing or `max_rounds` is reached, returning
-`FixpointResult` (`changed_files`, `fixed_count`, `rounds`). Trial text
-never changes workspace inputs. Dropping the draft, including on panic or
+`FixpointResult` (`changed_files`, `fixed_count`, `rounds`). A check
+without a proposed change creates no draft. Trial text never changes
+workspace inputs. Dropping the draft, including on panic or
 cancellation, releases its inputs and memos. The CLI writes accepted
 changes through the atomic workspace writer before publishing them.
 

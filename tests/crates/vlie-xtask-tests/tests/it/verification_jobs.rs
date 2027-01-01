@@ -76,14 +76,59 @@ fn a_full_run_tests_every_crate() {
 /// The job installs only tools needed by its subject.
 #[test]
 fn a_job_installs_only_what_its_crates_name() {
-    let (_, graph) = workspace();
+    let (root, graph) = workspace();
     let temporary = tempfile::tempdir().unwrap();
     let jobs = plan(&graph, temporary.path());
+    let configuration: toml::Value = toml::from_str(
+        &std::fs::read_to_string(root.join(".config/test-jobs.toml")).unwrap(),
+    )
+    .unwrap();
+    let groups = configuration["group"].as_array().unwrap();
     for job in &jobs {
-        let named: BTreeSet<_> = job.crates.split_whitespace().flat_map(|name| graph.test_tools.get(name).into_iter().flatten().copied()).collect();
-        assert!(job.tools.is_subset(&named), "{}", job.name);
+        let named: BTreeSet<_> = job
+            .crates
+            .split_whitespace()
+            .flat_map(|name| graph.test_tools.get(name).into_iter().flatten().copied())
+            .collect();
+        let group = groups
+            .iter()
+            .find(|group| group["name"].as_str() == Some(job.name.as_str()))
+            .expect("subject configuration");
+        if let Some(tools) = group.get("tools") {
+            let configured: BTreeSet<TestTool> = tools.clone().try_into().unwrap();
+            assert!(job.tools.is_subset(&named), "{}", job.name);
+            assert_eq!(job.tools, configured, "{}", job.name);
+        } else {
+            assert_eq!(job.tools, named, "{}", job.name);
+        }
     }
     let of = |name| jobs.iter().find(|job| job.name == name).expect("subject job");
+    for name in [
+        "IDE: Code actions and edits",
+        "IDE: Completion and symbols",
+        "IDE: Navigation, rendering and diagnostics",
+    ] {
+        assert_eq!(of(name).tools, BTreeSet::from([TestTool::Jdk]), "{name}");
+    }
+    for name in [
+        "Inference: Java and shared types",
+        "Inference: Kotlin and bodies",
+        "Compiler oracle and source corpus",
+    ] {
+        assert_eq!(
+            of(name).tools,
+            BTreeSet::from([TestTool::Jdk, TestTool::Kotlinc]),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        of("Verification and repository contracts").tools,
+        BTreeSet::from([TestTool::Gold, TestTool::Jdk, TestTool::Rust])
+    );
+    assert_eq!(
+        of("Workspace, Git and VFS").tools,
+        BTreeSet::from([TestTool::Bazel, TestTool::Jdk, TestTool::Jdk11, TestTool::Maven])
+    );
     let bazel = of("Bazel sync");
     assert_eq!((&*bazel.mise, &*bazel.sync), ("bazel", ""));
     assert!(bazel.tools.contains(&TestTool::Android));

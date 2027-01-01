@@ -32,7 +32,7 @@ use vlie_script_api::PackagedScripts;
 use crate::error::ScriptError;
 use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS, STAGED_READ_TICKS};
 use crate::snapshot::{
-    Analysis, CodeActionMode, OverlayError, Snapshot, StagedSnapshot, StagedTurns,
+    Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
 use crate::selection::Selection;
@@ -66,7 +66,38 @@ pub enum Stop {
 /// Cached per-call staged overlay snapshot for a specific edit content revision.
 struct CachedStaged {
     revision: u64,
-    snapshot: StagedSnapshot,
+    changes: Vec<StagedChange>,
+    unchanged: Vec<FileId>,
+    snapshot: Option<StagedSnapshot>,
+}
+
+/// The active read state, with the staged dependent-file selection.
+struct StagedRead<'a> {
+    db: &'a VlieDatabase,
+    analysis: Option<&'a dyn Analysis>,
+    checked: std::borrow::Cow<'a, [FileId]>,
+}
+
+impl<'a> StagedRead<'a> {
+    fn new(base: &'a VlieDatabase, staged: Option<&'a StagedSnapshot>, unchanged: &'a [FileId]) -> Self {
+        let Some(snapshot) = staged else {
+            return Self { db: base, analysis: None, checked: unchanged.into() };
+        };
+        let checked = if unchanged.is_empty() {
+            std::borrow::Cow::Borrowed(snapshot.checked.as_slice())
+        } else {
+            let mut ids = snapshot.checked.clone();
+            ids.extend_from_slice(unchanged);
+            ids.sort_unstable();
+            ids.dedup();
+            std::borrow::Cow::Owned(ids)
+        };
+        Self {
+            db: snapshot.db.database(),
+            analysis: snapshot.analysis.as_deref(),
+            checked,
+        }
+    }
 }
 
 /// One run's shared state.
@@ -395,17 +426,6 @@ impl Run {
     /// current `content_revision`.
     fn ensure_staged(&self) -> starlark::Result<()> {
         let revision = self.content_revision();
-        if revision == 0 {
-            return Ok(());
-        }
-        if self
-            .staged
-            .lock()
-            .as_ref()
-            .is_some_and(|cached| cached.revision == revision)
-        {
-            return Ok(());
-        }
         if self.detached {
             self.stop(Stop::NeedsWorkspace);
             return Err(stopped());
@@ -413,36 +433,65 @@ impl Run {
         if self.must_stop() {
             return Err(stopped());
         }
-        let changes = self.read_base(|db| crate::edit_set::preview_changes(self, db))??;
-        // Clone the base handle while keeping `self.db` in its slot so the
-        // watcher thread observes waiting writes promptly (REQ-0788).
-        let base = self
-            .db
-            .lock()
-            .as_ref()
-            .cloned()
-            .ok_or_else(|| refuse("the workspace is already being read"))?;
-        let cancellation = Arc::clone(&self.cancellation);
-        let built = self
-            .catch_interruption(|| self.analysis.staged_snapshot(&base, &changes, cancellation));
-        drop(base);
-        *self.progress.lock() = Instant::now();
-        let built = match built {
-            Ok(built) => built,
-            Err(reason) => {
-                self.stop(reason);
-                return Err(stopped());
+        if self.staged.lock().as_ref().is_some_and(|cached| cached.revision == revision) {
+            return Ok(());
+        }
+        let crate::edit_set::Projection { changes, unchanged } =
+            self.read_base(|db| crate::edit_set::preview_changes(self, db))??;
+        {
+            let mut slot = self.staged.lock();
+            if let Some(cached) = slot.as_mut()
+                && cached.changes == changes
+            {
+                cached.revision = revision;
+                cached.unchanged = unchanged;
+                return Ok(());
             }
+            // The previous trial no longer represents this edit state.
+            slot.take();
+        }
+        let snapshot = if changes.is_empty() || self.analysis.staged_turns().is_some() {
+            None
+        } else {
+            Some(self.build_staged(&changes)?)
         };
-        if self.is_stopped() {
+        *self.staged.lock() = Some(CachedStaged { revision, changes, unchanged, snapshot });
+        Ok(())
+    }
+
+    fn build_staged(&self, changes: &[StagedChange]) -> starlark::Result<StagedSnapshot> {
+        let cancellation = Arc::clone(&self.cancellation);
+        // Keep the base in its slot so the watcher sees waiting writes.
+        let base = self.db.lock().as_ref().cloned()
+            .ok_or_else(|| refuse("the workspace is already being read"))?;
+        let built = self.catch_interruption(|| self.analysis.staged_snapshot(&base, changes, cancellation));
+        *self.progress.lock() = Instant::now();
+        let built = built.map_err(|reason| {
+            self.stop(reason);
+            stopped()
+        })?;
+        if self.must_stop() {
             return Err(stopped());
         }
-        match built {
-            Ok(snapshot) => {
-                *self.staged.lock() = Some(CachedStaged { revision, snapshot });
-                Ok(())
-            }
-            Err(error) => Err(self.refuse_overlay(error)),
+        built.map_err(|error| self.refuse_overlay(error))
+    }
+
+    /// Hand off a cached trial only if it represents the returned transaction.
+    /// A gate still validates admission against the owning workspace.
+    pub fn retain_staged_trial(&self, tx: &vlie_ide_edit::transaction::RefactoringTransaction) {
+        if self.staged.lock().as_ref().is_none_or(|cached| cached.snapshot.is_none()) {
+            return;
+        }
+        let Ok(Ok(projection)) = self.read_base(|db| crate::edit_set::transaction_changes(db, tx)) else {
+            return;
+        };
+        let mut slot = self.staged.lock();
+        if slot.as_ref().is_some_and(|cached| cached.changes == projection.changes)
+            && let Some(trial) = slot.take()
+                .and_then(|cached| cached.snapshot)
+                .and_then(StagedSnapshot::into_trial)
+        {
+            self.analysis.retain_staged_trial(trial);
         }
     }
 
@@ -465,20 +514,14 @@ impl Run {
         stopped()
     }
 
-    /// Runs `query` on an isolated draft of a validated workspace revision.
+    /// Runs every staged read under revision admission, reusing the owned
+    /// draft of this source state while the turn validates the base revision.
     fn in_turn<R>(
         &self,
         turns: &dyn StagedTurns,
-        query: impl FnOnce(&StagedSnapshot) -> R,
+        cached: &mut CachedStaged,
+        query: impl FnOnce(StagedRead<'_>) -> R,
     ) -> starlark::Result<R> {
-        if self.detached {
-            self.stop(Stop::NeedsWorkspace);
-            return Err(stopped());
-        }
-        if self.must_stop() {
-            return Err(stopped());
-        }
-        let changes = self.read_base(|db| crate::edit_set::preview_changes(self, db))??;
         let Some(base) = self.db.lock().take() else {
             return Err(refuse("the workspace is already being read"));
         };
@@ -487,10 +530,12 @@ impl Run {
         let mut answer = None;
         let mut stale = false;
         let turn = self.catch_interruption(|| {
-            turns.read(base, &changes, cancellation, &mut |staged| {
+            turns.read(base, &cached.changes, cancellation, &mut cached.snapshot, &mut |base, staged| {
                 if let Some(query) = query.take() {
-                    answer = Some(Cancelled::catch(AssertUnwindSafe(|| query(staged))));
-                    stale = vlie_salsa::Db::has_stale_load(staged.db.database());
+                    let state = StagedRead::new(base, staged, &cached.unchanged);
+                    let db = state.db;
+                    answer = Some(Cancelled::catch(AssertUnwindSafe(|| query(state))));
+                    stale = vlie_salsa::Db::has_stale_load(db);
                 }
             })
         });
@@ -510,6 +555,9 @@ impl Run {
             return Err(refuse("the write turn read nothing"));
         };
         let outdated = stale || self.is_outdated();
+        if outdated {
+            self.stop(Stop::Changed);
+        }
         let answer = answer.map_err(|cancelled| match cancelled {
             Cancelled::Local if !outdated => Stop::Cancelled,
             Cancelled::PropagatedPanic if !outdated => Stop::Panicked,
@@ -626,10 +674,10 @@ impl Run {
         if self.staged_version() == 0 {
             return self.read_base(query);
         }
-        self.with_staged(|staged| query(staged.db.database()))
+        self.with_staged(|staged| query(staged.db))
     }
 
-    fn with_staged<R>(&self, query: impl FnOnce(&StagedSnapshot) -> R) -> starlark::Result<R> {
+    fn with_staged<R>(&self, query: impl FnOnce(StagedRead<'_>) -> R) -> starlark::Result<R> {
         struct LentStaged<'a> {
             slot: &'a Mutex<Option<CachedStaged>>,
             staged: Option<CachedStaged>,
@@ -642,25 +690,33 @@ impl Run {
 
         let call = *self.current_call.lock();
         self.charge_staged(call)?;
-        if let Some(turns) = self.analysis.staged_turns() {
-            return self.in_turn(turns, query);
-        }
         self.ensure_staged()?;
         let taken = self.staged.lock().take();
         let Some(cached) = taken else {
             return Err(refuse("the workspace is already being read"));
         };
-        let lent = LentStaged {
+        let mut lent = LentStaged {
             slot: &self.staged,
             staged: Some(cached),
         };
-        let Some(cached) = &lent.staged else {
+        let Some(cached) = &mut lent.staged else {
             return Err(refuse("the workspace is already being read"));
         };
-        // The staged snapshot is isolated to this run and dropped on unwind or
-        // completion, so no half-computed state escapes.
-        let answer = self.catch_interruption(|| query(&cached.snapshot));
-        let stale = vlie_salsa::Db::has_stale_load(cached.snapshot.db.database());
+        if let Some(turns) = self.analysis.staged_turns() {
+            return self.in_turn(turns, cached, query);
+        }
+        let Some(snapshot) = &cached.snapshot else {
+            return self.read_base(|db| query(StagedRead::new(db, None, &cached.unchanged)));
+        };
+        let answer = self.catch_interruption(|| query(StagedRead::new(
+            snapshot.db.database(),
+            Some(snapshot),
+            &cached.unchanged,
+        )));
+        let stale = vlie_salsa::Db::has_stale_load(snapshot.db.database()) || self.is_outdated();
+        if stale {
+            self.stop(Stop::Changed);
+        }
         drop(lent);
         *self.progress.lock() = Instant::now();
         self.settle_staged(answer, stale)
@@ -716,9 +772,9 @@ impl Run {
             });
         }
         self.with_staged(|staged| {
-            let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
-            select(staged.db.database(), Some(&staged.checked))
-                .map(|files| diagnose(analysis, staged.db.database(), &files))
+            let analysis = staged.analysis.unwrap_or(&*self.analysis);
+            select(staged.db, Some(&staged.checked))
+                .map(|files| diagnose(analysis, staged.db, &files))
         })
     }
 
@@ -780,8 +836,8 @@ impl Run {
             }
         } else {
             self.with_staged(|staged| {
-                let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
-                analysis.staged_overlay_diagnostics(staged.db.database(), overlays, paths, cancellation)
+                let analysis = staged.analysis.unwrap_or(&*self.analysis);
+                analysis.staged_overlay_diagnostics(staged.db, overlays, paths, cancellation)
             })?
         };
         *self.progress.lock() = Instant::now();

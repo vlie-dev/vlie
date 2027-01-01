@@ -74,7 +74,9 @@ dependent file.
 Syntax-only transaction validation does not catch semantic breakage
 introduced by arbitrary user scripts, so Vlie verifies that edited and
 dependent files gain no new error-level diagnostics before accepting the
-edits.
+edits. Admission and before-state diagnostics MUST read the warm
+workspace. A draft MUST be constructed only for changed trial inputs;
+empty, unchanged, and inadmissible transactions require none.
 
 ## REQ-0644
 
@@ -691,6 +693,7 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract.rs,
@@ -708,8 +711,10 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
 edited file with no error-level diagnostic it didn't have before.
-Speculative validation MUST take a typed draft with independent database
-inputs, released on every exit including panic and cancellation.
+Speculative validation MUST use a typed draft with independent database
+inputs, released on every exit including panic and cancellation. The
+first proposed change creates that draft; before-state diagnostics MUST
+read the warm workspace, and later passes MUST reuse the draft.
 
 ## REQ-9803
 

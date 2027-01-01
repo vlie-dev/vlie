@@ -657,10 +657,14 @@ impl StagedTurns for Turns {
         base: VlieDatabase,
         changes: &[StagedChange],
         cancellation: Arc<vlie_salsa::CallCancellation>,
-        read: &mut dyn FnMut(&StagedSnapshot),
+        cached: &mut Option<StagedSnapshot>,
+        read: &mut dyn FnMut(&VlieDatabase, Option<&StagedSnapshot>),
     ) -> Result<VlieDatabase, OverlayError> {
         self.taken.fetch_add(1, Ordering::SeqCst);
-        read(&test_staged_snapshot(&base, changes, cancellation)?);
+        if cached.is_none() && !changes.is_empty() {
+            *cached = Some(test_staged_snapshot(&base, changes, cancellation)?);
+        }
+        read(&base, cached.as_ref());
         Ok(base)
     }
 }
@@ -727,9 +731,11 @@ fn each_read_of_staged_state_takes_one_turn() {
         // Finding the class, then reading its supertypes in one turn.
         ("ws.find('A').items[0].supertypes()", 2),
     ] {
-        let (output, taken) = in_turns(&format!("{staged}{read}"), 1_000_000);
+        let ((output, taken), drafts) = vlie_salsa::observe_draft_queries(||
+            in_turns(&format!("{staged}{read}"), 1_000_000));
         assert!(output.result.is_ok(), "{read}: {:?}", output.result);
         assert_eq!(taken, turns, "{read}");
+        assert_eq!(drafts.len(), 1, "{read}");
     }
 }
 

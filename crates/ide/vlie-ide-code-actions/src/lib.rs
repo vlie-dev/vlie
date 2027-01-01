@@ -7,6 +7,8 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Two accepted passes use one draft, and the workspace supplies warm before-state diagnostics. | incremental recomputation | REQ-8881, REQ-8882 | `tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs::fixpoint_defers_overlapping_edits_and_converges` |
+//! | No eligible fix means no draft or recomputation of warm diagnostics. | incremental recomputation | REQ-8881 | `tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs::fixpoint_without_candidates_uses_the_warm_workspace_without_a_draft` |
 //! | A batch keeps or adds the import that each of its edits needs. | a pure data structure or algorithm | REQ-9802 | `tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs::a_batch_keeps_the_import_that_one_of_its_edits_needs` |
 //! | Every registered code action provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs::every_registered_provider_has_its_fixtures` |
 //! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `tests/crates/vlie-ide-tests/tests/it/diagnostic_correspondence.rs::a_range_moves_with_the_edits_around_and_inside_it` |

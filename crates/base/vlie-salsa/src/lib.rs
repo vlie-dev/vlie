@@ -136,6 +136,8 @@ pub use core_types::{
 };
 pub use db::VlieDatabase;
 pub use draft::AnalysisDraft;
+#[cfg(feature = "test-utils")]
+pub use draft::observe_draft_queries;
 pub use declaring::{declaring_file, physical_views, same_declaring_file};
 pub use inputs::{
     ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation, CompilationId,

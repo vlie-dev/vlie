@@ -296,6 +296,130 @@ fn staging_uses_its_selected_verification_on_an_owned_workspace() {
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
 
+/// REQ-6221: repeated trial reads and the final diagnostic delta need only
+/// one isolated source revision, including when a transaction creates a file.
+#[test]
+fn staged_reads_and_final_delta_share_one_draft() {
+    let _cache = crate::engine_test_cache();
+    use vlie_runtime::evaluation::{EvalMode, Verify};
+    use vlie_salsa::observe_draft_queries;
+
+    let root = workspace();
+    let path = root.path().join("p/A.java");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let end = source.rfind('}').unwrap();
+    let loaded = open(root.path());
+    for (edit, checked) in [
+        (format!("tx.insert('p/A.java', {end}, 'int n = 1;')"), "p/A.java"),
+        ("tx.create_file('p/New.java', 'package p; class New {}')".to_owned(), "p/New.java"),
+    ] {
+        let script = Script::text("inline", format!(
+            "before = [d.code for d in tx.check(['p/A.java']).items]\n\
+             {edit}\n\
+             first = [d.code for d in tx.check(['{checked}']).items]\n\
+             second = [d.code for d in tx.check(['{checked}']).items]\n\
+             [before, first, second]",
+        )).with_evaluation(EvalMode::DryRun, Verify::NoNewErrors);
+        let (output, drafts) = observe_draft_queries(|| loaded.run(
+            &script,
+            Arguments::Json(&Map::new()),
+            None,
+            Attached::Nothing,
+            &AtomicBool::new(false),
+        ));
+        let result = output.result.unwrap();
+        let codes: Vec<Vec<String>> = serde_json::from_str(&result.text).unwrap();
+        assert_eq!(codes.len(), 3);
+        assert_eq!(codes[1], codes[0], "{edit}");
+        assert_eq!(codes[2], codes[1], "{edit}");
+        let report = result.transaction_report.unwrap();
+        assert_eq!(report.status, "dry_run");
+        assert!(report.diagnostics_delta.unwrap().introduced.is_empty());
+        assert_eq!(drafts.len(), 1, "{edit}");
+        let type_queries = drafts[0].iter().filter(|query| query.contains("type_diagnostics(")).count();
+        assert_eq!(type_queries, 1, "{edit}");
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+    assert!(!root.path().join("p/New.java").exists());
+}
+
+/// A valid transaction with no effective source changes reads the base
+/// revision, including when the script asks for staged diagnostics.
+#[test]
+fn empty_or_unchanged_staging_never_allocates_a_draft() {
+    let _cache = crate::engine_test_cache();
+    use vlie_runtime::evaluation::{EvalMode, Verify};
+    use vlie_salsa::observe_draft_queries;
+
+    let root = workspace();
+    let loaded = open(root.path());
+    let source = std::fs::read_to_string(root.path().join("p/A.java")).unwrap();
+    let start = source.find("Old").unwrap();
+    for code in [
+        "after = [d.code for d in tx.check(['p/A.java']).items]".to_owned(),
+        format!("tx.replace('p/A.java', {start}, {}, 'Old')\nafter = [d.code for d in tx.check().items]", start + 3),
+    ] {
+        let script = Script::text("inline", format!(
+            "before = [d.code for d in tx.check(['p/A.java']).items]\n{code}\n[before, after]",
+        )).with_evaluation(EvalMode::DryRun, Verify::NoNewErrors);
+        let (output, drafts) = observe_draft_queries(|| loaded.run(
+            &script,
+            Arguments::Json(&Map::new()),
+            None,
+            Attached::Nothing,
+            &AtomicBool::new(false),
+        ));
+        let codes: Vec<Vec<String>> = serde_json::from_str(&output.result.unwrap().text).unwrap();
+        assert_eq!(codes.len(), 2);
+        assert_eq!(codes[1], codes[0], "{code}");
+        assert!(drafts.is_empty(), "{code}");
+    }
+}
+
+/// Explicit overlays equal to the staged text read the existing trial.
+/// Repeated overlays of a different text share their own independent trial.
+#[test]
+fn staged_explicit_overlays_reuse_equal_source_states() {
+    let _cache = crate::engine_test_cache();
+    use vlie_runtime::evaluation::{EvalMode, Verify};
+    use vlie_salsa::observe_draft_queries;
+
+    let root = workspace();
+    let loaded = open(root.path());
+    let source = std::fs::read_to_string(root.path().join("p/A.java")).unwrap();
+    let end = source.rfind('}').unwrap();
+    let staged = source.replace("{}", "{int n = 1;}");
+    let overlay = source.replace("{}", "{int n = 2;}");
+    let code = format!(
+        "before = [d.code for d in workspace.diagnostics(['p/A.java']).items]\n\
+         tx.insert('p/A.java', {end}, 'int n = 1;')\n\
+         a = workspace.diagnostics(['p/A.java'], overlays = [{{'path': 'p/A.java', 'text': {staged:?}}}]).items\n\
+         b = workspace.diagnostics(['p/A.java'], overlays = [{{'path': 'p/A.java', 'text': {overlay:?}}}]).items\n\
+         c = workspace.diagnostics(['p/A.java'], overlays = [{{'path': 'p/A.java', 'text': {overlay:?}}}]).items\n\
+         [before, [d.code for d in a], [d.code for d in b], [d.code for d in c]]",
+    );
+    let script = Script::text("inline", code).with_evaluation(EvalMode::DryRun, Verify::NoNewErrors);
+    let (output, drafts) = observe_draft_queries(|| loaded.run(
+        &script,
+        Arguments::Json(&Map::new()),
+        None,
+        Attached::Nothing,
+        &AtomicBool::new(false),
+    ));
+    let result = output.result.unwrap();
+    let codes: Vec<Vec<String>> = serde_json::from_str(&result.text).unwrap();
+    assert_eq!(codes.len(), 4);
+    for after in &codes[1..] {
+        assert_eq!(*after, codes[0]);
+    }
+    assert_eq!(result.transaction_report.unwrap().status, "dry_run");
+    assert_eq!(drafts.len(), 2);
+    for queries in drafts {
+        assert_eq!(queries.iter().filter(|query| query.contains("type_diagnostics(")).count(), 1);
+    }
+    assert_eq!(std::fs::read_to_string(root.path().join("p/A.java")).unwrap(), source);
+}
+
 /// Logical paths also round-trip through the owned workspace's staged resource
 /// operations, including targets that do not yet exist on disk.
 #[test]

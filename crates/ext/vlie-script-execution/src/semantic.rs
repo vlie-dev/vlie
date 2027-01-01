@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Semantic validation of a transform's merged transaction on an owned database.
+//! Semantic validation of a transform's merged transaction against the workspace and a private trial.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -21,13 +21,14 @@ use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{AnalysisDraft, CallCancellation, Db, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
-use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
+use vlie_workspace::{SourceLayout, TemporarySource, stage_temporary_sources};
 
+use crate::snapshot::StagedTrial;
 use crate::watch::watched;
 use crate::{DiagnosticsDelta, ScriptError};
 
-/// Semantic validation in an independently owned analysis draft. The workspace
-/// keeps its original inputs and live read handles throughout the gate.
+/// Semantic validation against the workspace and an independently owned analysis draft.
+/// The workspace keeps its inputs and live read handles throughout the gate.
 pub struct SemanticGate<'a> {
     /// Workspace root used to resolve create targets.
     pub root: &'a Path,
@@ -35,7 +36,7 @@ pub struct SemanticGate<'a> {
     pub vfs: &'a Vfs,
     /// Source-root placement of newly created files.
     pub layout: &'a SourceLayout,
-    /// Use the installed primary configuration, resolving it inside the draft.
+    /// Use each analyzed revision's installed primary configuration.
     /// Otherwise use each file's effective configuration.
     pub use_workspace_config: bool,
     /// The analysis worker budget.
@@ -60,13 +61,32 @@ impl SemanticGate<'_> {
     /// Propagates unexpected analysis panics. The owned draft is dropped on unwind.
     pub fn validate_for_write(
         &self,
-        draft: AnalysisDraft,
+        workspace: &VlieDatabase,
         tx: &RefactoringTransaction,
+        cancelled: impl Fn() -> bool + Send + Sync,
+    ) -> Result<RefactoringTransaction, ScriptError> {
+        self.validate_for_write_with_trial(workspace, tx, None, cancelled)
+    }
+
+    /// Admit a transaction, reusing a matching final staged draft when one
+    /// already exists. The caller must pass a trial built from this same
+    /// admitted workspace revision.
+    ///
+    /// # Errors
+    /// As [`Self::validate_for_write`].
+    ///
+    /// # Panics
+    /// Propagates unexpected analysis panics.
+    pub fn validate_for_write_with_trial(
+        &self,
+        workspace: &VlieDatabase,
+        tx: &RefactoringTransaction,
+        trial: Option<StagedTrial>,
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<RefactoringTransaction, ScriptError> {
         let Outcome {
             tx, mut displays, ..
-        } = self.run_gate(draft, tx, cancelled, |_, _, _| Vec::new())?;
+        } = self.run_gate(workspace, tx, trial, cancelled, |_, _, _| Vec::new())?;
         displays.sort();
         // Compilation views may report the same error at the same place.
         displays.dedup();
@@ -94,21 +114,42 @@ impl SemanticGate<'_> {
     /// Propagates unexpected analysis panics. The owned draft is dropped on unwind.
     pub fn check_delta(
         &self,
-        draft: AnalysisDraft,
+        workspace: &VlieDatabase,
         tx: &RefactoringTransaction,
+        cancelled: impl Fn() -> bool + Send + Sync,
+        render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
+    ) -> Result<DiagnosticsDelta, ScriptError> {
+        self.check_delta_with_trial(workspace, tx, None, cancelled, render)
+    }
+
+    /// Compute the diagnostic delta using a matching final staged draft, if
+    /// available. The caller must pass a trial built from this same
+    /// admitted workspace revision.
+    ///
+    /// # Errors
+    /// As [`Self::check_delta`].
+    ///
+    /// # Panics
+    /// Propagates unexpected analysis panics.
+    pub fn check_delta_with_trial(
+        &self,
+        workspace: &VlieDatabase,
+        tx: &RefactoringTransaction,
+        trial: Option<StagedTrial>,
         cancelled: impl Fn() -> bool + Send + Sync,
         render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
     ) -> Result<DiagnosticsDelta, ScriptError> {
         let Outcome {
             fixed, introduced, ..
-        } = self.run_gate(draft, tx, cancelled, render)?;
+        } = self.run_gate(workspace, tx, trial, cancelled, render)?;
         Ok(DiagnosticsDelta { fixed, introduced })
     }
 
     fn run_gate(
         &self,
-        mut draft: AnalysisDraft,
+        workspace: &VlieDatabase,
         tx: &RefactoringTransaction,
+        trial: Option<StagedTrial>,
         cancelled: impl Fn() -> bool + Send + Sync,
         render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
     ) -> Result<Outcome, ScriptError> {
@@ -130,14 +171,6 @@ impl SemanticGate<'_> {
         if let Some(error) = stop() {
             return Err(error);
         }
-        if tx.is_empty() {
-            return Ok(Outcome {
-                tx: tx.clone(),
-                fixed: 0,
-                introduced: Vec::new(),
-                displays: Vec::new(),
-            });
-        }
         let call = Arc::new(CallCancellation::default());
         watched(
             || {
@@ -146,7 +179,7 @@ impl SemanticGate<'_> {
                 }
             },
             || {
-                let answer = self.check(&mut draft, tx, &call, render);
+                let answer = self.check(workspace, tx, trial, &call, render);
                 let interrupted = call.finish();
                 if let Some(error) = stop() {
                     Err(error)
@@ -161,18 +194,18 @@ impl SemanticGate<'_> {
 
     fn check(
         &self,
-        draft: &mut AnalysisDraft,
+        workspace: &VlieDatabase,
         tx: &RefactoringTransaction,
+        trial: Option<StagedTrial>,
         call: &Arc<CallCancellation>,
         render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
     ) -> Result<Outcome, ScriptError> {
-        let db = draft.database();
         // The gate completes a transaction check, so it takes the batch workers that
         // are free. It waits for none, because this thread analyzes as well.
         let _batch = Scheduler::current()
             .filter(|(_, lane)| *lane == Lane::Interactive)
             .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
-        let (tx, staged, mut files, baseline) = read(db, call, |db| {
+        let (tx, trial) = read(workspace, call, |db| {
             // Validate against the same snapshot before computing any trial text.
             let tx = self.physical_transaction(db, tx)?;
             let Changes {
@@ -180,6 +213,9 @@ impl SemanticGate<'_> {
                 staged,
                 mut files,
             } = self.changes(db, &tx)?;
+            if staged.is_empty() {
+                return Ok((tx, None));
+            }
             let dependents = dependent_files(db, &changed);
             if dependents.whole_workspace_reason.is_some() {
                 if let Some(workspace) = db.workspace() {
@@ -189,62 +225,79 @@ impl SemanticGate<'_> {
                 files.extend(dependents.files);
             }
             let baseline = self.diagnostics(db, &files, Some(&tx))?;
-            Ok((tx, staged, files, baseline))
-        })?;
-        with_temporary_sources(
-            draft,
-            self.vfs,
-            self.layout,
-            &staged,
-            |db, trial_vfs, created| {
-                files.extend(created.iter().copied());
-                // Deleted files have no diagnostics in the resulting workspace.
-                files.retain(|&id| db.lookup_file(id).is_some());
-                read(db, call, |db| {
-                    let after = self.diagnostics(db, &files, None)?;
-                    let mut remaining: FxHashSet<_> =
-                        baseline.into_iter().map(|error| error.identity).collect();
-                    let mut displays = Vec::new();
-                    let mut introduced_raw = Vec::new();
-                    for error in after {
-                        let mut identity = error.identity;
-                        if remaining.remove(&identity) {
-                            continue;
-                        }
-                        identity.declaration = error.fallback;
-                        if remaining.remove(&identity) {
-                            continue;
-                        }
-                        displays.push(error.display);
-                        introduced_raw.push((error.file, error.diagnostic));
+            // The workspace supplied the warm before-state. The exact
+            // staged inputs may already have their own analyzed draft.
+            let (draft, trial_vfs) = if let Some(trial) = trial.filter(|trial| trial.matches_sources(&staged)) {
+                for source in &staged {
+                    if let TemporarySource::Create { path, .. } = source {
+                        let native = vlie_core::path_from_logical(path.as_str());
+                        let file = trial.vfs.lookup(&native).ok_or_else(|| raised(format!("missing trial source {path}")))?;
+                        files.extend(trial.vfs.ids_of(file));
                     }
-                    let fixed_physical: FxHashSet<_> = remaining
-                        .into_iter()
-                        .map(|id| {
-                            (
-                                self.vfs.file_of(id.file),
-                                id.declaration,
-                                id.code,
-                                id.message,
-                                id.ordinal,
-                            )
-                        })
-                        .collect();
-                    let introduced = if introduced_raw.is_empty() {
-                        Vec::new()
-                    } else {
-                        render(db, trial_vfs, &introduced_raw)
-                    };
-                    Ok(Outcome {
-                        tx,
-                        fixed: fixed_physical.len(),
-                        introduced,
-                        displays,
-                    })
+                }
+                (trial.db, trial.vfs)
+            } else {
+                let mut draft = AnalysisDraft::from_workspace(db);
+                let (trial_vfs, created) = stage_temporary_sources(
+                    &mut draft, self.vfs, self.layout, &staged,
+                ).map_err(raised)?;
+                files.extend(created);
+                (draft, Arc::new(trial_vfs))
+            };
+            Ok((tx, Some((draft, trial_vfs, files, baseline))))
+        })?;
+        let Some((draft, trial_vfs, mut files, baseline)) = trial else {
+            return Ok(Outcome {
+                tx,
+                fixed: 0,
+                introduced: Vec::new(),
+                displays: Vec::new(),
+            });
+        };
+        // Deleted files have no diagnostics in the resulting workspace.
+        files.retain(|&id| draft.lookup_file(id).is_some());
+        read(draft.database(), call, |db| {
+            let after = self.diagnostics(db, &files, None)?;
+            let mut remaining: FxHashSet<_> =
+                baseline.into_iter().map(|error| error.identity).collect();
+            let mut displays = Vec::new();
+            let mut introduced_raw = Vec::new();
+            for error in after {
+                let mut identity = error.identity;
+                if remaining.remove(&identity) {
+                    continue;
+                }
+                identity.declaration = error.fallback;
+                if remaining.remove(&identity) {
+                    continue;
+                }
+                displays.push(error.display);
+                introduced_raw.push((error.file, error.diagnostic));
+            }
+            let fixed_physical: FxHashSet<_> = remaining
+                .into_iter()
+                .map(|id| {
+                    (
+                        self.vfs.file_of(id.file),
+                        id.declaration,
+                        id.code,
+                        id.message,
+                        id.ordinal,
+                    )
                 })
-            },
-        )
-        .map_err(raised)?
+                .collect();
+            let introduced = if introduced_raw.is_empty() {
+                Vec::new()
+            } else {
+                render(db, &trial_vfs, &introduced_raw)
+            };
+            Ok(Outcome {
+                tx,
+                fixed: fixed_physical.len(),
+                introduced,
+                displays,
+            })
+        })
     }
 
     // A physical source can have more than one compilation view. Validate
@@ -352,10 +405,10 @@ impl SemanticGate<'_> {
             let source = db
                 .lookup_file(file)
                 .ok_or_else(|| raised(format!("missing file {file:?}")))?;
-            files.extend(self.vfs.ids_of(file));
             let path = source.path(db).clone();
             let before = source.content(db).clone();
             if deletes_set.contains(&file) {
+                files.extend(self.vfs.ids_of(file));
                 changed.push(ChangedFile {
                     path,
                     before: Some(before),
@@ -372,6 +425,11 @@ impl SemanticGate<'_> {
                     &vlie_core::path_from_logical(path.as_str()).with_file_name(name),
                 )
             });
+            let target = target.filter(|target| target != &path);
+            if target.is_none() && text == before {
+                continue;
+            }
+            files.extend(self.vfs.ids_of(file));
             let after_path = if let Some(target) = target {
                 changed.push(ChangedFile {
                     path,

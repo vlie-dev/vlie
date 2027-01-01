@@ -27,6 +27,7 @@ pub struct StagedLoaded {
     pub db: AnalysisDraft,
     pub vfs: Arc<Vfs>,
     pub config: DiagnosticsConfig,
+    pub sources: Vec<TemporarySource>,
     /// Declaring [`FileId`]s of staged files and their dependents in the
     /// working set.
     pub checked: Vec<FileId>,
@@ -262,40 +263,14 @@ pub fn build_staged_snapshot(
     changes: &[vlie_script::StagedChange],
     cancellation: &Arc<crate::CallCancellation>,
 ) -> Result<StagedLoaded, CheckError> {
-    run_cancellable(cancellation, || {
-        let mut draft = AnalysisDraft::from_workspace(base_db);
-        draft.database_mut().set_call(Some(Arc::clone(cancellation)));
-        let mut vfs = Vfs::clone(base_vfs);
-        let (changed_files, touched) = apply_staged_changes(&mut draft, &mut vfs, layout, changes)?;
-        let db = draft.database();
-        let config = db
-            .diagnostics_config()
-            .ok_or_else(|| invalid("diagnostics configuration is unavailable"))?;
-        let files_indexed = db
-            .workspace()
-            .map(|workspace| workspace.files(db).to_vec())
-            .unwrap_or_default();
-        let mut checked: Vec<FileId> = select_dependent_scope(
-            db,
-            &vfs,
-            project_root,
-            &files_indexed,
-            config,
-            &changed_files,
-            &touched,
-        )
-        .into_iter()
-        .map(|id| vfs.file_of(id))
-        .collect();
-        checked.sort_unstable();
-        checked.dedup();
-        Ok(StagedLoaded {
-            db: draft,
-            vfs: Arc::new(vfs),
-            config,
-            checked,
-        })
-    })
+    with_staged_turn(
+        crate::script::gate::Gated { db: base_db, vfs: base_vfs, layout },
+        project_root,
+        changes,
+        cancellation,
+        &CreatedFiles::default(),
+        |staged| staged,
+    )
 }
 
 /// The ids the turns of one run gave the paths its edits create. The file
@@ -388,20 +363,20 @@ fn temporary_sources<'a>(
 
 /// Builds the staged draft for one admitted workspace revision and lends it
 /// to the script. Neither the owning database nor its VFS receives trial edits.
-pub fn with_staged_turn(
+pub fn with_staged_turn<T>(
     workspace: crate::script::gate::Gated<'_>,
     project_root: &Path,
     changes: &[vlie_script::StagedChange],
     cancellation: &Arc<crate::CallCancellation>,
     created: &CreatedFiles,
-    lend: impl FnOnce(StagedLoaded),
-) -> Result<(), CheckError> {
+    lend: impl FnOnce(StagedLoaded) -> T,
+) -> Result<T, CheckError> {
     let crate::script::gate::Gated { db, vfs, layout } = workspace;
     run_cancellable(cancellation, || {
-        let mut draft = AnalysisDraft::from_workspace(db);
-        draft.database_mut().set_call(Some(Arc::clone(cancellation)));
         let mut created = created.lock();
         let (sources, records, written) = temporary_sources(db, vfs, changes, &created);
+        let mut draft = AnalysisDraft::from_workspace(db);
+        draft.database_mut().set_call(Some(Arc::clone(cancellation)));
         let (vfs, _) = stage_temporary_sources(&mut draft, vfs, layout, &sources)
             .map_err(|error| CheckError::from(invalid(&error.to_string())))?;
         for source in &sources {
@@ -422,9 +397,16 @@ pub fn with_staged_turn(
             .into_iter().map(|id| vfs.file_of(id)).collect();
         checked.sort_unstable();
         checked.dedup();
-        lend(StagedLoaded { db: draft, vfs: Arc::new(vfs), config, checked });
-        Ok(())
+        Ok(lend(StagedLoaded { db: draft, vfs: Arc::new(vfs), config, checked, sources }))
     })
+}
+
+/// A distinct explicit-overlay source state above a staged revision. Its
+/// query answers can serve every check of those same overlays.
+pub(crate) struct OverlayLayer {
+    buffers: Vec<(PathBuf, Arc<str>)>,
+    draft: AnalysisDraft,
+    vfs: Vfs,
 }
 
 /// Check explicit `overlays` layered on top of a staged snapshot `(staged_db,
@@ -438,34 +420,61 @@ pub fn check_staged_overlays(
     paths_filter: Option<&dyn Fn(&str) -> bool>,
     cancellation: &Arc<crate::CallCancellation>,
 ) -> Result<vlie_script::OverlayDiagnostics, CheckError> {
+    check_staged_overlays_cached(
+        crate::script::gate::Gated { db: staged_db, vfs: staged_vfs, layout },
+        settings, overlays, paths_filter, cancellation, &mut None,
+    )
+}
+
+pub(crate) fn check_staged_overlays_cached(
+    staged: crate::script::gate::Gated<'_>,
+    settings: &crate::script::CheckSettings,
+    overlays: &[(PathBuf, Arc<str>)],
+    paths_filter: Option<&dyn Fn(&str) -> bool>,
+    cancellation: &Arc<crate::CallCancellation>,
+    layer: &mut Option<OverlayLayer>,
+) -> Result<vlie_script::OverlayDiagnostics, CheckError> {
     if overlays.is_empty() {
         return Err(invalid("overlay checks require proposed files in a workspace").into());
     }
+    let crate::script::gate::Gated { db: staged_db, vfs: staged_vfs, layout } = staged;
     let project_root = &settings.project_root;
     let buffers = validate(project_root, overlays)?;
     run_cancellable(cancellation, || {
-        let mut draft = AnalysisDraft::from_workspace(staged_db);
-        let db = draft.database_mut();
-        db.set_call(Some(Arc::clone(cancellation)));
-        let mut vfs = Vfs::clone(staged_vfs);
-        let mut changed_files = Vec::new();
-        let mut touched = FxHashSet::default();
-        let mut members = workspace_members(db)?;
-        for (path, text) in &buffers {
-            let before = vfs
-                .lookup(path)
-                .and_then(|id| db.lookup_file(id))
-                .map(|sf| Arc::clone(sf.content(db)));
-            apply_text_to_db(db, &mut vfs, layout, &mut members, path, text)?;
-            if let Some(id) = vfs.lookup(path) {
-                touched.insert(vfs.file_of(id));
+        let changed_files: Vec<_> = buffers.iter().map(|(path, text)| ChangedFile {
+            path: vlie_core::logical_path(path),
+            before: staged_vfs.lookup(path)
+                .and_then(|id| staged_db.lookup_file(id))
+                .map(|sf| Arc::clone(sf.content(staged_db))),
+            after: Some(Arc::clone(text)),
+        }).collect();
+        let same_texts = buffers.iter().all(|(path, text)| {
+            staged_vfs.lookup(path).is_some_and(|id| {
+                let views = staged_vfs.ids_of(id);
+                !views.is_empty() && views.iter().all(|&id| {
+                    staged_db.lookup_file(id).is_some_and(|source| source.content(staged_db) == text)
+                })
+            })
+        });
+        let (db, vfs) = if same_texts {
+            (staged_db, staged_vfs)
+        } else {
+            if layer.as_ref().is_none_or(|cached| cached.buffers != buffers) {
+                let mut draft = AnalysisDraft::from_workspace(staged_db);
+                let db = draft.database_mut();
+                db.set_call(Some(Arc::clone(cancellation)));
+                let mut vfs = staged_vfs.clone();
+                let mut members = workspace_members(db)?;
+                for (path, text) in &buffers {
+                    apply_text_to_db(db, &mut vfs, layout, &mut members, path, text)?;
+                }
+                *layer = Some(OverlayLayer { buffers: buffers.clone(), draft, vfs });
             }
-            changed_files.push(ChangedFile {
-                path: vlie_core::logical_path(path),
-                before,
-                after: Some(Arc::clone(text)),
-            });
-        }
+            let cached = layer.as_ref().ok_or_else(|| invalid("missing overlay state"))?;
+            (cached.draft.database(), &cached.vfs)
+        };
+        let touched = buffers.iter().filter_map(|(path, _)| vfs.lookup(path))
+            .map(|id| vfs.file_of(id)).collect();
         let config = db
             .diagnostics_config()
             .ok_or_else(|| invalid("diagnostics configuration is unavailable"))?;
@@ -485,7 +494,7 @@ pub fn check_staged_overlays(
         } else {
             select_dependent_scope(
                 db,
-                &vfs,
+                vfs,
                 project_root,
                 &files_indexed,
                 config,
@@ -506,7 +515,7 @@ pub fn check_staged_overlays(
         let reporter = Reporter {
             actions: Some(vlied_edit_commands::diagnostic_actions::for_report),
             db,
-            vfs: &vfs,
+            vfs,
             project_root,
             config,
             formats: &settings.formats,
@@ -521,7 +530,7 @@ pub fn check_staged_overlays(
             None,
             &working_set,
         );
-        let mut found = render_merged_files(db, &vfs, found);
+        let mut found = render_merged_files(db, vfs, found);
         found.extend(compilation);
         let mut text_sources: Vec<(String, String)> = buffers
             .iter()

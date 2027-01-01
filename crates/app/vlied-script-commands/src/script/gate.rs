@@ -10,8 +10,9 @@ use std::time::Instant;
 
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::evaluation::EvalMode;
-use vlie_salsa::{AnalysisDraft, VlieDatabase};
+use vlie_salsa::VlieDatabase;
 use vlie_script::{DiagnosticsDelta, Limits, RunOutput, Script, ScriptError, SemanticGate};
+use vlie_script::StagedTrial;
 use vlie_vfs::Vfs;
 
 use super::{CheckSettings, transaction};
@@ -46,6 +47,7 @@ impl CheckSettings {
         &self,
         workspace: Gated<'_>,
         tx: &RefactoringTransaction,
+        trial: Option<StagedTrial>,
         staging: bool,
         (started, limits): (Instant, Limits),
         cancelled: impl Fn() -> bool + Send + Sync,
@@ -63,7 +65,7 @@ impl CheckSettings {
             jobs: self.jobs,
             deadline: Some((started, limits.deadline)),
         }
-        .validate_for_write(AnalysisDraft::from_workspace(db), tx, cancelled)?;
+        .validate_for_write_with_trial(db, tx, trial, cancelled)?;
         let prepared = staging
             .then(|| transaction::Prepared::new(db, vfs, &self.project_root, &tx))
             .transpose()
@@ -78,6 +80,7 @@ impl CheckSettings {
         &self,
         workspace: Gated<'_>,
         tx: &RefactoringTransaction,
+        trial: Option<StagedTrial>,
         (started, limits): (Instant, Limits),
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<DiagnosticsDelta, ScriptError> {
@@ -94,7 +97,7 @@ impl CheckSettings {
             jobs: self.jobs,
             deadline: Some((started, limits.deadline)),
         }
-        .check_delta(AnalysisDraft::from_workspace(db), tx, cancelled, |db, vfs, introduced| {
+        .check_delta_with_trial(db, tx, trial, cancelled, |db, vfs, introduced| {
             transaction::render_introduced_diagnostics(
                 db,
                 vfs,

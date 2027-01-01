@@ -964,7 +964,8 @@ standalone server owns a private scheduler and transport runtime:
   `ServerState::staged_read_turn` validates the same revision and supplies
   immutable input state for one read of a script's staged texts. The
   script reads its own draft while the writer reserves admission, and
-  discards it afterwards. A staged read never cancels editor snapshots
+  retains that draft for later reads of the same proposed texts. A
+  staged read never cancels editor snapshots
   or starts other work again. The script's turn finishes when it drops
   the loan; later writer turns see the original inputs.
 - Client `$/cancelRequest` drops the request future and answers

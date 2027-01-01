@@ -12,7 +12,7 @@ use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
-    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,
+    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, StagedChange, StagedInputs, StagedSnapshot, StagedTrial, StagedTurns,
     TransactionHostError,
 };
 use vlie_sync_dispatch::path_map::SessionPaths;
@@ -34,6 +34,8 @@ pub struct CheckAnalysis {
     pub(super) config: DiagnosticsConfig,
     pub(super) settings: CheckSettings,
     pub(super) prepared: Arc<Mutex<Option<transaction::Prepared>>>,
+    pub(super) trial: Arc<Mutex<Option<StagedTrial>>>,
+    pub(super) overlay_layer: Mutex<Option<crate::overlay::staged::OverlayLayer>>,
     pub(super) editor_snapshot: Option<transaction::EditorSnapshot>,
     pub(super) turns: Option<Arc<dyn StagedTurns>>,
 }
@@ -63,6 +65,8 @@ impl CheckAnalysis {
             config,
             settings,
             prepared: Arc::new(Mutex::new(None)),
+            trial: Arc::new(Mutex::new(None)),
+            overlay_layer: Mutex::new(None),
             editor_snapshot: None,
             turns: None,
         }
@@ -378,16 +382,19 @@ impl Analysis for CheckAnalysis {
             .filter(|(_, lane)| *lane == Lane::Interactive)
             .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
         let overlays = self.input_overlays(overlays)?;
-        crate::overlay::check_staged_overlays(
-            staged_db,
-            &self.vfs,
-            &self.layout,
+        crate::overlay::staged::check_staged_overlays_cached(
+            super::Gated { db: staged_db, vfs: &self.vfs, layout: &self.layout },
             &self.settings,
             &overlays,
             paths,
             &cancellation,
+            &mut self.overlay_layer.lock(),
         )
         .map_err(map_overlay_error)
+    }
+
+    fn retain_staged_trial(&self, trial: StagedTrial) {
+        *self.trial.lock() = Some(trial);
     }
 
     fn staged_turns(&self) -> Option<&dyn StagedTurns> {
@@ -419,7 +426,7 @@ impl Analysis for CheckAnalysis {
         .map_err(map_overlay_error)?;
         let analysis = CheckAnalysis::staged(
             self.settings.clone(),
-            staged.vfs,
+            Arc::clone(&staged.vfs),
             Arc::clone(&self.layout),
             staged.config,
         );
@@ -427,6 +434,7 @@ impl Analysis for CheckAnalysis {
             db: staged.db,
             analysis: Some(Arc::new(analysis)),
             checked: staged.checked,
+            inputs: Some(StagedInputs { vfs: staged.vfs, sources: staged.sources }),
         })
     }
 }

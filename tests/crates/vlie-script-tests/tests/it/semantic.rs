@@ -41,7 +41,7 @@ fn validate(
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(AnalysisDraft::from_workspace(db), tx, || false)
+    .validate_for_write(db, tx, || false)
 }
 
 fn replace(tx: &mut RefactoringTransaction, db: &VlieDatabase, file: FileId, old: &str, new: &str) {
@@ -272,10 +272,10 @@ fn semantic_gate_keeps_live_read_handles_through_failure_and_unwind() {
         jobs: Jobs::Serial,
         deadline: None,
     };
-    assert!(gate.validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false).is_err());
+    assert!(gate.validate_for_write(&db, &tx, || false).is_err());
     let mut rendered = false;
     let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        gate.check_delta(AnalysisDraft::from_workspace(&db), &tx, || false, |trial, _, diagnostics| {
+        gate.check_delta(&db, &tx, || false, |trial, _, diagnostics| {
             rendered = true;
             assert!(!diagnostics.is_empty());
             assert!(trial.lookup_file(file).unwrap().content(trial).contains("true"));
@@ -345,7 +345,7 @@ fn semantic_gate_honors_the_effective_diagnostic_severity() {
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false)
+    .validate_for_write(&db, &tx, || false)
     .unwrap_err()
     .to_string();
     assert!(error.contains(warning.code()), "{error}");
@@ -395,7 +395,7 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         deadline: None,
     };
     assert_eq!(
-        gate.validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || true),
+        gate.validate_for_write(&db, &tx, || true),
         Err(ScriptError::Cancelled)
     );
     gate.deadline = Some((
@@ -403,7 +403,7 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         Duration::from_secs(1),
     ));
     assert!(matches!(
-        gate.validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false),
+        gate.validate_for_write(&db, &tx, || false),
         Err(ScriptError::Deadline { .. })
     ));
     assert_eq!(
@@ -456,7 +456,7 @@ fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
     };
     let delta = gate
         .check_delta(
-            AnalysisDraft::from_workspace(&db),
+            &db,
             &swap,
             || false,
             |db, _, introduced| {
@@ -495,7 +495,7 @@ fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
         deadline: None,
     };
     let delta = gate
-        .check_delta(AnalysisDraft::from_workspace(&db), &fix, || false, |_, _, _| Vec::new())
+        .check_delta(&db, &fix, || false, |_, _, _| Vec::new())
         .unwrap();
     assert_eq!(delta.fixed, 1);
     assert!(delta.introduced.is_empty(), "{delta:?}");
@@ -551,8 +551,125 @@ fn semantic_gate_rejects_created_file_escaping_root_through_symlink() {
         deadline: None,
     };
     let error = gate
-        .validate_for_write(AnalysisDraft::from_workspace(&db), &tx, || false)
+        .validate_for_write(&db, &tx, || false)
         .unwrap_err()
         .to_string();
     assert!(error.contains("outside the workspace"), "{error}");
+}
+
+/// An admitted gate reads its before-state from the warm workspace. Empty,
+/// cancelled, and structurally refused transactions never allocate a draft;
+/// both gate entry points build one only for an actual trial revision.
+#[test]
+fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
+    use std::sync::Arc;
+    use parking_lot::Mutex;
+    use vlie_analysis::Schedule;
+    use vlie_salsa::observe_draft_queries;
+    use vlie_script_execution::snapshot::StagedTrial;
+    use vlie_workspace::{TemporarySource, stage_temporary_sources};
+
+    let original = "class C { int f() { return true; } }";
+    let logs = Arc::new(Mutex::new(Some(Vec::new())));
+    let mut db = TestDb::with_logs(logs.clone());
+    let path = Path::new(ROOT).join("C.java");
+    let (source, id) = db.add_file_at(path.to_str().unwrap(), original, vlie_core::Language::Java);
+    db.seal_workspace();
+    let mut vfs = Vfs::new();
+    assert_eq!(vfs.intern_file(&path, FileLanguage::from_path(&path)), id);
+    vfs.set_overlay(id, original);
+    let gate = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        use_workspace_config: false,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    let warm = vlie_analysis::diagnostics_for(db.db(), &[source], &Schedule::LongestFirst, Jobs::Serial).unwrap();
+    assert!(warm[0].diagnostics.iter().any(|d| vlie_salsa::diagnostic_level(db.db(), id, d.kind) == vlie_diagnostics::Severity::Error));
+    let initial = logs.lock().as_mut().unwrap().drain(..).collect::<Vec<_>>();
+    let type_queries = |events: &[String]| events.iter().filter(|event| event.contains("type_diagnostics(")).count();
+    assert_eq!(type_queries(&initial), 1, "warm-up must execute the diagnostic query");
+
+    let empty = RefactoringTransaction::new("no changes");
+    let (admitted, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &empty, || false));
+    assert!(admitted.unwrap().is_empty());
+    assert!(drafts.is_empty());
+    let (delta, drafts) = observe_draft_queries(|| gate.check_delta(db.db(), &empty, || false, |_, _, _| panic!("empty delta cannot render errors")));
+    let delta = delta.unwrap();
+    assert_eq!(delta.fixed, 0);
+    assert!(delta.introduced.is_empty());
+    assert!(drafts.is_empty());
+
+    let mut noop = RefactoringTransaction::new("replace text with itself");
+    replace(&mut noop, db.db(), id, "true", "true");
+    let (admitted, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &noop, || false));
+    assert!(admitted.is_ok());
+    assert!(drafts.is_empty());
+    let (delta, drafts) = observe_draft_queries(|| gate.check_delta(db.db(), &noop, || false, |_, _, _| panic!("unchanged delta cannot render errors")));
+    let delta = delta.unwrap();
+    assert_eq!(delta.fixed, 0);
+    assert!(delta.introduced.is_empty());
+    assert!(drafts.is_empty());
+
+    let mut refused = RefactoringTransaction::new("missing source");
+    refused.deletes.push(FileId::new(99));
+    let (error, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &refused, || false));
+    assert!(matches!(error, Err(ScriptError::Raised(_))));
+    assert!(drafts.is_empty());
+    let (error, drafts) = observe_draft_queries(|| gate.check_delta(db.db(), &refused, || false, |_, _, _| Vec::new()));
+    assert!(matches!(error, Err(ScriptError::Raised(_))));
+    assert!(drafts.is_empty());
+    let mut fix = RefactoringTransaction::new("repair return type");
+    replace(&mut fix, db.db(), id, "true", "1");
+    let (error, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &fix, || true));
+    assert_eq!(error.unwrap_err(), ScriptError::Cancelled);
+    assert!(drafts.is_empty());
+    assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0);
+
+    for delta in [false, true] {
+        logs.lock().as_mut().unwrap().clear();
+        let (_, drafts) = observe_draft_queries(|| {
+            if delta {
+                let delta = gate.check_delta(db.db(), &fix, || false, |_, _, _| Vec::new()).unwrap();
+                assert_eq!(delta.fixed, 1);
+                assert!(delta.introduced.is_empty());
+            } else {
+                assert!(!gate.validate_for_write(db.db(), &fix, || false).unwrap().is_empty());
+            }
+        });
+        assert_eq!(drafts.len(), 1, "one trial for delta={delta}");
+        assert_eq!(type_queries(&drafts[0]), 1, "only the post-edit diagnostics execute in the draft");
+        assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0, "before-state diagnostics are warm");
+        assert_eq!(source.content(db.db()).as_ref(), original);
+    }
+
+    for delta in [false, true] {
+        logs.lock().as_mut().unwrap().clear();
+        let (_, drafts) = observe_draft_queries(|| {
+            let sources = vec![TemporarySource::Edit {
+                file: id,
+                path: source.path(db.db()).clone(),
+                text: Arc::from("class C { int f() { return 1; } }"),
+            }];
+            let mut draft = AnalysisDraft::from_workspace(db.db());
+            let (trial_vfs, _) = stage_temporary_sources(&mut draft, &vfs, gate.layout, &sources).unwrap();
+            let trial_source = draft.lookup_file(id).unwrap();
+            let reports = vlie_analysis::diagnostics_for(draft.database(), &[trial_source], &Schedule::LongestFirst, Jobs::Serial).unwrap();
+            assert!(!reports[0].diagnostics.iter().any(|d| vlie_salsa::diagnostic_level(draft.database(), id, d.kind) == vlie_diagnostics::Severity::Error));
+            let trial = StagedTrial { db: draft, vfs: Arc::new(trial_vfs), sources };
+            if delta {
+                let delta = gate.check_delta_with_trial(db.db(), &fix, Some(trial), || false, |_, _, _| Vec::new()).unwrap();
+                assert_eq!(delta.fixed, 1);
+                assert!(delta.introduced.is_empty());
+            } else {
+                assert!(!gate.validate_for_write_with_trial(db.db(), &fix, Some(trial), || false).unwrap().is_empty());
+            }
+        });
+        assert_eq!(drafts.len(), 1, "the already-read trial is reused for delta={delta}");
+        assert_eq!(type_queries(&drafts[0]), 1, "warm trial diagnostics are reused");
+        assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0, "warm before-state diagnostics are reused");
+        assert_eq!(source.content(db.db()).as_ref(), original);
+    }
 }

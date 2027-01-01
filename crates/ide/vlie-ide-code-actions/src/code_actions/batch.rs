@@ -347,15 +347,19 @@ fn combine(
 ///   on that file, and re-validating remaining candidates) if the pass
 ///   introduces any new error-level diagnostic or parse error in any view
 ///   (`REQ-9802`).
-/// - Leaves the accepted overlays in `db` so the caller can report remaining
-///   diagnostics or preview/write the final file contents.
+/// - Reads the original revision through `workspace`. The first trial writes
+///   an independent `draft`; later passes reuse it. If no candidate changes
+///   text, no draft is constructed.
+/// - Leaves the accepted overlays in the draft so the caller can report
+///   remaining diagnostics or preview/write the final file contents.
 pub fn run_fixpoint(
-    db: &mut AnalysisDraft,
+    workspace: &VlieDatabase,
+    draft: &mut Option<AnalysisDraft>,
     targets: &[FixpointTarget],
     options: &FixpointOptions,
     analyze: impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
 ) -> FixpointResult {
-    super::CodeActionRegistry::default().run_fixpoint(db, targets, options, analyze)
+    super::CodeActionRegistry::default().run_fixpoint(workspace, draft, targets, options, analyze)
 }
 
 struct TargetSnapshot {
@@ -397,11 +401,13 @@ enum Verdict {
 
 pub(super) fn run_fixpoint_with(
     registry: &[&dyn CodeActionProvider],
-    db: &mut AnalysisDraft,
+    workspace: &VlieDatabase,
+    draft: &mut Option<AnalysisDraft>,
     targets: &[FixpointTarget],
     options: &FixpointOptions,
     mut analyze: impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
 ) -> FixpointResult {
+    let db = draft.as_deref().unwrap_or(workspace);
     if !crate::semantic(db) || options.max_rounds == 0 {
         return FixpointResult::default();
     }
@@ -410,13 +416,15 @@ pub(super) fn run_fixpoint_with(
     let mut rounds = 0usize;
 
     while rounds < options.max_rounds {
-        let mut candidates = collect_pass_candidates(registry, db, &states);
+        let mut candidates = collect_pass_candidates(registry, draft.as_deref().unwrap_or(workspace), &states);
         if candidates.is_empty() {
             break;
         }
 
         // Apply all candidate overlays before re-analyzing so cross-file
-        // references observe the full pass consistently.
+        // references observe the full pass consistently. Only the first
+        // actual trial needs an independent database.
+        let db = draft.get_or_insert_with(|| AnalysisDraft::from_workspace(workspace));
         for candidate in &candidates {
             set_overlay(db, &states[candidate.idx].views, &candidate.new_text);
         }

@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Retained workspace command sessions and coordination of checks, navigation, scripts and edit operations.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Check with fixes uses one draft for trial analysis and none when the workspace needs no fixes; dry-run and refused writes keep its source inputs. | incremental recomputation | REQ-8881, REQ-8882 | `tests/crates/vlied-tests/tests/it/check_fix_engine.rs::retained_session_restores_overlays_on_dry_run_and_write_error` |
 
 pub mod check;
 mod check_fix_session;

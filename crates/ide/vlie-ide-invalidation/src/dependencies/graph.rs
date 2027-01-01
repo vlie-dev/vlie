@@ -8,6 +8,38 @@
 use rustc_hash::FxHashSet;
 use xxhash_rust::xxh3::{Xxh3, xxh3_64_with_seed};
 
+/// Count the dependency graph work done on the current thread.
+#[cfg(feature = "test-utils")]
+pub mod work_probe {
+    use std::cell::RefCell;
+
+    /// Actual graph construction, traversal, and fingerprint lookup work.
+    #[derive(Debug, Default, PartialEq, Eq)]
+    pub struct Work {
+        /// Executions of the workspace declaration graph query.
+        pub builds: usize,
+        /// Visits to nodes while building or walking components.
+        pub nodes: usize,
+        /// Visits to edges while building or walking components.
+        pub edges: usize,
+        /// Direct fingerprint lookups.
+        pub lookups: usize,
+    }
+
+    thread_local! {
+        static WORK: RefCell<Work> = RefCell::new(Work::default());
+    }
+
+    pub(in crate::dependencies) fn record(f: impl FnOnce(&mut Work)) {
+        WORK.with(|work| f(&mut work.borrow_mut()));
+    }
+
+    /// Take the counts and start a fresh record on this thread.
+    pub fn take() -> Work {
+        WORK.with(|work| std::mem::take(&mut *work.borrow_mut()))
+    }
+}
+
 /// The most edges [`Condensation::reaches_all`] follows for one question.
 /// The components a file's own names lead to are among the first it meets,
 /// and one question must not cost a walk over the workspace.
@@ -75,6 +107,8 @@ impl Condensation {
             path.push((start, 0));
             while let Some((node, at)) = path.pop() {
                 let n = node as usize;
+                #[cfg(feature = "test-utils")]
+                work_probe::record(|work| work.nodes += 1);
                 if at == 0 {
                     next += 1;
                     order[n] = next;
@@ -82,12 +116,16 @@ impl Condensation {
                     open.push(node);
                 } else {
                     // The successor before this one has been walked.
+                    #[cfg(feature = "test-utils")]
+                    work_probe::record(|work| work.edges += 1);
                     let walked = successors[n][at - 1] as usize;
                     if out.component[walked] == OPEN {
                         low[n] = low[n].min(low[walked]);
                     }
                 }
                 if let Some(&successor) = successors[n].get(at) {
+                    #[cfg(feature = "test-utils")]
+                    work_probe::record(|work| work.edges += 1);
                     path.push((node, at + 1));
                     if order[successor as usize] == UNSEEN {
                         path.push((successor, 0));
@@ -98,6 +136,8 @@ impl Condensation {
                     // `node` was the first of its component, whose nodes all
                     // follow it on the open stack.
                     let first = open.iter().rposition(|&m| m == node).unwrap_or(0);
+                    #[cfg(feature = "test-utils")]
+                    work_probe::record(|work| work.nodes += open.len() - first);
                     out.close(&open[first..], successors, own, &mut led_from);
                     open.truncate(first);
                 }
@@ -117,6 +157,8 @@ impl Condensation {
     ) {
         let id = self.fingerprints.len() as u32;
         for &member in members {
+            #[cfg(feature = "test-utils")]
+            work_probe::record(|work| work.nodes += 1);
             self.component[member as usize] = id;
         }
         led_from.push(id);
@@ -124,8 +166,12 @@ impl Condensation {
         let mut reached = Unordered::default();
         let mut leads_to = Vec::new();
         for &member in members {
+            #[cfg(feature = "test-utils")]
+            work_probe::record(|work| work.nodes += 1);
             hashes.add(own[member as usize]);
             for &successor in &successors[member as usize] {
+                #[cfg(feature = "test-utils")]
+                work_probe::record(|work| work.edges += 1);
                 let to = self.component[successor as usize];
                 if std::mem::replace(&mut led_from[to as usize], id) != id {
                     leads_to.push(to);
@@ -149,6 +195,8 @@ impl Condensation {
 
     /// The fingerprint of all `node` reaches, itself included.
     pub fn fingerprint(&self, node: u32) -> u64 {
+        #[cfg(feature = "test-utils")]
+        work_probe::record(|work| work.lookups += 1);
         self.fingerprints[self.component_of(node) as usize]
     }
 
@@ -157,8 +205,13 @@ impl Condensation {
         let mut reached = vec![false; self.component_count()];
         let mut queue: Vec<u32> = nodes.iter().map(|&n| self.component_of(n)).collect();
         while let Some(component) = queue.pop() {
+            #[cfg(feature = "test-utils")]
+            work_probe::record(|work| work.nodes += 1);
             if !std::mem::replace(&mut reached[component as usize], true) {
-                queue.extend(&self.outgoing_edges()[component as usize]);
+                let edges = &self.outgoing_edges()[component as usize];
+                #[cfg(feature = "test-utils")]
+                work_probe::record(|work| work.edges += edges.len());
+                queue.extend(edges);
             }
         }
         reached
@@ -197,7 +250,11 @@ impl Condensation {
                 return false;
             };
             at += 1;
+            #[cfg(feature = "test-utils")]
+            work_probe::record(|work| work.nodes += 1);
             for &next in &self.outgoing_edges()[component as usize] {
+                #[cfg(feature = "test-utils")]
+                work_probe::record(|work| work.edges += 1);
                 followed += 1;
                 if followed > REACH_LIMIT {
                     return false;

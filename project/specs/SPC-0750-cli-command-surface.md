@@ -701,9 +701,12 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
 - **Fixpoint loop (`REQ-8881`, `REQ-8882`, `SPC-0370`):** Delegates to
   `vlie_ide_code_actions::code_actions::run_fixpoint`, which collects each
   enabled, non-suppressed diagnostic's sole safe `quickfix` code action in source
-  order, coalesces imports and defers overlapping site edits, sets the
-  changed files as in-memory overlays in the CLI database, re-analyzes,
-  and repeats until a pass changes nothing (capped at 8 passes).
+  order, reads the warm CLI workspace diagnostics for the first pass,
+  coalesces imports and defers overlapping site edits, then sets the
+  changed files as in-memory overlays in a private `AnalysisDraft`. It
+  re-analyzes and repeats in that draft until a pass changes nothing
+  (capped at 8 passes). A check without a proposed change uses the warm
+  workspace for reporting and creates no draft.
   Compilation views are grouped by their native file paths, so literal
   backslashes in Unix filenames remain distinct from directory
   separators. A pass that would introduce a new error-level diagnostic
@@ -731,8 +734,8 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   and modifies saved disk files; when an editor session holds unsaved
   buffers in the workspace, those paths are reported with
   `text_source=disk` provenance (`SPC-0755`, `SPC-0760`). A retained
-  `WorkspaceSession` restores all modified in-memory overlays and
-  content hashes on `--dry-run`, error, cancellation, or unwind.
+  `WorkspaceSession` keeps trial overlays and content hashes in a draft
+  that is discarded on `--dry-run`, error, cancellation, or unwind.
 
 `--min-severity` invariants and rationale:
 

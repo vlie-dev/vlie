@@ -242,8 +242,9 @@ fn fixpoint_keeps_an_unused_import_that_a_replacement_needs() {
             views: vec![file],
             format: FormatOptions::default(),
         }];
-        let mut draft = AnalysisDraft::from_workspace(db.db());
+        let mut draft: Option<AnalysisDraft> = None;
         let result = registry.run_fixpoint(
+            db.db(),
             &mut draft,
             &targets,
             &FixpointOptions::default(),

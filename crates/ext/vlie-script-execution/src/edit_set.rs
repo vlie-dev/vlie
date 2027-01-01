@@ -67,7 +67,7 @@ pub fn finish(run: &Run) -> starlark::Result<(RefactoringTransaction, bool)> {
 pub(crate) fn preview_changes(
     run: &Run,
     db: &VlieDatabase,
-) -> starlark::Result<Vec<crate::snapshot::StagedChange>> {
+) -> starlark::Result<Projection> {
     let (primitives, format, organize) = {
         let edits = run.edits.lock();
         (
@@ -85,6 +85,21 @@ pub(crate) fn preview_changes(
         crate::merge::MergeMode::Preview,
     )
     .map_err(refuse)?;
+    transaction_changes(db, &tx)
+}
+
+/// Effective source changes and the files whose proposed edit leaves text
+/// unchanged. The latter still belong to an explicit staged check.
+pub(crate) struct Projection {
+    pub(crate) changes: Vec<crate::snapshot::StagedChange>,
+    pub(crate) unchanged: Vec<FileId>,
+}
+
+/// Project a validated transaction onto its resulting source paths and texts.
+pub(crate) fn transaction_changes(
+    db: &VlieDatabase,
+    tx: &RefactoringTransaction,
+) -> starlark::Result<Projection> {
     let edits_by_file: rustc_hash::FxHashMap<FileId, &[vlie_ide_edit::transaction::TextEdit]> = tx
         .file_edits
         .iter()
@@ -103,6 +118,7 @@ pub(crate) fn preview_changes(
     let mut touched: Vec<FileId> = touched.into_iter().collect();
     touched.sort_unstable();
     let mut changes = Vec::with_capacity(touched.len() + tx.creates.len());
+    let mut unchanged = Vec::new();
     for file in touched {
         let source = db
             .lookup_file(file)
@@ -119,18 +135,24 @@ pub(crate) fn preview_changes(
         let new_path = moves_by_file
             .get(&file)
             .map_or_else(|| path.clone(), |name| path.with_file_name(name));
+        if new_path == path && &text == source.content(db) {
+            unchanged.push(vlie_salsa::declaring_file(db, file));
+            continue;
+        }
         changes.push(crate::snapshot::StagedChange::Edit {
             path,
             new_path,
             text,
         });
     }
-    for (path, text) in tx.creates {
+    for (path, text) in &tx.creates {
         changes.push(crate::snapshot::StagedChange::Create {
-            path: vlie_core::path_from_logical(&path),
-            text: Arc::from(text),
+            path: vlie_core::path_from_logical(path),
+            text: Arc::from(text.as_str()),
         });
     }
-    Ok(changes)
+    unchanged.sort_unstable();
+    unchanged.dedup();
+    Ok(Projection { changes, unchanged })
 }
 

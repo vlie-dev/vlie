@@ -135,10 +135,12 @@ The script host's `SemanticGate` (`validate_for_write` for returned
 transform edit sets and `check_delta` for `verify = "no_new_errors"`
 staging evaluations) checks for error-level diagnostics introduced in
 edited, created, or dependent source files (`REQ-0643`, `REQ-0652`,
-`REQ-6221`). The gate takes an `AnalysisDraft` built from the immutable
-workspace revision the script read. The run finishes evaluation and
-releases its snapshot before the writer validates admission at that
-revision:
+`REQ-6221`). The gate validates and reads before-state diagnostics from
+the immutable workspace revision the script read, using its warm query
+memos. Only its changed trial inputs use an `AnalysisDraft`. An empty,
+unchanged, or inadmissible transaction creates none. The run finishes
+evaluation and releases its snapshot before the writer validates
+admission at that revision:
 
 - **A script's own workspace** (`run` and `eval`). The writer validates
   the revision under the lock used to apply disk changes. A disk change
@@ -157,20 +159,27 @@ revision:
   after its first snapshot was cancelled and for the text on disk.
   The gate constructs its trial inputs in the same manner.
 
-Admission turns on one workspace are serialized. The gate owns the
-draft it analyzes and the trial texts never enter the editor or command
-workspace's database. Other live snapshots retain their input revision
-and warm query answers. A panic or cancellation discards the draft with
-its proposed texts; the command may commit only after the actual
-transaction is admitted and validated against the current sources.
+Admission turns on one workspace are serialized. The gate uses at most
+one draft of the trial state. The trial texts never enter the editor or
+command workspace's database. Other live snapshots retain their input
+revision and warm query answers. A panic or cancellation discards the
+draft with its proposed texts. The command may commit only after the
+actual transaction is admitted and validated against the current
+sources.
 
 A gate analyzes on its own thread and on the batch workers that are free
 (SPC-0755).
 
 A read or `tx.check` after `tx` staging (SPC-0330) takes the same
 revision-validated turn for one call at a time. The staged texts belong
-to an independent draft, and the script drops that draft after the read
-(`REQ-0668`, `REQ-6221`). `ServerState::staged_read_turn` admits that
+to an independent draft, and the script retains that draft for all reads
+of the same proposed source state. An unchanged transaction reads the
+workspace itself. The draft is replaced when the proposed source texts
+change and can pass to the final semantic gate
+(`REQ-0668`, `REQ-6221`). Explicit overlays that describe the same
+source state reuse it. Distinct overlays retain their own isolated state
+for repeated diagnostics while the underlying staged state remains the
+same. `ServerState::staged_read_turn` admits that
 read on an attached editor's workspace. A staging evaluation whose
 revision moved before the turn ends with `conflict`. Other work keeps its
 original revision and runs without interruption.
@@ -178,8 +187,8 @@ original revision and runs without interruption.
 A host call that reads staged state takes one turn, and so do completing
 the diagnostics of a result and showing each returned declaration
 (SPC-0330). The staged edits stay until the result is rendered and
-completed. The file table gives an id out once, so each turn of a run
-gives a created or renamed file the id its first turn gave it, and the
+completed. The file table gives an id out once, so each draft of a run
+gives a created or renamed file the id its first draft gave it, and the
 run's handles on that file resolve in later turns. The turn records and
 looks up those ids by native filesystem paths, converting the logical
 paths of temporary sources before looking them up in the VFS.
@@ -208,17 +217,18 @@ dependents, the checked set includes every workspace file. Otherwise the
 set includes its result and every touched file, including every
 compilation view.
 
-The gate analyzes that set before and after installing the proposed
-texts as temporary VFS overlays in the same database via
-`with_temporary_sources`. Created files join the workspace with the
-source-root placement and compilation views of their paths; a proposed
-file outside the scanned roots is included in the trial as well, placed
-beside the nearest built source (SPC-0150). The gate analyzes every
-created file, and excludes deleted files from the second analysis. The
-workspace bridge restores all changed source inputs, placement and
-membership and drops the trial file table on return or unwind
-(SPC-0150). The on-disk files and any original overlays retain their
-text.
+The gate analyzes that set in the warm workspace before the edit and in
+an independent draft with the proposed texts installed as temporary VFS
+overlays via `stage_temporary_sources`. When the final staged read
+already holds exactly those physical source inputs, the gate reuses its
+private draft and query memos. Created files join the
+draft's workspace with the source-root placement and compilation views
+of their paths; a proposed file outside the scanned roots is included in
+the trial as well, placed beside the nearest built source (SPC-0150).
+The gate analyzes every created file, and excludes deleted files from
+the second analysis. The trial database, source placement, membership,
+and private file table are dropped on return or unwind (SPC-0150). The
+on-disk files and any original overlays retain their text.
 
 Both analyses use the configured diagnostic levels and the normal source
 diagnostic pipeline. A partial or capped analysis refuses the
@@ -249,8 +259,8 @@ prevents `commit` from writing any file; when `introduced` is empty,
 writer with `diagnostics_delta` attached. The gate accepts a transaction
 whose errors all match baseline errors, including a clean transaction in
 a workspace with existing errors. The caller's cancellation or the
-attempt's wall-clock deadline stops the analysis and restores the
-original revision.
+attempt's wall-clock deadline stops the analysis and discards the
+private trial state. The original workspace revision remains valid.
 
 ### Core types and builder API (`crates/ide/vlie-ide-edit/src/transaction.rs`)
 

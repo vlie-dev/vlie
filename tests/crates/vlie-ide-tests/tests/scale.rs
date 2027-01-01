@@ -175,11 +175,13 @@ fn a_warm_start_answers_from_the_stored_indexes() {
 }
 
 /// A usage list is validated by a lookup of each name its file spells in one
-/// declaration graph, which one pass builds, so the time follows the size of
+/// declaration graph, which one pass builds, so the work follows the size of
 /// the workspace and not of the closures, which here grow to all of it
 /// (REQ-8305).
 #[test]
 fn stored_usages_are_validated_without_a_walk_per_file() {
+    use vlie_ide_invalidation::dependencies::graph::work_probe;
+
     const COUNT: usize = 10_000;
     let open = |changed: Option<usize>| {
         let mut db = TestDb::new();
@@ -207,6 +209,7 @@ fn stored_usages_are_validated_without_a_walk_per_file() {
     // The chain's last file reaches every other one, and its first none.
     for (changed, fresh) in [(None, COUNT), (Some(COUNT - 1), COUNT - 1), (Some(1), 1)] {
         let (mut warm, files) = open(changed);
+        work_probe::take();
         vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
 
         let own = store.checkout().id();
@@ -216,7 +219,28 @@ fn stored_usages_are_validated_without_a_walk_per_file() {
             .count();
 
         assert_eq!(current, fresh, "after a change to {changed:?}");
-
+        let work = work_probe::take();
+        assert_eq!(work.builds, 1, "after a change to {changed:?}: {work:?}");
+        // The graph holds two nodes per file and at most three edges per
+        // file (own name, preceding name, and declaring file). Tarjan's
+        // pass visits each node four times plus once per outgoing edge,
+        // and each edge three times. No per-file closure walk is needed.
+        assert!(
+            (2 * COUNT..=11 * COUNT).contains(&work.nodes),
+            "after a change to {changed:?}: {work:?}"
+        );
+        assert!(
+            (COUNT..=9 * COUNT).contains(&work.edges),
+            "after a change to {changed:?}: {work:?}"
+        );
+        // The first file spells its own class twice, every other file
+        // spells two distinct classes. A changed file has no stored list
+        // for its new content, so only its two lookups are skipped.
+        let expected_lookups = 2 * COUNT - 1 - 2 * usize::from(changed.is_some());
+        assert_eq!(
+            work.lookups, expected_lookups,
+            "after a change to {changed:?}: {work:?}"
+        );
     }
 }
 

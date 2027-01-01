@@ -72,6 +72,61 @@ pub enum StagedChange {
     },
 }
 
+/// The exact source inputs installed in an isolated script trial.
+pub struct StagedInputs {
+    /// File table of the trial state.
+    pub vfs: Arc<vlie_vfs::Vfs>,
+    /// Source changes installed on the admitted base revision.
+    pub sources: Vec<vlie_workspace::TemporarySource>,
+}
+
+/// An isolated source revision that can be reused by its semantic gate.
+pub struct StagedTrial {
+    /// The trial's private database and computed answers.
+    pub db: vlie_salsa::AnalysisDraft,
+    /// File table of the trial state.
+    pub vfs: Arc<vlie_vfs::Vfs>,
+    /// Source changes installed on the admitted base revision.
+    pub sources: Vec<vlie_workspace::TemporarySource>,
+}
+
+impl StagedTrial {
+    /// Whether this trial contains exactly the requested physical changes.
+    /// A create may have an already allocated ID for stable script handles.
+    pub fn matches_sources(&self, sources: &[vlie_workspace::TemporarySource]) -> bool {
+        use vlie_workspace::TemporarySource;
+
+        fn key(source: &TemporarySource) -> (Option<FileId>, Option<&str>) {
+            match source {
+                TemporarySource::Edit { file, .. } | TemporarySource::Delete(file) => {
+                    (Some(*file), None)
+                }
+                TemporarySource::Create { path, .. } => (None, Some(path.as_str())),
+            }
+        }
+
+        let installed: rustc_hash::FxHashMap<_, _> =
+            self.sources.iter().map(|source| (key(source), source)).collect();
+        if installed.len() != self.sources.len() || installed.len() != sources.len() {
+            return false;
+        }
+        let mut matched = rustc_hash::FxHashSet::default();
+        sources.iter().all(|source| {
+            let key = key(source);
+            matched.insert(key) && match (installed.get(&key).copied(), source) {
+                (Some(TemporarySource::Edit { path: a, text: x, .. }),
+                    TemporarySource::Edit { path: b, text: y, .. }) => a == b && x == y,
+                (Some(TemporarySource::Delete(_)), TemporarySource::Delete(_)) => true,
+                (Some(TemporarySource::Create { text: x, file: a, .. }),
+                    TemporarySource::Create { text: y, file: b, .. }) => {
+                    x == y && (b.is_none() || a == b)
+                }
+                _ => false,
+            }
+        })
+    }
+}
+
 /// An isolated per-call snapshot with staged edits installed as overlays.
 pub struct StagedSnapshot {
     /// Private database with staged texts applied; never shared as workspace state.
@@ -82,16 +137,29 @@ pub struct StagedSnapshot {
     /// Declaring [`FileId`]s of touched files and their dependents in `db`,
     /// used as the default file set for `tx.check()`.
     pub checked: Vec<FileId>,
+    /// Physical inputs of an application trial, when available for final
+    /// semantic validation.
+    pub inputs: Option<StagedInputs>,
 }
 
-/// Staged reads against a validated workspace revision. Each read receives
-/// a private draft containing the proposed texts, which is dropped after
-/// the read returns.
+impl StagedSnapshot {
+    /// Transfers the isolated database and its physical inputs to the gate.
+    pub fn into_trial(self) -> Option<StagedTrial> {
+        let inputs = self.inputs?;
+        Some(StagedTrial {
+            db: self.db,
+            vfs: inputs.vfs,
+            sources: inputs.sources,
+        })
+    }
+}
+
+/// Staged reads against a validated workspace revision. Each call admits a
+/// turn. The run retains its independent draft between those turns.
 pub trait StagedTurns: Send + Sync {
-    /// Validates the revision of `base`, builds a private draft with `changes`,
-    /// and calls `read` once on the resulting snapshot.
-    ///
-    /// Returns a new handle on the workspace as it was before the turn.
+    /// Validates the revision of `base`, installs a draft in `cached` if
+    /// the proposed source changes need one, and reads that state once.
+    /// Returns a new handle on the workspace when the admitted turn ends.
     ///
     /// # Errors
     /// Returns [`OverlayError::Changed`] when the workspace no longer stands at
@@ -102,9 +170,9 @@ pub trait StagedTurns: Send + Sync {
         base: VlieDatabase,
         changes: &[StagedChange],
         cancellation: Arc<CallCancellation>,
-        read: &mut dyn FnMut(&StagedSnapshot),
+        cached: &mut Option<StagedSnapshot>,
+        read: &mut dyn FnMut(&VlieDatabase, Option<&StagedSnapshot>),
     ) -> Result<VlieDatabase, OverlayError>;
-
 }
 
 /// A staging operation the embedding analysis could not complete.
@@ -181,6 +249,11 @@ pub trait Analysis: Send + Sync {
     ) -> Result<(), TransactionHostError> {
         Ok(())
     }
+
+    /// Receive the final staged source revision for semantic validation after
+    /// evaluation. Hosts that need the gate can retain its already computed
+    /// answers until admission of the returned transaction.
+    fn retain_staged_trial(&self, _trial: StagedTrial) {}
 
     /// Resolve a stable `quickfix` code action identifier to its unique current edit.
     ///
@@ -265,8 +338,7 @@ pub trait Analysis: Send + Sync {
         self.overlay_diagnostics(overlays, paths, cancellation)
     }
 
-    /// How this host reads staged texts in the database that owns the
-    /// workspace. `None` for a host that builds a private
+    /// How this host builds a trial at a validated workspace revision. `None` for a host that builds a private
     /// [`staged_snapshot`](Self::staged_snapshot) instead.
     fn staged_turns(&self) -> Option<&dyn StagedTurns> {
         None

@@ -3,6 +3,7 @@
 
 use vlie::cli::OutputFormat;
 use vlie_core::ContentHash;
+use vlie_salsa::observe_draft_queries;
 use vlie_vfs::Vfs;
 use vlied_edit_commands::check_fix::{CheckFixError, CheckFixOptions};
 use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure};
@@ -62,9 +63,9 @@ fn batch_fix_keeps_literal_backslashes_and_directory_separators_distinct() {
     }
 }
 
-/// A retained `WorkspaceSession` restores all in-memory overlays and
-/// content hashes on `--dry-run` and on write failure (refusal without
-/// `--allow-dirty`).
+/// A retained `WorkspaceSession` keeps its in-memory inputs on dry-run
+/// and write failure. Fixing uses one trial draft, and checking the
+/// resulting clean workspace needs none.
 #[test]
 fn retained_session_restores_overlays_on_dry_run_and_write_error() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -104,19 +105,27 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
         },
     };
 
-    // 1. Dry-run finds a fix, emits diff, and restores DB overlay.
-    let dry = session
-        .check_fix(
+    let run = |session: &mut WorkspaceSession, dry_run, allow_dirty| {
+        session.check_fix(
             request,
             CheckFixOptions {
-                dry_run: true,
+                dry_run,
                 include: &[],
                 exclude: &[],
-                allow_dirty: false,
+                allow_dirty,
             },
             |_| {},
         )
-        .expect("dry-run succeeds");
+    };
+    let type_queries = |events: &[String]| {
+        events.iter().filter(|query| query.contains("type_diagnostics(")).count()
+    };
+
+    // Dry-run finds a fix, emits a diff, and leaves workspace inputs intact.
+    let (dry, drafts) = observe_draft_queries(|| run(&mut session, true, false));
+    let dry = dry.expect("dry-run succeeds");
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(type_queries(&drafts[0]), 2);
     assert_eq!(dry.fixed_count, 1);
     assert!(dry.diff.contains("-import p.Unused;"));
     let unused_src = "package p;\npublic class Unused {}\n";
@@ -139,18 +148,8 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
     assert_eq!(file.content.as_ref(), original);
     assert_eq!(file.hash, ContentHash::of(original));
 
-    // 2. Write refusal without `--allow-dirty` in non-git dir restores DB overlay.
-    let err = session
-        .check_fix(
-            request,
-            CheckFixOptions {
-                dry_run: false,
-                include: &[],
-                exclude: &[],
-                allow_dirty: false,
-            },
-            |_| {},
-        )
+    // A write refused in a non-git directory leaves workspace inputs intact.
+    let err = run(&mut session, false, false)
         .err()
         .expect("expected dirty/non-git write refusal");
     assert!(matches!(err, CheckFixError::Write(_)));
@@ -162,4 +161,16 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
         .expect("file indexed");
     assert_eq!(file.content.as_ref(), original);
     assert_eq!(file.hash, ContentHash::of(original));
+
+    let (fixed, drafts) = observe_draft_queries(|| run(&mut session, false, true));
+    assert_eq!(fixed.expect("write succeeds").fixed_count, 1);
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(type_queries(&drafts[0]), 2);
+    assert!(!std::fs::read_to_string(&target_path).unwrap().contains("import p.Unused;"));
+
+    let (clean, drafts) = observe_draft_queries(|| run(&mut session, true, false));
+    let clean = clean.expect("check succeeds after fixing");
+    assert_eq!(clean.files_changed, 0);
+    assert_eq!(clean.fixed_count, 0);
+    assert!(drafts.is_empty());
 }

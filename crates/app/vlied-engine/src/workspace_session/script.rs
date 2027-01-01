@@ -137,6 +137,7 @@ impl WorkspaceSession {
         let Ok(ScriptRun {
             mut output,
             prepared,
+            trial,
             editor,
         }) = run_on(&settings, limits, call, &mut || {
             started = Instant::now();
@@ -165,12 +166,12 @@ impl WorkspaceSession {
                 Some(prepared),
                 call.cancelled,
                 |tx| {
-                    settings.gate_delta(Gated::of(loaded), tx, budget, cancelled)
+                    settings.gate_delta(Gated::of(loaded), tx, trial, budget, cancelled)
                 },
             );
         } else if let Some(tx) = transaction_of(&output, call.script) {
             let staging = staging_mode(call.script).is_some();
-            match settings.gate(Gated::of(loaded), tx, staging, budget, cancelled) {
+            match settings.gate(Gated::of(loaded), tx, trial, staging, budget, cancelled) {
                 Ok(Admitted {
                     prepared: Some(prepared),
                     ..
@@ -279,6 +280,7 @@ pub fn run_script_with_editor(
         let ScriptRun {
             mut output,
             prepared,
+            trial,
             editor: buffers,
         } = run_on(&settings, limits, call, &mut || {
             let snapshot =
@@ -301,7 +303,7 @@ pub fn run_script_with_editor(
             on_start(source);
             let vfs = Arc::new(snapshot.vfs);
             let layout = Arc::new(snapshot.layout);
-            // The editor validates each staged read against its current revision.
+            // The editor validates each new staged state against its current revision.
             let turns =
                 (staging_mode(call.script).is_some() && snapshot.private.is_none()).then(|| {
                     Arc::new(EditorTurns {
@@ -351,7 +353,7 @@ pub fn run_script_with_editor(
                     |tx| {
                         let (settings, tx) = (settings.clone(), tx.clone());
                         read.gate(editor, root, cancelled, move |workspace, stopped| {
-                            settings.gate_delta(workspace, &tx, budget, stopped)
+                            settings.gate_delta(workspace, &tx, trial, budget, stopped)
                         })
                         .unwrap_or_else(|error| {
                             Err(match error {
@@ -372,7 +374,7 @@ pub fn run_script_with_editor(
                 let (settings, tx) = (settings.clone(), tx.clone());
                 let staging = staging_mode(call.script).is_some();
                 let checked = read.gate(editor, root, cancelled, move |workspace, stopped| {
-                    settings.gate(workspace, &tx, staging, budget, stopped)
+                    settings.gate(workspace, &tx, trial, staging, budget, stopped)
                 });
                 match checked {
                     // The write turn is over, so the writer can ask the daemon.

@@ -1208,7 +1208,9 @@ batch fix, refactor, and rename) and a single-tool Starlark MCP server
 (`vlie_eval` paired with an API reference resource) backed by an atomic
 transactional edit engine supporting `read_only`, `dry_run`, and
 `commit` modes with in-memory Salsa overlay verification and
-compare-and-swap rollback. The direct subcommands MUST include
+compare-and-swap rollback. The `no_new_errors` delta MUST use the warm
+workspace's before-state diagnostics and only draft changed trial
+inputs. The direct subcommands MUST include
 `vlie fmt --organize-imports`, which organizes the imports of each
 selected Java and Kotlin file before formatting it and reports both
 changes under `--check` and `--diff`.
@@ -1602,7 +1604,10 @@ context MUST NOT change the output or performance of the other formats.
 
 `vlie check --fix` SHOULD apply every available fix for enabled,
 non-suppressed diagnostics and rewrite the affected files, reporting
-diagnostics whose codes have no fix.
+diagnostics whose codes have no fix. It MUST read the initial
+diagnostics from the warm workspace and create one draft only when a
+trial change is applied. A check with no proposed changes MUST create
+none.
 
 ## REQ-8882
 

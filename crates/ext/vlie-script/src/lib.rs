@@ -81,6 +81,6 @@ pub use script::{
 };
 pub use vlie_script_execution::snapshot::{
     Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
-    Snapshot, StagedChange, StagedSnapshot, StagedTurns, TransactionHostError, packaged_scripts,
+    Snapshot, StagedChange, StagedInputs, StagedSnapshot, StagedTrial, StagedTurns, TransactionHostError, packaged_scripts,
 };
 pub use vlie_script_execution::{DiagnosticsDelta, cancellable};

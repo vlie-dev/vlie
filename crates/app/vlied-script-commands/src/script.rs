@@ -235,6 +235,7 @@ pub struct CheckSettings {
 pub struct ScriptRun {
     pub output: RunOutput,
     pub prepared: Option<transaction::Prepared>,
+    pub trial: Option<vlie_script::StagedTrial>,
     pub editor: Option<transaction::EditorSnapshot>,
 }
 /// One call of a script over a workspace.
@@ -270,9 +271,11 @@ pub fn run_on<E>(
     };
     let scripts = listed(&settings.project_root);
     let prepared = Arc::new(Mutex::new(None));
+    let trial = Arc::new(Mutex::new(None));
     let mut editor = None;
     let mut output = vlie_script::try_run(invocation, call.cancelled, &mut || {
         prepared.lock().take();
+        trial.lock().take();
         let Revision {
             db,
             vfs,
@@ -303,6 +306,8 @@ pub fn run_on<E>(
                 config,
                 settings: settings.clone(),
                 prepared: Arc::clone(&prepared),
+                trial: Arc::clone(&trial),
+                overlay_layer: Mutex::new(None),
                 editor_snapshot,
                 turns,
             }),
@@ -314,13 +319,16 @@ pub fn run_on<E>(
         return Ok(ScriptRun {
             output,
             prepared: None,
+            trial: None,
             editor: None,
         });
     }
     let prepared = prepared.lock().take();
+    let trial = trial.lock().take();
     Ok(ScriptRun {
         output,
         prepared,
+        trial,
         editor,
     })
 }
@@ -473,6 +481,7 @@ impl ScriptWorkspace {
             let ScriptRun {
                 mut output,
                 prepared,
+                trial,
                 editor,
             } = match run_on(&self.check, self.limits, call, &mut || {
                 // A race at the write turn spends the same one-retry budget
@@ -513,7 +522,7 @@ impl ScriptWorkspace {
                                     layout: &self.layout,
                                 };
                                 let budget = (started, self.limits);
-                                self.check.gate_delta(workspace, tx, budget, || {
+                                self.check.gate_delta(workspace, tx, trial, budget, || {
                                     cancelled.load(Ordering::Acquire)
                                 })
                             })
@@ -538,7 +547,7 @@ impl ScriptWorkspace {
                 };
                 let budget = (started, self.limits);
                 let stop = || cancelled.load(Ordering::Acquire);
-                let admitted = self.check.gate(workspace, tx, staging, budget, stop)?;
+                let admitted = self.check.gate(workspace, tx, trial, staging, budget, stop)?;
                 if admitted.prepared.is_none() {
                     finish(&revision.db, &revision.vfs, &admitted.tx, next_pass)?;
                 }

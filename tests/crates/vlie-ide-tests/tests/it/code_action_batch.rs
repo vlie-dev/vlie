@@ -62,8 +62,9 @@ fn fixpoint_skips_syntax_error_and_generated_files() {
             format: FormatOptions::default(),
         },
     ];
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let result = run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -107,8 +108,9 @@ fn fixpoint_skips_a_syntax_warning_the_language_version_makes_an_error() {
         views: vec![view],
         format: FormatOptions::default(),
     });
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let result = run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -143,8 +145,9 @@ fn fixpoint_skips_initial_and_newly_partial_files() {
             format: FormatOptions::default(),
         },
     ];
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let result = run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -171,11 +174,11 @@ fn fixpoint_skips_initial_and_newly_partial_files() {
     );
     assert!(result.changed_files.is_empty());
     assert_eq!(
-        draft.database().lookup_file(a_id).unwrap().content(draft.database()).as_ref(),
+        draft.as_deref().unwrap_or(db.db()).lookup_file(a_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
         orig_a
     );
     assert_eq!(
-        draft.database().lookup_file(b_id).unwrap().content(draft.database()).as_ref(),
+        draft.as_deref().unwrap_or(db.db()).lookup_file(b_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
         orig_b
     );
 }
@@ -205,8 +208,9 @@ fn fixpoint_validates_multiple_views_independently() {
         views: vec![view0, view1],
         format: FormatOptions::default(),
     }];
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let result = run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -230,18 +234,18 @@ fn fixpoint_validates_multiple_views_independently() {
         "new error in view 1 must not be masked by pre-existing error in view 0"
     );
     assert_eq!(
-        draft.database()
+        draft.as_deref().unwrap_or(db.db())
             .lookup_file(view0)
             .unwrap()
-            .content(draft.database())
+            .content(draft.as_deref().unwrap_or(db.db()))
             .as_ref(),
         orig
     );
     assert_eq!(
-        draft.database()
+        draft.as_deref().unwrap_or(db.db())
             .lookup_file(view1)
             .unwrap()
-            .content(draft.database())
+            .content(draft.as_deref().unwrap_or(db.db()))
             .as_ref(),
         orig
     );
@@ -280,8 +284,9 @@ fn fixpoint_revalidates_after_cross_file_rollback_and_refreshes_other_files() {
             format: FormatOptions::default(),
         },
     ];
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let result = run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -315,11 +320,11 @@ fn fixpoint_revalidates_after_cross_file_rollback_and_refreshes_other_files() {
         "A must be re-validated and rolled back after B rolls back"
     );
     assert_eq!(
-        draft.database().lookup_file(a_id).unwrap().content(draft.database()).as_ref(),
+        draft.as_deref().unwrap_or(db.db()).lookup_file(a_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
         orig_a
     );
     assert_eq!(
-        draft.database().lookup_file(b_id).unwrap().content(draft.database()).as_ref(),
+        draft.as_deref().unwrap_or(db.db()).lookup_file(b_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
         orig_b
     );
 }
@@ -390,8 +395,9 @@ fn fixpoint_analyzes_no_state_twice() {
             format: FormatOptions::default(),
         });
         let calls = Cell::new([0usize; 2]);
-        let mut draft = AnalysisDraft::from_workspace(db.db());
+        let mut draft: Option<AnalysisDraft> = None;
         let result = run_fixpoint(
+            db.db(),
             &mut draft,
             &targets,
             &FixpointOptions { max_rounds: 1 },

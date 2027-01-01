@@ -192,6 +192,7 @@ pub fn test_staged_snapshot(
         db: draft,
         analysis: None,
         checked,
+        inputs: None,
     })
 }
 

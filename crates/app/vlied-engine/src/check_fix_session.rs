@@ -12,7 +12,6 @@ use std::path::PathBuf;
 use vlie_core::FileId;
 use vlie_ide_code_actions::code_actions::{FixpointOptions, FixpointTarget, run_fixpoint};
 use vlie_sync_dispatch::FormatConfigs;
-use vlie_salsa::AnalysisDraft;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{FileReplacement, WriteBatch, WriteOptions};
 
@@ -26,8 +25,8 @@ impl WorkspaceSession {
     ///
     /// Always operates on saved disk files; when an editor session is attached
     /// with unsaved buffers under `project_dir`, those paths are recorded with
-    /// `TextSource::Disk` provenance. Restores all in-memory overlays in the
-    /// retained session on `--dry-run`, error, cancellation, or unwind.
+    /// `TextSource::Disk` provenance. Trial overlays stay in an independent draft,
+    /// discarded on `--dry-run`, error, cancellation, or unwind.
     ///
     /// # Errors
     ///
@@ -195,12 +194,13 @@ impl WorkspaceSession {
                 .ok()
         });
 
-        // A trial edit owns its Salsa storage. Neither a rejected candidate
-        // nor cancellation can mutate the retained workspace.
-        let mut draft = AnalysisDraft::from_workspace(db);
+        // A trial edit owns its Salsa storage. A check with no edits reads
+        // and reports from the warm workspace instead.
         let (fix_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
                 let analysis_started = std::time::Instant::now();
+                let mut draft = None;
                 let fixpoint = run_fixpoint(
+                    db,
                     &mut draft,
                     &fix_targets,
                     &FixpointOptions::default(),
@@ -220,13 +220,14 @@ impl WorkspaceSession {
                     text: None,
                     working_set,
                 };
+                let report_db = draft.as_mut().map_or(&mut *db, |draft| draft.database_mut());
                 let validated = if strict {
-                    crate::strict::validate_files(draft.database(), vfs, project_root, &analyzed)
+                    crate::strict::validate_files(report_db, vfs, project_root, &analyzed)
                 } else {
                     Ok(())
                 };
                 let collected = validated.and_then(|()| {
-                    collect_with_timings_sweeping(draft.database_mut(), vfs, project_root, &analyzed, jobs, &waves)
+                    collect_with_timings_sweeping(report_db, vfs, project_root, &analyzed, jobs, &waves)
                         .map_err(CheckError::from)
                 });
                 (fixpoint, collected, analysis_started.elapsed())

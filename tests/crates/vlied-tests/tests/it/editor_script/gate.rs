@@ -127,12 +127,11 @@ wait()
     editor.has_applied(&root, &a, &edited);
 }
 
-/// Holds the editor's writer until `release` answers, and changes the
-/// revision before the turn ends.
+/// Holds the editor's writer during the script's evaluation.
 fn hold_writer(
     endpoint: &Arc<SessionEndpoint>,
     root: &Path,
-    release: impl FnOnce() + Send + 'static,
+    work: impl FnOnce(&mut vlie_lsp_session::server::ServerState) + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
     let held = Arc::new(Barrier::new(2));
     let (endpoint, root, holds) = (Arc::clone(endpoint), root.to_path_buf(), Arc::clone(&held));
@@ -140,15 +139,23 @@ fn hold_writer(
         endpoint
             .call(root, &Arc::default(), move |state| {
                 holds.wait();
-                release();
-                // Reading the disk in place of unsaved text is a write.
-                state.command_snapshot(TextSource::Disk, None, Isolation::Shared)
+                work(state);
             })
-            .unwrap()
             .unwrap();
     });
     held.wait();
     turn
+}
+
+/// Wait for the evaluator to release its read handle before the writer
+/// accepts its semantic gate. The observer counts the owner as one handle.
+fn wait_for_evaluation(state: &vlie_lsp_session::server::ServerState) {
+    let snapshot = state.snapshot();
+    let deadline = Instant::now() + PATIENCE;
+    while snapshot.outstanding_snapshots() > 1 {
+        assert!(Instant::now() < deadline, "the evaluator releases its snapshot");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// A change that reaches the writer before the gate restarts the script, and
@@ -162,6 +169,7 @@ fn a_change_before_the_gates_turn_restarts_the_script() {
     editor.edit(&a, &edited);
     editor.has_applied(&root, &a, &edited);
     settle(&editor.endpoint, &root);
+    let changed = format!("{A} class ChangedBeforeGate {{}}");
     let mut sources = Vec::new();
     let mut turn = None;
     let refused = run(
@@ -171,9 +179,16 @@ fn a_change_before_the_gates_turn_restarts_the_script() {
         BREAKS,
         &mut |source| {
             if source == RunSource::Editor {
-                // The script ends well before the writer is released.
-                turn = Some(hold_writer(&editor.endpoint, &root, || {
-                    std::thread::sleep(Duration::from_secs(2));
+                let uri = vlie_lsp_protocol::uri::from_path(&a);
+                let text = changed.clone();
+                turn = Some(hold_writer(&editor.endpoint, &root, move |state| {
+                    wait_for_evaluation(state);
+                    let change = serde_json::from_value(json!({
+                        "textDocument": {"uri": uri, "version": 2},
+                        "contentChanges": [{"text": text}]
+                    }))
+                    .unwrap();
+                    assert!(state.did_change(change));
                 }));
             }
             sources.push(source);
@@ -183,6 +198,7 @@ fn a_change_before_the_gates_turn_restarts_the_script() {
     turn.unwrap().join().unwrap();
     assert_refused(&refused.output);
     assert_eq!(sources, [RunSource::Editor, RunSource::EditorCopy]);
+    editor.has_applied(&root, &a, &changed);
 }
 
 /// REQ-0788: a script cancelled while its gate waits for the writer ends at
@@ -210,11 +226,15 @@ fn a_cancelled_script_leaves_the_queue_of_the_writer() {
             &mut |_| {},
             &mut |_| {
                 let released = released.take().expect("the script runs once");
-                turn = Some(hold_writer(&editor.endpoint, &root, move || {
+                let (ready, waiting) = mpsc::channel();
+                turn = Some(hold_writer(&editor.endpoint, &root, move |state| {
+                    wait_for_evaluation(state);
+                    ready.send(()).unwrap();
                     let _ = released.recv();
                 }));
-                scope.spawn(|| {
-                    std::thread::sleep(Duration::from_secs(1));
+                let cancelled = &cancelled;
+                scope.spawn(move || {
+                    waiting.recv_timeout(PATIENCE).unwrap();
                     cancelled.store(true, Ordering::Release);
                 });
             },

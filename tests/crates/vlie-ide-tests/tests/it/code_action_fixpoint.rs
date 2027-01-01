@@ -89,7 +89,8 @@ impl CodeActionProvider for OverlappingProvider {
 
 #[test]
 fn fixpoint_defers_overlapping_edits_and_converges() {
-    let mut db = TestDb::new();
+    let logs = std::sync::Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+    let mut db = TestDb::with_logs(logs.clone());
     let (_, file_id) = db.add_file_at(
         "/ws/src/A.java",
         "class A {\n    void f() {\n        int x = a\n            + b;\n    }\n}\n",
@@ -105,13 +106,21 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
     let snapshot = db.db().clone();
     let revision = salsa::plumbing::current_revision(&snapshot);
     let before = snapshot.lookup_file(file_id).unwrap().content(&snapshot).clone();
-    let mut draft = AnalysisDraft::from_workspace(db.db());
-    let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+    let type_queries = |events: &[String]| events.iter().filter(|event| event.contains("type_diagnostics(")).count();
+    analyze_full(db.db(), file_id);
+    assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 1);
+    logs.lock().as_mut().unwrap().clear();
+    let mut draft: Option<AnalysisDraft> = None;
+    let (result, drafts) = vlie_salsa::observe_draft_queries(|| CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
         analyze_full,
-    );
+    ));
+    assert_eq!(drafts.len(), 1, "two passes share a draft");
+    assert_eq!(type_queries(&drafts[0]), 2, "the two changed revisions execute diagnostics");
+    assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0, "before-state diagnostics are warm");
     assert_eq!(result.rounds, 2, "expected 2 passes to resolve overlap");
     assert_eq!(result.fixed_count, 2);
     assert_eq!(result.changed_files.len(), 1);
@@ -121,12 +130,14 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
     );
 
     // Second run changes nothing (REQ-8882).
-    let second = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+    let (second, drafts) = vlie_salsa::observe_draft_queries(|| CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
         analyze_full,
-    );
+    ));
+    assert!(drafts.is_empty(), "the unchanged result creates no second draft");
     assert_eq!(second.rounds, 0);
     assert_eq!(second.fixed_count, 0);
     assert!(second.changed_files.is_empty());
@@ -216,8 +227,9 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
         format: FormatOptions::default(),
     }];
     // Cap at 1 round: only `a` is accepted, so `p.HelperB` MUST NOT be imported.
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let one_round = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions { max_rounds: 1 },
@@ -237,6 +249,7 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
 
     // Next round applies `b` and adds `p.HelperB`.
     let round_2 = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -312,8 +325,9 @@ fn fixpoint_counts_only_resolved_diagnostics() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -375,8 +389,9 @@ fn fixpoint_drops_pass_that_introduces_an_error() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions::default(),
@@ -386,10 +401,10 @@ fn fixpoint_drops_pass_that_introduces_an_error() {
     assert_eq!(result.fixed_count, 0);
     assert!(result.changed_files.is_empty());
     assert_eq!(
-        draft.database()
+        draft.as_deref().unwrap_or(db.db())
             .lookup_file(file_id)
             .unwrap()
-            .content(draft.database())
+            .content(draft.as_deref().unwrap_or(db.db()))
             .as_ref(),
         original
     );
@@ -412,8 +427,9 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
     }];
 
     // max_rounds = 0 does nothing.
-    let mut draft = AnalysisDraft::from_workspace(db.db());
+    let mut draft: Option<AnalysisDraft> = None;
     let zero = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions { max_rounds: 0 },
@@ -424,6 +440,7 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
 
     // max_rounds = 1 stops after resolving only the first overlapping fix.
     let one = CodeActionRegistry::new(REGISTRY).run_fixpoint(
+        db.db(),
         &mut draft,
         &targets,
         &FixpointOptions { max_rounds: 1 },
@@ -454,4 +471,25 @@ fn a_panicking_draft_leaves_the_workspace_revision_and_text_intact() {
     assert!(result.is_err());
     assert_eq!(snapshot.lookup_file(id).unwrap().content(&snapshot).as_ref(), "class A {}");
     assert_eq!(salsa::plumbing::current_revision(&snapshot), revision);
+}
+
+/// A warm file without an eligible fix never needs a trial revision.
+#[test]
+fn fixpoint_without_candidates_uses_the_warm_workspace_without_a_draft() {
+    let logs = std::sync::Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+    let mut db = TestDb::with_logs(logs.clone());
+    let (_, file_id) = db.add_java("class A { int f() { return 1; } }");
+    db.seal_workspace();
+    let targets = [FixpointTarget { views: vec![file_id], format: FormatOptions::default() }];
+    let type_queries = |events: &[String]| events.iter().filter(|event| event.contains("type_diagnostics(")).count();
+    analyze_full(db.db(), file_id);
+    assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 1);
+    logs.lock().as_mut().unwrap().clear();
+    let mut draft = None;
+    let (result, drafts) = vlie_salsa::observe_draft_queries(|| run_fixpoint(db.db(), &mut draft, &targets, &FixpointOptions::default(), analyze_full));
+    assert!(result.changed_files.is_empty());
+    assert_eq!(result.fixed_count, 0);
+    assert!(draft.is_none());
+    assert!(drafts.is_empty());
+    assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0);
 }
