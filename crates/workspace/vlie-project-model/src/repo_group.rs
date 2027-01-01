@@ -9,8 +9,6 @@
 //! does not depend on the user's Git configuration.
 
 use std::fmt;
-#[cfg(test)]
-use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -114,7 +112,7 @@ pub fn discover_git_dirs(root: &Path) -> Option<GitDirs> {
 }
 
 /// [`discover_git_dirs`] with `device` naming the filesystem holding a path.
-fn git_dirs_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<GitDirs> {
+pub fn git_dirs_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<GitDirs> {
     let start = root.canonicalize().ok()?;
     let start_device = device(&start);
     for dir in start.ancestors() {
@@ -200,29 +198,4 @@ fn device(path: &Path) -> Option<u64> {
 #[cfg(not(unix))]
 fn device(_path: &Path) -> Option<u64> {
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn make_git_dir(dir: &Path) {
-        fs::create_dir_all(dir.join("objects")).expect("objects");
-        fs::create_dir_all(dir.join("refs")).expect("refs");
-        fs::write(dir.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
-    }
-
-    #[test]
-    fn walk_stops_at_a_filesystem_boundary() {
-        let tmp = tempfile::TempDir::new().expect("tempdir");
-        let repo = tmp.path().canonicalize().expect("canonical").join("repo");
-        let nested = repo.join("mount/project");
-        fs::create_dir_all(&nested).expect("nested");
-        make_git_dir(&repo.join(".git"));
-        let same = |_: &Path| Some(1);
-        assert!(git_dirs_from(&nested, same).is_some());
-        let mount = repo.join("mount");
-        let split = |path: &Path| Some(u64::from(path.starts_with(&mount)));
-        assert!(git_dirs_from(&nested, split).is_none());
-    }
 }

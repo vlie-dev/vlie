@@ -439,12 +439,12 @@ whichever worker ran the project.
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
-  crates/workspace/vlie-sync-maven/src/generated.rs,
-  crates/workspace/vlie-sync-maven/src/processor_availability_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/generated.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/processor_availability.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generator.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
-  crates/workspace/vlie-sync-maven/src/recovery_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs]
 
 The source set a corpus project is checked against MUST include the
 generated-source roots its build declares, such as

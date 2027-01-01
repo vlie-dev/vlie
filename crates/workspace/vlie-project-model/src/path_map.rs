@@ -288,7 +288,7 @@ const VERBATIM: &str = r"\\?\";
 
 /// The client's and the daemon's root in `declaration`. The colon after the drive letter of a
 /// Windows client root, plain or verbatim, belongs to that root.
-fn split_declaration(declaration: &str) -> Option<(&str, &str)> {
+pub fn split_declaration(declaration: &str) -> Option<(&str, &str)> {
     let start = if declaration.starts_with(VERBATIM) {
         VERBATIM.len()
     } else {
@@ -385,31 +385,4 @@ fn validate_absolute(path: &Path) -> io::Result<()> {
 
 fn invalid(reason: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, reason.into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Only the drive letter's own colon belongs to a client root.
-    #[test]
-    fn a_declaration_splits_after_a_windows_drive() {
-        for (client, daemon) in [
-            ("/workspace", "/host/workspace"),
-            ("/workspace", r"\\?\D:\host"),
-            (r"C:\workspace", "/host/workspace"),
-            ("C:/workspace", r"D:\host"),
-            (r"\\?\C:\workspace", r"\\?\D:\host"),
-            (r"\\?\UNC\server\share", r"D:\host"),
-            (r"\\server\share", r"D:\host"),
-        ] {
-            assert_eq!(
-                split_declaration(&format!("{client}:{daemon}")),
-                Some((client, daemon))
-            );
-        }
-        for malformed in ["", "/workspace", r"C:\workspace", r"\\?\C:\workspace"] {
-            assert_eq!(split_declaration(malformed), None, "{malformed}");
-        }
-    }
 }

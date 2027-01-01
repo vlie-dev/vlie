@@ -7,9 +7,6 @@
 //! This crate carries no build-tool runners and no XML parser; build sync
 //! runtimes live in `vlie-sync-core` and `vlie-sync-{maven,gradle,bazel}`.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod cache_identity;
 pub mod config;
 pub mod convention;

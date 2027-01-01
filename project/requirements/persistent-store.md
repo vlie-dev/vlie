@@ -181,9 +181,9 @@ that cache until a lookup requests its class.
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/fs.rs,
   tests/crates/vlie-runtime-tests/tests/it/atomic_files.rs,
-  crates/workspace/vlie-project-model/src/trust.rs,
+  tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
-  crates/workspace/vlie-sync-maven/src/unpacked.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/unpacked.rs,
   crates/workspace/vlie-sync-gradle/src/generation_tests.rs]
 
 Cache files MUST be written atomically on every platform, through

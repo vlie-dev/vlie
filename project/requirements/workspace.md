@@ -201,7 +201,7 @@ class into an error.
   tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   crates/base/vlie-core/src/path.rs,
-  crates/workspace/vlie-project-model/src/cache_identity.rs,
+  tests/crates/vlie-project-tests/tests/it/project_model_relocation.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/cache_identity.rs,
   tests/crates/vlie-project-tests/tests/it/template.rs,
   crates/workspace/vlie-vfs/src/watcher.rs,

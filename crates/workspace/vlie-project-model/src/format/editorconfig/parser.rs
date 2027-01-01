@@ -15,7 +15,7 @@ const MAX_VALUE: usize = 4096;
 
 /// One parsed `.editorconfig` file.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Document<'a> {
+pub struct Document<'a> {
     /// Whether the preamble sets `root = true`.
     pub root: bool,
     pub sections: Vec<Section<'a>>,
@@ -23,7 +23,7 @@ pub(super) struct Document<'a> {
 
 /// A section header and the pairs below it.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Section<'a> {
+pub struct Section<'a> {
     /// The text between the header's first `[` and last `]`.
     pub name: &'a str,
     /// Each pair with its key lowercased, in file order.
@@ -42,7 +42,7 @@ enum Position {
 
 /// Parses `text`. A line that is not blank, a comment, a section header, or a
 /// pair is skipped, as is a pair over the length limits.
-pub(super) fn parse(text: &str) -> Document<'_> {
+pub fn parse(text: &str) -> Document<'_> {
     let mut document = Document::default();
     let mut position = Position::Preamble;
     for line in text.strip_prefix('\u{feff}').unwrap_or(text).lines() {

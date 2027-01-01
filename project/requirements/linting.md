@@ -54,7 +54,7 @@ diagnostic already detects.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  crates/workspace/vlie-project-model/src/config/rules.rs,
+  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
@@ -193,7 +193,7 @@ every declaration's comment whatever its access.
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
   crates/app/vlie-lsp-session/src/server/project_config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-salsa-tests/tests/it/lint_scope.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,

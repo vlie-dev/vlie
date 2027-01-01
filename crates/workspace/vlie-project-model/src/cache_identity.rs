@@ -16,7 +16,7 @@ use crate::{
 
 /// What stands for the worktree's directory in a fingerprinted model. No path
 /// holds a NUL, so the marker never equals a path the model names.
-const WORKTREE_MARKER: &str = "\0";
+pub const WORKTREE_MARKER: &str = "\0";
 
 /// Fingerprint the loaded model, convention roots, compilation toolchains,
 /// and configured language versions independently of sync freshness and reporting metadata.
@@ -95,7 +95,7 @@ pub fn workspace_model_fingerprint(
 /// Each way the model may spell a directory of the worktree holding `root`,
 /// with what replaces it: the worktree's canonical directory, and `root` as
 /// the caller wrote it where a symbolic link makes that differ.
-fn worktree_spellings(root: &Path) -> Vec<(String, String)> {
+pub fn worktree_spellings(root: &Path) -> Vec<(String, String)> {
     let worktree = WorktreeLocation::of(root).directory;
     let mut spellings = vec![(
         worktree.to_string_lossy().into_owned(),
@@ -138,7 +138,7 @@ fn relocated_path(path: &Path, spellings: &[(String, String)]) -> PathBuf {
 
 /// Replace each directory of `spellings` in every string of `value`, which
 /// holds each path as it is, before any escape.
-fn relocate(value: &mut serde_json::Value, spellings: &[(String, String)]) {
+pub fn relocate(value: &mut serde_json::Value, spellings: &[(String, String)]) {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
         match value {
@@ -168,71 +168,4 @@ pub fn jdk_identity(home: &Path) -> (Option<u32>, Option<u64>) {
         .ok()
         .map(|bytes| xxh3_64(&bytes));
     (feature, release)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Two Windows checkouts, whose canonical directory has the verbatim
-    /// prefix and whose build tool writes neither it nor one separator, give
-    /// one model.
-    #[test]
-    fn a_model_of_a_windows_checkout_holds_no_directory_of_it() {
-        let model = |root: &str| {
-            let mut value = serde_json::json!({
-                "source": format!(r"{root}\app\src"),
-                "java_output": format!("{}/app/build", root.replace('\\', "/")),
-                "args": ["-d", format!(r"{root}\out;C:\m2\a.jar")],
-            });
-            let canonical = format!(r"\\?\{root}");
-            relocate(&mut value, &[(canonical, WORKTREE_MARKER.to_owned())]);
-            value
-        };
-        let main = model(r"C:\w\main");
-        assert_eq!(main, model(r"c:\w\main-sibling"));
-        assert_eq!(main["source"], "\0\\app\\src");
-        assert_eq!(main["args"][1], "\0\\out;C:\\m2\\a.jar");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlink_inside_worktree_produces_same_fingerprint_as_canonical_root() {
-        let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().join("repo");
-        let sub = repo.join("sub/deep");
-        std::fs::create_dir_all(repo.join(".git/objects")).unwrap();
-        std::fs::create_dir_all(repo.join(".git/refs")).unwrap();
-        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-        std::fs::create_dir_all(&sub).unwrap();
-        // A symlink inside `repo` whose target is `repo/sub/deep`: the shorter
-        // spelling (`repo/link`) is not a prefix of `repo/sub/deep`, whereas
-        // placing a symlink at `repo/sub/deep/alias` -> `repo` makes the
-        // canonical spelling a strict prefix of the symlink spelling so
-        // descending-length ordering is required when relocating model paths.
-        let alias = sub.join("alias");
-        std::os::unix::fs::symlink(&repo, &alias).unwrap();
-
-        let spellings = worktree_spellings(&alias);
-        let longest_first = spellings
-            .windows(2)
-            .all(|pair| pair[0].0.len() >= pair[1].0.len());
-        assert!(
-            longest_first,
-            "spellings must be longest-first: {spellings:?}"
-        );
-
-        let model_via_canonical = serde_json::json!({
-            "source": repo.canonicalize().unwrap().join("app/src").display().to_string(),
-        });
-        let model_via_alias = serde_json::json!({
-            "source": alias.join("app/src").display().to_string(),
-        });
-        let mut a = model_via_canonical;
-        let mut b = model_via_alias;
-        relocate(&mut a, &spellings);
-        relocate(&mut b, &spellings);
-        assert_eq!(a, b);
-        assert_eq!(a["source"], format!("{WORKTREE_MARKER}/app/src"));
-    }
 }

@@ -22,12 +22,12 @@ use vlie_sync_core::nested::nested_build_roots;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use vlie_sync_core::{ensure_workspace_trusted, tool};
 
-pub(super) const COMPILE_RECORDS: [&str; 2] = [
+pub const COMPILE_RECORDS: [&str; 2] = [
     "maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst",
     "maven-status/maven-compiler-plugin/testCompile/default-testCompile/inputFiles.lst",
 ];
 
-pub(super) enum BuildPhase {
+pub enum BuildPhase {
     Skipped(&'static str),
     Ran {
         goal: &'static str,
@@ -37,7 +37,7 @@ pub(super) enum BuildPhase {
     },
 }
 
-pub(super) fn build_phase_line(phase: &BuildPhase) -> String {
+pub fn build_phase_line(phase: &BuildPhase) -> String {
     match phase {
         BuildPhase::Skipped(reason) => format!("Maven build phase: skipped, {reason}"),
         BuildPhase::Ran {
@@ -64,13 +64,13 @@ pub(super) fn build_phase_line(phase: &BuildPhase) -> String {
 
 /// Java processor participation and verified compile phases of one module.
 /// The test-compile fallback proves main compilation only.
-pub(super) struct ProcessorRun {
-    pub(super) defaults: [bool; 2],
-    pub(super) extras: Vec<bool>,
-    pub(super) verified: [bool; 2],
+pub struct ProcessorRun {
+    pub defaults: [bool; 2],
+    pub extras: Vec<bool>,
+    pub verified: [bool; 2],
 }
 
-pub(super) fn compile_processors(
+pub fn compile_processors(
     local: &LocalRepository,
     reactor: &[ReactorProject],
     classpaths: &RecoveredClasspaths,
@@ -273,7 +273,7 @@ pub(super) fn compile_processors(
     Ok(states)
 }
 
-pub(super) fn runs_processor_in_reactor(
+pub fn runs_processor_in_reactor(
     level: &JavaLevel,
     classpath: Option<&[String]>,
     reactor: &[ReactorProject],
@@ -415,7 +415,7 @@ fn built_since_last_change(
 
 /// The lifecycle the model run of a Maven build starts.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum ModelLifecycle {
+pub enum ModelLifecycle {
     /// Every plugin execution up to `process-test-sources` (`REQ-9511`).
     Generate,
     /// Up to `compile`, without compiling the main sources: the reactor is
@@ -428,7 +428,7 @@ pub(super) enum ModelLifecycle {
 
 /// The lifecycle the model run at `root`, which must be canonical, needs,
 /// judged from the model the previous sync wrote and file times.
-pub(super) fn model_lifecycle(root: &Path) -> ModelLifecycle {
+pub fn model_lifecycle(root: &Path) -> ModelLifecycle {
     let reactor = reactor_poms(root);
     let previous = previous_reactor(root, &reactor);
     // Declared generator output the last sync found missing is not built,
@@ -569,7 +569,7 @@ fn previous_reactor(root: &Path, reactor: &[PomModule]) -> Option<PreviousReacto
     })
 }
 
-fn newest_modified(path: &Path) -> Option<std::time::SystemTime> {
+pub fn newest_modified(path: &Path) -> Option<std::time::SystemTime> {
     let meta = std::fs::metadata(path).ok()?;
     let own = meta.modified().ok()?;
     if !meta.is_dir() {
@@ -649,53 +649,3 @@ pub fn package_modules(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn build_phase_line_formats_skipped_and_fallback_outcomes() {
-        assert_eq!(
-            build_phase_line(&BuildPhase::Skipped("no annotation processor")),
-            "Maven build phase: skipped, no annotation processor"
-        );
-        assert_eq!(
-            build_phase_line(&BuildPhase::Ran {
-                goal: "test-compile",
-                failed: true,
-                fallback: Some(true),
-                seconds: 12.34,
-            }),
-            "Maven build phase: ran test-compile (failed) then compile (succeeded), 12.3 s"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn newest_modified_does_not_recurse_on_cyclic_directory_symlink() {
-        let dir = tempfile::tempdir().unwrap();
-        let sub = dir.path().join("src");
-        let linked_target = dir.path().join("external");
-        std::fs::create_dir_all(&sub).unwrap();
-        std::fs::create_dir_all(&linked_target).unwrap();
-        std::fs::write(sub.join("A.java"), "class A {}").unwrap();
-        std::os::unix::fs::symlink(&sub, sub.join("loop")).unwrap();
-        std::os::unix::fs::symlink(&linked_target, sub.join("linked")).unwrap();
-
-        let before = newest_modified(&sub).unwrap();
-        let future = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
-        let ext_file = linked_target.join("B.java");
-        std::fs::write(&ext_file, "class B {}").unwrap();
-        let f = std::fs::File::options()
-            .write(true)
-            .open(&ext_file)
-            .unwrap();
-        f.set_modified(future).unwrap();
-
-        let after = newest_modified(&sub).unwrap();
-        assert!(
-            after > before,
-            "non-cyclic symlinked source directory must still be walked: before={before:?} after={after:?}"
-        );
-    }
-}

@@ -14,15 +14,15 @@ use super::pom::{MavenRepository, PomDependency, ReactorProject};
 /// Full coordinate identity `(group, artifact, normalized_classifier, version)`
 /// extracted from Maven resolution error diagnostics.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct FullCoordKey {
-    pub(super) group: String,
-    pub(super) artifact: String,
-    pub(super) classifier: Option<String>,
-    pub(super) kind: String,
-    pub(super) version: String,
+pub struct FullCoordKey {
+    pub group: String,
+    pub artifact: String,
+    pub classifier: Option<String>,
+    pub kind: String,
+    pub version: String,
 }
 
-pub(super) fn artifact_extension(kind: &str) -> &str {
+pub fn artifact_extension(kind: &str) -> &str {
     match kind {
         "test-jar" | "bundle" | "maven-plugin" | "ejb" | "ejb-client" | "eclipse-plugin"
         | "osgi-bundle" | "hk2-jar" | "hpi" | "jpi" | "orbit" | "takari-jar" | "jar" => "jar",
@@ -30,7 +30,7 @@ pub(super) fn artifact_extension(kind: &str) -> &str {
     }
 }
 
-pub(super) fn normalized_classifier<'a>(
+pub fn normalized_classifier<'a>(
     kind: &str,
     classifier: Option<&'a str>,
 ) -> Option<&'a str> {
@@ -39,13 +39,13 @@ pub(super) fn normalized_classifier<'a>(
         .or_else(|| (kind == "test-jar").then_some("tests"))
 }
 
-pub(super) fn xml_escape(s: &str) -> String {
+pub fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
 
-pub(super) fn collect_reactor_repositories(reactor: &[ReactorProject]) -> Vec<MavenRepository> {
+pub fn collect_reactor_repositories(reactor: &[ReactorProject]) -> Vec<MavenRepository> {
     let merge_flag = |existing: Option<bool>, incoming: Option<bool>| match (existing, incoming) {
         (Some(true), _) | (_, Some(true)) => Some(true),
         (Some(false), _) | (_, Some(false)) => Some(false),
@@ -75,7 +75,7 @@ pub(super) fn collect_reactor_repositories(reactor: &[ReactorProject]) -> Vec<Ma
     repos
 }
 
-pub(super) fn write_repositories_xml(xml: &mut String, repos: &[MavenRepository]) {
+pub fn write_repositories_xml(xml: &mut String, repos: &[MavenRepository]) {
     if repos.is_empty() {
         return;
     }
@@ -132,20 +132,20 @@ fn dependency_list_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<(Strin
         .collect()
 }
 
-pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
+pub fn dependency_list(text: &str) -> Vec<(String, String)> {
     dependency_list_lines(text.lines())
 }
 
 /// One module's report from the model run, which writes `dependency:tree`
 /// and then appends `dependency:list` to the same file. The tree needs no
 /// resolution, so it is there for a module whose list is not.
-pub(super) struct ModuleReport {
-    pub(super) tree: Option<Vec<TreeArtifact>>,
-    pub(super) list: Option<Vec<(String, String)>>,
+pub struct ModuleReport {
+    pub tree: Option<Vec<TreeArtifact>>,
+    pub list: Option<Vec<(String, String)>>,
 }
 
 /// Split a module's report into its tree and its list.
-pub(super) fn module_report(text: &str) -> ModuleReport {
+pub fn module_report(text: &str) -> ModuleReport {
     let lines: Vec<&str> = text.lines().collect();
     // A tree starts at its root, `group:artifact:packaging:version`, the one
     // line of the report with no whitespace.
@@ -181,7 +181,7 @@ pub(super) fn module_report(text: &str) -> ModuleReport {
 /// The external dependencies a module's tree names, each at the exact version
 /// and classifier the tree resolved and with its transitives excluded, so
 /// resolving them fetches precisely the archives the tree lists.
-pub(super) fn tree_dependencies(artifacts: &[TreeArtifact]) -> Vec<PomDependency> {
+pub fn tree_dependencies(artifacts: &[TreeArtifact]) -> Vec<PomDependency> {
     artifacts
         .iter()
         .map(|a| PomDependency {
@@ -199,16 +199,16 @@ pub(super) fn tree_dependencies(artifacts: &[TreeArtifact]) -> Vec<PomDependency
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct TreeArtifact {
-    pub(super) group: String,
-    pub(super) artifact: String,
-    pub(super) kind: String,
-    pub(super) classifier: Option<String>,
-    pub(super) version: String,
-    pub(super) scope: String,
+pub struct TreeArtifact {
+    pub group: String,
+    pub artifact: String,
+    pub kind: String,
+    pub classifier: Option<String>,
+    pub version: String,
+    pub scope: String,
 }
 
-pub(super) fn tree_artifacts(text: &str) -> Vec<TreeArtifact> {
+pub fn tree_artifacts(text: &str) -> Vec<TreeArtifact> {
     text.lines()
         .skip(1)
         .filter_map(|line| {
@@ -240,7 +240,7 @@ pub(super) fn tree_artifacts(text: &str) -> Vec<TreeArtifact> {
 /// POM carries, each coordinate once. They pin the versions its transitive
 /// dependencies resolve to, which differ from one module of a reactor to the
 /// next.
-pub(super) fn managed_dependencies_of(project: &ReactorProject) -> Vec<&PomDependency> {
+pub fn managed_dependencies_of(project: &ReactorProject) -> Vec<&PomDependency> {
     let mut out: Vec<&PomDependency> = Vec::new();
     let mut seen: FxHashSet<(&str, &str, &str, Option<&str>)> = FxHashSet::default();
     for dep in &project.managed_dependencies {
@@ -260,7 +260,7 @@ pub(super) fn managed_dependencies_of(project: &ReactorProject) -> Vec<&PomDepen
     out
 }
 
-pub(super) fn write_dependency_xml(xml: &mut String, d: &PomDependency) {
+pub fn write_dependency_xml(xml: &mut String, d: &PomDependency) {
     let _ = writeln!(
         xml,
         "  <dependency>\n    <groupId>{}</groupId>\
@@ -294,7 +294,7 @@ pub(super) fn write_dependency_xml(xml: &mut String, d: &PomDependency) {
     xml.push_str("  </dependency>\n");
 }
 
-pub(super) fn write_synthetic_root_pom(
+pub fn write_synthetic_root_pom(
     fallback_dir: &Path,
     child_count: usize,
     repos: &[MavenRepository],
@@ -316,7 +316,7 @@ pub(super) fn write_synthetic_root_pom(
     std::fs::write(fallback_dir.join("pom.xml"), xml).is_ok()
 }
 
-pub(super) fn write_synthetic_child_pom(
+pub fn write_synthetic_child_pom(
     fallback_dir: &Path,
     j: usize,
     dep: &PomDependency,
@@ -351,7 +351,7 @@ pub(super) fn write_synthetic_child_pom(
 
 /// Keep resolver diagnostics local to the synthetic child Maven identifies.
 /// An unscoped message cannot reject a coordinate from another project.
-pub(super) fn extract_unresolvable_full_coordinates(
+pub fn extract_unresolvable_full_coordinates(
     output: &str,
 ) -> FxHashMap<usize, FxHashSet<FullCoordKey>> {
     static PROJECT_RE: std::sync::OnceLock<Option<regex_lite::Regex>> = std::sync::OnceLock::new();
@@ -423,111 +423,3 @@ pub(super) fn extract_unresolvable_full_coordinates(
     bad
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pom::parse_reactor;
-
-    #[test]
-    fn a_dependency_list_gives_each_entry_its_scope_and_file() {
-        let text = "\nThe following files have been resolved:\n\
-             \x20  org.a:a:jar:1.0:compile:/m2/org/a/a/1.0/a-1.0.jar -- module org.a\n\
-             \x20  org.b:b:jar:tests:2.0:test:/r/b/target/test-classes\n\
-             \x20  org.c:c:jar:3.0:provided:/m2/c-3.0.jar (optional)\n\
-             \x20  none\n";
-        assert_eq!(
-            dependency_list(text),
-            [
-                ("compile", "/m2/org/a/a/1.0/a-1.0.jar"),
-                ("test", "/r/b/target/test-classes"),
-                ("provided", "/m2/c-3.0.jar"),
-            ]
-            .map(|(s, f)| (s.to_string(), f.to_string()))
-            .to_vec()
-        );
-    }
-
-    #[test]
-    fn a_dependency_list_leaves_out_a_pom_type_descriptor() {
-        let text = "\nThe following files have been resolved:\n\
-             \x20  com.kohlschutter.junixsocket:junixsocket-core:pom:2.11.1:test:\
-             /m2/junixsocket-core/2.11.1/junixsocket-core-2.11.1.pom\n\
-             \x20  com.kohlschutter.junixsocket:junixsocket-common:jar:2.11.1:test:\
-             /m2/junixsocket-common/2.11.1/junixsocket-common-2.11.1.jar\n";
-        assert_eq!(
-            dependency_list(text),
-            [(
-                "test".to_string(),
-                "/m2/junixsocket-common/2.11.1/junixsocket-common-2.11.1.jar".to_string()
-            )]
-        );
-    }
-
-    #[test]
-    fn a_model_run_report_holds_the_tree_then_the_list() {
-        let both = "x:app:jar:1\n+- g:a:jar:1:compile\n\\- g:b:pom:1:compile\n\
-                    \nThe following files have been resolved:\n   g:a:jar:1:compile:/m2/a-1.jar\n";
-        let report = module_report(both);
-        let tree = report.tree.unwrap();
-        assert_eq!(tree.len(), 1);
-        assert_eq!(tree[0].artifact, "a");
-        assert_eq!(
-            report.list.unwrap(),
-            [("compile".to_string(), "/m2/a-1.jar".to_string())]
-        );
-
-        // `dependency:list` failed after the tree was written.
-        let tree_only = module_report("x:app:jar:1\n\\- g:a:jar:1:compile\n");
-        assert_eq!(tree_only.tree.unwrap().len(), 1);
-        assert!(tree_only.list.is_none());
-
-        // No tree at all: the whole report is a list.
-        let list_only = module_report(
-            "\nThe following files have been resolved:\n   g:a:jar:1:compile:/m2/a-1.jar\n",
-        );
-        assert!(list_only.tree.is_none());
-        assert_eq!(list_only.list.unwrap().len(), 1);
-    }
-
-    #[test]
-    fn tree_dependencies_pin_exact_versions_without_transitives() {
-        let artifacts = tree_artifacts("x:app:jar:1\n\\- g:a:test-jar:tests:2:test\n");
-        let deps = tree_dependencies(&artifacts);
-        assert_eq!(deps.len(), 1);
-        assert_eq!(
-            (
-                deps[0].version.as_str(),
-                deps[0].classifier.as_deref(),
-                deps[0].scope.as_str()
-            ),
-            ("2", Some("tests"), "test")
-        );
-        assert_eq!(deps[0].exclusions, [("*".to_string(), "*".to_string())]);
-    }
-
-    #[test]
-    fn declared_repository_release_and_snapshot_flags_are_preserved_in_synthetic_xml() {
-        let xml = r#"<projects>
-          <project>
-            <groupId>x</groupId><artifactId>a</artifactId><version>1</version>
-            <build><directory>/r/a/target</directory></build>
-            <repositories>
-              <repository>
-                <id>sonatype-snapshots</id>
-                <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-                <releases><enabled>false</enabled></releases>
-                <snapshots><enabled>true</enabled></snapshots>
-              </repository>
-            </repositories>
-          </project>
-        </projects>"#;
-        let reactor = parse_reactor(xml);
-        let repos = collect_reactor_repositories(&reactor);
-        let mut out = String::new();
-        write_repositories_xml(&mut out, &repos);
-        assert!(out.contains(
-            "<releases><enabled>false</enabled></releases><snapshots><enabled>true</enabled>\
-              </snapshots>"
-        ));
-    }
-}

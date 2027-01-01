@@ -11,6 +11,9 @@ description = ".vlie/project.json schema, .vlie.toml configuration loading, work
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 blake3 = "1"
 vlie-config = { path = "../../base/vlie-config" }

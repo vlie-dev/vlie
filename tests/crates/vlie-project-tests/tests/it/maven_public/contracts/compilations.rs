@@ -1,8 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::toolchain::JarArtifact;
-use super::*;
+use vlie_sync_maven::toolchain::JarArtifact;
+use vlie_sync_maven::pom::parse_reactor;
 
 #[test]
 fn maven_compiler_proc_property_and_execution_processor_paths_with_classifier() {

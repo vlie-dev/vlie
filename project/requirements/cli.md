@@ -1336,9 +1336,9 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   crates/app/vlied-engine/src/overlay/staged.rs,
   crates/app/vlie-lsp-session/src/watch.rs,
@@ -1485,11 +1485,11 @@ GitHub into cache directories under the workspace root.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
-  crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/workspace/vlie-project-model/src/format/editorconfig/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/editorconfig_parser_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/editorconfig.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -1762,13 +1762,14 @@ builds or filesystem writes.
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/release_notice.rs,
   crates/app/vlied/src/daemon/host.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/windows_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/trace.rs,
   editors/vscode/test/activation.test.ts,
   editors/vim/coc-vlie/test/client.test.ts,
-  editors/neovim/test/spec/unit.lua, editors/zed/src/settings.rs]
+  editors/neovim/test/spec/unit.lua,
+  editors/zed/src/settings.rs]
 
 Vlie MUST check for a newer release in its own release channel at most
 once per day per user, without sending an identifier, project data, or

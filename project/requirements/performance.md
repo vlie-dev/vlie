@@ -1154,7 +1154,7 @@ project uses.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs,
-  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
 A server comparison MUST report the part of a model server's preparation

@@ -4,7 +4,7 @@
 //! Maven range syntax is shared, but artifact and JDK versions sort differently.
 
 /// Compare both endpoints of each interval with the same ordering as the candidate.
-pub(super) fn meets<'a, T: Ord>(
+pub fn meets<'a, T: Ord>(
     version: &'a str,
     requirement: &'a str,
     key: impl Fn(&'a str) -> T,
@@ -95,25 +95,7 @@ fn artifact_key(version: &str) -> (Vec<Number<'_>>, Qualifier, Number<'_>) {
     (numbers, qualifier, revision)
 }
 
-pub(super) fn artifact_in_range(version: &str, range: &str) -> bool {
+pub fn artifact_in_range(version: &str, range: &str) -> bool {
     meets(version, range, artifact_key)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn artifact_components_compare_as_numbers_of_any_length() {
-        assert!(artifact_in_range("1.00012.0", "[1.12]"));
-        assert!(artifact_in_range("1.18446744073709551616", "(1.9,2)"));
-    }
-
-    #[test]
-    fn artifact_ranges_include_prereleases_in_maven_order() {
-        assert!(artifact_in_range("2.0-rc2", "[2.0-beta,2.0-rc10)"));
-        assert!(!artifact_in_range("2.0-SNAPSHOT", "[2.0,3)"));
-        assert!(artifact_in_range("2.0.Final", "[2]"));
-        assert!(artifact_in_range("2.0-sp1", "(2.0,3)"));
-    }
-}

@@ -5,8 +5,13 @@
 
 use std::fs;
 
-use super::*;
-use crate::config::parse;
+use std::num::NonZeroU16;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::SystemTime;
+use vlie_core::{Language, FileStamp};
+use vlie_project_model::{config, format::*};
+use vlie_project_model::config::parse;
 
 fn section(toml: &str) -> FormatSection {
     parse(toml, Path::new(".vlie.toml")).unwrap().format
@@ -155,13 +160,12 @@ fn format_publication_rechecks_malformed_and_removed_configurations() {
     assert!(result.is_err());
     assert_eq!(observed.get(), Some(false));
     assert!(configs.daemon_warnings().is_empty());
-    let slot = Arc::clone(&configs.loaded.lock()[&child]);
-    let malformed_revision = slot.lock().revision;
+    let malformed_revision = configs.cached_revision(&child).unwrap();
     fs::write(&child, "[format]\nindent_width = 1000").unwrap();
     assert!(configs.section_for(&target).is_err());
-    assert_eq!(slot.lock().revision, malformed_revision + 1);
+    assert_eq!(configs.cached_revision(&child), Some(malformed_revision + 1));
     assert!(configs.section_for(&target).is_err());
-    assert_eq!(slot.lock().revision, malformed_revision + 1);
+    assert_eq!(configs.cached_revision(&child), Some(malformed_revision + 1));
 
     fs::write(
         &child,
@@ -247,8 +251,7 @@ fn format_publication_reuses_recent_content_without_reparsing() {
     }
     assert_eq!(parses.get(), 1);
     let path = dir.path().join(".vlie.toml");
-    let slot = Arc::clone(&configs.loaded.lock()[&path]);
-    assert_eq!(slot.lock().revision, 1);
+    assert_eq!(configs.cached_revision(&path), Some(1));
 }
 
 #[cfg(unix)]
@@ -280,8 +283,7 @@ fn format_publication_settled_stamp_hit_and_replacement() {
         )
         .unwrap();
     assert_eq!(section.shared.indent_width, Some(3));
-    let slot = Arc::clone(&configs.loaded.lock()[&path]);
-    assert!(slot.lock().loaded.as_ref().unwrap().stamp.is_some());
+    assert!(configs.has_settled_stamp(&path));
     let clock_reads = std::cell::Cell::new(0);
     let hit = configs
         .section_with_clock(
@@ -330,6 +332,5 @@ fn format_publication_concurrent_equal_content_reuses_winner() {
         let second = scope.spawn(read);
         assert!(Arc::ptr_eq(&first.join().unwrap(), &second.join().unwrap()));
     });
-    let slot = Arc::clone(&configs.loaded.lock()[&path]);
-    assert_eq!(slot.lock().revision, 1);
+    assert_eq!(configs.cached_revision(&path), Some(1));
 }

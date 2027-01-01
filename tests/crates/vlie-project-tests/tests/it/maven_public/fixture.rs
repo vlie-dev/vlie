@@ -3,12 +3,12 @@
 
 //! Fake Maven wrapper and persisted compiler status fixtures.
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
-pub(super) const COMPILE_RECORDS: [&str; 2] = [
-    "maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst",
-    "maven-status/maven-compiler-plugin/testCompile/default-testCompile/inputFiles.lst",
-];
+#[cfg(unix)]
+pub(super) use vlie_sync_maven::build::COMPILE_RECORDS;
 
 /// The effective POM `help:effective-pom` writes for a module at each of
 /// `dirs`, in a reactor where there are several: its build directory

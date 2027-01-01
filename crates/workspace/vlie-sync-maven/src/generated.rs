@@ -16,10 +16,10 @@ use vlie_sync_inputs::build_inputs::resolved;
 /// A directory declared by a lifecycle generator, including outputs that
 /// have not appeared on disk.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct GeneratedDirectory {
-    pub(super) path: PathBuf,
-    pub(super) kind: &'static str,
-    pub(super) expected: bool,
+pub struct GeneratedDirectory {
+    pub path: PathBuf,
+    pub kind: &'static str,
+    pub expected: bool,
 }
 
 struct ExecutionConfiguration<'a, 'input> {
@@ -45,7 +45,7 @@ impl<'a, 'input> ExecutionConfiguration<'a, 'input> {
 
 /// Source output directories of lifecycle generators known to Maven sync.
 /// Execution configuration takes precedence over plugin configuration.
-pub(super) fn lifecycle_generated_dirs(
+pub fn lifecycle_generated_dirs(
     build: roxmltree::Node,
     module_dir: &Path,
     build_dir: &Path,
@@ -250,7 +250,7 @@ fn has_input(dir: &Path, extension: &str, filter: &SourceFilter) -> bool {
 
 /// Whether a generator with an unconfirmed lifecycle has an absent output
 /// directory feeding this compilation. Empty output directories are valid.
-fn missing_generated_sources<'a>(
+pub fn missing_generated_sources<'a>(
     directories: impl IntoIterator<Item = &'a GeneratedDirectory>,
     roots: impl IntoIterator<Item = &'a SourceRootConfig>,
     kind: &str,
@@ -274,13 +274,13 @@ fn has_java_inputs(roots: &[SourceRootConfig], compilation: &CompilationConfig) 
 
 /// Source roots with ownership boundaries for the default and extra
 /// compiler executions. Copy recovery takes place before availability checks.
-pub(super) struct ModuleSourceRoots {
-    pub(super) roots: Vec<SourceRootConfig>,
-    pub(super) default_roots: FxHashSet<String>,
-    pub(super) extra_roots: Vec<Vec<String>>,
+pub struct ModuleSourceRoots {
+    pub roots: Vec<SourceRootConfig>,
+    pub default_roots: FxHashSet<String>,
+    pub extra_roots: Vec<Vec<String>>,
 }
 
-pub(super) fn module_source_roots(root: &Path, project_info: &ReactorProject) -> ModuleSourceRoots {
+pub fn module_source_roots(root: &Path, project_info: &ReactorProject) -> ModuleSourceRoots {
     let mut source_roots = project_info.roots.clone();
     recover_copies(root, &project_info.source_copies, &mut source_roots);
     let declared_generated_dirs = project_info
@@ -351,7 +351,7 @@ pub(super) fn module_source_roots(root: &Path, project_info: &ReactorProject) ->
 /// Use only the roots owned by this compilation, after copy recovery and
 /// extra execution placement. Shared lifecycle outputs belong to the default
 /// compilation or to its replacement when no default survives.
-pub(super) fn generated_sources_incomplete(
+pub fn generated_sources_incomplete(
     project: &ReactorProject,
     module: &ModuleConfig,
     compilation: &CompilationConfig,
@@ -391,7 +391,7 @@ fn dir_has_source(dir: &Path) -> bool {
         })
 }
 
-fn generated_roots(build_dir: &Path, known: &[&Path]) -> Vec<SourceRootConfig> {
+pub fn generated_roots(build_dir: &Path, known: &[&Path]) -> Vec<SourceRootConfig> {
     let build_dir = resolved(build_dir);
     // Compare paths using the same existing-prefix resolution as the build model.
     // Declared roots also reserve their boundaries before a generator writes files.
@@ -442,226 +442,3 @@ fn generated_roots(build_dir: &Path, known: &[&Path]) -> Vec<SourceRootConfig> {
     roots
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lifecycle_outputs_keep_compilation_ownership_when_unavailable() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let module = tmp.path();
-        let target = module.join("target");
-        std::fs::create_dir_all(module.join("src/main/proto")).unwrap();
-        std::fs::write(module.join("src/main/proto/message.proto"), "").unwrap();
-        std::fs::create_dir_all(module.join("src/test/groovy")).unwrap();
-        std::fs::write(module.join("src/test/groovy/Spec.groovy"), "class Spec {}").unwrap();
-        let xml = r#"<build><plugins>
-            <plugin><artifactId>protobuf-maven-plugin</artifactId>
-              <executions>
-                <execution><goals><goal>compile</goal></goals></execution>
-                <execution><goals><goal>compile-custom</goal></goals>
-                  <configuration><pluginId>grpc-java</pluginId>
-                    <outputBaseDirectory>target/custom</outputBaseDirectory>
-                  </configuration></execution>
-                <execution><goals><goal>test-compile</goal></goals></execution>
-              </executions></plugin>
-            <plugin><artifactId>kotlin-maven-plugin</artifactId>
-              <executions><execution><goals><goal>test-kapt</goal></goals></execution>
-              </executions></plugin>
-            <plugin><artifactId>gmavenplus-plugin</artifactId>
-              <executions>
-                <execution><goals><goal>generateTestStubs</goal></goals></execution>
-                <execution><phase>none</phase><goals><goal>generateStubs</goal></goals></execution>
-              </executions></plugin>
-          </plugins></build>"#;
-        let doc = roxmltree::Document::parse(xml).unwrap();
-        let outputs = lifecycle_generated_dirs(doc.root_element(), module, &target);
-        assert!(missing_generated_sources(&outputs, &[], "source"));
-        assert!(missing_generated_sources(&outputs, &[], "test"));
-
-        for path in ["generated-sources/protobuf/java", "custom/grpc-java"] {
-            std::fs::create_dir_all(target.join(path)).unwrap();
-        }
-        assert!(!missing_generated_sources(&outputs, &[], "source"));
-        assert!(missing_generated_sources(&outputs, &[], "test"));
-        for path in [
-            "generated-sources/kapt/test",
-            "generated-sources/kaptKotlin/test",
-        ] {
-            std::fs::create_dir_all(target.join(path)).unwrap();
-            assert!(
-                outputs
-                    .iter()
-                    .any(|output| { output.path == target.join(path) && output.kind == "test" })
-            );
-        }
-        // Missing Groovy test stubs still make the test compilation incomplete.
-        assert!(missing_generated_sources(&outputs, &[], "test"));
-        std::fs::create_dir_all(target.join("generated-sources/groovy-stubs/test")).unwrap();
-        // Neither the disabled main stub generator nor the protobuf test goal
-        // without input schemas requires an output directory.
-        assert!(!missing_generated_sources(&outputs, &[], "source"));
-        assert!(!missing_generated_sources(&outputs, &[], "test"));
-    }
-
-    #[test]
-    fn groovy_generation_requires_selected_inputs_and_enabled_test_stubs() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let module = tmp.path();
-        let target = module.join("target");
-        let xml = r#"<build><plugins><plugin><artifactId>gmavenplus-plugin</artifactId>
-            <configuration><sources><fileset><directory>custom/main</directory>
-              <includes><include>**/*.groovy</include></includes>
-              <excludes><exclude>**/Ignored.groovy</exclude></excludes>
-            </fileset></sources></configuration><executions>
-            <execution><goals><goal>generateStubs</goal></goals></execution>
-            <execution><goals><goal>generateTestStubs</goal></goals>
-              <configuration><skipTests>true</skipTests></configuration></execution>
-            </executions></plugin></plugins></build>"#;
-        let doc = roxmltree::Document::parse(xml).unwrap();
-        let outputs = || lifecycle_generated_dirs(doc.root_element(), module, &target);
-        assert!(!missing_generated_sources(&outputs(), &[], "source"));
-        assert!(!missing_generated_sources(&outputs(), &[], "test"));
-        std::fs::create_dir_all(module.join("custom/main")).unwrap();
-        std::fs::write(module.join("custom/main/Ignored.groovy"), "").unwrap();
-        assert!(!missing_generated_sources(&outputs(), &[], "source"));
-        std::fs::write(module.join("custom/main/Included.groovy"), "").unwrap();
-        assert!(missing_generated_sources(&outputs(), &[], "source"));
-        std::fs::create_dir_all(module.join("src/test/groovy")).unwrap();
-        std::fs::write(module.join("src/test/groovy/Spec.groovy"), "").unwrap();
-        assert!(!missing_generated_sources(&outputs(), &[], "test"));
-        let enabled = xml.replace(
-            "<skipTests>true</skipTests>",
-            "<skipTests>false</skipTests>",
-        );
-        let enabled = roxmltree::Document::parse(&enabled).unwrap();
-        let outputs = lifecycle_generated_dirs(enabled.root_element(), module, &target);
-        assert!(missing_generated_sources(&outputs, &[], "test"));
-    }
-
-    #[test]
-    fn generated_directories_are_roots() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let target = tmp.path().canonicalize().unwrap().join("target");
-        let parser = target.join("generated-sources/javacc/p");
-        std::fs::create_dir_all(&parser).unwrap();
-        std::fs::write(parser.join("P.java"), "").unwrap();
-        std::fs::create_dir_all(target.join("generated-sources/empty")).unwrap();
-        let roots = generated_roots(&target, &[]);
-        assert_eq!(roots.len(), 1);
-        assert!(roots[0].generated);
-    }
-
-    #[test]
-    fn fallback_respects_nested_declared_generated_roots() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let target = tmp.path().canonicalize().unwrap().join("target");
-        let main = target.join("generated-sources/shared/main");
-        let test = target.join("generated-sources/shared/test");
-        for dir in [&main, &test] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("Generated.java"), "").unwrap();
-        }
-        let known = [test.as_path()];
-        let roots = generated_roots(&target, &known);
-        assert_eq!(roots.len(), 1);
-        assert_eq!(Path::new(&roots[0].path), main);
-        assert_eq!(roots[0].kind, "source");
-
-        let shared = main.parent().unwrap();
-        std::fs::write(shared.join("Direct.java"), "").unwrap();
-        let roots = generated_roots(&target, &known);
-        assert_eq!(roots.len(), 2);
-        let direct = roots.iter().find(|r| Path::new(&r.path) == shared).unwrap();
-        assert!(!direct.excludes_path(Path::new("Direct.java")));
-        assert!(direct.excludes_path(Path::new("test/Generated.java")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn fallback_respects_declared_roots_through_build_directory_aliases() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let target = tmp.path().canonicalize().unwrap().join("output");
-        let alias = tmp.path().join("target");
-        let main = target.join("generated-sources/shared/main");
-        let test = target.join("generated-sources/shared/test");
-        for dir in [&main, &test] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("Generated.java"), "").unwrap();
-        }
-        std::os::unix::fs::symlink(&target, &alias).unwrap();
-        let declared = alias.join("generated-sources/shared/test");
-        let known = [declared.as_path()];
-        for build_dir in [&target, &alias] {
-            let roots = generated_roots(build_dir, &known);
-            assert_eq!(roots.len(), 1);
-            assert_eq!(Path::new(&roots[0].path), main);
-            assert_eq!(roots[0].kind, "source");
-        }
-    }
-
-    #[test]
-    fn groovy_registration_goals_use_nonblank_output_configuration() {
-        let xml = r#"<build><plugins><plugin>
-          <artifactId>gmavenplus-plugin</artifactId>
-          <configuration>
-            <stubsOutputDirectory>target/configured/main</stubsOutputDirectory>
-            <testStubsOutputDirectory>   </testStubsOutputDirectory>
-          </configuration>
-          <executions>
-            <execution><goals><goal>addStubSources</goal></goals>
-              <configuration><stubsOutputDirectory>  </stubsOutputDirectory></configuration>
-            </execution>
-            <execution><goals><goal>addTestStubSources</goal></goals></execution>
-          </executions>
-        </plugin></plugins></build>"#;
-        let doc = roxmltree::Document::parse(xml).unwrap();
-        let roots: Vec<_> =
-            lifecycle_generated_dirs(doc.root_element(), Path::new("/m"), Path::new("/m/target"))
-                .into_iter()
-                .map(|output| (output.path, output.kind))
-                .collect();
-        assert_eq!(
-            roots,
-            [
-                (PathBuf::from("/m/target/configured/main"), "source"),
-                (
-                    PathBuf::from("/m/target/generated-sources/groovy-stubs/test"),
-                    "test"
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn groovy_generation_uses_execution_and_plugin_output_directories() {
-        let xml = r#"<build><plugins><plugin>
-          <artifactId>gmavenplus-plugin</artifactId>
-          <configuration>
-            <stubsOutputDirectory>target/custom/main</stubsOutputDirectory>
-          </configuration>
-          <executions>
-            <execution><goals><goal>generateStubs</goal></goals></execution>
-            <execution><goals><goal>generateTestStubs</goal></goals>
-              <configuration>
-                <testStubsOutputDirectory>target/custom/test</testStubsOutputDirectory>
-              </configuration>
-            </execution>
-            <execution><goals><goal>compileTests</goal></goals></execution>
-          </executions>
-        </plugin></plugins></build>"#;
-        let doc = roxmltree::Document::parse(xml).unwrap();
-        let roots: Vec<_> =
-            lifecycle_generated_dirs(doc.root_element(), Path::new("/m"), Path::new("/m/target"))
-                .into_iter()
-                .map(|output| (output.path, output.kind))
-                .collect();
-        assert_eq!(
-            roots,
-            [
-                (PathBuf::from("/m/target/custom/main"), "source"),
-                (PathBuf::from("/m/target/custom/test"), "test")
-            ]
-        );
-    }
-}

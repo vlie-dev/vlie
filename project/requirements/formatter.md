@@ -154,7 +154,7 @@ MUST print the group in break mode.
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs]
 

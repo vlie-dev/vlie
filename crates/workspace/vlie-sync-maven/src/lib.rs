@@ -4,37 +4,21 @@
 //! Maven build-system sync backend, effective POM parser, and reactor
 //! resolution.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod ant;
-mod build;
-#[cfg(test)]
-mod compilation_tests;
-mod compiler;
-mod effective;
-mod extras;
-#[cfg(test)]
-#[cfg(unix)]
-mod freshness_tests;
-mod generated;
-#[cfg(test)]
-mod lifecycle_tests;
+pub mod ant;
+pub mod build;
+pub mod compiler;
+pub mod effective;
+pub mod extras;
+pub mod generated;
 mod model_run;
-mod pom;
-#[cfg(test)]
-mod pom_tests;
-#[cfg(all(test, unix))]
-mod processor_availability_tests;
-mod reactor;
-mod recovery;
-#[cfg(test)]
-mod recovery_tests;
-mod runner;
-mod toolchain;
-mod tree;
-mod unpacked;
-mod version;
+pub mod pom;
+pub mod reactor;
+pub mod recovery;
+pub mod runner;
+pub mod toolchain;
+pub mod tree;
+pub mod unpacked;
+pub mod version;
 
 use std::path::{Path, PathBuf};
 
@@ -45,15 +29,9 @@ use vlie_sync_core::Extracted;
 use vlie_sync_core::options::{SyncError, SyncOptions};
 
 use build::{ModelLifecycle, compile_processors, model_lifecycle};
-#[cfg(test)]
-use compiler::JavaLevel;
 use generated::{ModuleSourceRoots, generated_sources_incomplete, module_source_roots};
-#[cfg(test)]
-use pom::{ReactorIndex, parse_reactor};
 use pom::{module_coordinates, module_id};
 use recovery::reactor_classpaths;
-#[cfg(test)]
-use runner::run_line;
 use runner::{best_effort, find_maven, maven_run};
 use toolchain::{HostJdk, LocalRepository, Toolchains, dependency_config};
 use unpacked::resolve_unpacked_archives;
@@ -63,7 +41,7 @@ use vlie_sync_core::config::{
 };
 
 /// The file, beside each module, its dependency list is written to.
-pub(crate) const DEPENDENCY_LIST: &str = ".vlie/dependencies.txt";
+pub const DEPENDENCY_LIST: &str = ".vlie/dependencies.txt";
 
 /// Turns off Maven's build cache extension for a model query.
 pub(crate) const NO_BUILD_CACHE: &str = "-Dmaven.build.cache.enabled=false";
@@ -80,25 +58,6 @@ pub(crate) const VERIFICATION_SKIPS: &[&str] = &[
     "-Dforbiddenapis.skip=true",
     "-Djacoco.skip=true",
 ];
-
-/// Sync the Maven build at `root` alone, with no build nested in it, and
-/// write its model to `.vlie/project.json`.
-///
-/// The model returned is the one written, the user's working set included
-/// (REQ-9907). Under [`SyncOptions::resync`] the model an earlier sync left
-/// is removed first, so a resync that fails leaves none (REQ-8698).
-///
-/// # Errors
-///
-/// A [`SyncError`] when the sync wrote no model: no Maven, no JVM, a Maven
-/// that ran past [`SyncOptions::timeout`], or one that described no reactor.
-#[cfg(test)]
-fn sync_maven(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
-    let options = options
-        .clone()
-        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    vlie_sync_core::sync_alone(root, &options, || extract(root, &options))
-}
 
 /// The model of the Maven build at `root` alone, which the caller writes.
 ///
@@ -583,7 +542,7 @@ pub fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncErro
 /// The last `-d <dir>` passed in `args`, resolved against `module_dir`,
 /// respecting javac's option-operand grammar and preserving verbatim path
 /// spelling.
-pub(crate) fn explicit_javac_output_dir(args: &[String], module_dir: &Path) -> Option<PathBuf> {
+pub fn explicit_javac_output_dir(args: &[String], module_dir: &Path) -> Option<PathBuf> {
     let mut output = None;
     let mut i = 0;
     while i < args.len() {
@@ -626,16 +585,3 @@ impl JarPool {
     }
 }
 
-#[cfg(test)]
-fn runs_processor(
-    args: &[String],
-    classpath: Option<&[String]>,
-    archives: &mut FxHashMap<String, bool>,
-) -> bool {
-    let level = JavaLevel {
-        args: args.to_vec(),
-        ..JavaLevel::default()
-    };
-    let empty_index = ReactorIndex::new(&[]);
-    build::runs_processor_in_reactor(&level, classpath, &[], &empty_index, None, archives)
-}

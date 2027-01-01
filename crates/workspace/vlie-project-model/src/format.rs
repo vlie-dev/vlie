@@ -21,7 +21,8 @@ use vlie_core::{AliasImports, ContentHash, FileStamp, IndentStyle, Language, Sta
 
 use crate::config::{self, ConfigError};
 
-mod editorconfig;
+/// EditorConfig parsing and resolution.
+pub mod editorconfig;
 
 pub use editorconfig::{
     EditorConfigLookup, EditorConfigProperties, SpecVersion, SpecVersionError,
@@ -227,7 +228,7 @@ pub enum FormatConfigError {
 }
 
 /// Reads the `format` value of a parsed `.vlie.toml`.
-pub(crate) fn parse_section(
+pub fn parse_section(
     value: Option<&toml::Value>,
 ) -> Result<FormatSection, FormatConfigError> {
     let Some(value) = value else {
@@ -466,6 +467,18 @@ struct Slot {
 type SharedSlot = Arc<Mutex<Slot>>;
 
 impl FormatConfigs {
+    /// Revision of the cached configuration, if one has been loaded.
+    pub fn cached_revision(&self, path: &Path) -> Option<u64> {
+        let slot = self.loaded.lock().get(path).cloned()?;
+        let revision = slot.lock().revision;
+        Some(revision)
+    }
+
+    /// Whether a cached configuration carries a settled file stamp.
+    pub fn has_settled_stamp(&self, path: &Path) -> bool {
+        self.loaded.lock().get(path).is_some_and(|slot| slot.lock().loaded.as_ref().is_some_and(|loaded| loaded.stamp.is_some()))
+    }
+
     /// Uses an explicit configuration file for all target paths, or discovers
     /// the configuration for each target when no file is supplied.
     ///
@@ -518,7 +531,8 @@ impl FormatConfigs {
         self.section_with_loader(path, observe, config::parse_loaded)
     }
 
-    fn section_with_loader(
+    /// Resolve a section with a caller-provided configuration loader.
+    pub fn section_with_loader(
         &self,
         path: &Path,
         observe: impl FnOnce(&Path, bool, u64),
@@ -527,7 +541,8 @@ impl FormatConfigs {
         self.section_with_clock(path, observe, load, SystemTime::now)
     }
 
-    fn section_with_clock(
+    /// Resolve a section with a caller-provided loader and clock.
+    pub fn section_with_clock(
         &self,
         path: &Path,
         observe: impl FnOnce(&Path, bool, u64),
@@ -701,6 +716,3 @@ impl FormatConfigs {
         Ok(self.section_for(&path)?.resolve(language, &path, editor))
     }
 }
-
-#[cfg(test)]
-mod tests;

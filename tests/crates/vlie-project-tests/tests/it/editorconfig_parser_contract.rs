@@ -4,7 +4,7 @@
 //! Tests of the EditorConfig core. The official core test suite runs against
 //! the `editorconfig` example of this crate in CI.
 
-use super::parser::parse;
+use vlie_project_model::format::editorconfig::parser::parse;
 
 #[test]
 fn a_header_starts_and_ends_a_line_with_brackets() {

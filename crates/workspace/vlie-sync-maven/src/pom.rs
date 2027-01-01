@@ -18,36 +18,36 @@ use vlie_sync_core::config::{ModuleCoordinates, SourceRootConfig};
 /// A `<repository>` declared in an effective POM, preserved when materializing
 /// missing external artifacts via a synthetic POM.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct MavenRepository {
-    pub(super) id: String,
-    pub(super) url: String,
-    pub(super) releases_enabled: Option<bool>,
-    pub(super) snapshots_enabled: Option<bool>,
+pub struct MavenRepository {
+    pub id: String,
+    pub url: String,
+    pub releases_enabled: Option<bool>,
+    pub snapshots_enabled: Option<bool>,
 }
 
 /// A resolved `<dependency>` declared in a module's effective POM.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct PomDependency {
-    pub(super) group: String,
-    pub(super) artifact: String,
-    pub(super) version: String,
-    pub(super) kind: String,
-    pub(super) classifier: Option<String>,
-    pub(super) scope: String,
-    pub(super) optional: bool,
-    pub(super) system_path: Option<String>,
-    pub(super) exclusions: Vec<(String, String)>,
+pub struct PomDependency {
+    pub group: String,
+    pub artifact: String,
+    pub version: String,
+    pub kind: String,
+    pub classifier: Option<String>,
+    pub scope: String,
+    pub optional: bool,
+    pub system_path: Option<String>,
+    pub exclusions: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct MavenKotlin {
-    pub(super) present: bool,
-    pub(super) version: Option<String>,
-    pub(super) language: Option<String>,
-    pub(super) api: Option<String>,
-    pub(super) args: Vec<String>,
-    pub(super) plugin_ids: Vec<String>,
-    pub(super) executions: [Option<Vec<String>>; 2],
+pub struct MavenKotlin {
+    pub present: bool,
+    pub version: Option<String>,
+    pub language: Option<String>,
+    pub api: Option<String>,
+    pub args: Vec<String>,
+    pub plugin_ids: Vec<String>,
+    pub executions: [Option<Vec<String>>; 2],
 }
 
 fn kotlin_plugin_id(name: &str) -> &str {
@@ -192,35 +192,35 @@ impl MavenKotlin {
 }
 
 /// One module of the reactor the effective POM describes.
-pub(super) struct ReactorProject {
-    pub(super) coordinates: (String, String, String),
-    pub(super) dir: PathBuf,
-    pub(super) build_dir: PathBuf,
+pub struct ReactorProject {
+    pub coordinates: (String, String, String),
+    pub dir: PathBuf,
+    pub build_dir: PathBuf,
     /// Whether `dir` and `build_dir` were already normalized via
     /// `build_inputs::resolved` by `maven::extract`.
-    pub(super) paths_resolved: bool,
-    pub(super) roots: Vec<SourceRootConfig>,
-    pub(super) level: JavaLevel,
-    pub(super) test_level: JavaLevel,
-    pub(super) toolchains: [Option<String>; 2],
-    pub(super) outputs: [PathBuf; 2],
-    pub(super) kotlin: bool,
-    pub(super) kotlin_options: MavenKotlin,
-    pub(super) companion_compilers: Vec<&'static str>,
-    pub(super) shaded_or_plugin: bool,
-    pub(super) build_plugins: Vec<(String, String)>,
-    pub(super) source_copies: Vec<SourceCopy>,
-    pub(super) unpacked_archives: Vec<UnpackedArchive>,
-    pub(super) classpath_report_filtered: bool,
-    pub(super) repositories: Vec<MavenRepository>,
-    pub(super) declared_java_module: Option<String>,
-    pub(super) declares_source_processor: bool,
-    pub(super) lifecycle_generated_dirs: Vec<GeneratedDirectory>,
-    pub(super) processor_outputs: [PathBuf; 2],
-    pub(super) custom_generated_dirs: Vec<(PathBuf, &'static str)>,
-    pub(super) extra_executions: Vec<ExtraCompileExecution>,
-    pub(super) dependencies: Vec<PomDependency>,
-    pub(super) managed_dependencies: Vec<PomDependency>,
+    pub paths_resolved: bool,
+    pub roots: Vec<SourceRootConfig>,
+    pub level: JavaLevel,
+    pub test_level: JavaLevel,
+    pub toolchains: [Option<String>; 2],
+    pub outputs: [PathBuf; 2],
+    pub kotlin: bool,
+    pub kotlin_options: MavenKotlin,
+    pub companion_compilers: Vec<&'static str>,
+    pub shaded_or_plugin: bool,
+    pub build_plugins: Vec<(String, String)>,
+    pub source_copies: Vec<SourceCopy>,
+    pub unpacked_archives: Vec<UnpackedArchive>,
+    pub classpath_report_filtered: bool,
+    pub repositories: Vec<MavenRepository>,
+    pub declared_java_module: Option<String>,
+    pub declares_source_processor: bool,
+    pub lifecycle_generated_dirs: Vec<GeneratedDirectory>,
+    pub processor_outputs: [PathBuf; 2],
+    pub custom_generated_dirs: Vec<(PathBuf, &'static str)>,
+    pub extra_executions: Vec<ExtraCompileExecution>,
+    pub dependencies: Vec<PomDependency>,
+    pub managed_dependencies: Vec<PomDependency>,
 }
 
 /// The projects of an effective POM: the `<project>` children of a
@@ -229,7 +229,7 @@ pub(super) struct ReactorProject {
 /// Text after the document's end is not read. `maven-dependency-plugin` 2.x,
 /// the default of Maven 3.6, still takes the `output` property that
 /// names the effective POM's file as its tree's, and appends the tree there.
-pub(super) fn parse_reactor(xml: &str) -> Vec<ReactorProject> {
+pub fn parse_reactor(xml: &str) -> Vec<ReactorProject> {
     // The parser reads the root element and every comment after it, and
     // fails at the first text that belongs to no document. An error inside
     // the document leaves a prefix that is no document either.
@@ -264,7 +264,7 @@ fn byte_offset(text: &str, at: roxmltree::TextPos) -> Option<usize> {
     Some(start + within)
 }
 
-pub(super) fn module_coordinates(
+pub fn module_coordinates(
     (group, artifact, _version): &(String, String, String),
 ) -> Option<ModuleCoordinates> {
     (!artifact.is_empty()).then(|| ModuleCoordinates {
@@ -694,7 +694,7 @@ fn parse_declared_java_module(build: roxmltree::Node, module_root: &Path) -> Opt
     explicit.or(automatic)
 }
 
-fn parse_companion_compilers(build: roxmltree::Node) -> Vec<&'static str> {
+pub fn parse_companion_compilers(build: roxmltree::Node) -> Vec<&'static str> {
     let mut out = Vec::new();
     for plugin in build
         .children()
@@ -719,7 +719,7 @@ fn parse_companion_compilers(build: roxmltree::Node) -> Vec<&'static str> {
     out
 }
 
-fn parse_build_plugins(build: roxmltree::Node) -> Vec<(String, String)> {
+pub fn parse_build_plugins(build: roxmltree::Node) -> Vec<(String, String)> {
     build
         .children()
         .filter(|n| n.has_tag_name("plugins"))
@@ -735,7 +735,7 @@ fn parse_build_plugins(build: roxmltree::Node) -> Vec<(String, String)> {
         .collect()
 }
 
-pub(super) fn module_id(root: &Path, dir: &Path) -> String {
+pub fn module_id(root: &Path, dir: &Path) -> String {
     match dir.strip_prefix(root) {
         Ok(rel) if !rel.as_os_str().is_empty() => {
             format!(":{}", rel.to_string_lossy().replace(['/', '\\'], ":"))
@@ -746,12 +746,12 @@ pub(super) fn module_id(root: &Path, dir: &Path) -> String {
 
 /// Pre-indexed reactor lookup table avoiding O(M) scans and redundant
 /// `canonicalize` syscalls on external repository JARs.
-pub(super) struct ReactorIndex<'a> {
+pub struct ReactorIndex<'a> {
     by_gav: FxHashMap<(&'a str, &'a str, &'a str), usize>,
 }
 
 impl<'a> ReactorIndex<'a> {
-    pub(super) fn new(reactor: &'a [ReactorProject]) -> Self {
+    pub fn new(reactor: &'a [ReactorProject]) -> Self {
         let mut by_gav = FxHashMap::default();
         for (index, p) in reactor.iter().enumerate() {
             if !p.coordinates.0.is_empty() && !p.coordinates.1.is_empty() {
@@ -767,7 +767,7 @@ impl<'a> ReactorIndex<'a> {
         Self { by_gav }
     }
 
-    pub(super) fn lookup(
+    pub fn lookup(
         &self,
         reactor: &[ReactorProject],
         entry: &Path,
@@ -810,55 +810,3 @@ impl<'a> ReactorIndex<'a> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_sibling_on_the_classpath_is_a_module_edge() {
-        let reactor = parse_reactor(
-            r#"<projects>
-              <project><groupId>com.g</groupId><artifactId>lib</artifactId><version>2</version>
-                <build><directory>/r/lib/target</directory></build></project>
-            </projects>"#,
-        );
-        let index = ReactorIndex::new(&reactor);
-        let jar = Path::new("/m2/repository/com/g/lib/2/lib-2.jar");
-        let tests = Path::new("/m2/repository/com/g/lib/2/lib-2-tests.jar");
-        let other = Path::new("/m2/repository/com/g/lib/1/lib-1.jar");
-        assert_eq!(index.lookup(&reactor, jar, None), Some((0, None)));
-        assert_eq!(
-            index.lookup(&reactor, tests, None),
-            Some((0, Some("test".into())))
-        );
-        assert_eq!(
-            index.lookup(&reactor, Path::new("/r/lib/target/classes"), None),
-            Some((0, None))
-        );
-        assert_eq!(index.lookup(&reactor, other, None), None);
-
-        let repository = Path::new("/data/m2cache");
-        let tests = repository.join("com/g/lib/2/lib-2-tests.jar");
-        assert_eq!(
-            index.lookup(&reactor, &tests, Some(repository)),
-            Some((0, Some("test".into())))
-        );
-        assert_eq!(index.lookup(&reactor, jar, Some(repository)), None);
-    }
-
-    #[test]
-    fn build_plugins_and_companion_compilers_are_read_from_the_plugins() {
-        let doc = roxmltree::Document::parse(
-            r#"<build><plugins>
-              <plugin><groupId>org.codehaus.gmavenplus</groupId>
-                <artifactId>gmavenplus-plugin</artifactId></plugin>
-              <plugin><artifactId>scala-maven-plugin</artifactId></plugin>
-              <plugin><artifactId>maven-compiler-plugin</artifactId></plugin>
-            </plugins></build>"#,
-        )
-        .unwrap();
-        let build = doc.root_element();
-        assert_eq!(parse_companion_compilers(build), ["groovyc", "scalac"]);
-        assert_eq!(parse_build_plugins(build).len(), 3);
-    }
-}

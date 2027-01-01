@@ -13,9 +13,9 @@ revised: 2026-12-29
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -33,7 +33,7 @@ observer callbacks.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -51,11 +51,11 @@ disabled, no overrides, latest language versions) and report no error.
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
-  crates/workspace/vlie-project-model/src/config/rules.rs,
+  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -80,7 +80,7 @@ with a partial configuration.
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
-  crates/workspace/vlie-project-model/src/config/rules.rs,
+  tests/crates/vlie-project-tests/tests/it/project_rule_schema.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/rules.rs]
 
 When `.vlie.toml` contains an unrecognized top-level table or an
@@ -152,7 +152,7 @@ or `smart-casts`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/format/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -177,7 +177,7 @@ query's declared memoization capacity as compiled and set no capacity.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs]
 
@@ -217,7 +217,7 @@ displayed at its resolved severity.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/format/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -257,7 +257,7 @@ change nothing.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/format/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -274,7 +274,7 @@ language server MUST log a warning and format that file as if
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/config.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -293,9 +293,9 @@ on a newer version.
 - tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
   crates/base/vlie-core/src/user_config_path.rs,
   crates/app/vlie-lsp/src/formatting.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
-  crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,

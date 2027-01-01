@@ -19,22 +19,22 @@ use vlie_sync_core::{SyncError, SyncOptions};
 
 /// One classpath per reactor module, in reactor order; `None` for a module
 /// whose classpath Maven didn't report.
-pub(super) type Classpaths = Vec<Option<Vec<String>>>;
+pub type Classpaths = Vec<Option<Vec<String>>>;
 
 /// Recovered compile and test classpaths plus per-module unresolved dependency
 /// coordinates (`REQ-8661`).
-pub(super) struct RecoveredClasspaths {
-    pub(super) compile: Classpaths,
-    pub(super) test: Classpaths,
-    pub(super) unresolved: Vec<Vec<String>>,
+pub struct RecoveredClasspaths {
+    pub compile: Classpaths,
+    pub test: Classpaths,
+    pub unresolved: Vec<Vec<String>>,
     /// Whether the original model run reached dependency reporting.
-    pub(super) lifecycle_reached: Vec<bool>,
+    pub lifecycle_reached: Vec<bool>,
 }
 
 /// Recover each reactor module's compile and test classpaths from the model
 /// run's reports and at most one more lifecycle-less run (`REQ-9518`,
 /// `REQ-9796`).
-pub(super) fn reactor_classpaths(
+pub fn reactor_classpaths(
     mvn: &Path,
     root: &Path,
     reactor: &[ReactorProject],
@@ -135,7 +135,7 @@ pub(super) fn reactor_classpaths(
     })
 }
 
-pub(super) fn reactor_plugin_coordinates(reactor: &[ReactorProject]) -> FxHashSet<(&str, &str)> {
+pub fn reactor_plugin_coordinates(reactor: &[ReactorProject]) -> FxHashSet<(&str, &str)> {
     reactor
         .iter()
         .filter(|p| {
@@ -145,7 +145,7 @@ pub(super) fn reactor_plugin_coordinates(reactor: &[ReactorProject]) -> FxHashSe
         .collect()
 }
 
-pub(super) fn uses_reactor_plugin(
+pub fn uses_reactor_plugin(
     project: &ReactorProject,
     reactor_plugin_coords: &FxHashSet<(&str, &str)>,
 ) -> bool {

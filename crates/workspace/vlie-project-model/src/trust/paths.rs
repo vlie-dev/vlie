@@ -11,14 +11,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::{TRUST_FILE_NAME, TrustError};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct NormalizedRoot {
+pub struct NormalizedRoot {
     /// Canonicalized path with any Windows `\\?\` prefix stripped.
-    pub(super) path: PathBuf,
+    pub path: PathBuf,
     /// Whether the filesystem holding `path` is case-insensitive.
-    pub(super) case_insensitive: bool,
+    pub case_insensitive: bool,
 }
 
-pub(super) fn normalize_existing_root(root: &Path) -> Result<NormalizedRoot, TrustError> {
+pub fn normalize_existing_root(root: &Path) -> Result<NormalizedRoot, TrustError> {
     let raw = fs::canonicalize(root).map_err(|source| TrustError::InvalidRoot {
         path: root.to_path_buf(),
         source,
@@ -33,7 +33,7 @@ pub(super) fn normalize_existing_root(root: &Path) -> Result<NormalizedRoot, Tru
 
 /// Normalize `root` for revocation, falling back to canonicalizing its longest
 /// existing ancestor if the workspace directory was already deleted from disk.
-pub(super) fn normalize_root_for_revoke(root: &Path) -> Result<NormalizedRoot, TrustError> {
+pub fn normalize_root_for_revoke(root: &Path) -> Result<NormalizedRoot, TrustError> {
     match normalize_existing_root(root) {
         Ok(normalized) => Ok(normalized),
         Err(TrustError::InvalidRoot { source, .. })
@@ -53,7 +53,7 @@ pub(super) fn normalize_root_for_revoke(root: &Path) -> Result<NormalizedRoot, T
 /// Resolve `<config_dir>/trust.toml` and verify it does not lie inside
 /// `workspace`, protecting against repository-controlled `XDG_CONFIG_HOME`
 /// values (such as `.envrc` or `mise.toml`) or symlinks into the workspace.
-pub(super) fn resolve_trust_file(
+pub fn resolve_trust_file(
     config_dir: &Path,
     workspace: &NormalizedRoot,
 ) -> Result<PathBuf, TrustError> {
@@ -214,7 +214,7 @@ pub fn resolved_path(path: &Path) -> PathBuf {
     }
 }
 
-fn strip_windows_verbatim_str(path: &str) -> String {
+pub fn strip_windows_verbatim_str(path: &str) -> String {
     if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")
     } else if let Some(rest) = path.strip_prefix(r"\\?\") {
@@ -276,7 +276,7 @@ fn is_case_insensitive_volume(canonical: &Path) -> bool {
 
 /// Toggle ASCII letter case in `segment`, returning `None` if it has no ASCII
 /// letters.
-fn flip_ascii_case(segment: &str) -> Option<String> {
+pub fn flip_ascii_case(segment: &str) -> Option<String> {
     if !segment.bytes().any(|b| b.is_ascii_alphabetic()) {
         return None;
     }
@@ -295,7 +295,7 @@ fn flip_ascii_case(segment: &str) -> Option<String> {
     Some(flipped)
 }
 
-pub(super) fn paths_equal(a: &Path, b: &Path, case_insensitive: bool) -> bool {
+pub fn paths_equal(a: &Path, b: &Path, case_insensitive: bool) -> bool {
     if !case_insensitive {
         return a == b;
     }
@@ -314,7 +314,7 @@ pub(super) fn paths_equal(a: &Path, b: &Path, case_insensitive: bool) -> bool {
     }
 }
 
-pub(super) fn path_starts_with(path: &Path, base: &Path, case_insensitive: bool) -> bool {
+pub fn path_starts_with(path: &Path, base: &Path, case_insensitive: bool) -> bool {
     if !case_insensitive {
         return path.starts_with(base);
     }
@@ -334,7 +334,7 @@ fn components_equal_ci(a: Component<'_>, b: Component<'_>) -> bool {
     a.as_os_str().to_string_lossy().to_lowercase() == b.as_os_str().to_string_lossy().to_lowercase()
 }
 
-pub(super) fn utc_now_iso8601() -> String {
+pub fn utc_now_iso8601() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -343,7 +343,7 @@ pub(super) fn utc_now_iso8601() -> String {
 }
 
 /// Format Unix epoch seconds as an ISO-8601 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`).
-fn format_unix_seconds_iso8601(secs: u64) -> String {
+pub fn format_unix_seconds_iso8601(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let sod = secs % 86_400;
     let hour = sod / 3_600;
@@ -362,63 +362,4 @@ fn format_unix_seconds_iso8601(secs: u64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if month <= 2 { y + 1 } else { y };
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_verbatim_prefix_stripping_and_case_folding_helpers() {
-        assert_eq!(
-            strip_windows_verbatim_str(r"\\?\C:\Users\dev\repo"),
-            r"C:\Users\dev\repo"
-        );
-        assert_eq!(
-            strip_windows_verbatim_str(r"\\?\UNC\server\share\repo"),
-            r"\\server\share\repo"
-        );
-        assert_eq!(
-            strip_windows_verbatim_str("/Users/dev/repo"),
-            "/Users/dev/repo"
-        );
-
-        assert!(paths_equal(
-            Path::new("/Users/Alice/Repo"),
-            Path::new("/users/alice/repo"),
-            true
-        ));
-        assert!(!paths_equal(
-            Path::new("/Users/Alice/Repo"),
-            Path::new("/users/alice/repo"),
-            false
-        ));
-        assert!(path_starts_with(
-            Path::new("/Users/Alice/Repo/.config/vlie/trust.toml"),
-            Path::new("/users/alice/repo"),
-            true
-        ));
-        assert!(!path_starts_with(
-            Path::new("/Users/Alice/Repo-other/trust.toml"),
-            Path::new("/users/alice/repo"),
-            true
-        ));
-        assert_eq!(flip_ascii_case("AbC12"), Some("aBc12".into()));
-        assert_eq!(flip_ascii_case("12345"), None);
-    }
-
-    #[test]
-    fn iso8601_utc_timestamp_formats_known_dates() {
-        assert_eq!(format_unix_seconds_iso8601(0), "1970-01-01T00:00:00Z");
-        // 2000-02-29T12:34:56Z (leap year)
-        assert_eq!(
-            format_unix_seconds_iso8601(951_827_696),
-            "2000-02-29T12:34:56Z"
-        );
-        // 2026-12-19T23:42:12Z
-        assert_eq!(
-            format_unix_seconds_iso8601(1_797_723_732),
-            "2026-12-19T23:42:12Z"
-        );
-    }
 }

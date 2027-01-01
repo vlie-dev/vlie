@@ -15,28 +15,28 @@ use vlie_sync_core::config::SourceFilter;
 /// An extra `maven-compiler-plugin` execution (other than `default-compile` /
 /// `default-testCompile`) that compiles its own `<compileSourceRoots>`, such as
 /// a multi-release `Java21` execution.
-pub(super) struct ExtraCompileExecution {
-    pub(super) name: String,
-    pub(super) is_test: bool,
-    pub(super) source_roots: Vec<String>,
-    pub(super) level: JavaLevel,
-    pub(super) output: Option<PathBuf>,
-    pub(super) processor_output: PathBuf,
+pub struct ExtraCompileExecution {
+    pub name: String,
+    pub is_test: bool,
+    pub source_roots: Vec<String>,
+    pub level: JavaLevel,
+    pub output: Option<PathBuf>,
+    pub processor_output: PathBuf,
     /// The files under its roots it compiles, where its `<includes>` or
     /// `<excludes>` select them; `None` when it compiles every file, which
     /// takes the roots from the default compilations.
-    pub(super) filter: Option<SourceFilter>,
+    pub filter: Option<SourceFilter>,
 }
 
 /// Output roots of the default compiler executions and extra executions,
 /// including custom directories contributed to source-root discovery.
-pub(super) struct CompilerExecutions {
-    pub(super) processor_outputs: [PathBuf; 2],
-    pub(super) custom_generated_dirs: Vec<(PathBuf, &'static str)>,
-    pub(super) extras: Vec<ExtraCompileExecution>,
+pub struct CompilerExecutions {
+    pub processor_outputs: [PathBuf; 2],
+    pub custom_generated_dirs: Vec<(PathBuf, &'static str)>,
+    pub extras: Vec<ExtraCompileExecution>,
 }
 
-pub(super) fn parse_compiler_extras(
+pub fn parse_compiler_extras(
     project: roxmltree::Node,
     build: roxmltree::Node,
     module_root: &Path,
@@ -229,58 +229,3 @@ pub(super) fn parse_compiler_extras(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_java21_extra_execution_and_custom_generated_dir() {
-        let xml = r#"<project><build><plugins><plugin>
-          <artifactId>maven-compiler-plugin</artifactId>
-          <configuration>
-            <generatedSourcesDirectory>target/custom-gen</generatedSourcesDirectory>
-          </configuration>
-          <executions>
-            <execution><id>Java21</id><goals><goal>compile</goal></goals>
-              <configuration>
-                <release>21</release>
-                <compileSourceRoots><compileSourceRoot>src/main/java21</compileSourceRoot>
-                  </compileSourceRoots>
-              </configuration>
-            </execution>
-          </executions>
-        </plugin></plugins></build></project>"#;
-        let doc = roxmltree::Document::parse(xml).unwrap();
-        let project = doc.root_element();
-        let build = project
-            .children()
-            .find(|n| n.has_tag_name("build"))
-            .unwrap();
-        let executions = parse_compiler_extras(
-            project,
-            build,
-            Path::new("/m"),
-            Path::new("/m/target"),
-            &JavaLevel::default(),
-        );
-        assert_eq!(
-            executions.custom_generated_dirs,
-            [(PathBuf::from("/m/target/custom-gen"), "source")]
-        );
-        assert_eq!(
-            executions.processor_outputs[0],
-            Path::new("/m/target/custom-gen")
-        );
-        assert_eq!(
-            executions.processor_outputs[1],
-            Path::new("/m/target/generated-test-sources/test-annotations")
-        );
-        assert_eq!(executions.extras.len(), 1);
-        assert_eq!(executions.extras[0].name, "Java21");
-        assert_eq!(executions.extras[0].level.release, Some(21));
-        assert_eq!(
-            executions.extras[0].processor_output,
-            Path::new("/m/target/custom-gen")
-        );
-    }
-}

@@ -1,11 +1,15 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::ant::parse_unpacked_archives;
+use vlie_sync_maven::ant::parse_unpacked_archives;
 #[cfg(unix)]
-use super::lifecycle_tests::calls;
-use super::toolchain::JarArtifact;
-use super::*;
+use super::super::fixture::calls;
+use vlie_sync_maven::toolchain::JarArtifact;
+use std::path::Path;
+#[cfg(unix)]
+use vlie_sync_core::SyncOptions;
+#[cfg(unix)]
+use vlie_sync_maven::{pom::parse_reactor, recovery::reactor_classpaths, toolchain::LocalRepository};
 
 #[test]
 fn copied_archives_unzipped_into_classes_by_pre_compile_antrun_are_unpacked_archives() {

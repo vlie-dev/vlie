@@ -605,7 +605,7 @@ regardless of configuration.
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
   crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs]

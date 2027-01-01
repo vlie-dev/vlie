@@ -91,8 +91,8 @@ old.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
-  crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
-  crates/workspace/vlie-sync-maven/src/pom_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
   tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs]
 

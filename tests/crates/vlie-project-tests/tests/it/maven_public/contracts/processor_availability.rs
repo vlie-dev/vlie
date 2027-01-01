@@ -1,12 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! Reactor processor output availability and compilation ownership.
 
 use std::fmt::Write;
 
-use super::lifecycle_tests::archive;
-use super::*;
+use super::super::fixture::archive;
+use super::super::sync_maven;
+use vlie_sync_core::{ProjectConfig, SyncOptions};
 
 /// The dependency-list recovery succeeds independently of the compile run.
 /// The test switches the lifecycle and fallback outcomes without changing
@@ -220,7 +221,7 @@ esac
 
 #[test]
 fn skipped_processor_phase_requires_an_output_only_for_compilations_with_inputs() {
-    let tmp = super::lifecycle_tests::fake_project(true);
+    let tmp = super::super::fixture::fake_project(true);
     let root = tmp.path().canonicalize().unwrap();
     let jar = archive(&root, true);
     let options =
@@ -252,7 +253,7 @@ fn skipped_processor_phase_requires_an_output_only_for_compilations_with_inputs(
             .iter()
             .any(|c| c.name == "test" && c.generated_sources_incomplete)
     );
-    assert!(!super::lifecycle_tests::calls(&tmp).contains("test-compile"));
+    assert!(!super::super::fixture::calls(&tmp).contains("test-compile"));
     std::fs::create_dir_all(root.join("target/generated-sources/annotations")).unwrap();
     assert!(sync("compile").is_complete());
 }

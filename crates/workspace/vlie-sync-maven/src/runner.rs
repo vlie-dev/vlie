@@ -12,7 +12,7 @@ use vlie_sync_core::tool;
 /// The Maven that runs the build at `root`: an explicitly requested daemon,
 /// if installed, else its wrapper (made executable when needed, REQ-1139)
 /// or the `mvn` on `PATH`.
-pub(super) fn find_maven(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
+pub fn find_maven(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
     let root = vlie_project_model::trust::strip_verbatim_prefix(&root.canonicalize()?);
     let environment = options.sync_environment();
     if let Some(daemon) = tool::find_maven_daemon(options.settings.maven.daemon, environment, &root)
@@ -36,7 +36,7 @@ pub(super) fn find_maven(root: &Path, options: &SyncOptions) -> Result<PathBuf, 
 /// # Errors
 ///
 /// What tool::run gives.
-pub(super) fn maven_run(
+pub fn maven_run(
     command: &mut Command,
     args: &[String],
     root: &Path,
@@ -79,7 +79,7 @@ pub(super) fn maven_run(
 ///
 /// An error that `SyncError::ends_sync`, which no best-effort fallback
 /// may hide.
-pub(super) fn best_effort(
+pub fn best_effort(
     ran: Result<std::process::Output, SyncError>,
 ) -> Result<Option<std::process::Output>, SyncError> {
     match ran {
@@ -91,7 +91,7 @@ pub(super) fn best_effort(
 
 /// The line `vlie sync` writes for one Maven run: its goals and phases, the
 /// words that aren't options or an option's value, and its seconds.
-pub(super) fn run_line(args: &[String], seconds: f64) -> String {
+pub fn run_line(args: &[String], seconds: f64) -> String {
     let mut goals = Vec::new();
     let mut value_next = false;
     for arg in args {

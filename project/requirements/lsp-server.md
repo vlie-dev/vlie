@@ -1728,7 +1728,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/format/tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 

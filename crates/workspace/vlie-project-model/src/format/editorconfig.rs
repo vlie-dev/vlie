@@ -17,7 +17,8 @@ use super::{
 };
 
 mod glob;
-mod parser;
+/// Line-level EditorConfig document parser.
+pub mod parser;
 
 const EDITORCONFIG_FILE_NAME: &str = ".editorconfig";
 
@@ -276,6 +277,3 @@ fn width(raw: &str) -> Option<u8> {
         .ok()
         .filter(|n| INDENT_WIDTH_RANGE.contains(n))
 }
-
-#[cfg(test)]
-mod tests;

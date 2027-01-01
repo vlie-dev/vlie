@@ -7,7 +7,6 @@ mod effective_tests;
 #[cfg(unix)]
 mod failure;
 
-#[cfg(unix)]
 mod fixture;
 
 use std::path::Path;
@@ -69,3 +68,5 @@ mod recovery_public;
 
 #[cfg(unix)]
 mod freshness_public;
+
+mod contracts;

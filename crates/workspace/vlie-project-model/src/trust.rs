@@ -7,7 +7,8 @@
 //! `mvnw`, Gradle, Maven) until the user explicitly grants trust to the
 //! workspace's canonical resolved root (REQ-0756, REQ-0758).
 
-mod paths;
+/// Canonicalization and path checks for workspace trust.
+pub mod paths;
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -56,9 +57,10 @@ pub struct TrustedWorkspace {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TrustList {
+/// Persisted trusted workspace list.
+pub struct TrustList {
     #[serde(default)]
-    workspaces: Vec<TrustedWorkspace>,
+    pub workspaces: Vec<TrustedWorkspace>,
 }
 
 /// Errors returned when reading or updating the per-user trust list.
@@ -372,7 +374,7 @@ fn require_unconfined() -> Result<(), TrustError> {
     Ok(())
 }
 
-fn read_trust_list(path: &Path) -> Result<TrustList, TrustError> {
+pub fn read_trust_list(path: &Path) -> Result<TrustList, TrustError> {
     let mut file = match vlie_runtime::filesystem::open_canonical_read(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TrustList::default()),
@@ -391,86 +393,4 @@ fn write_trust_list_atomic(path: &Path, list: &TrustList) -> Result<(), TrustErr
     let encoded = toml::to_string_pretty(list)?;
     vlie_runtime::fs::write_atomic(path, |file| file.write_all(encoded.as_bytes()))?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn trust_file_inside_workspace_is_ignored_on_lookup_and_rejected_on_grant() {
-        let ws = tempfile::tempdir().unwrap();
-        let inside_cfg = ws.path().join(".config/vlie");
-        fs::create_dir_all(&inside_cfg).unwrap();
-        let canonical_ws = strip_verbatim_prefix(&fs::canonicalize(ws.path()).unwrap());
-        // Even if the repository commits a trust.toml naming itself, lookup ignores it.
-        let forged = toml::to_string_pretty(&TrustList {
-            workspaces: vec![TrustedWorkspace {
-                root: canonical_ws,
-                trusted_at: "2026-12-19T00:00:00Z".into(),
-            }],
-        })
-        .unwrap();
-        fs::write(inside_cfg.join(TRUST_FILE_NAME), forged).unwrap();
-
-        assert!(!is_workspace_trusted_in(ws.path(), Some(&inside_cfg)));
-        assert!(matches!(
-            trust_workspace_in(ws.path(), Some(&inside_cfg)),
-            Err(TrustError::ConfigInsideWorkspace { .. })
-        ));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlinked_config_dir_pointing_inside_workspace_is_ignored() {
-        let base = tempfile::tempdir().unwrap();
-        let ws = base.path().join("repo");
-        let inside = ws.join("forged-config");
-        fs::create_dir_all(&inside).unwrap();
-        let canonical_ws = strip_verbatim_prefix(&fs::canonicalize(&ws).unwrap());
-        let forged = toml::to_string_pretty(&TrustList {
-            workspaces: vec![TrustedWorkspace {
-                root: canonical_ws,
-                trusted_at: "2026-12-19T00:00:00Z".into(),
-            }],
-        })
-        .unwrap();
-        fs::write(inside.join(TRUST_FILE_NAME), forged).unwrap();
-
-        let outside_link = base.path().join("external-config");
-        std::os::unix::fs::symlink(&inside, &outside_link).unwrap();
-
-        assert!(!is_workspace_trusted_in(&ws, Some(&outside_link)));
-        assert!(matches!(
-            trust_workspace_in(&ws, Some(&outside_link)),
-            Err(TrustError::ConfigInsideWorkspace { .. })
-        ));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn trust_read_refuses_a_directory_link_substituted_after_resolution() {
-        let base = tempfile::tempdir().unwrap();
-        let workspace = base.path().join("workspace");
-        let config = base.path().join("config");
-        let forged = workspace.join("config");
-        fs::create_dir_all(&forged).unwrap();
-        fs::create_dir(&config).unwrap();
-        let root = normalize_existing_root(&workspace).unwrap();
-        let list = TrustList {
-            workspaces: vec![TrustedWorkspace {
-                root: root.path.clone(),
-                trusted_at: "2026-12-19T00:00:00Z".into(),
-            }],
-        };
-        let encoded = toml::to_string_pretty(&list).unwrap();
-        fs::write(config.join(TRUST_FILE_NAME), &encoded).unwrap();
-        fs::write(forged.join(TRUST_FILE_NAME), &encoded).unwrap();
-        let path = resolve_trust_file(&config, &root).unwrap();
-        assert_eq!(read_trust_list(&path).unwrap(), list);
-        fs::rename(&config, base.path().join("saved-config")).unwrap();
-        std::os::unix::fs::symlink(&forged, &config).unwrap();
-        assert!(read_trust_list(&path).is_err());
-        assert!(!is_workspace_trusted_in(&workspace, Some(&config)));
-    }
 }

@@ -1693,18 +1693,18 @@ non-sealed, and a local class that extends a sealed class.
   crates/workspace/vlie-sync-gradle/src/model_tests.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  crates/workspace/vlie-sync-maven/src/pom_tests.rs,
-  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-maven/src/recovery.rs,
-  crates/workspace/vlie-sync-maven/src/effective.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/effective.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/effective_tests.rs,
-  crates/workspace/vlie-sync-maven/src/tree.rs,
-  crates/workspace/vlie-sync-maven/src/version.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/tree.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/version.rs,
   crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
-  crates/workspace/vlie-sync-maven/src/recovery_tests.rs,
-  crates/workspace/vlie-sync-maven/src/unpacked.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/unpacked.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/pom_tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/graph.rs,
@@ -1730,7 +1730,7 @@ show it.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
-  crates/workspace/vlie-sync-maven/src/pom_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout.rs,
@@ -1757,7 +1757,7 @@ the project; the file stays in the workspace for navigation.
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/workspace/vlie-sync-maven/src/recovery_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs]
 
 `vlie sync` MUST run the source generation the default build runs before
 it compiles a module, including annotation processors, for Maven and
@@ -1807,10 +1807,10 @@ own can leave its sources without their compile classpath.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-maven/src/compiler.rs,
-  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compiler.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
-  crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs]
 
 In a module that compiles Java and Kotlin together, a Java reference to
 a Kotlin declaration in the module's sources or on its classpath MUST
@@ -1971,7 +1971,7 @@ entry hides a method its version 17 entry adds.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/config.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs]
 
 Project sync MUST record a module's `--release` level apart from its
@@ -2340,10 +2340,10 @@ third-party artifacts.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-maven/src/pom_tests.rs,
-  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
-  crates/workspace/vlie-sync-maven/src/recovery_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs]
 
 When a Maven module's effective Project Object Model (POM) configures
 `maven-dependency-plugin` at the plugin level with a parameter
@@ -2461,7 +2461,7 @@ of its own.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
@@ -2517,7 +2517,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
-  crates/workspace/vlie-sync-maven/src/toolchain.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/toolchain.rs,
   crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
@@ -2556,7 +2556,7 @@ inner, reports setup lines.
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
-  crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs]
 
 The model `vlie sync` writes MUST give each compilation the class
 directories compilers other than javac write for it, each with its
@@ -2621,10 +2621,10 @@ although the build compiles it.
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
-  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
-  crates/workspace/vlie-sync-maven/src/recovery_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs]
 
 The model `vlie sync` writes MUST give each compilation its classpath in
 the order the build passes it to javac, each entry an archive of the

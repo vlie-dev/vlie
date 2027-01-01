@@ -87,29 +87,29 @@ fn extend_split_patterns(out: &mut Vec<String>, raw: &str) {
 /// entry filters selecting which classes enter `main` and any `process-classes`
 /// cleanup patterns removing unpacked classes before `test-compile`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct UnpackedArchive {
-    pub(super) jar: JarArtifact,
-    pub(super) copied_path: Option<PathBuf>,
-    pub(super) filters: Vec<SourceFilter>,
-    pub(super) cleaned_before_test: Vec<SourceFilter>,
+pub struct UnpackedArchive {
+    pub jar: JarArtifact,
+    pub copied_path: Option<PathBuf>,
+    pub filters: Vec<SourceFilter>,
+    pub cleaned_before_test: Vec<SourceFilter>,
 }
 
 impl UnpackedArchive {
-    pub(super) fn is_unfiltered_for_compile(&self) -> bool {
+    pub fn is_unfiltered_for_compile(&self) -> bool {
         self.filters.iter().any(SourceFilter::is_empty)
     }
 
-    pub(super) fn matches_compile(&self, relative: &Path) -> bool {
+    pub fn matches_compile(&self, relative: &Path) -> bool {
         self.filters.iter().any(|f| f.admits(relative))
     }
 
-    pub(super) fn matches_test(&self, relative: &Path) -> bool {
+    pub fn matches_test(&self, relative: &Path) -> bool {
         self.matches_compile(relative)
             && !self.cleaned_before_test.iter().any(|c| c.admits(relative))
     }
 }
 
-pub(super) fn xml_child_text(parent: roxmltree::Node, name: &str) -> Option<String> {
+pub fn xml_child_text(parent: roxmltree::Node, name: &str) -> Option<String> {
     parent
         .children()
         .find(|n| n.has_tag_name(name))
@@ -119,7 +119,7 @@ pub(super) fn xml_child_text(parent: roxmltree::Node, name: &str) -> Option<Stri
 
 /// Whether a Maven dependency packaging type can contribute bytecode classes
 /// to a Java/Kotlin compilation classpath.
-pub(super) fn is_classpath_artifact_type(kind: &str) -> bool {
+pub fn is_classpath_artifact_type(kind: &str) -> bool {
     !matches!(
         kind,
         "pom"
@@ -218,13 +218,13 @@ fn pre_compile_ant<'a, 'input>(
 }
 
 /// An untransformed directory copy reported in Maven's effective model.
-pub(super) struct SourceCopy {
+pub struct SourceCopy {
     output: PathBuf,
     input: PathBuf,
     excludes: Vec<String>,
 }
 
-pub(super) fn source_copies(
+pub fn source_copies(
     project: roxmltree::Node,
     build: roxmltree::Node,
     build_dir: &Path,
@@ -274,7 +274,7 @@ pub(super) fn source_copies(
 
 /// Preserve each compilation's view of shared sources if a reactor dependency
 /// prevented the copy. A populated output remains authoritative.
-pub(super) fn recover_copies(root: &Path, copies: &[SourceCopy], roots: &mut [SourceRootConfig]) {
+pub fn recover_copies(root: &Path, copies: &[SourceCopy], roots: &mut [SourceRootConfig]) {
     for source in roots.iter_mut().filter(|s| s.generated) {
         let output = Path::new(&source.path);
         let mut matches = copies.iter().filter(|c| c.output == output);
@@ -447,7 +447,7 @@ fn collect_process_classes_cleans(
 
 /// Artifacts unpacked into `main_output` (`${project.build.outputDirectory}`)
 /// before `compile`, preserving any entry filter and `process-classes` cleanup.
-pub(super) fn parse_unpacked_archives(
+pub fn parse_unpacked_archives(
     project: roxmltree::Node,
     build: roxmltree::Node,
     build_dir: &Path,
@@ -597,7 +597,7 @@ pub(super) fn parse_unpacked_archives(
     out
 }
 
-pub(super) fn declared_version(
+pub fn declared_version(
     project: roxmltree::Node,
     group: &str,
     artifact: &str,
@@ -605,7 +605,7 @@ pub(super) fn declared_version(
     listed_version(project, group, artifact).or_else(|| managed_version(project, group, artifact))
 }
 
-pub(super) fn managed_version(
+pub fn managed_version(
     project: roxmltree::Node,
     group: &str,
     artifact: &str,
@@ -629,7 +629,7 @@ fn listed_version(list: roxmltree::Node, group: &str, artifact: &str) -> Option<
 }
 
 /// `text` with each `${name}` the effective POM left in it read from `project`.
-pub(super) fn interpolate(text: &str, project: roxmltree::Node) -> String {
+pub fn interpolate(text: &str, project: roxmltree::Node) -> String {
     let property = |name: &str| -> Option<String> {
         match name {
             "project.version" | "version" | "pom.version" => xml_child_text(project, "version"),
@@ -658,94 +658,3 @@ pub(super) fn interpolate(text: &str, project: roxmltree::Node) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn interpolation_reads_properties_and_the_project_version() {
-        let doc = roxmltree::Document::parse(
-            "<project><version>7</version><properties><a>x</a></properties></project>",
-        )
-        .unwrap();
-        let project = doc.root_element();
-        assert_eq!(interpolate("${a}-${project.version}", project), "x-7");
-        assert_eq!(interpolate("${missing}.1", project), "${missing}.1");
-        assert_eq!(interpolate("1.0", project), "1.0");
-        assert_eq!(interpolate("${open", project), "${open");
-    }
-
-    #[test]
-    fn unpacked_archives_take_the_version_the_build_resolves() {
-        let xml = r#"<project>
-          <version>3.1</version>
-          <properties><lib.version>2.0</lib.version></properties>
-          <dependencyManagement><dependencies>
-            <dependency><groupId>g</groupId><artifactId>managed</artifactId>
-              <version>${lib.version}</version></dependency>
-          </dependencies></dependencyManagement>
-          <dependencies>
-            <dependency><groupId>g</groupId><artifactId>direct</artifactId>
-              <version>1.5</version></dependency>
-          </dependencies>
-          <build><plugins>
-            <plugin><artifactId>maven-dependency-plugin</artifactId><executions>
-              <execution><phase>generate-sources</phase><goals><goal>unpack</goal></goals>
-                <configuration><outputDirectory>/m/target/classes</outputDirectory><artifactItems>
-                  <artifactItem><groupId>g</groupId><artifactId>pinned</artifactId>
-                    <version>${project.version}</version><classifier>native</classifier>
-                    </artifactItem>
-                  <artifactItem><groupId>g</groupId><artifactId>managed</artifactId></artifactItem>
-                  <artifactItem><groupId>g</groupId><artifactId>direct</artifactId></artifactItem>
-                  <artifactItem><groupId>g</groupId><artifactId>unknown</artifactId>
-                    <version>${nowhere}</version></artifactItem>
-                </artifactItems></configuration></execution>
-              <execution><phase>package</phase><goals><goal>unpack</goal></goals>
-                <configuration><outputDirectory>/m/target/classes</outputDirectory><artifactItems>
-                  <artifactItem><groupId>g</groupId><artifactId>late</artifactId>
-                    <version>1</version></artifactItem>
-                </artifactItems></configuration></execution>
-              <execution><goals><goal>copy</goal></goals>
-                <configuration><outputDirectory>/m/target/classes</outputDirectory><artifactItems>
-                  <artifactItem><groupId>g</groupId><artifactId>copied</artifactId>
-                    <version>1</version></artifactItem>
-                </artifactItems></configuration></execution>
-              <execution><goals><goal>unpack</goal></goals>
-                <configuration><outputDirectory>/m/target/elsewhere</outputDirectory><artifactItems>
-                  <artifactItem><groupId>g</groupId><artifactId>aside</artifactId>
-                    <version>1</version></artifactItem>
-                </artifactItems></configuration></execution>
-            </executions></plugin>
-          </plugins></build>
-        </project>"#;
-        let doc = roxmltree::Document::parse(xml).unwrap();
-        let project = doc.root_element();
-        let build = project
-            .children()
-            .find(|n| n.has_tag_name("build"))
-            .unwrap();
-        let found: Vec<JarArtifact> = parse_unpacked_archives(
-            project,
-            build,
-            Path::new("/m/target"),
-            Path::new("/m/target/classes"),
-        )
-        .into_iter()
-        .map(|u| u.jar)
-        .collect();
-        let entry = |a: &str, v: &str, c: Option<&str>| JarArtifact {
-            group: "g".to_string(),
-            artifact: a.to_string(),
-            version: v.to_string(),
-            classifier: c.map(str::to_string),
-        };
-        assert_eq!(
-            found,
-            [
-                entry("pinned", "3.1", Some("native")),
-                entry("managed", "2.0", None),
-                entry("direct", "1.5", None),
-            ]
-        );
-    }
-}
