@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use vlie_diagnostics::DiagnosticKind;
 
-use vlied_engine::Session;
+use vlied_check::Session;
 
 #[test]
 fn partial_report_is_not_cached_and_retries_on_next_call() {

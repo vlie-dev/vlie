@@ -93,7 +93,7 @@ pub fn seed_rebuild_pressure(db: &VlieDatabase) {
 /// memory back between them.
 pub struct Waves<'a> {
     pub formats: vlie_sync_dispatch::FormatConfigs,
-    pub fixes: bool,
+    pub actions: Option<crate::diagnostics::DiagnosticActions>,
     /// The files of one wave, at most.
     pub size: NonZeroUsize,
     /// The workspace store, which a rebuild writes the item trees to and
@@ -269,14 +269,14 @@ pub fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
             // A canceled wave did not check its files, so the run is not clean.
             let reports = result?;
             let reporter = Reporter {
-                fixes: waves.fixes,
+                actions: waves.actions,
                 db,
                 vfs,
                 project_root,
                 config: installed_diagnostics_config(db),
                 formats: &waves.formats,
             };
-            if waves.fixes {
+            if waves.actions.is_some() {
                 incomplete.extend(incomplete_physical_files(db, vfs, &reports));
             }
             for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
@@ -292,7 +292,7 @@ pub fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
                     wall: report.elapsed,
                 });
                 Reporter {
-                    fixes: reporter.fixes && !incomplete.contains(&vfs.file_of(file_id)),
+                    actions: reporter.actions.filter(|_| !incomplete.contains(&vfs.file_of(file_id))),
                     ..reporter
                 }
                 .append(report, &mut diagnostics_of[at]);

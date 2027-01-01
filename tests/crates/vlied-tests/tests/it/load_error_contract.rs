@@ -3,10 +3,10 @@
 
 use vlie::cli::OutputFormat;
 
-use vlied_engine::load::*;
-use vlied_engine::{CheckError,
-    Measure, Session, WatchError, WatchOptions, WatchScope, run_check_scoped, run_check_watch,
-};
+use vlied_check::load::*;
+use vlied_check::{CheckError, Measure, Session, WatchScope};
+use vlied_watch::{WatchError, WatchOptions, run_check_watch};
+use vlied_engine::{run_check_scoped};
 
 fn project_missing_an_archive() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -47,7 +47,7 @@ fn project_missing_an_archive() -> (tempfile::TempDir, std::path::PathBuf) {
 #[test]
 fn missing_archive_warnings_survive_config_errors_and_session_open() {
     let _cache = crate::engine_test_cache();
-    let _serial = vlied_engine::watch::TEST_INTERRUPT_LOCK.lock();
+    let _serial = vlied_watch::watch::TEST_INTERRUPT_LOCK.lock();
     let (tmp, missing) = project_missing_an_archive();
     let expected = format!("JAR not found: {}", missing.display());
 

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use vlied_engine::worker_client::{worker_editor_buffers, worker_text_sources};
+use vlied_check::worker_client::{worker_editor_buffers, worker_text_sources};
 
 #[test]
 fn standalone_workers_have_no_daemon_buffers() {

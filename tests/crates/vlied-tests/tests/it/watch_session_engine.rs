@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 
 use vlie_core::FileId;
 use vlie_vfs::PipelineSenders;
-use vlied_engine::{CheckScopeReport, FileDiagnostic, WatchScope, load};
-use vlied_engine::watch::{Batch, WatchSession};
+use vlied_check::{CheckScopeReport, WatchScope, load};
+use vlied_output::{FileDiagnostic};
+use vlied_watch::watch::{Batch, WatchSession};
 
 fn start(root: &Path) -> (WatchSession, PipelineSenders, Vec<FileId>) {
     start_scoped(root, None)

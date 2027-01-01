@@ -3,8 +3,9 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use vlied_engine::overlay::*;
-use vlied_engine::{CheckRequest, CheckScope, WorkspaceSession};
+use vlied_script_commands::overlay::*;
+use vlied_check::{CheckRequest, CheckScope};
+use vlied_engine::{WorkspaceSession};
 
 #[test]
 fn proposed_file_membership_is_checked_once_per_buffer() {
@@ -40,9 +41,9 @@ fn proposed_file_membership_is_checked_once_per_buffer() {
         jobs_flag: Some(1),
         scope: CheckScope::WorkingSet,
         min_severity: None,
-        reporting: vlied_engine::CheckReporting {
+        reporting: vlied_check::CheckReporting {
             strict: false,
-            measure: vlied_engine::Measure::default(),
+            measure: vlied_check::Measure::default(),
             format: vlie::cli::OutputFormat::Json,
         },
     };

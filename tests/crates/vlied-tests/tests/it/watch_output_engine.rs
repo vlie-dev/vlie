@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlied_engine::watch::emit_watch_output;
+use vlied_watch::watch::emit_watch_output;
 
 #[test]
 fn emit_watch_output_writes_and_overwrites_file() {

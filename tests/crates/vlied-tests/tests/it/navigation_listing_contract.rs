@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlied_engine::navigation::inspection::Listing;
+use vlied_navigation::navigation::inspection::Listing;
 
 #[test]
 fn omitted_overloads_count_each_class_once_per_group() {

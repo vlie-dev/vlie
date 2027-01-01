@@ -364,7 +364,7 @@ pub fn render_introduced_diagnostics(
         let source = sf.content(db).clone();
         let language = sf.language(db);
         let options = vlied_format::options_or_default(formats, &file_path, language);
-        let fixes = output::diagnostic_code_actions(db, sf, diagnostics.iter().copied(), &options);
+        let fixes = vlied_edit_commands::diagnostic_actions::diagnostic_code_actions(db, sf, diagnostics.iter().copied(), &options);
         for (diagnostic, fixes) in diagnostics.into_iter().zip(fixes) {
             let related = diagnostic
                 .related()

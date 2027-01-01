@@ -40,8 +40,8 @@ pub fn worker_exit_code_with(
 /// The exit code of a `vlie check` that produced no answer: a configuration
 /// error or analysis canceled before every file was checked. Both exit 2
 /// (REQ-3227), so a caller can tell a failed run from a clean one.
-pub fn check_failure_exit(error: &vlied::CheckError, stderr: &mut dyn std::io::Write) -> i32 {
-    if matches!(error, vlied::CheckError::Baseline(_)) {
+pub fn check_failure_exit(error: &vlied_check::CheckError, stderr: &mut dyn std::io::Write) -> i32 {
+    if matches!(error, vlied_check::CheckError::Baseline(_)) {
         let _ = writeln!(stderr, "Error: {}", project_cli::format_error_chain(error));
     } else {
         let _ = writeln!(stderr, "Error: {error}");
@@ -51,12 +51,12 @@ pub fn check_failure_exit(error: &vlied::CheckError, stderr: &mut dyn std::io::W
 
 pub fn run_watch_command(
     project_dir: &std::path::Path,
-    options: &vlied::WatchOptions<'_>,
+    options: &vlied_watch::WatchOptions<'_>,
     stdout: &mut dyn std::io::Write,
     stderr: &mut dyn std::io::Write,
 ) -> i32 {
-    if let Err(e) = vlied::run_check_watch(project_dir, options, stdout, stderr) {
-        if matches!(e, vlied::WatchError::Baseline(_)) {
+    if let Err(e) = vlied_watch::run_check_watch(project_dir, options, stdout, stderr) {
+        if matches!(e, vlied_watch::WatchError::Baseline(_)) {
             let _ = writeln!(stderr, "Error: {}", project_cli::format_error_chain(&e));
         } else {
             let _ = writeln!(stderr, "Error: {e}");

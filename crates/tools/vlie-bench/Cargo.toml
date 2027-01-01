@@ -19,6 +19,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+vlied-check = { path = "../../app/vlied-check" }
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
 vlie-bench-harness = { path = "../vlie-bench-harness" }
 vlie-bench-interactive = { path = "../vlie-bench-interactive" }

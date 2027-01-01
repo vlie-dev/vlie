@@ -12,7 +12,6 @@ use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
-use crate::output;
 pub use vlied_output::{
     FileDiagnostic, RelatedLocation, STDIN_NAME, relativize, stale_model_diagnostic,
 };
@@ -76,12 +75,21 @@ pub fn resolve_related(
         .collect()
 }
 
-/// What turns a file's diagnostics into reported ones: the database and the
-/// VFS that name each file, the root each path is reported relative to
-/// (`REQ-3217`), and the configuration that decides each severity.
+/// Resolves encoded diagnostic action data without changing the report database.
+pub type DiagnosticActions = fn(
+    &vlie_salsa::VlieDatabase,
+    vlie_salsa::SourceFile,
+    &Path,
+    &vlie_sync_dispatch::FormatConfigs,
+    &[&vlie_diagnostics::Diagnostic],
+) -> Vec<Vec<serde_json::Value>>;
+
+/// Converts analysis reports to source-located diagnostics. The caller can
+/// provide a resolver for additional action data while the database is live.
 #[derive(Clone, Copy)]
 pub struct Reporter<'a> {
-    pub fixes: bool,
+    /// Optional action resolver supplied by the command orchestrator.
+    pub actions: Option<DiagnosticActions>,
     pub db: &'a VlieDatabase,
     pub vfs: &'a Vfs,
     pub project_root: &'a Path,
@@ -114,7 +122,7 @@ impl Reporter<'_> {
         Vec<(FileId, FileDiagnostic)>,
         vlie_analysis::CompletedClassFiles,
     ) {
-        let incomplete = if self.fixes {
+        let incomplete = if self.actions.is_some() {
             incomplete_physical_files(self.db, self.vfs, reports)
         } else {
             FxHashSet::default()
@@ -124,8 +132,7 @@ impl Reporter<'_> {
         for report in reports {
             completed.record_report(self.db, report);
             let reporter = Self {
-                fixes: self.fixes
-                    && !incomplete.contains(&self.vfs.file_of(report.unit.file_id(self.db))),
+                actions: self.actions.filter(|_| !incomplete.contains(&self.vfs.file_of(report.unit.file_id(self.db)))),
                 ..*self
             };
             reporter.append(report, &mut found);
@@ -168,26 +175,13 @@ impl Reporter<'_> {
             out.push((file_id, reported));
         }
         let shown = &mut out[start..];
-        if self.fixes && !report.partial && !report.capped && !shown.is_empty() {
-            let options = vlied_format::options_or_default(
-                self.formats,
-                self.vfs.file_path(file_id),
-                language,
-            );
-            let fixes = output::diagnostic_code_actions(
-                self.db,
-                sf,
-                shown.iter().map(|(_, d)| &d.diagnostic),
-                &options,
-            );
+        if let Some(resolve) = self.actions
+            && !report.partial && !report.capped && !shown.is_empty()
+        {
+            let diagnostics: Vec<_> = shown.iter().map(|(_, d)| &d.diagnostic).collect();
+            let fixes = resolve(self.db, sf, self.vfs.file_path(file_id), self.formats, &diagnostics);
             for ((_, diagnostic), fixes) in shown.iter_mut().zip(fixes) {
                 diagnostic.fixes = fixes;
-            }
-            if path == Path::new(STDIN_NAME) {
-                let document = vlie_lsp::uri::from_path(self.vfs.file_path(file_id)).0;
-                for (_, diagnostic) in shown {
-                    name_stdin_edits(&mut diagnostic.fixes, &document);
-                }
             }
         }
     }

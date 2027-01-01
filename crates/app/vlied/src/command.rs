@@ -45,7 +45,7 @@ fn severity(floor: SeverityFloor) -> vlie_diagnostics::Severity {
 
 /// Run `vlie init`: write `.vlie.toml` in the current directory, never over
 /// an existing one. Exits 2 on failure (REQ-0729).
-fn run_init(options: vlied::init::InitOptions, quiet: bool) -> i32 {
+fn run_init(options: vlied_output::init::InitOptions, quiet: bool) -> i32 {
     let dir = match std::env::current_dir() {
         Ok(dir) => dir,
         Err(e) => {
@@ -53,7 +53,7 @@ fn run_init(options: vlied::init::InitOptions, quiet: bool) -> i32 {
             return 2;
         }
     };
-    match vlied::init::write(&dir, options) {
+    match vlied_output::init::write(&dir, options) {
         Ok(()) => {
             if !quiet {
                 let created = emit(format_args!(
@@ -90,13 +90,13 @@ fn read_stdin_input(
     language: Option<SourceLanguage>,
     directory: &std::path::Path,
     project_dir: &std::path::Path,
-) -> std::io::Result<(PathBuf, vlied::TextInput)> {
+) -> std::io::Result<(PathBuf, vlied_check::TextInput)> {
     let language = match language {
         Some(SourceLanguage::Java) => vlie_vfs::FileLanguage::Java,
         Some(SourceLanguage::Kotlin) => vlie_vfs::FileLanguage::Kotlin,
         None => return Err(std::io::Error::other("--stdin needs --language")),
     };
-    let content = vlied::read_source(std::io::stdin().lock())?;
+    let content = vlied_check::read_source(std::io::stdin().lock())?;
     // A named project directory is the workspace. The default is the one the
     // current directory lies in, if any.
     let found = if project_dir.as_os_str() == "." {
@@ -105,9 +105,9 @@ fn read_stdin_input(
         Some(directory.join(project_dir))
     };
     let surroundings = if found.is_some() {
-        vlied::Surroundings::Workspace
+        vlied_check::Surroundings::Workspace
     } else {
-        vlied::Surroundings::Alone
+        vlied_check::Surroundings::Alone
     };
     let root = found.unwrap_or_else(|| directory.to_path_buf());
     // The text takes the module of the directory it is checked in.
@@ -116,8 +116,8 @@ fn read_stdin_input(
     } else {
         &root
     };
-    let input = vlied::TextInput {
-        path: at.join(vlied::STDIN_NAME),
+    let input = vlied_check::TextInput {
+        path: at.join(vlied_output::STDIN_NAME),
         language,
         content,
         surroundings,
@@ -283,7 +283,7 @@ pub fn run_command(
             java_version,
             kotlin,
         }) => run_init(
-            vlied::init::InitOptions {
+            vlied_output::init::InitOptions {
                 build_system: build_system.map(self::build_system),
                 java_version,
                 kotlin,
@@ -343,10 +343,10 @@ pub fn run_command(
                     return 2;
                 };
                 let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-                let result = vlied::cst_dump::dump_cst(file, &mut out);
+                let result = vlied_check::cst_dump::dump_cst(file, &mut out);
                 // A flush failure (a closed pipe) is as fatal as a write one.
                 let result = result.and_then(|()| {
-                    std::io::Write::flush(&mut out).map_err(vlied::cst_dump::DumpCstError::Write)
+                    std::io::Write::flush(&mut out).map_err(vlied_check::cst_dump::DumpCstError::Write)
                 });
                 return match result {
                     Ok(()) => 0,
@@ -446,7 +446,7 @@ pub fn run_command(
                 return 0;
             }
             let overlays =
-                match vlied::read_overlays(&project_dir, directory, &overlay, std::io::stdin()) {
+                match vlied_script_commands::read_overlays(&project_dir, directory, &overlay, std::io::stdin()) {
                     Ok(overlays) => overlays,
                     Err(error) => {
                         return project_cli::report_failure(format_args!("overlay: {error}"));
@@ -467,19 +467,19 @@ pub fn run_command(
                     | vlie_sync_dispatch::ModelSyncOutcome::FirstSynced { .. }
             );
 
-            let limit = vlied::output::limit::result_limit(limit, format);
+            let limit = vlied_output::output::limit::result_limit(limit, format);
             let phases = std::env::var_os("VLIE_PHASES").is_some();
             if watch {
                 let watch_scope = if let Some(file) = file {
-                    vlied::WatchScope::File(file)
+                    vlied_check::WatchScope::File(file)
                 } else if all {
-                    vlied::WatchScope::All
+                    vlied_check::WatchScope::All
                 } else if !paths.is_empty() {
-                    vlied::WatchScope::Paths(paths)
+                    vlied_check::WatchScope::Paths(paths)
                 } else {
-                    vlied::WatchScope::Changed
+                    vlied_check::WatchScope::Changed
                 };
-                let watch_options = vlied::WatchOptions {
+                let watch_options = vlied_watch::WatchOptions {
                     strict,
                     daemon_process: handoff.daemon_process,
                     baseline: baseline.as_ref(),
@@ -505,7 +505,7 @@ pub fn run_command(
             if phases {
                 vlie_runtime::phase_spans::enable();
             }
-            let measure = vlied::Measure {
+            let measure = vlied_check::Measure {
                 memos: std::env::var("VLIE_MEMORY").as_deref() == Ok("1"),
             };
             if daemon_call || handoff.daemon_process.is_some() {
@@ -523,30 +523,30 @@ pub fn run_command(
                 Vec::new()
             };
             let scope = if agent_hook {
-                vlied::CheckScope::Hook {
+                vlied_check::CheckScope::Hook {
                     paths: &paths,
                     before: &prior_buffers,
                 }
             } else if let Some(text) = &text {
-                vlied::CheckScope::Text(text)
+                vlied_check::CheckScope::Text(text)
             } else if let Some(file) = file.as_deref() {
-                vlied::CheckScope::File(file)
+                vlied_check::CheckScope::File(file)
             } else if all {
-                vlied::CheckScope::WorkingSet
+                vlied_check::CheckScope::WorkingSet
             } else if !paths.is_empty() {
-                vlied::CheckScope::Paths(&paths)
+                vlied_check::CheckScope::Paths(&paths)
             } else if let Some(reference) = changed_since.as_deref() {
-                vlied::CheckScope::ChangedSince(reference)
+                vlied_check::CheckScope::ChangedSince(reference)
             } else if staged {
-                vlied::CheckScope::Changed {
-                    mode: vlied::ChangedMode::Staged,
+                vlied_check::CheckScope::Changed {
+                    mode: vlied_check::ChangedMode::Staged,
                     synced,
                 }
             } else if base.is_some() || !overlays.is_empty() {
-                vlied::CheckScope::WorkingSet
+                vlied_check::CheckScope::WorkingSet
             } else {
-                vlied::CheckScope::Changed {
-                    mode: vlied::ChangedMode::WorkingTree,
+                vlied_check::CheckScope::Changed {
+                    mode: vlied_check::ChangedMode::WorkingTree,
                     synced,
                 }
             };
@@ -554,13 +554,13 @@ pub fn run_command(
             // A check below the floor doesn't run, so there is nothing to count
             // unless the floor applies after the count.
             let analysis_floor = floor.filter(|_| !count_severities);
-            let check_request = vlied::CheckRequest {
+            let check_request = vlied_check::CheckRequest {
                 project_dir: &project_dir,
                 config_path: config.as_deref(),
                 jobs_flag: jobs,
                 scope,
                 min_severity: analysis_floor,
-                reporting: vlied::CheckReporting {
+                reporting: vlied_check::CheckReporting {
                     measure,
                     format,
                     strict,
@@ -569,7 +569,7 @@ pub fn run_command(
             let (mut outcome, fix_summary) = if fix {
                 let fix_outcome = match session.check_fix(
                     check_request,
-                    vlied::check_fix::CheckFixOptions {
+                    vlied_edit_commands::check_fix::CheckFixOptions {
                         dry_run,
                         include: &include,
                         exclude: &exclude,
@@ -632,8 +632,8 @@ pub fn run_command(
                     .map(|d| project_dir.join(&d.path))
                     .collect();
                 if !dependent_paths.is_empty() {
-                    let baseline_request = vlied::CheckRequest {
-                        scope: vlied::CheckScope::Paths(&dependent_paths),
+                    let baseline_request = vlied_check::CheckRequest {
+                        scope: vlied_check::CheckScope::Paths(&dependent_paths),
                         ..check_request
                     };
                     let baseline = session.check_hook_baseline(baseline_request, &prior_buffers);
@@ -650,15 +650,15 @@ pub fn run_command(
                 outcome
                     .diagnostics
                     .retain(|d| d.severity == vlie_diagnostics::Severity::Error);
-                let _ = vlied::output::limit::cut(&mut outcome.diagnostics, limit);
-                let rendered = vlied::output::format_compact(&outcome.diagnostics);
+                let _ = vlied_output::output::limit::cut(&mut outcome.diagnostics, limit);
+                let rendered = vlied_output::output::format_compact(&outcome.diagnostics);
                 if let Err(code) = emit(format_args!("{rendered}")) {
                     return code;
                 }
                 return i32::from(!outcome.diagnostics.is_empty());
             }
             if base.is_none() {
-                match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
+                match vlied_check::worker_text_sources(handoff.daemon_process, &project_dir) {
                     Ok(mut sources) => {
                         // The private check already identifies its proposals. A
                         // worker's editor paths supply only missing provenance.
@@ -677,7 +677,7 @@ pub fn run_command(
                     }
                 }
             }
-            outcome.diagnostics.extend(vlied::stale_model_diagnostic(
+            outcome.diagnostics.extend(vlied_output::stale_model_diagnostic(
                 &project_dir,
                 sync_outcome.stale_build_files(),
                 analysis_floor,
@@ -686,19 +686,19 @@ pub fn run_command(
             // stale model, is one about the text (REQ-3225).
             if text.is_some() {
                 for diagnostic in &mut outcome.diagnostics {
-                    diagnostic.path = PathBuf::from(vlied::STDIN_NAME);
+                    diagnostic.path = PathBuf::from(vlied_output::STDIN_NAME);
                 }
             }
             if let Some(baseline) = outcome.baseline.as_deref()
                 && let Err(error) =
-                    vlied::output::suppress_baseline(&mut outcome.diagnostics, baseline)
+                    vlied_output::output::suppress_baseline(&mut outcome.diagnostics, baseline)
             {
                 return project_cli::report_failure(error);
             }
             let severities = count_severities
-                .then(|| vlied::output::severity::SeverityCounts::of(&outcome.diagnostics));
+                .then(|| vlied_output::output::severity::SeverityCounts::of(&outcome.diagnostics));
             if let Some(floor) = floor.filter(|_| count_severities) {
-                vlied::output::severity::drop_below(&mut outcome.diagnostics, floor);
+                vlied_output::output::severity::drop_below(&mut outcome.diagnostics, floor);
             }
             if !quiet {
                 report(format_args!(
@@ -806,7 +806,7 @@ pub fn run_command(
                 if let Some((fixed_count, _)) = &fix_summary {
                     report(format_args!(
                         "{}",
-                        vlied::check_fix::summary_line(
+                        vlied_edit_commands::check_fix::summary_line(
                             dry_run,
                             *fixed_count,
                             outcome.diagnostics.len()
@@ -826,7 +826,7 @@ pub fn run_command(
             // limit cuts the list (REQ-0670).
             let threshold = severity(fail_on);
             let (rendered, omitted, failed) = if let Some((fixed_count, diff)) = fix_summary {
-                let out = vlied::check_fix::render_fix_output(
+                let out = vlied_edit_commands::check_fix::render_fix_output(
                     &mut outcome,
                     fixed_count,
                     diff,
@@ -840,8 +840,8 @@ pub fn run_command(
                 (out.payload, out.omitted, out.failed)
             } else {
                 let failed = outcome.diagnostics.iter().any(|d| d.severity <= threshold);
-                let omitted = vlied::output::limit::cut(&mut outcome.diagnostics, limit);
-                let rendered = vlied::output::render_check_in_project(
+                let omitted = vlied_output::output::limit::cut(&mut outcome.diagnostics, limit);
+                let rendered = vlied_output::output::render_check_in_project(
                     format,
                     &outcome.diagnostics,
                     color,
@@ -854,7 +854,7 @@ pub fn run_command(
             };
             match output {
                 Some(path) => {
-                    if let Err(e) = vlied::output::write_report(&path, &rendered) {
+                    if let Err(e) = vlied_output::output::write_report(&path, &rendered) {
                         report(format_args!(
                             "Error: could not write output to {}: {e}",
                             path.display()
@@ -969,7 +969,7 @@ pub fn run_command(
                 };
                 (Some(first.as_str()), range)
             };
-            let project_root = match vlied::refactor::resolve_workspace_root(range, root.as_deref())
+            let project_root = match vlied_edit_commands::refactor::resolve_workspace_root(range, root.as_deref())
             {
                 Ok(dir) => dir,
                 Err(err) => return project_cli::report_failure(err),
@@ -979,7 +979,7 @@ pub fn run_command(
             {
                 return project_cli::report_sync_failure(&err);
             }
-            let request = vlied::refactor::RefactorRequest {
+            let request = vlied_edit_commands::refactor::RefactorRequest {
                 list,
                 kind,
                 range,
@@ -990,7 +990,7 @@ pub fn run_command(
                 config_path: config.as_deref(),
                 no_sync,
             };
-            match vlied::refactor::run_refactor(&request, |warning| {
+            match vlied_edit_commands::refactor::run_refactor(&request, |warning| {
                 report(format_args!("warning: {warning}"));
             }) {
                 Ok(outcome) => {
@@ -1004,7 +1004,7 @@ pub fn run_command(
                     }
                     outcome.exit_code
                 }
-                Err(vlied::refactor::RefactorError::Write(err)) => {
+                Err(vlied_edit_commands::refactor::RefactorError::Write(err)) => {
                     project_cli::report_failure(project_cli::format_error_chain(&err))
                 }
                 Err(err) => project_cli::report_failure(err),
@@ -1034,7 +1034,7 @@ pub fn run_command(
                 stdin_filepath,
             };
             match vlied_format::run_fmt_with_buffers(&options, std::io::stdin().lock(), |paths| {
-                vlied_engine::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)
+                vlied_edit_commands::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)
             }) {
                 Ok(outcome) => {
                     for warning in &outcome.warnings {
@@ -1108,7 +1108,7 @@ pub fn run_command(
                 vlie_runtime::phase_spans::enable();
             }
             let served = match handoff.daemon_process {
-                Some(daemon) => vlied::editor_session::serve_worker(daemon),
+                Some(daemon) => vlied_edit_commands::editor_session::serve_worker(daemon),
                 None => vlie_lsp::serve_stdio(),
             };
             match served {
@@ -1159,7 +1159,7 @@ pub fn run_command(
                     warm,
                     mut text_sources,
                 }) => {
-                    match vlied::worker_text_sources(handoff.daemon_process, &root) {
+                    match vlied_check::worker_text_sources(handoff.daemon_process, &root) {
                         Ok(sources) => text_sources.extend(sources),
                         Err(error) => {
                             return project_cli::report_failure(format_args!(

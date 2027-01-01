@@ -5,7 +5,7 @@ use vlied::timings::*;
 use std::path::PathBuf;
 use std::time::Duration;
 
-fn capture_summary(timings: &[vlied::FileTiming], dest: &str) -> String {
+fn capture_summary(timings: &[vlied_check::FileTiming], dest: &str) -> String {
     use std::io::Read as _;
     let (mut reader, writer) = std::io::pipe().unwrap();
     {
@@ -23,7 +23,7 @@ fn timing_summary_orders_files_and_handles_zero_wall_time() {
     let _cache = crate::engine_test_cache();
     let timings: Vec<_> = [("slow.java", 3), ("zero.kt", 0), ("fast.kt", 1)]
         .into_iter()
-        .map(|(name, seconds)| vlied::FileTiming {
+        .map(|(name, seconds)| vlied_check::FileTiming {
             path: PathBuf::from(name),
             lines: 6,
             bodies: 1,
@@ -39,7 +39,7 @@ fn timing_summary_orders_files_and_handles_zero_wall_time() {
     RANKED_FILES.with(|ranked| ranked.set(0));
     assert!(capture_summary(&timings[1..2], "1").is_empty());
     let zero_timings: Vec<_> = (0..256)
-        .map(|index| vlied::FileTiming {
+        .map(|index| vlied_check::FileTiming {
             path: PathBuf::from(format!("zero{index}.kt")),
             lines: 6,
             bodies: 1,
@@ -76,7 +76,7 @@ fn timing_writer_reports_write_and_flush_failures() {
         }
     }
 
-    let timing = vlied::FileTiming {
+    let timing = vlied_check::FileTiming {
         path: PathBuf::from("A.java"),
         lines: 1,
         bodies: 0,
@@ -100,7 +100,7 @@ fn timing_json_lines_round_trip_file_names() {
     report_file_timings(&[], output.to_str().unwrap());
     assert!(!output.exists());
     let timings: Vec<_> = (0u8..=127)
-        .map(|code| vlied::FileTiming {
+        .map(|code| vlied_check::FileTiming {
             path: PathBuf::from(format!("file{}é.java", char::from(code))),
             lines: usize::from(code),
             bodies: 2,

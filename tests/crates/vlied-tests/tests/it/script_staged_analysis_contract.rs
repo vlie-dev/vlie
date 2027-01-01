@@ -7,7 +7,7 @@ use serde_json::Map;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_script::{Arguments, Attached, Script};
 
-use vlied_engine::script::{ScriptWorkspace, analysis::CheckAnalysis};
+use vlied_script_commands::script::{ScriptWorkspace, analysis::CheckAnalysis};
 
 fn configured_workspace() -> (tempfile::TempDir, ScriptWorkspace) {
     let root = tempfile::tempdir().unwrap();

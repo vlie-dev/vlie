@@ -3,10 +3,9 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use vlied_engine::{
-    CallCancellation, CheckError, CheckReporting, CheckRequest, CheckScope, Measure,
-    WorkspaceSession,
-};
+use vlie_salsa::{CallCancellation};
+use vlied_check::{CheckError, CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_engine::{WorkspaceSession};
 
 #[test]
 fn overlay_load_honors_cancellation() {

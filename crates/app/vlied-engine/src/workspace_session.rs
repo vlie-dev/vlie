@@ -19,7 +19,7 @@ use vlie_diagnostics::Severity;
 use vlie_salsa::Db as _;
 use vlie_vfs::{ChangeKind, DiskReceiver, FileDurability, NativeWatcher, Vfs};
 
-use crate::{LoadTimings, Loaded, Sources, load_with_sharing};
+use vlied_check::{LoadTimings, Loaded, SharingContext, Sources, load_with_sharing};
 
 pub mod editor;
 mod script;
@@ -28,30 +28,6 @@ pub use script::{EditorRun, RunSource, run_script_with_editor};
 #[cfg(feature = "test-utils")]
 thread_local! {
     pub static HOOK_CANONICALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Lookup callback finding a warm sibling base snapshot in `partition` whose
-/// root differs from `root`.
-pub type SiblingLookup = dyn Fn(vlie_workspace::InternerPartition, &Path) -> Option<Arc<vlie_workspace_git::SiblingBase>>
-    + Send
-    + Sync;
-
-/// Publication callback recording (or clearing on `None`) a session's disk-only
-/// sibling base snapshot.
-pub type SiblingPublisher = dyn Fn(Option<Arc<vlie_workspace_git::SiblingBase>>) + Send + Sync;
-
-/// Daemon-provided content interner and sibling coordination hooks for one
-/// workspace session.
-#[derive(Clone)]
-pub struct SharingContext {
-    /// Daemon-wide content-addressed interner.
-    pub interner: Arc<vlie_workspace::ContentInterner>,
-    /// Tenant partition key for this session.
-    pub tenant: vlie_workspace::TenantId,
-    /// Find a warm sibling worktree in the same `(TenantId, RepoGroupId)`.
-    pub find_sibling: Arc<SiblingLookup>,
-    /// Publish or clear this session's disk-only base snapshot.
-    pub publish_sibling: Arc<SiblingPublisher>,
 }
 
 struct AsyncWatcher {
@@ -750,7 +726,7 @@ impl WorkspaceSession {
             else {
                 return;
             };
-            vlie_lsp::idle::flush_memos(
+            vlie_lsp_memory::flush_memos(
                 &mut loaded.db,
                 vlie_core::MemoBudget::Restore { threads, scale },
                 loaded.diet_trees,

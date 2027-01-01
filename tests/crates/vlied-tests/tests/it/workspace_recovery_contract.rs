@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::Ordering};
-use vlied_engine::{workspace_session::*, Sources};
+use vlied_engine::{workspace_session::*};
+use vlied_check::{Sources};
 
 #[test]
 fn a_failed_cold_load_retires_the_previous_watch() {
@@ -126,15 +127,15 @@ fn warm_workspace_detects_disk_changes_without_watcher() {
     let check = |session: &mut WorkspaceSession| {
         session
             .check(
-                vlied_engine::CheckRequest {
+                vlied_check::CheckRequest {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: vlied_engine::CheckScope::WorkingSet,
+                    scope: vlied_check::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: vlied_engine::CheckReporting {
+                    reporting: vlied_check::CheckReporting {
                         strict: false,
-                        measure: vlied_engine::Measure::default(),
+                        measure: vlied_check::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
                 },
@@ -211,15 +212,15 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
     let check = |session: &mut WorkspaceSession| {
         session
             .check(
-                vlied_engine::CheckRequest {
+                vlied_check::CheckRequest {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: vlied_engine::CheckScope::WorkingSet,
+                    scope: vlied_check::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: vlied_engine::CheckReporting {
+                    reporting: vlied_check::CheckReporting {
                         strict: false,
-                        measure: vlied_engine::Measure::default(),
+                        measure: vlied_check::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
                 },

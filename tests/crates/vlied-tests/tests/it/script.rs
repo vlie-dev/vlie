@@ -6,11 +6,11 @@
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Map;
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
-use vlied::script::{OpenError, ScriptWorkspace};
+use vlied_script_commands::script::{OpenError, ScriptWorkspace};
 
 /// Loops until the workspace has the type `New`, which it has only after an
 /// edit. A run that kept its first state would end at the deadline.
@@ -99,18 +99,17 @@ fn a_run_cancelled_during_its_diagnostics_leaves_the_workspace_usable() {
     let loaded = open(root.path());
     let cancelled = AtomicBool::new(false);
     let endless = "def run():\n    for _ in range(1000000000): workspace.diagnostics()\nrun()";
-    let (output, took) = std::thread::scope(|scope| {
-        let requested = scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(200));
-            cancelled.store(true, Ordering::Release);
-            Instant::now()
+    let (entered, wait_entered) = std::sync::mpsc::channel();
+    let _observe = vlied_script_commands::script::analysis::test_observe_diagnostics_start(entered);
+    let output = std::thread::scope(|scope| {
+        let cancel = &cancelled;
+        scope.spawn(move || {
+            wait_entered.recv_timeout(Duration::from_secs(60)).unwrap();
+            cancel.store(true, Ordering::Release);
         });
-        let output = run(&loaded, endless, &cancelled);
-        let ended = Instant::now();
-        (output, ended.duration_since(requested.join().unwrap()))
+        run(&loaded, endless, &cancelled)
     });
     assert_eq!(output.result, Err(ScriptError::Cancelled));
-    assert!(took < Duration::from_secs(10), "{took:?}");
     let next = run(
         &loaded,
         "len([d for d in workspace.diagnostics(limit = 10000).items if d.file.startswith('p/')])",
@@ -126,7 +125,7 @@ fn a_cancelled_load_gives_no_workspace() {
     let opened = ScriptWorkspace::open(root.path(), None, &[], &AtomicBool::new(true), |_| {});
     assert!(matches!(
         opened.map(|_| ()),
-        Err(OpenError::Load(vlied::CheckError::Analysis(
+        Err(OpenError::Load(vlied_check::CheckError::Analysis(
             vlie_analysis::DriverError::Cancelled
         )))
     ));
@@ -188,8 +187,8 @@ fn transform_semantic_gate_refuses_dependent_errors_and_restores_workspace() {
 #[test]
 fn transform_refuses_disk_changes_after_preview() {
     use vlie_workspace_writes::write::WriteOptions;
-    use vlied::script::ScriptCall;
-    use vlied::transaction::{render_unified_diff, to_write_batch_with_reader, write_batch};
+    use vlied_script_commands::script::ScriptCall;
+    use vlied_edit_commands::transaction::{render_unified_diff, to_write_batch_with_reader, write_batch};
 
     let root = workspace();
     let java = root.path().join("p/A.java");

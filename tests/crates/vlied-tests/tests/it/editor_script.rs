@@ -12,10 +12,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use vlie_lsp_session::session::{Isolation, SessionEndpoint, SessionError, TextSource};
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
-use vlied_engine::script::{OpenError, ScriptCall};
-use vlied_engine::workspace_session::{
-    EditorRun, RunSource, WorkspaceSession, run_script_with_editor,
-};
+use vlied_script_commands::script::{OpenError, ScriptCall};
+use vlied_engine::workspace_session::{EditorRun, RunSource, WorkspaceSession, run_script_with_editor};
 use vlied_tests::editor::{Editor, PATIENCE, folder, settle};
 
 #[path = "editor_script/gate.rs"]
@@ -342,8 +340,8 @@ fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
     session.set_editor(Some(Arc::clone(&editor.endpoint)));
     let override_config = root.join("override.toml");
     std::fs::write(&override_config, "[analysis]\njobs = 1\n").unwrap();
-    let request = vlied_engine::navigation::Request {
-        query: vlied_engine::navigation::Query::Navigate {
+    let request = vlied_navigation::navigation::Request {
+        query: vlied_navigation::navigation::Query::Navigate {
             operation: vlie::cli::NavigationOperation::Definition,
             target: "A.java::Saved".to_owned(),
         },
@@ -355,7 +353,7 @@ fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
             .unwrap();
         assert_eq!(answer.code, 0);
         assert!(
-            matches!(&answer.rows[..], [vlied_engine::navigation::Row::Location(found)] if found.target == "Saved")
+            matches!(&answer.rows[..], [vlied_navigation::navigation::Row::Location(found)] if found.target == "Saved")
         );
         assert_eq!(answer.disk_sources, [PathBuf::from("A.java")]);
         assert!(!session.is_loaded());
@@ -378,15 +376,15 @@ fn attached_editor_check_computes_diagnostic_code_actions_for_text_json_and_agen
     ] {
         let outcome = session
             .check(
-                vlied_engine::CheckRequest {
+                vlied_check::CheckRequest {
                     project_dir: &root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: vlied_engine::CheckScope::WorkingSet,
+                    scope: vlied_check::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: vlied_engine::CheckReporting {
+                    reporting: vlied_check::CheckReporting {
                         strict: false,
-                        measure: vlied_engine::Measure::default(),
+                        measure: vlied_check::Measure::default(),
                         format,
                     },
                 },

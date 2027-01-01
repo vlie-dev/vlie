@@ -9,7 +9,7 @@ use vlie::cli::OutputFormat;
 fn a_canceled_check_exits_2_with_an_error_line() {
     let _cache = crate::engine_test_cache();
     let mut stderr = Vec::new();
-    let error = vlied::CheckError::Analysis(vlie_analysis::DriverError::Cancelled);
+    let error = vlied_check::CheckError::Analysis(vlie_analysis::DriverError::Cancelled);
     assert_eq!(check_failure_exit(&error, &mut stderr), 2);
     let stderr = String::from_utf8(stderr).unwrap();
     assert!(stderr.starts_with("Error: "), "{stderr}");
@@ -19,7 +19,7 @@ fn a_canceled_check_exits_2_with_an_error_line() {
 fn strict_check_structural_failure_exits_2() {
     let _cache = crate::engine_test_cache();
     let mut stderr = Vec::new();
-    let error = vlied::CheckError::Structural("A.java: broken: ExprId out of range".into());
+    let error = vlied_check::CheckError::Structural("A.java: broken: ExprId out of range".into());
     assert_eq!(check_failure_exit(&error, &mut stderr), 2);
     let stderr = String::from_utf8(stderr).unwrap();
     assert!(
@@ -66,11 +66,11 @@ fn a_worker_that_returns_exits_with_its_code() {
 #[test]
 fn watch_exits_2_when_either_output_stream_fails() {
     let _cache = crate::engine_test_cache();
-    let _serial = vlied_engine::watch::TEST_INTERRUPT_LOCK.lock();
+    let _serial = vlied_watch::watch::TEST_INTERRUPT_LOCK.lock();
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
-    let options = vlied::WatchOptions {
+    let options = vlied_watch::WatchOptions {
         strict: false,
         baseline: None,
         daemon_process: None,
@@ -81,7 +81,7 @@ fn watch_exits_2_when_either_output_stream_fails() {
         output_path: None,
         quiet: false,
         jobs: None,
-        scope: vlied::WatchScope::All,
+        scope: vlied_check::WatchScope::All,
         synced: false,
         min_severity: None,
         limit: None,
@@ -110,7 +110,7 @@ fn check_failure_exit_prints_baseline_error_chain() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("missing-baseline.jsonl");
     let baseline_err = vlie_workspace::read_baseline(&missing, dir.path()).unwrap_err();
-    let error = vlied::CheckError::Baseline(baseline_err);
+    let error = vlied_check::CheckError::Baseline(baseline_err);
     let mut stderr = Vec::new();
     assert_eq!(check_failure_exit(&error, &mut stderr), 2);
     let stderr = String::from_utf8(stderr).unwrap();

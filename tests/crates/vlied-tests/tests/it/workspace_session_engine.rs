@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use vlied_engine::workspace_session::{QueryResult, RunSource, SharingContext, WorkspaceSession};
+use vlied_engine::workspace_session::{QueryResult, RunSource, WorkspaceSession};
+use vlied_check::{SharingContext};
 
 #[cfg(unix)]
 #[test]
@@ -21,7 +22,7 @@ fn supplied_hook_buffer_alias_takes_precedence_over_retained_text() {
             None,
             Some(1),
             None,
-            vlied_engine::Sources::Project,
+            vlied_check::Sources::Project,
             &mut |_| {},
         )
         .unwrap();
@@ -77,7 +78,7 @@ fn types(
         "inline",
         "[d.name for f in workspace.files().items for d in f.declarations()]",
     );
-    let call = vlied_engine::script::ScriptCall {
+    let call = vlied_script_commands::script::ScriptCall {
         script: &script,
         arguments: vlie_script::Arguments::Text(&[]),
         ticks: None,
@@ -174,7 +175,7 @@ fn a_hibernated_session_loads_again_on_its_next_call() {
                 None,
                 None,
                 None,
-                vlied_engine::Sources::Project,
+                vlied_check::Sources::Project,
                 &mut |_| {}
             )
             .unwrap()
@@ -188,7 +189,7 @@ fn a_hibernated_session_loads_again_on_its_next_call() {
                 None,
                 None,
                 None,
-                vlied_engine::Sources::Project,
+                vlied_check::Sources::Project,
                 &mut |_| {}
             )
             .unwrap()
@@ -203,7 +204,7 @@ fn a_hibernated_session_loads_again_on_its_next_call() {
             None,
             None,
             None,
-            vlied_engine::Sources::Project,
+            vlied_check::Sources::Project,
             &mut |_| {},
         )
         .unwrap();
@@ -240,7 +241,7 @@ fn processor_and_captured_class_arrivals_and_edits_invalidate_bootstrap() {
                 None,
                 Some(1),
                 None,
-                vlied_engine::Sources::Project,
+                vlied_check::Sources::Project,
                 &mut |_| {},
             )
             .unwrap()
@@ -298,7 +299,7 @@ fn retargeted_source_root_rebuilds_the_session() {
             None,
             Some(1),
             None,
-            vlied_engine::Sources::Project,
+            vlied_check::Sources::Project,
             &mut |_| {},
         )
         .unwrap();
@@ -312,7 +313,7 @@ fn retargeted_source_root_rebuilds_the_session() {
             None,
             Some(1),
             None,
-            vlied_engine::Sources::Project,
+            vlied_check::Sources::Project,
             &mut |_| {},
         )
         .unwrap();
@@ -340,7 +341,7 @@ fn omitted_copy_changes_reconcile_without_a_watcher() {
                 None,
                 Some(1),
                 None,
-                vlied_engine::Sources::Project,
+                vlied_check::Sources::Project,
                 &mut |_| {},
             )
             .unwrap();
@@ -388,15 +389,15 @@ fn a_hibernated_session_loads_the_changed_configuration_and_model() {
     let check = |session: &mut WorkspaceSession| {
         let outcome = session
             .check(
-                vlied_engine::CheckRequest {
+                vlied_check::CheckRequest {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: vlied_engine::CheckScope::WorkingSet,
+                    scope: vlied_check::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: vlied_engine::CheckReporting {
+                    reporting: vlied_check::CheckReporting {
                         strict: false,
-                        measure: vlied_engine::Measure::default(),
+                        measure: vlied_check::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
                 },
@@ -430,8 +431,8 @@ fn a_hibernated_session_loads_the_changed_configuration_and_model() {
     assert!(!found.contains("B.kt"), "{found}");
 }
 
-fn text_of(root: &Path, surroundings: vlied_engine::Surroundings) -> vlied_engine::TextInput {
-    vlied_engine::TextInput {
+fn text_of(root: &Path, surroundings: vlied_check::Surroundings) -> vlied_check::TextInput {
+    vlied_check::TextInput {
         path: root.join(vlied_output::STDIN_NAME),
         language: vlie_vfs::FileLanguage::Java,
         content: "class Snippet {".into(),
@@ -442,19 +443,19 @@ fn text_of(root: &Path, surroundings: vlied_engine::Surroundings) -> vlied_engin
 fn check(
     session: &mut WorkspaceSession,
     root: &Path,
-    scope: vlied_engine::CheckScope<'_>,
-) -> vlied_engine::CheckOutcome {
+    scope: vlied_check::CheckScope<'_>,
+) -> vlied_check::CheckOutcome {
     session
         .check(
-            vlied_engine::CheckRequest {
+            vlied_check::CheckRequest {
                 project_dir: root,
                 config_path: None,
                 jobs_flag: Some(1),
                 scope,
                 min_severity: None,
-                reporting: vlied_engine::CheckReporting {
+                reporting: vlied_check::CheckReporting {
                     strict: false,
-                    measure: vlied_engine::Measure::default(),
+                    measure: vlied_check::Measure::default(),
                     format: vlie::cli::OutputFormat::Text,
                 },
             },
@@ -463,7 +464,7 @@ fn check(
         .expect("the check runs")
 }
 
-fn names_stdin(outcome: &vlied_engine::CheckOutcome) -> bool {
+fn names_stdin(outcome: &vlied_check::CheckOutcome) -> bool {
     outcome
         .diagnostics
         .iter()
@@ -478,10 +479,10 @@ fn a_text_check_keeps_the_warm_session() {
     let root = dir.path();
     std::fs::write(root.join("A.java"), "class A {}").unwrap();
     let mut session = WorkspaceSession::retained();
-    let text = text_of(root, vlied_engine::Surroundings::Workspace);
-    check(&mut session, root, vlied_engine::CheckScope::WorkingSet);
+    let text = text_of(root, vlied_check::Surroundings::Workspace);
+    check(&mut session, root, vlied_check::CheckScope::WorkingSet);
     let checks_warm_without_the_text = |session: &mut WorkspaceSession| {
-        let outcome = check(session, root, vlied_engine::CheckScope::WorkingSet);
+        let outcome = check(session, root, vlied_check::CheckScope::WorkingSet);
         assert!(outcome.timings.warm);
         assert_eq!(outcome.files_indexed, 1);
         assert!(!names_stdin(&outcome));
@@ -490,13 +491,13 @@ fn a_text_check_keeps_the_warm_session() {
     assert!(names_stdin(&check(
         &mut session,
         root,
-        vlied_engine::CheckScope::Text(&text)
+        vlied_check::CheckScope::Text(&text)
     )));
     checks_warm_without_the_text(&mut session);
 
     session.set_probe(Some(vlie::cli::SessionProbe::Panic));
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        check(&mut session, root, vlied_engine::CheckScope::Text(&text));
+        check(&mut session, root, vlied_check::CheckScope::Text(&text));
     }));
     assert!(unwound.is_err());
     checks_warm_without_the_text(&mut session);
@@ -519,8 +520,8 @@ fn a_lone_text_on_a_shared_session_reads_no_source() {
             publishes.fetch_or(base.is_some(), Ordering::Relaxed);
         }),
     });
-    let text = text_of(root, vlied_engine::Surroundings::Alone);
-    let outcome = check(&mut session, root, vlied_engine::CheckScope::Text(&text));
+    let text = text_of(root, vlied_check::Surroundings::Alone);
+    let outcome = check(&mut session, root, vlied_check::CheckScope::Text(&text));
     assert_eq!(outcome.files_indexed, 0);
     assert!(names_stdin(&outcome));
 
@@ -530,7 +531,7 @@ fn a_lone_text_on_a_shared_session_reads_no_source() {
             None,
             Some(1),
             None,
-            vlied_engine::Sources::Unread,
+            vlied_check::Sources::Unread,
             &mut |_| {},
         )
         .unwrap();
@@ -554,7 +555,7 @@ fn warm_session_reloads_configured_baseline_and_override_removal() {
     .unwrap();
 
     let mut session = WorkspaceSession::retained();
-    let first = check(&mut session, root, vlied_engine::CheckScope::WorkingSet);
+    let first = check(&mut session, root, vlied_check::CheckScope::WorkingSet);
     assert!(!first.timings.warm);
     let finding = first
         .diagnostics
@@ -572,7 +573,7 @@ fn warm_session_reloads_configured_baseline_and_override_removal() {
 
     // Edit the configured baseline on disk; the next warm check loads it.
     std::fs::write(&baseline_path, &record).unwrap();
-    let mut second = check(&mut session, root, vlied_engine::CheckScope::WorkingSet);
+    let mut second = check(&mut session, root, vlied_check::CheckScope::WorkingSet);
     assert!(second.timings.warm);
     let configured = second.baseline.clone().expect("configured baseline loaded");
     vlied_output::output::suppress_baseline(&mut second.diagnostics, &configured).unwrap();
@@ -588,7 +589,7 @@ fn warm_session_reloads_configured_baseline_and_override_removal() {
     std::fs::write(&empty_path, "").unwrap();
     let empty = Arc::new(vlie_workspace::read_baseline(&empty_path, root).unwrap());
     session.set_baseline_override(Some(empty));
-    let mut third = check(&mut session, root, vlied_engine::CheckScope::WorkingSet);
+    let mut third = check(&mut session, root, vlied_check::CheckScope::WorkingSet);
     assert!(third.timings.warm);
     let override_b = third.baseline.clone().expect("override baseline loaded");
     vlied_output::output::suppress_baseline(&mut third.diagnostics, &override_b).unwrap();
@@ -601,7 +602,7 @@ fn warm_session_reloads_configured_baseline_and_override_removal() {
 
     // Removing the override reverts to `[lint].baseline` on the next warm check.
     session.set_baseline_override(None);
-    let mut fourth = check(&mut session, root, vlied_engine::CheckScope::WorkingSet);
+    let mut fourth = check(&mut session, root, vlied_check::CheckScope::WorkingSet);
     assert!(fourth.timings.warm);
     let reverted = fourth
         .baseline

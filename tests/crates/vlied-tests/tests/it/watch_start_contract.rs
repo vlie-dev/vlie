@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use vlied_engine::watch::*;
+use vlied_watch::watch::*;
 
 /// `--jobs` reaches the watch's loaded session and wins over
 /// `[analysis].jobs` in `.vlie.toml`.
@@ -25,7 +25,7 @@ fn the_jobs_flag_sets_the_session_worker_count() {
             output_path: None,
             quiet: true,
             jobs,
-            scope: vlied_engine::WatchScope::All,
+            scope: vlied_check::WatchScope::All,
             synced: false,
             min_severity: None,
             limit: None,

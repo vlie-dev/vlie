@@ -6,9 +6,11 @@ use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_diagnostics::DiagnosticKind;
 
-use vlied_engine::{check::*, CheckScope, Sources, Waves, WorkspaceSession};
-use vlied_engine::waves::seed_rebuild_pressure;
-use vlied_engine::load::load;
+use vlied_check::check::*;
+use vlied_engine::WorkspaceSession;
+use vlied_check::{CheckScope, Sources, Waves};
+use vlied_check::waves::seed_rebuild_pressure;
+use vlied_check::load::load;
 
 #[test]
 fn oracle_types_read_the_loaded_workspace() {
@@ -145,6 +147,7 @@ fn run_check_reports_with_rebuilt_inputs() {
     let outcome = run_loaded_check(
         &mut loaded,
         LoadedCheckContext {
+            actions: None,
             project_dir: root,
             config_path: None,
             scope: CheckScope::WorkingSet,

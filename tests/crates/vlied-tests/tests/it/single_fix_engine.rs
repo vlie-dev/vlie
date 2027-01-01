@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::PathBuf;
-use vlied_engine::fix::*;
+use vlied_edit_commands::fix::*;
 
 #[test]
 fn single_fix_refuses_capped_java_and_kotlin_analysis() {

@@ -46,7 +46,7 @@ pub struct Session {
 
 impl Session {
     /// Load the project at `project_dir` and its configuration, as
-    /// [`crate::run_check`] does, without analyzing any file yet.
+    /// `vlie check` does, without analyzing any file yet.
     ///
     /// Each toolchain, dependency-archive, or extension warning discovered
     /// while loading the project is delivered immediately to `on_warning`
@@ -183,7 +183,7 @@ impl Session {
                 .collect();
             let reports = analyze(db, &units, loaded.jobs)?;
             let reporter = Reporter {
-                fixes: false,
+                actions: None,
                 db,
                 vfs: &loaded.vfs,
                 project_root: &loaded.project_root,

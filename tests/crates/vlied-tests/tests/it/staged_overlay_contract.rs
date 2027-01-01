@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 use vlie_salsa::Db as _;
-use vlied_engine::{CheckError, CallCancellation, overlay::{MEMBERSHIP_LOOKUPS, staged::*}};
+use vlied_check::{CheckError};
+use vlie_salsa::{CallCancellation};
+use vlied_script_commands::{overlay::{MEMBERSHIP_LOOKUPS, staged::*}};
 
 #[test]
 fn staged_file_membership_work_is_linear_for_existing_edits() {
@@ -55,7 +57,7 @@ fn staged_file_membership_work_is_linear_for_existing_edits() {
         new_path: renamed.clone(),
         text: Arc::from("class Renamed"),
     });
-    let (loaded, _) = vlied_engine::load(root, None, Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = vlied_check::load(root, None, Some(1), None, &mut |_| {}).unwrap();
     let mut draft = vlie_salsa::AnalysisDraft::from_workspace(&loaded.db);
     let mut vfs = loaded.vfs.clone();
     MEMBERSHIP_LOOKUPS.with(|count| count.set(0));
@@ -126,7 +128,7 @@ fn staged_overlay_fixes_use_the_explicit_format_configuration() {
             {"path": ".", "kind": "source", "language": "java"}],
             "dependencies": []}]});
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
-    let (loaded, _) = vlied_engine::load(root, Some(&explicit), Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = vlied_check::load(root, Some(&explicit), Some(1), None, &mut |_| {}).unwrap();
     let cancellation = Arc::<CallCancellation>::default();
     let staged = build_staged_snapshot(
         &loaded.db,
@@ -140,7 +142,7 @@ fn staged_overlay_fixes_use_the_explicit_format_configuration() {
         &cancellation,
     )
     .unwrap();
-    let settings = vlied_engine::script::CheckSettings {
+    let settings = vlied_script_commands::script::CheckSettings {
         project_root: root.to_path_buf(),
         config_path: Some(explicit.clone()),
         formats: vlie_sync_dispatch::FormatConfigs::new(Some(&explicit)).unwrap(),
@@ -202,10 +204,10 @@ fn a_staged_draft_leaves_a_live_workspace_reader_unchanged_on_every_exit() {
     let saved = "class A {}";
     let proposed = "class A { int n = 1; }";
     std::fs::write(&path, saved).unwrap();
-    let (loaded, _) = vlied_engine::load(&root, None, Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = vlied_check::load(&root, None, Some(1), None, &mut |_| {}).unwrap();
     let file = loaded.vfs.lookup(&path).unwrap();
     let live = loaded.db.clone();
-    let created = vlied_engine::overlay::CreatedFiles::default();
+    let created = vlied_script_commands::overlay::CreatedFiles::default();
     let changes = [vlie_script::StagedChange::Edit {
         path: path.clone(),
         new_path: path.clone(),
@@ -215,7 +217,7 @@ fn a_staged_draft_leaves_a_live_workspace_reader_unchanged_on_every_exit() {
         let stop = Arc::<CallCancellation>::default();
         let entered = std::cell::Cell::new(false);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            with_staged_turn(vlied_engine::script::gate::Gated::of(&loaded), &root, &changes, &stop, &created, |staged| {
+            with_staged_turn(vlied_script_commands::script::gate::Gated::of(&loaded), &root, &changes, &stop, &created, |staged| {
                 let draft = staged.db.database();
                 assert_eq!(draft.lookup_file(file).unwrap().content(draft).as_ref(), proposed);
                 assert_eq!(live.lookup_file(file).unwrap().content(&live).as_ref(), saved);

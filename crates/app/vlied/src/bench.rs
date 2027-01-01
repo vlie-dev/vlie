@@ -311,7 +311,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     }
     let files = sources(&db, &report.files_indexed);
     // Later runs can index unchanged files from the store without parsing them.
-    let store = vlied::open_store(project_dir, report.model_fingerprint)
+    let store = vlied_check::open_store(project_dir, report.model_fingerprint)
         .ok_or_else(|| std::io::Error::other("benchmark workspace store unavailable"))?;
     store.hold_files(&db, &files);
     vlie_item_tree::persist::load(

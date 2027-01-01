@@ -15,7 +15,7 @@ use vlie_testsuite::{EndToEnd, LspClient, file_uri};
 use vlie_workspace_writes::write::{
     FileCreate, FileReplacement, WriteBatch, WriteError, WriteOptions, write_batch,
 };
-use vlied::editor_session::unsaved_buffers;
+use vlied_edit_commands::editor_session::unsaved_buffers;
 
 mod transactions;
 

@@ -5,7 +5,7 @@
 //! name the folder or its configuration by other paths.
 
 use super::*;
-use vlied_engine::{CheckOutcome, CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_check::{CheckOutcome, CheckReporting, CheckRequest, CheckScope, Measure};
 
 fn check(
     session: &mut WorkspaceSession,

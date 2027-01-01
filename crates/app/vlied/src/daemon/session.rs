@@ -30,7 +30,7 @@ pub enum Stop {
     /// Dropping the sender ends a language server session.
     Lsp(oneshot::Sender<()>),
     /// Signal a finite workspace call.
-    Check(std::sync::Arc<vlied::CallCancellation>),
+    Check(std::sync::Arc<vlie_salsa::CallCancellation>),
     /// Interrupt a script and its workspace analysis.
     Script(std::sync::Arc<std::sync::atomic::AtomicBool>),
     /// End the streams of an agent's session.

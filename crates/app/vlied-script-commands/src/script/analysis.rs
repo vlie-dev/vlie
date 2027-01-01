@@ -38,6 +38,34 @@ pub struct CheckAnalysis {
     pub(super) turns: Option<Arc<dyn StagedTurns>>,
 }
 
+#[cfg(feature = "test-utils")]
+thread_local! {
+    static DIAGNOSTICS_START: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The scoped observer of a script entering diagnostic analysis.
+#[cfg(feature = "test-utils")]
+pub struct DiagnosticsStartObserver {
+    previous: Option<std::sync::mpsc::Sender<()>>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+#[cfg(feature = "test-utils")]
+impl Drop for DiagnosticsStartObserver {
+    fn drop(&mut self) {
+        DIAGNOSTICS_START.with(|start| *start.borrow_mut() = self.previous.take());
+    }
+}
+
+/// Observe the first diagnostic analysis entered by a fixture on this thread.
+#[cfg(feature = "test-utils")]
+pub fn test_observe_diagnostics_start(sender: std::sync::mpsc::Sender<()>) -> DiagnosticsStartObserver {
+    DiagnosticsStartObserver {
+        previous: DIAGNOSTICS_START.with(|start| start.replace(Some(sender))),
+        _thread: std::marker::PhantomData,
+    }
+}
+
 impl CheckAnalysis {
     /// File table of this snapshot.
     pub fn vfs(&self) -> &Vfs {
@@ -87,6 +115,12 @@ impl CheckAnalysis {
         db: &VlieDatabase,
         units: &[vlie_salsa::SourceFile],
     ) -> vlie_analysis::BatchResult {
+        #[cfg(feature = "test-utils")]
+        DIAGNOSTICS_START.with(|start| {
+            if let Some(sender) = start.borrow_mut().take() {
+                drop(sender.send(()));
+            }
+        });
         // A sweep over many files isn't interactive work. It takes the batch
         // workers that are free and waits for none, because this thread goes
         // through the files as well.
@@ -262,7 +296,7 @@ impl Analysis for CheckAnalysis {
             .collect();
         let reports = self.reports(db, &units).ok()?;
         let reporter = Reporter {
-            fixes: fixes == CodeActionMode::Include,
+            actions: (fixes == CodeActionMode::Include).then_some(vlied_edit_commands::diagnostic_actions::for_report),
             db,
             vfs: &self.vfs,
             project_root,
@@ -307,9 +341,6 @@ impl Analysis for CheckAnalysis {
         let _batch = Scheduler::current()
             .filter(|(_, lane)| *lane == Lane::Interactive)
             .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
-        let mut session = crate::WorkspaceSession::default();
-        session.set_cancellation(Some(cancellation));
-        session.set_editor(editor.clone());
         let request = crate::CheckRequest {
             project_dir: project_root,
             config_path: config_path.as_deref(),
@@ -323,9 +354,17 @@ impl Analysis for CheckAnalysis {
             },
         };
         let overlays = self.input_overlays(overlays)?;
-        let mut outcome = session
-            .check_overlays_with_filter(request, &overlays, paths, |_| {})
-            .map_err(map_overlay_error)?;
+        let mut outcome = crate::overlay::check_overlays_with_filter(
+            crate::overlay::OverlayContext {
+                cancellation: Some(&cancellation),
+                editor: editor.as_ref(),
+                baseline_load: crate::BaselineLoad::Configured,
+            },
+            request,
+            &overlays,
+            paths,
+            |_| {},
+        ).map_err(map_overlay_error)?;
         if !unsaved_paths.is_empty() {
             let reported: rustc_hash::FxHashSet<PathBuf> = outcome
                 .text_sources

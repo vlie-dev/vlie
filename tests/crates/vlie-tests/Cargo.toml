@@ -16,6 +16,8 @@ test-binaries = ["vlie", "vlied"]
 workspace = true
 
 [dev-dependencies]
+vlied-script-commands = { path = "../../../crates/app/vlied-script-commands" }
+vlied-edit-commands = { path = "../../../crates/app/vlied-edit-commands" }
 clap = { version = "4", features = ["derive"] }
 fd-lock = "4"
 heed = { version = "0.23.1", default-features = false }

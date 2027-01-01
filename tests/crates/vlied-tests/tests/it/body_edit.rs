@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use vlie_runtime::counters::{WorkCount, delta};
-use vlied::Session;
+use vlied_check::Session;
 
 /// Isolate process-global work counters when tests run in one process under
 /// `cargo test`; under `cargo nextest`, each test already owns its process.
@@ -468,7 +468,7 @@ fn java_signature_edit_and_shifted_related_location_refresh_dependents() {
         .expect("Base.java is indexed");
 
     let initial = session.diagnostics(&all).unwrap();
-    let related_range = |diags: &[vlied::FileDiagnostic]| {
+    let related_range = |diags: &[vlied_output::FileDiagnostic]| {
         diags
             .iter()
             .find(|d| {
@@ -571,14 +571,14 @@ fn java_source_path_miss_transfers_in_both_directions_and_on_parse_cap() {
         .copied()
         .find(|&id| session.path(id).ends_with("First.java"))
         .expect("First.java is indexed");
-    let has_j06010 = |diags: &[vlied::FileDiagnostic], name: &str| {
+    let has_j06010 = |diags: &[vlied_output::FileDiagnostic], name: &str| {
         diags.iter().any(|d| {
             d.path.ends_with(name)
                 && d.diagnostic.kind == vlie_diagnostics::DiagnosticKind::SourceFileWithoutClass
         })
     };
 
-    let summary = |diags: &[vlied::FileDiagnostic]| -> Vec<(String, &'static str)> {
+    let summary = |diags: &[vlied_output::FileDiagnostic]| -> Vec<(String, &'static str)> {
         diags
             .iter()
             .map(|d| (d.path.display().to_string(), d.diagnostic.code()))

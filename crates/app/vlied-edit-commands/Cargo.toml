@@ -1,0 +1,43 @@
+[package]
+name = "vlied-edit-commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Fix and refactor command execution, editor buffer checks, transaction preview and workspace writes."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
+vlie-lsp-session = { path = "../vlie-lsp-session" }
+vlied-check = { path = "../vlied-check" }
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
+globset = "0.4"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+thiserror = "2"
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = { workspace = true }
+vlie = { path = "../../.." }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-ipc = { path = "../../base/vlie-ipc" }
+vlie-lsp = { path = "../vlie-lsp" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
+vlied-output = { path = "../vlied-output" }
+vlied-format = { path = "../vlied-format" }

@@ -6,7 +6,7 @@
 //! Salsa's bounded LRU caches evict `full_cst`, `function_body`, `inference`,
 //! and file-level diagnostic memos on projects that exceed their capacities
 //! (`REQ-9897`). Retaining complete owned per-file reports outside Salsa lets
-//! `vlie-lsp` workspace pulls, `vlied::Session`, and `vlied` watch mode reuse
+//! `vlie-lsp` workspace pulls, `vlied_check::Session`, and `vlied` watch mode reuse
 //! untouched files across body-only edits without forcing evicted Salsa memos.
 
 use std::sync::Arc;

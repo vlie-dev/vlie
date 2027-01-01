@@ -34,7 +34,7 @@ fn every_session_stop_variant_signals_its_owner_once() {
         stopped.try_recv(),
         Err(oneshot::error::TryRecvError::Closed)
     ));
-    let cancellation = Arc::new(vlied::CallCancellation::default());
+    let cancellation = Arc::new(vlie_salsa::CallCancellation::default());
     let mut check = session(Stop::Check(cancellation.clone()));
     check.stop();
     assert!(cancellation.is_cancelled());

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlied_engine::scope::*;
+use vlied_check::scope::*;
 
 #[test]
 fn path_scope_work_depends_on_path_depth_not_target_count() {
@@ -23,7 +23,7 @@ fn path_scope_work_depends_on_path_depth_not_target_count() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     }
-    let (loaded, _) = vlied_engine::load(&root, None, Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = vlied_check::load(&root, None, Some(1), None, &mut |_| {}).unwrap();
     assert_eq!(loaded.files_indexed.len(), 3);
     let mut paths: Vec<_> = (0..64).map(|i| root.join(format!("missing{i}"))).collect();
     paths.extend([
@@ -38,7 +38,7 @@ fn path_scope_work_depends_on_path_depth_not_target_count() {
         &loaded.vfs,
         &loaded.working_set,
         &loaded.files_indexed,
-        vlied_engine::installed_diagnostics_config(&loaded.db),
+        vlied_check::installed_diagnostics_config(&loaded.db),
         &paths,
     );
     let expected: Vec<_> = loaded

@@ -14,7 +14,7 @@ use vlie_salsa::Db;
 use vlie_workspace_writes::write::{
     self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteOutcome,
 };
-use vlied_engine::transaction::{ConvertError, render_unified_diff, to_write_batch_with_reader};
+use vlied_edit_commands::transaction::{ConvertError, render_unified_diff, to_write_batch_with_reader};
 
 fn utf8_batch(db: &dyn Db, tx: &RefactoringTransaction) -> Result<WriteBatch, ConvertError> {
     to_write_batch_with_reader(db, tx, &Vfs::new().disk_reader())

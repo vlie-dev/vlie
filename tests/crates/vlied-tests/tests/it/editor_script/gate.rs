@@ -11,7 +11,7 @@ use vlie_runtime::evaluation::{EvalMode, Verify};
 
 use super::*;
 use vlied_engine::workspace_session::editor::next_wave;
-use vlied_engine::{CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure};
 
 const A: &str = "package p; public class A { public static int value() { return 1; } }";
 

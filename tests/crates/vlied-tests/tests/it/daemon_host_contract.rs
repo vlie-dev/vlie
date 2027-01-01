@@ -88,7 +88,7 @@ async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
             let _root = other_guard;
             let _permit = permit;
             other
-                .run(&vlied::CallCancellation::default(), |_| other.root().to_path_buf())
+                .run(&vlie_salsa::CallCancellation::default(), |_| other.root().to_path_buf())
                 .unwrap()
                 .unwrap()
         });
@@ -122,18 +122,18 @@ fn a_panicked_workspace_is_rebuilt_and_others_stay_warm() {
     let alias = host.workspace(CanonicalRoot::new(&dirs[0].path().join(".")).unwrap());
     assert!(Arc::ptr_eq(&alias, &slots[0]));
     let check = |slot: &WorkspaceSlot, dir: &Path| {
-        slot.run(&vlied::CallCancellation::default(), |workspace| {
+        slot.run(&vlie_salsa::CallCancellation::default(), |workspace| {
             workspace
                 .check(
-                    vlied::CheckRequest {
+                    vlied_check::CheckRequest {
                         project_dir: dir,
                         config_path: None,
                         jobs_flag: Some(1),
-                        scope: vlied::CheckScope::WorkingSet,
+                        scope: vlied_check::CheckScope::WorkingSet,
                         min_severity: None,
-                        reporting: vlied::CheckReporting {
+                        reporting: vlied_check::CheckReporting {
                             strict: false,
-                            measure: vlied::Measure::default(),
+                            measure: vlied_check::Measure::default(),
                             format: vlie::cli::OutputFormat::Text,
                         },
                     },
@@ -151,7 +151,7 @@ fn a_panicked_workspace_is_rebuilt_and_others_stay_warm() {
     }
     std::thread::scope(|scope| {
         let panicked = scope.spawn(|| {
-            slots[0].run(&vlied::CallCancellation::default(), |_| {
+            slots[0].run(&vlie_salsa::CallCancellation::default(), |_| {
                 panic!("injected workspace panic")
             })
         });
@@ -349,18 +349,18 @@ fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entri
     let host = DaemonHost::of_this_process(None).unwrap();
     let run_check = |dir: &Path| {
         let slot = host.workspace(CanonicalRoot::new(dir).unwrap());
-        slot.run(&vlied::CallCancellation::default(), |workspace| {
+        slot.run(&vlie_salsa::CallCancellation::default(), |workspace| {
             workspace
                 .check(
-                    vlied::CheckRequest {
+                    vlied_check::CheckRequest {
                         project_dir: dir,
                         config_path: None,
                         jobs_flag: Some(1),
-                        scope: vlied::CheckScope::WorkingSet,
+                        scope: vlied_check::CheckScope::WorkingSet,
                         min_severity: None,
-                        reporting: vlied::CheckReporting {
+                        reporting: vlied_check::CheckReporting {
                             strict: false,
-                            measure: vlied::Measure::default(),
+                            measure: vlied_check::Measure::default(),
                             format: vlie::cli::OutputFormat::Text,
                         },
                     },
@@ -532,18 +532,18 @@ fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
 
     let host = DaemonHost::of_this_process(None).unwrap();
     let slot = host.workspace(CanonicalRoot::new(&root_dir).unwrap());
-    slot.run(&vlied::CallCancellation::default(), |workspace| {
+    slot.run(&vlie_salsa::CallCancellation::default(), |workspace| {
         workspace
             .check(
-                vlied::CheckRequest {
+                vlied_check::CheckRequest {
                     project_dir: &root_dir,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: vlied::CheckScope::WorkingSet,
+                    scope: vlied_check::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: vlied::CheckReporting {
+                    reporting: vlied_check::CheckReporting {
                         strict: false,
-                        measure: vlied::Measure::default(),
+                        measure: vlied_check::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
                 },
@@ -637,18 +637,18 @@ fn delta_attached_sibling_persists_item_trees_to_its_workspace_store() {
     let host = DaemonHost::of_this_process(None).unwrap();
     for dir in [&base_dir, &sibling_dir] {
         let slot = host.workspace(CanonicalRoot::new(dir).unwrap());
-        slot.run(&vlied::CallCancellation::default(), |workspace| {
+        slot.run(&vlie_salsa::CallCancellation::default(), |workspace| {
             workspace
                 .check(
-                    vlied::CheckRequest {
+                    vlied_check::CheckRequest {
                         project_dir: dir,
                         config_path: None,
                         jobs_flag: Some(1),
-                        scope: vlied::CheckScope::WorkingSet,
+                        scope: vlied_check::CheckScope::WorkingSet,
                         min_severity: None,
-                        reporting: vlied::CheckReporting {
+                        reporting: vlied_check::CheckReporting {
                             strict: false,
-                            measure: vlied::Measure::default(),
+                            measure: vlied_check::Measure::default(),
                             format: vlie::cli::OutputFormat::Text,
                         },
                     },
@@ -664,7 +664,7 @@ fn delta_attached_sibling_persists_item_trees_to_its_workspace_store() {
     let mut vfs = vlie_vfs::Vfs::new();
     let mut db = vlie_salsa::VlieDatabase::new();
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &sibling_canon);
-    let store = vlied::open_store(&sibling_canon, report.model_fingerprint)
+    let store = vlied_check::open_store(&sibling_canon, report.model_fingerprint)
         .expect("sibling store opens");
     let entries: Vec<_> = report
         .files_indexed

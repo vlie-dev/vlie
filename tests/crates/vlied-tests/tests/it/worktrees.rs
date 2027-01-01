@@ -238,16 +238,16 @@ fn workspace_session_churn_releases_workspace_and_library_store_leases() {
     let dir = tempfile::tempdir().unwrap();
     let [main, linked] = worktrees(dir.path());
     let mut session = vlied::WorkspaceSession::retained();
-    fn request(root: &Path) -> vlied::CheckRequest<'_> {
-        vlied::CheckRequest {
+    fn request(root: &Path) -> vlied_check::CheckRequest<'_> {
+        vlied_check::CheckRequest {
             project_dir: root,
             config_path: None,
             jobs_flag: Some(1),
-            scope: vlied::CheckScope::WorkingSet,
+            scope: vlied_check::CheckScope::WorkingSet,
             min_severity: None,
-            reporting: vlied::CheckReporting {
+            reporting: vlied_check::CheckReporting {
                 strict: false,
-                measure: vlied::Measure::default(),
+                measure: vlied_check::Measure::default(),
                 format: vlie::cli::OutputFormat::Text,
             },
         }

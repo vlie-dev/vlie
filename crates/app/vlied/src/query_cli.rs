@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use vlie::cli::{Commands, OutputFormat, QueryWorkspace};
-use vlied::navigation::{Query, Request, Row};
+use vlied_navigation::navigation::{Query, Request, Row};
 
 use crate::project_cli::{
     SyncReporting, ensure_model_current, report_failure, report_sync_failure, resolve_dir,
@@ -129,7 +129,7 @@ pub fn run(query: Query, limit: Option<usize>, target: QueryWorkspace, context: 
     };
     let request = Request {
         query,
-        limit: vlied::output::limit::result_limit(limit, format),
+        limit: vlied_output::output::limit::result_limit(limit, format),
     };
     let mut answer = match session.inspect(&root, config.as_deref(), &request, &mut |warning| {
         report(format_args!("warning: {warning}"));
@@ -137,7 +137,7 @@ pub fn run(query: Query, limit: Option<usize>, target: QueryWorkspace, context: 
         Ok(answer) => answer,
         Err(error) => return report_failure(crate::project_cli::format_error_chain(&error)),
     };
-    match vlied::worker_text_sources(daemon_process, &root) {
+    match vlied_check::worker_text_sources(daemon_process, &root) {
         Ok(sources) => answer
             .disk_sources
             .extend(sources.into_iter().map(|(path, _)| path)),

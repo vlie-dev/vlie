@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vlie::daemon::{Control, ControlReply};
 use vlie_ipc::Endpoint;
-use vlied_engine::worker_client::*;
+use vlied_check::worker_client::*;
 
 fn with_reply<T>(reply: Option<ControlReply>, call: impl FnOnce(&Endpoint) -> T) -> T {
     #[cfg(unix)]

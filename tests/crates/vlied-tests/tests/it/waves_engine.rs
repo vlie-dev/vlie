@@ -7,11 +7,12 @@ use std::num::NonZeroUsize;
 
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::VlieDatabase;
-use vlied_engine::load::{Loaded, load};
-use vlied_engine::waves::{
+use vlied_check::load::{Loaded, load};
+use vlied_check::waves::{
     RebuildCeiling, WaveInput, Waves, collect_with_timings_sweeping, collect_with_waves,
 };
-use vlied_engine::{FileDiagnostic, Session};
+use vlied_output::{FileDiagnostic};
+use vlied_check::{Session};
 use vlied_tests::gate_project;
 
 /// A large shared index raises the next rebuild threshold independently
@@ -161,7 +162,7 @@ fn a_check_rebuilt_between_waves_reports_what_an_unrebuilt_one_does() {
             files_indexed.sort_by_key(|&id| !vfs.file_path(id).ends_with("Use.java"));
             let waves = Waves {
                 formats: vlie_sync_dispatch::FormatConfigs::default(),
-                fixes: false,
+                actions: None,
                 size: NonZeroUsize::new(2).unwrap(),
                 store: None,
                 costs: None,
@@ -362,7 +363,7 @@ fn capped_compilation_views_suppress_fixes_across_waves() {
 
         let waves = Waves {
             formats: vlie_sync_dispatch::FormatConfigs::default(),
-            fixes: true,
+            actions: Some(vlied_edit_commands::diagnostic_actions::for_report),
             size: NonZeroUsize::MIN,
             store: None,
             costs: None,
@@ -445,7 +446,7 @@ fn a_canceled_check_batch_is_an_error_not_a_clean_run() {
     let writer = cancel_pending_write(&db);
     let waves = Waves {
         formats: vlie_sync_dispatch::FormatConfigs::default(),
-        fixes: false,
+        actions: None,
         size: Waves::CHECK_SIZE,
         store: None,
         costs: None,

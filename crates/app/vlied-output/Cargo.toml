@@ -16,7 +16,6 @@ test-utils = []
 
 [dependencies]
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
-vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
 vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
 anstream = "1"
 clap = { version = "4", features = ["derive"] }
@@ -33,12 +32,10 @@ vlie-config = { path = "../../base/vlie-config" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
-vlie-formatter = { path = "../../syntax/vlie-formatter" }
 vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
-vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }

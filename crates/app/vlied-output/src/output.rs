@@ -516,28 +516,6 @@ pub fn render_check_in_project(
     rendered
 }
 
-/// Resolve the diagnostic actions together before the check releases its database.
-pub fn diagnostic_code_actions<'a>(
-    db: &vlie_salsa::VlieDatabase,
-    file: vlie_salsa::SourceFile,
-    diagnostics: impl ExactSizeIterator<Item = &'a vlie_diagnostics::Diagnostic>,
-    options: &vlie_formatter::FormatOptions,
-) -> Vec<Vec<serde_json::Value>> {
-    let context = vlie_lsp_protocol::edits::EditContext::default();
-    let mut converter = vlie_lsp_protocol::edits::WorkspaceEditConverter::new(db, &context);
-    vlie_ide_code_actions::code_actions::resolve_diagnostic_code_actions(db, file, diagnostics, options, |tx| {
-        serde_json::to_value(converter.convert(tx).ok()?).ok()
-    })
-    .into_iter()
-    .map(|fixes| {
-        fixes
-            .into_iter()
-            .map(|fix| serde_json::json!({"id": fix.id, "title": fix.title, "edit": fix.edit}))
-            .collect()
-    })
-    .collect()
-}
-
 /// Render one JSON object per diagnostic, including validated fixes (REQ-9801).
 pub fn format_json(diagnostics: &[FileDiagnostic]) -> String {
     let mut out = String::new();

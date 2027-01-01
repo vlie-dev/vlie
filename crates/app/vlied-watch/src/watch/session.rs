@@ -290,7 +290,7 @@ impl WatchSession {
             // returned as partial file reports.
             let reports = analyze(&self.db, &units, self.jobs)?;
             let reporter = Reporter {
-                fixes: false,
+                actions: None,
                 db: &self.db,
                 vfs: self.pipeline.vfs(),
                 project_root: &self.project_root,

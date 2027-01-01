@@ -6,7 +6,7 @@
 //!
 //! `vlie check` times whole-project analysis, which averages slow inference
 //! paths into parsing, resolution, stub decoding and flow. This loads each
-//! probe project once in process via `vlied::Session::open`, forces workspace
+//! probe project once in process via `vlied_check::Session::open`, forces workspace
 //! prerequisites (`item_tree` and `vlie_analysis::warm_shared_queries`), and
 //! collects every Java and Kotlin function and field initializer that has a
 //! body (declarations without a body, such as abstract methods, bodiless
@@ -143,7 +143,7 @@ pub fn measure_on_analysis_stack(project: &Selected, args: &InferArgs) -> Result
 /// Every function body of `project`, timed cold `args.runs` times, as one
 /// figure per percentile with one sample per run, plus the body count.
 fn measure(project: &Selected, args: &InferArgs) -> Result<Vec<Figure>> {
-    let session = vlied::Session::open(&project.dir, None, args.jobs, |warning| {
+    let session = vlied_check::Session::open(&project.dir, None, args.jobs, |warning| {
         writeln!(std::io::stderr(), "warning: {warning}").expect("failed printing to stderr");
     })
     .with_context(|| format!("loading {}", project.dir.display()))?;

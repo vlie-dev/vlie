@@ -11,8 +11,9 @@ use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
 use vlie_salsa::DiagnosticsConfig;
-use vlied_engine::diagnostics::*;
-use vlied_engine::{load, output};
+use vlied_check::diagnostics::*;
+use vlied_check::{load};
+use vlied_output::{output};
 
 /// Shared collection loop for tests that drive [`Reporter::append`]
 /// and [`render_merged_files`] with a stub per-file diagnostic query.
@@ -25,7 +26,7 @@ fn collect_with(
     query: impl Fn(&VlieDatabase, vlie_salsa::SourceFile) -> vlie_diagnostics::DiagnosticReport,
 ) -> Vec<FileDiagnostic> {
     let reporter = Reporter {
-        fixes: false,
+        actions: None,
         db,
         vfs,
         project_root,
@@ -150,7 +151,7 @@ fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
     let config =
         vlie_workspace::diagnostics_config(&db, &Default::default(), Path::new("."), None, None);
     let reporter = Reporter {
-        fixes: true,
+        actions: Some(vlied_edit_commands::diagnostic_actions::for_report),
         db: &db,
         vfs: &vfs,
         project_root: Path::new("/project"),

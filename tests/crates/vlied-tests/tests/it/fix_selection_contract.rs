@@ -6,7 +6,7 @@ use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::Vfs;
-use vlied_engine::fix::*;
+use vlied_edit_commands::fix::*;
 
 #[test]
 fn offered_fix_deduplication_preserves_order_and_uses_one_lookup_per_candidate() {

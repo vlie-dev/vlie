@@ -29,6 +29,11 @@ vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 
 [dev-dependencies]
+vlied-navigation = { path = "../../../crates/app/vlied-navigation", features = ["test-utils"] }
+vlied-script-commands = { path = "../../../crates/app/vlied-script-commands", features = ["test-utils"] }
+vlied-watch = { path = "../../../crates/app/vlied-watch", features = ["test-utils"] }
+vlied-edit-commands = { path = "../../../crates/app/vlied-edit-commands", features = ["test-utils"] }
+vlied-check = { path = "../../../crates/app/vlied-check", features = ["test-utils"] }
 vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state" }
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
 vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }

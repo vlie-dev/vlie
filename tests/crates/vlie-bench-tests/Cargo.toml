@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dev-dependencies]
+vlied-check = { path = "../../../crates/app/vlied-check" }
 anyhow = "1"
 parking_lot = { workspace = true }
 rowan = "0.17"

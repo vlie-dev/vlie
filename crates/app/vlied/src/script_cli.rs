@@ -18,8 +18,8 @@ use vlie_salsa::Db;
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
-use vlied::script::{ScriptCall, ScriptLookupError, ScriptWorkspace, evaluation_result};
-use vlied::transaction::write_batch;
+use vlied_script_commands::script::{ScriptCall, ScriptLookupError, ScriptWorkspace, evaluation_result};
+use vlied_edit_commands::transaction::write_batch;
 
 use crate::project_cli::{
     SyncReporting, ensure_model_current, report_failure, report_sync_failure, resolve_dir,
@@ -91,7 +91,7 @@ pub fn prepare_run(name: &str, root: &Path, directory: &Path) -> Result<Script, 
     if path.extension().is_some_and(|e| e == SCRIPT_EXTENSION) {
         script_file(root, path, directory)
     } else {
-        vlied::script::packaged(root, name, warn).map_err(|e: ScriptLookupError| report_failure(e))
+        vlied_script_commands::script::packaged(root, name, warn).map_err(|e: ScriptLookupError| report_failure(e))
     }
 }
 
@@ -170,7 +170,7 @@ fn check_root(root: &Path) -> Result<(), i32> {
 
 /// The script file at `path`, or the reported refusal to run it.
 pub fn script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, i32> {
-    vlied::script::read_script_file(root, path, directory).map_err(report_failure)
+    vlied_script_commands::script::read_script_file(root, path, directory).map_err(report_failure)
 }
 
 fn evaluate(
@@ -197,7 +197,7 @@ pub fn explore(
     options: Options<'_>,
     cancelled: &AtomicBool,
 ) -> Option<i32> {
-    vlied::script::explore(
+    vlied_script_commands::script::explore(
         root,
         script,
         Arguments::Text(args),
@@ -240,7 +240,7 @@ pub fn evaluate_workspace(
             .is_some_and(|(mode, _)| mode == EvalMode::Commit)
         && let Some(editor) = options.editor
     {
-        let call = vlied::script::ScriptCall {
+        let call = vlied_script_commands::script::ScriptCall {
             script,
             arguments: Arguments::Text(args),
             ticks: None,
@@ -341,7 +341,7 @@ pub fn finish_transform(
         ScriptError::Raised(crate::project_cli::format_error_chain(error))
     };
     if options.apply {
-        let batch = vlied::transaction::to_write_batch_with_reader(db, tx, &vfs.disk_reader())
+        let batch = vlied_edit_commands::transaction::to_write_batch_with_reader(db, tx, &vfs.disk_reader())
             .map_err(|error| raised(&error))?;
         let write_options = WriteOptions {
             allow_dirty,
@@ -350,7 +350,7 @@ pub fn finish_transform(
         write_batch(&root, &batch, &write_options).map_err(|error| writer_error(&error))?;
         return Ok(String::new());
     }
-    let diff = vlied::transaction::render_unified_diff(db, tx, Some(&root))
+    let diff = vlied_edit_commands::transaction::render_unified_diff(db, tx, Some(&root))
         .map_err(|error| raised(&error))?;
     if let Some(path) = &options.diff {
         let destination = Vfs::canonical_path(path);
@@ -459,7 +459,7 @@ pub fn report_output(output: RunOutput, rendered: Option<String>, options: Optio
         }
         if let Some(introduced) = value["tx"]["diagnostics_delta"]["introduced"].as_array() {
             for diagnostic in introduced {
-                report(format_args!("{}", vlied::output::text_of_json(diagnostic)));
+                report(format_args!("{}", vlied_output::output::text_of_json(diagnostic)));
             }
         }
         if value["truncated"] == true {

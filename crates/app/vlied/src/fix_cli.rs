@@ -35,7 +35,7 @@ pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         cwd.join(&cli.project_dir)
     };
     if let Some(run_id) = cli.restore {
-        return match vlied::fix::run_restore(&project_dir, &run_id) {
+        return match vlied_edit_commands::fix::run_restore(&project_dir, &run_id) {
             Ok(outcome) => {
                 if !cli.quiet {
                     report(format_args!(
@@ -63,7 +63,7 @@ pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         };
     }
     if let Some(run_id) = cli.discard {
-        return match vlied::fix::run_discard(&project_dir, &run_id) {
+        return match vlied_edit_commands::fix::run_discard(&project_dir, &run_id) {
             Ok(()) => {
                 if !cli.quiet {
                     report(format_args!("Discarded transaction run {run_id}."));
@@ -82,7 +82,7 @@ pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
     let Some(code_action_id) = cli.fix else {
         return vlie::cli::report_usage_error(args, "--fix <ID> is required");
     };
-    let parsed_target = match vlied::fix::parse_target(&raw_target) {
+    let parsed_target = match vlied_edit_commands::fix::parse_target(&raw_target) {
         Ok(parsed) => parsed,
         Err(err) => return vlie::cli::report_usage_error(args, err.to_string()),
     };
@@ -93,7 +93,7 @@ pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         ));
     }
     let config = cli.config.map(|path| cwd.join(path));
-    let request = vlied::fix::FixRequest {
+    let request = vlied_edit_commands::fix::FixRequest {
         project_dir: &project_dir,
         config_path: config.as_deref(),
         cwd: &cwd,
@@ -103,10 +103,10 @@ pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         allow_dirty: cli.allow_dirty,
         inject_stop: cli.inject_stop,
     };
-    match vlied::fix::run_fix(&request, &mut |warning| {
+    match vlied_edit_commands::fix::run_fix(&request, &mut |warning| {
         report(format_args!("warning: {warning}"));
     }) {
-        Ok(vlied::fix::FixOutcome::Preview { diff }) => {
+        Ok(vlied_edit_commands::fix::FixOutcome::Preview { diff }) => {
             if !diff.is_empty()
                 && let Err(code) = emit(format_args!("{diff}"))
             {
@@ -114,7 +114,7 @@ pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
             }
             0
         }
-        Ok(vlied::fix::FixOutcome::Applied { outcome }) => {
+        Ok(vlied_edit_commands::fix::FixOutcome::Applied { outcome }) => {
             if !cli.quiet {
                 let total = outcome.replaced + outcome.created + outcome.moved + outcome.deleted;
                 report(format_args!("Applied '{code_action_id}' to {total} file(s)."));

@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests for the LMDB-backed [`vlied_engine::store_costs::StoreCosts`] adapter.
+//! Tests for the LMDB-backed [`vlied_check::store_costs::StoreCosts`] adapter.
 
 use std::time::Duration;
 
 use vlie_analysis::{CostKey, CostLedger};
 use vlie_core::ContentHash;
 use vlie_store::Store;
-use vlied_engine::store_costs::StoreCosts;
+use vlied_check::store_costs::StoreCosts;
 
 /// The ledger round-trips costs through the store and ignores another
 /// kind's key for the same content.

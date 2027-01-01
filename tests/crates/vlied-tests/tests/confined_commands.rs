@@ -15,9 +15,9 @@ mod unix {
     use std::process::Command;
 
     use vlie_runtime::filesystem;
-    use vlied::output::write_report;
-    use vlied::read_overlays;
-    use vlied::script::read_script_file;
+    use vlied_output::output::write_report;
+    use vlied_script_commands::read_overlays;
+    use vlied_script_commands::script::read_script_file;
     use vlied_format::{FmtOptions, run_fmt};
 
     const UNFORMATTED: &str = "class A{}";

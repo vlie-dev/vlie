@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io::Write;
-use vlied_engine::cst_dump::{DumpCstError, dump_cst};
+use vlied_check::cst_dump::{DumpCstError, dump_cst};
 
 fn dump(name: &str, bytes: &[u8]) -> Result<serde_json::Value, DumpCstError> {
     let dir = tempfile::tempdir().expect("tempdir");

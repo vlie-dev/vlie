@@ -11,18 +11,18 @@ use vlied::daemon::reclaim::{IDLE_STAGE, budget};
 /// Run one check on the slot, and say whether it was warm and what it
 /// found.
 fn check(slot: &WorkspaceSlot, dir: &Path) -> (bool, Vec<String>) {
-    slot.run(&vlied::CallCancellation::default(), |workspace| {
+    slot.run(&vlie_salsa::CallCancellation::default(), |workspace| {
         let outcome = workspace
             .check(
-                vlied::CheckRequest {
+                vlied_check::CheckRequest {
                     project_dir: dir,
                     config_path: None,
                     jobs_flag: Some(1),
-                    scope: vlied::CheckScope::WorkingSet,
+                    scope: vlied_check::CheckScope::WorkingSet,
                     min_severity: None,
-                    reporting: vlied::CheckReporting {
+                    reporting: vlied_check::CheckReporting {
                         strict: false,
-                        measure: vlied::Measure::default(),
+                        measure: vlied_check::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
                 },
@@ -103,7 +103,7 @@ fn a_session_a_call_holds_is_left_alone() {
     let sessions = workspaces(&host);
     let (dir, slot) = &sessions[0];
     check(slot, dir.path());
-    slot.run(&vlied::CallCancellation::default(), |_| {
+    slot.run(&vlie_salsa::CallCancellation::default(), |_| {
         host.reclaim(Instant::now() + IDLE_STAGE * 2, Some(0), || Some(1));
     })
     .unwrap();
@@ -173,7 +173,7 @@ fn every_archive_goes_only_when_no_session_is_awake() {
     };
 
     assert_eq!(evicted(false), [IDLE_STAGE * 3]);
-    slot.run(&vlied::CallCancellation::default(), |_| {
+    slot.run(&vlie_salsa::CallCancellation::default(), |_| {
         assert_eq!(evicted(true), [IDLE_STAGE * 3]);
     })
     .unwrap();

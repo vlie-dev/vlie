@@ -6,7 +6,7 @@ use rowan::TextRange;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
 use vlie_ide_edit::transaction::{RefactoringTransaction, admit};
-use vlied_engine::refactor::*;
+use vlied_edit_commands::refactor::*;
 use vlie_core::{ContentHash, Language};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::FileLanguage;

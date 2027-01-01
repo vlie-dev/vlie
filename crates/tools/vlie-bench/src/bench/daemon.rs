@@ -54,7 +54,7 @@ fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
         .iter()
         .find(|(name, _, _)| *name == project.name)
         .with_context(|| format!("no target for {}", project.name))?;
-    let session = vlied::Session::open(&project.dir, None, None, |_| {})?;
+    let session = vlied_check::Session::open(&project.dir, None, None, |_| {})?;
     let db = session.database();
     let mut best = None;
     for &id in session.files() {

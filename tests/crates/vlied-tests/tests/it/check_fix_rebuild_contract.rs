@@ -6,7 +6,9 @@ use vlie_core::ContentHash;
 use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_vfs::Vfs;
-use vlied_engine::{check_fix::*, Measure, CheckScope, CheckReporting, CheckRequest, Sources, Waves, WorkspaceSession};
+use vlied_edit_commands::{check_fix::*};
+use vlied_engine::{WorkspaceSession};
+use vlied_check::{Measure, CheckScope, CheckReporting, CheckRequest, Sources, Waves};
 
 #[test]
 fn capped_views_are_incomplete_for_the_fixpoint() {
@@ -28,7 +30,7 @@ fn capped_views_are_incomplete_for_the_fixpoint() {
         ),
     )
     .unwrap();
-    let (loaded, _) = vlied_engine::load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = vlied_check::load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
     for name in ["A.java", "B.kt"] {
         let path = Vfs::canonical_path(&tmp.path().join(name));
         let id = loaded.vfs.lookup(&path).unwrap();
@@ -71,7 +73,7 @@ fn dry_run_reports_and_restores_overlays_after_rebuild() {
     let loaded = prepared.loaded;
     loaded.store = None;
     let file = loaded.vfs.lookup(&root.join("C0.java")).unwrap();
-    vlied_engine::waves::seed_rebuild_pressure(&loaded.db);
+    vlied_check::waves::seed_rebuild_pressure(&loaded.db);
 
     let dry = session
         .check_fix(

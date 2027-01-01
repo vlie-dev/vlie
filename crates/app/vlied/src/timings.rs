@@ -13,7 +13,7 @@ use crate::streams::report;
 /// `cargo xtask bench` can read it back. Time is self time summed over every
 /// worker, so above one worker it is thread time; compare it at `--jobs 1`
 /// (REQ-3917). The counts are the same at every worker count.
-pub fn report_phases(outcome: &vlied::CheckOutcome) {
+pub fn report_phases(outcome: &vlied_check::CheckOutcome) {
     report(format_args!("Phase totals (self time; counted work):"));
     let times = vlie_runtime::phase_spans::phase_times();
     for (phase, time) in times {
@@ -75,7 +75,7 @@ thread_local! {
 /// grows with project size instead — a symbol index, resolution candidate
 /// sets, `DeclProvider` lookups. The two want completely different fixes, and
 /// whole-project throughput cannot tell them apart.
-pub fn report_file_timings(timings: &[vlied::FileTiming], dest: &str) {
+pub fn report_file_timings(timings: &[vlied_check::FileTiming], dest: &str) {
     if timings.is_empty() {
         return;
     }
@@ -96,7 +96,7 @@ pub fn report_file_timings(timings: &[vlied::FileTiming], dest: &str) {
 
     #[cfg(feature = "test-utils")]
     RANKED_FILES.with(|ranked| ranked.set(ranked.get() + timings.len()));
-    let mut sorted: Vec<&vlied::FileTiming> = timings.iter().collect();
+    let mut sorted: Vec<&vlied_check::FileTiming> = timings.iter().collect();
     sorted.sort_by_key(|t| std::cmp::Reverse(t.wall));
     let share = |n: usize| -> f64 {
         100.0
@@ -145,7 +145,7 @@ pub fn report_file_timings(timings: &[vlied::FileTiming], dest: &str) {
 /// errors while flushing buffered records to the destination.
 pub fn write_file_timings(
     mut writer: impl std::io::Write,
-    timings: &[vlied::FileTiming],
+    timings: &[vlied_check::FileTiming],
 ) -> std::io::Result<()> {
     #[derive(serde::Serialize)]
     struct Record<'a> {

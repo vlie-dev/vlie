@@ -3,7 +3,7 @@
 
 use vlie_diagnostics::DiagnosticKind;
 
-use vlied_engine::{diagnostics::*, Session, load};
+use vlied_check::{diagnostics::*, Session, load};
 
 #[test]
 fn cli_lsp_source_reporting_parity() {

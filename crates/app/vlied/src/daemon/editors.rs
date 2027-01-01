@@ -104,7 +104,7 @@ impl Editors {
     /// it blocks.
     fn served_overlays(&self, paths: &[OsString]) -> Vec<(OsString, String)> {
         let writers = self.served_writers();
-        vlied::editor_session::among(
+        vlied_edit_commands::editor_session::among(
             writers.iter().flat_map(|writer| writer.unsaved_overlays()),
             paths,
         )

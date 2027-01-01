@@ -110,7 +110,7 @@
 //! | Waiting for a workspace leaves background permits available. | concurrency or cancellation | REQ-0760 | `tests/crates/vlied-tests/tests/it/daemon_host_contract.rs::maintenance_waiting_for_a_root_leaves_background_admission_free` |
 //! | Parent watch registration and removal do not deadlock with events. | concurrency or cancellation | REQ-6223 | `tests/crates/vlied-tests/tests/it/daemon_root_watch_contract.rs::concurrent_parent_events_do_not_deadlock_watch_and_teardown_unwatches` |
 //! | Parent events check only their own roots, including nested roots, and lost channel events check every registration. | a pure data structure or algorithm | REQ-6223 | `tests/crates/vlied-tests/tests/it/daemon_root_watch_contract.rs::parent_events_select_only_their_roots_including_nested_roots` |
-//! | A native backend error for a parent watch reports the parent directory until unregistered. | an error path that no source file can reach | REQ-6223 | `crates/workspace/vlie-vfs/src/watcher.rs::a_children_watch_recovers_as_the_parent_directory` |
+//! | A native backend error for a parent watch reports the parent directory until unregistered. | an error path that no source file can reach | REQ-6223 | `tests/crates/vlie-vfs-tests/tests/it/vfs_watcher_event_contract.rs::a_children_watch_recovers_as_the_parent_directory` |
 //! | A delayed filesystem observation, watch removal, or stale registration leaves a replacement slot and its watch intact. | concurrency or cancellation | REQ-6223 | `tests/crates/vlied-tests/tests/it/daemon_host_contract.rs::delayed_root_retirement_keeps_the_replacement_registered` |
 //! | Over-budget sessions hibernate least recently used first and reload cold. | incremental recomputation | — | `tests/crates/vlied-tests/tests/it/daemon_reclaim_contract.rs::past_the_budget_the_least_recently_used_session_is_hibernated_first` |
 //! | Idle sessions sweep before hibernating. | incremental recomputation | — | `tests/crates/vlied-tests/tests/it/daemon_reclaim_contract.rs::an_idle_session_is_swept_and_later_hibernated` |
@@ -404,13 +404,12 @@ use process::{EXIT_ON_PANIC, check_failure_exit, run_watch_command, terminal_sta
 pub mod mcp;
 pub mod bench;
 
-pub use vlied_engine::{
-    CallCancellation, ChangedMode, CheckError, CheckOutcome, CheckReporting, CheckRequest,
-    CheckScope, CheckScopeReport, CheckTimings, EditorRun, FileDiagnostic, FileTiming, Measure,
-    QueryError, QueryResult, RelatedLocation, RunSource, STDIN_NAME, Session, SharingContext,
-    SourceStats, Surroundings, TextInput, WatchError, WatchOptions, WatchScope, WorkspaceSession,
-    agent, check_fix, cst_dump, editor_session, fix, init, navigation, open_store, output,
-    read_overlays, read_source, refactor, relativize, run_check, run_check_for_output,
-    run_check_scoped, run_check_watch, run_script_with_editor, script, stale_model_diagnostic,
-    transaction, version, worker_editor_buffers, worker_text_sources,
-};
+pub use vlie_salsa::{CallCancellation};
+pub use vlied_check::{ChangedMode, CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckScopeReport, CheckTimings, FileTiming, Measure, Session, SharingContext, SourceStats, Surroundings, TextInput, WatchScope, cst_dump, open_store, read_source, worker_editor_buffers, worker_text_sources};
+pub use vlied_engine::{EditorRun, QueryError, QueryResult, RunSource, WorkspaceSession, run_check, run_check_for_output, run_check_scoped, run_script_with_editor};
+pub use vlied_edit_commands::{check_fix};
+pub use vlied_navigation::{navigation};
+pub use vlied_script_commands::{read_overlays, script};
+pub use vlied_output::{FileDiagnostic, RelatedLocation, STDIN_NAME, agent, init, output, relativize, stale_model_diagnostic, version};
+pub use vlied_watch::{WatchError, WatchOptions, run_check_watch};
+pub use vlied_edit_commands::{editor_session, fix, refactor, transaction};

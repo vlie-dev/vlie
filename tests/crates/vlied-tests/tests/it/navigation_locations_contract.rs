@@ -3,7 +3,7 @@
 
 use std::num::NonZeroUsize;
 use rustc_hash::FxHashMap;
-use vlied_engine::navigation::*;
+use vlied_navigation::navigation::*;
 
 #[test]
 fn location_limit_preserves_prefix_and_counts_distinct_omitted_paths() {

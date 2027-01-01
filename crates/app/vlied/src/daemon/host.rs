@@ -15,12 +15,13 @@ use std::time::{Instant, SystemTime};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use vlie::daemon::{Call, Control, ControlReply, Outcome, SessionInfo, SessionKind, Status};
-use vlie_lsp::HostLink;
+use vlie_lsp_memory::host_link::HostLink;
 use vlie_lsp::session::FoldersRefused;
 use vlie_runtime::scheduler::Lane;
 use vlie_workspace::{ContentInterner, InternerPartition, RepoGroupId, TenantId};
 use vlie_workspace_git::SiblingBase;
-use vlied::{SharingContext, WorkspaceSession};
+use vlied_check::{SharingContext};
+use vlied::{WorkspaceSession};
 
 use super::root_watch::{Registration, RootWatcher};
 
@@ -446,7 +447,7 @@ impl DaemonHost {
                 let actor = actor.or_else(|| {
                     let lookup_workspaces = Arc::clone(&workspaces);
                     let publish_workspaces = Arc::clone(&workspaces);
-                    let sharing = vlie_lsp::session::WorkspaceSharing {
+                    let sharing = vlie_lsp_workspace_indexing::WorkspaceSharing {
                         interner: Arc::clone(&interner),
                         tenant: TenantId::LOCAL,
                         find_sibling: Arc::new(move |partition, target_root| {
@@ -1051,7 +1052,7 @@ impl WorkspaceSlot {
     /// `None` when `cancellation` comes first. A panic of `work` is caught.
     pub fn run<T>(
         &self,
-        cancellation: &vlied::CallCancellation,
+        cancellation: &vlie_salsa::CallCancellation,
         work: impl FnOnce(&mut WorkspaceSession) -> T,
     ) -> std::thread::Result<Option<T>> {
         let mut workspace = loop {
@@ -1097,7 +1098,7 @@ impl WorkspaceSlot {
     /// [`run`](Self::run) for a check, whose work is a phase of `trace`.
     pub(super) fn run_traced(
         &self,
-        cancellation: &vlied::CallCancellation,
+        cancellation: &vlie_salsa::CallCancellation,
         trace: Option<&RequestTrace>,
         is_check: bool,
         work: impl FnOnce(&mut WorkspaceSession) -> Outcome,

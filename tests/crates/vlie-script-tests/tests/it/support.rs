@@ -97,11 +97,12 @@ pub fn test_staged_snapshot(
 ) -> Result<StagedSnapshot, OverlayError> {
     use salsa::Setter as _;
 
-    let mut db = base.rebuild_into(VlieDatabase::new());
+    let mut draft = vlie_salsa::AnalysisDraft::from_workspace(base);
+    let db = draft.database_mut();
     db.set_call(Some(cancellation));
     let mut ids: Vec<FileId> = db
         .workspace()
-        .map(|ws| ws.files(&db).to_vec())
+        .map(|ws| ws.files(db).to_vec())
         .unwrap_or_default();
     let mut next_id = ids
         .iter()
@@ -112,7 +113,7 @@ pub fn test_staged_snapshot(
         .iter()
         .filter_map(|&id| {
             let sf = db.lookup_file(id)?;
-            Some((sf.path(&db).to_string(), id))
+            Some((sf.path(db).to_string(), id))
         })
         .collect();
     let mut checked = Vec::new();
@@ -182,13 +183,13 @@ pub fn test_staged_snapshot(
     }
 
     if !vfs_changes.is_empty() {
-        apply_vfs_changes(&mut db, &vfs_changes);
+        apply_vfs_changes(db, &vfs_changes);
     }
     if let Some(ws) = db.workspace() {
-        ws.set_files(&mut db).to(Arc::from(ids));
+        ws.set_files(db).to(Arc::from(ids));
     }
     Ok(StagedSnapshot {
-        db,
+        db: draft,
         analysis: None,
         checked,
     })

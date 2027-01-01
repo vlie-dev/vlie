@@ -8,10 +8,12 @@ use vlie::cli::OutputFormat;
 use vlie_diagnostics::{DiagnosticKind, Severity};
 
 use vlie_vfs::Vfs;
-use vlied_engine::check::*;
-use vlied_engine::{
-    CallCancellation, CheckScope, FileDiagnostic, WorkspaceSession, open_store, version,
-};
+use vlied_check::check::*;
+use vlied_engine::{run_check, run_check_scoped};
+use vlie_salsa::{CallCancellation};
+use vlied_check::{CheckScope, open_store};
+use vlied_output::{FileDiagnostic, version};
+use vlied_engine::{WorkspaceSession};
 
 fn sample_check_timings(jobs: usize) -> CheckTimings {
     use std::time::Duration;
@@ -405,7 +407,7 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
     // The run recorded what it measured, and a ledger over the same store
     // recalls it for the next run.
     use vlie_analysis::CostLedger;
-    let costs = vlied_engine::StoreCosts::new(store.shared().clone()).unwrap();
+    let costs = vlied_check::StoreCosts::new(store.shared().clone()).unwrap();
     let file = vlie_analysis::CostKey::File(vlie_core::ContentHash::of(&text));
     assert!(
         costs.recall(&[file])[0].is_some(),

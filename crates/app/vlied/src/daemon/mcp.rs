@@ -24,7 +24,7 @@ use vlie_lsp::logging::{DAEMON_TARGET, Scope};
 use vlie_lsp::session::TextSource;
 use vlie_mcp::EvalOptions;
 use vlie_runtime::scheduler::Lane;
-use vlied::script::ScriptCall;
+use vlied_script_commands::script::ScriptCall;
 
 use self::stream::Interruptible;
 use super::call::{Body, Running, outcome_status};
@@ -263,7 +263,7 @@ impl Agent {
         };
         // Only maintenance can hold the session now, and not for long.
         let output = slot
-            .run(&vlied::CallCancellation::default(), |session| {
+            .run(&vlie_salsa::CallCancellation::default(), |session| {
                 session.run_script(root, overlays, call, &mut warn, &mut on_start)
             })
             .map_err(|_| Failure::panicked())?

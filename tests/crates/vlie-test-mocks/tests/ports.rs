@@ -489,7 +489,7 @@ fn cost_ledger_contract_holds_for_mock_and_store_costs() {
     // Real LMDB StoreCosts adapter satisfies the identical CostLedger contract.
     let dir = tempfile::tempdir().unwrap();
     let store = vlie_store::Store::shared(dir.path()).unwrap();
-    let real = vlied_engine::StoreCosts::new(store).unwrap();
+    let real = vlied_check::StoreCosts::new(store).unwrap();
     assert_cost_ledger_contract(&real);
 }
 
@@ -709,7 +709,7 @@ fn eval_host_contract_holds_for_mock_and_daemon_script_host() {
     // port contract measures delivery of an evaluation on an opened workspace;
     // first-time classpath discovery belongs to workspace setup.
     let workspace = Mutex::new(
-        vlied::script::ScriptWorkspace::open(
+        vlied_script_commands::script::ScriptWorkspace::open(
             &root,
             None,
             &[],

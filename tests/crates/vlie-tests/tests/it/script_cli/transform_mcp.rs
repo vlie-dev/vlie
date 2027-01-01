@@ -327,7 +327,7 @@ fn a_daemon_transform_passes_the_gate_and_reports_a_conflict() {
     use std::sync::atomic::AtomicBool;
     use vlie_runtime::evaluation::{EvalMode, Verify};
     use vlie_script::{Arguments, Attached, Script};
-    use vlied::script::ScriptCall;
+    use vlied_script_commands::script::ScriptCall;
     let mut session = vlied::WorkspaceSession::retained();
     let session_root = root.path().canonicalize().unwrap();
     for (name, changed, text) in [

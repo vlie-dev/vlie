@@ -5,7 +5,7 @@
 //! name the folder or its configuration by other paths.
 
 use super::*;
-use vlied_engine::{CheckOutcome, CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_check::{CheckOutcome, CheckReporting, CheckRequest, CheckScope, Measure};
 
 fn check(
     session: &mut WorkspaceSession,
@@ -42,8 +42,8 @@ fn navigation_reads_the_configuration_above_a_linked_folder() {
     std::os::unix::fs::symlink(&root, &named).unwrap();
     let config = "[lint.groups]\nno-such-group = \"off\"\n";
     std::fs::write(links.path().join(".vlie.toml"), config).unwrap();
-    let request = vlied_engine::navigation::Request {
-        query: vlied_engine::navigation::Query::Navigate {
+    let request = vlied_navigation::navigation::Request {
+        query: vlied_navigation::navigation::Query::Navigate {
             operation: vlie::cli::NavigationOperation::Definition,
             target: "A.java::Saved".to_owned(),
         },

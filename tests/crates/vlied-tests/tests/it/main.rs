@@ -327,9 +327,9 @@ mod output_agent_index;
 mod trace_recording;
 
 /// Isolate cache writes of a relocated engine fixture.
-fn engine_test_cache() -> (tempfile::TempDir, vlied_engine::load::TestWorkspaceCache) {
+fn engine_test_cache() -> (tempfile::TempDir, vlied_check::load::TestWorkspaceCache) {
     let dir = tempfile::tempdir().unwrap();
-    let cache = vlied_engine::load::test_workspace_cache(dir.path().to_path_buf());
+    let cache = vlied_check::load::test_workspace_cache(dir.path().to_path_buf());
     (dir, cache)
 }
 mod check_rebuild_contract;

@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 155 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 48 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 179 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 48 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -290,7 +290,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 155 member crates grouped in ten
+The workspace comprises root `vlie`, 179 member crates grouped in ten
 directories under `crates/<group>/`, and 48 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -494,7 +494,12 @@ together (`default-members`).
 | `vlie-lsp-watch` | LSP native file watch lifecycle, path coverage, and registration planning. |
 | `vlie-mcp`            | Stream-based Model Context Protocol adapter behind EvalHost with no direct analysis dependency (SPC-0750). |
 | `vlied`               | Engine binary, background daemon server, admin RPC handlers, and vlie bench workspace (SPC-0755).          |
-| `vlied-engine`        | Core engine workspace sessions, check, fix, refactor, script, watch loop, and LMDB CostLedger adapter.     |
+| `vlied-engine` | Retained workspace command sessions and coordination of checks, navigation, scripts and edit operations. |
+| `vlied-check` | Loading, checking and reporting workspace diagnostics, incremental analysis, and source scope selection. |
+| `vlied-edit-commands` | Fix and refactor command execution, editor buffer checks, transaction preview and workspace writes. |
+| `vlied-watch` | Watch-mode diagnostic updates, source change batches, and interruption of the watch loop. |
+| `vlied-navigation` | Read-only workspace navigation, symbol search, outline, hover and type-at query answers. |
+| `vlied-script-commands` | Workspace-backed script execution, staged overlay drafts, semantic admission and transaction reporting. |
 | `vlied-format`        | Daemon formatting and import organization for workspace documents.                                         |
 | `vlied-logging`       | Daemon and command logging, bounded relay, and request tracing.                                            |
 | `vlied-output`        | CLI diagnostic formatters (text, compact, json, sarif, agent, github, gitlab), streams, init, and doctor.  |

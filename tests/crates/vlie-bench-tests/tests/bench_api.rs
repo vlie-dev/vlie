@@ -409,7 +409,7 @@ mod edit {
 
         // Opening the analysis session afterwards must find the exact discovered
         // file in `session.files()`.
-        let session = vlied::Session::open(project.path(), None, Some(1), |_| {}).unwrap();
+        let session = vlied_check::Session::open(project.path(), None, Some(1), |_| {}).unwrap();
         let loaded: Vec<_> = session.files().iter().map(|&id| session.path(id)).collect();
         assert_eq!(loaded.len(), 2, "{loaded:?}");
         assert!(loaded.contains(&chosen.as_path()), "{loaded:?}");
@@ -419,7 +419,7 @@ mod edit {
         );
     }
 
-    /// REQ-7061: fresh-process open runs must finish before `vlied::Session::open`
+    /// REQ-7061: fresh-process open runs must finish before `vlied_check::Session::open`
     /// starts classpath prefetch and asynchronous stub-cache writes.
     #[test]
     fn measure_project_runs_open_before_opening_the_edit_session() {
@@ -447,7 +447,7 @@ mod edit {
             },
             |chosen| {
                 assert_eq!(*phases.borrow(), vec!["open"]);
-                let session = vlied::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
+                let session = vlied_check::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
                 assert!(
                     session.files().iter().any(|&id| session.path(id) == chosen),
                     "discovered file must be in the loaded session"
@@ -572,9 +572,9 @@ mod edit {
             .copied()
             .find(|k| k.configurable() && !k.enabled_by_default() && k.javac_lint().is_none())
             .expect("an off-by-default kind");
-        let mut session = vlied::Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
+        let mut session = vlied_check::Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
         let file = session.files()[0];
-        let on = |session: &vlied::Session| vlie_salsa::check_enabled(session.database(), file, kind);
+        let on = |session: &vlied_check::Session| vlie_salsa::check_enabled(session.database(), file, kind);
         assert!(!on(&session), "{}", kind.code());
         session.enable_all_diagnostics();
         assert!(on(&session), "{}", kind.code());
@@ -620,7 +620,7 @@ mod edit {
         std::fs::write(tmp.path().join(".vlie/project.json"), model.to_string()).unwrap();
 
         let mut warnings = Vec::new();
-        let _session = vlied::Session::open(tmp.path(), None, Some(1), |warning| {
+        let _session = vlied_check::Session::open(tmp.path(), None, Some(1), |warning| {
             warnings.push(format!("warning: {warning}"));
         })
         .unwrap();
@@ -972,7 +972,7 @@ mod infer {
             "B.kt",
             "interface I { fun f(): Int }\nabstract class C { abstract val p: Int; abstract fun g(): Int; fun h(): Int = 1 }\n",
         )]);
-        let session = vlied::Session::open(&kt_project.dir, None, Some(1), |_| {}).unwrap();
+        let session = vlied_check::Session::open(&kt_project.dir, None, Some(1), |_| {}).unwrap();
         let db = session.database();
         let bodies = collect_bodies(db, session.files());
         let names: Vec<String> = bodies
@@ -1014,7 +1014,7 @@ mod infer {
                 "class Anon { Runnable make() { return new Runnable() { public void run() {} }; } }\n",
             ),
         ]);
-        let session = vlied::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
+        let session = vlied_check::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
         let db = session.database();
         let bodies = collect_bodies(db, session.files());
         assert!(
@@ -1073,7 +1073,7 @@ mod infer {
                 "}\n",
             ),
         )]);
-        let session = vlied::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
+        let session = vlied_check::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
 
         let in_timed_window = Arc::new(AtomicBool::new(false));
         let warmup_executes = Arc::new(AtomicUsize::new(0));
@@ -2526,7 +2526,7 @@ mod workspace {
             assert!(out.join(root).is_dir());
             assert_eq!(module.compilations[0].source_roots, [root.as_str()]);
         }
-        let session = vlied::Session::open(&out, None, Some(1), |_| {}).unwrap();
+        let session = vlied_check::Session::open(&out, None, Some(1), |_| {}).unwrap();
         assert_eq!(session.files().len(), 5);
     }
 

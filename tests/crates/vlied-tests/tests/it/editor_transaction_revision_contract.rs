@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use vlied_tests::editor::{Editor, folder};
 
-use vlied_engine::{WorkspaceSession, script::transaction::{changed_buffer, inverse_edits, REVISION_LOOKUPS}};
+use vlied_engine::{WorkspaceSession};
+use vlied_script_commands::{script::transaction::{changed_buffer, inverse_edits, REVISION_LOOKUPS}};
 use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 
 mod sharing;

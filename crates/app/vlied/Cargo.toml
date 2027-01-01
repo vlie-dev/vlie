@@ -19,6 +19,13 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+vlie-lsp-workspace-indexing = { path = "../vlie-lsp-workspace-indexing" }
+vlie-lsp-memory = { path = "../vlie-lsp-memory" }
+vlied-navigation = { path = "../vlied-navigation" }
+vlied-script-commands = { path = "../vlied-script-commands" }
+vlied-watch = { path = "../vlied-watch" }
+vlied-edit-commands = { path = "../vlied-edit-commands" }
+vlied-check = { path = "../vlied-check" }
 vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
 vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
 vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
@@ -47,14 +54,10 @@ tracing = { workspace = true }
 # The command line `vlie` and `vlied` share.
 vlie = { path = "../../.." }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-config = { path = "../../base/vlie-config" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
-vlie-formatter = { path = "../../syntax/vlie-formatter" }
-vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
-vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 vlie-ipc = { path = "../../base/vlie-ipc" }
 vlie-lsp = { path = "../vlie-lsp" }
 vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }

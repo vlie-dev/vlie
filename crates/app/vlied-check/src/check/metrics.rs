@@ -5,11 +5,11 @@
 
 use std::path::PathBuf;
 
-/// Wall-clock breakdown of a [`crate::run_check`] pass.
+/// Wall-clock breakdown of a `vlie check` pass.
 ///
 /// No phase here covers a build-system invocation: any pre-answer build sync
 /// when build files changed runs in [`vlie_sync_dispatch::ensure_model_current`]
-/// before [`crate::run_check_scoped`] begins, and [`crate::run_check_scoped`]
+/// before `vlie check` begins, and `vlie check`
 /// reads the `.vlie/project.json` model on disk. The sum of the phases is the
 /// whole cold-start analysis cost of the command.
 pub struct CheckTimings {

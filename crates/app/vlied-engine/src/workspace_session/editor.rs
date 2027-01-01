@@ -125,7 +125,7 @@ impl WorkspaceSession {
         let decode_before = vlie_library_index::stub_decode_elapsed();
         let waves = crate::Waves {
             formats: vlie_sync_dispatch::FormatConfigs::new(request.config_path)?,
-            fixes: crate::check::computes_fixes(format),
+            actions: vlied_edit_commands::diagnostic_actions::for_format(format),
             size: crate::Waves::CHECK_SIZE,
             store: None,
             costs: None,

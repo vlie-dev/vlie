@@ -1,0 +1,49 @@
+[package]
+name = "vlied-script-commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Workspace-backed script execution, staged overlay drafts, semantic admission and transaction reporting."
+
+[lints]
+workspace = true
+
+[features]
+test-utils = []
+
+[dependencies]
+vlied-watch = { path = "../vlied-watch" }
+vlied-edit-commands = { path = "../vlied-edit-commands" }
+vlied-check = { path = "../vlied-check" }
+vlie-lsp-editor-state = { path = "../vlie-lsp-editor-state" }
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-invalidation = { path = "../../ide/vlie-ide-invalidation" }
+vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
+vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde_json = { workspace = true }
+thiserror = "2"
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = { workspace = true }
+vlie = { path = "../../.." }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-lsp = { path = "../vlie-lsp" }
+vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
+vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-script = { path = "../../ext/vlie-script" }
+vlie-library-index = { path = "../../frontend/vlie-library-index" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
+vlied-output = { path = "../vlied-output" }
+vlied-format = { path = "../vlied-format" }

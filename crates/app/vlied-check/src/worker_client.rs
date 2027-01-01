@@ -19,7 +19,7 @@ use crate::relativize;
 pub fn worker_text_sources(
     process: Option<u32>,
     root: &Path,
-) -> Result<Vec<(PathBuf, vlie_lsp::session::TextSource)>, String> {
+) -> Result<Vec<(PathBuf, vlie_lsp_protocol::text_source::TextSource)>, String> {
     let Some(process) = process else {
         return Ok(Vec::new());
     };
@@ -32,7 +32,7 @@ pub fn buffer_paths(
     endpoint: &Endpoint,
     process: u32,
     root: &Path,
-) -> Result<Vec<(PathBuf, vlie_lsp::session::TextSource)>, String> {
+) -> Result<Vec<(PathBuf, vlie_lsp_protocol::text_source::TextSource)>, String> {
     let root = Vfs::canonical_path(root);
     let request = Control::BufferPaths {
         process,
@@ -46,7 +46,7 @@ pub fn buffer_paths(
         .map(|path| {
             (
                 relativize(Path::new(&path), &root),
-                vlie_lsp::session::TextSource::Disk,
+                vlie_lsp_protocol::text_source::TextSource::Disk,
             )
         })
         .collect())

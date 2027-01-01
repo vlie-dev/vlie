@@ -7,7 +7,7 @@ use std::time::Duration;
 use vlie::daemon::{CALL_ID, ControlReply, to_payload};
 use vlie_ipc::{Endpoint, Message};
 use vlie_workspace_writes::write::UnsavedBuffer;
-use vlied_engine::editor_session::*;
+use vlied_edit_commands::editor_session::*;
 
 #[test]
 fn unsaved_path_selection_preserves_spelling_and_visits_each_buffer_once() {

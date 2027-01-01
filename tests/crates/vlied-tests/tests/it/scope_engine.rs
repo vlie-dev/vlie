@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlied_engine::scope::{CheckScopeReport, read_source};
+use vlied_check::scope::{CheckScopeReport, read_source};
 
 #[test]
 fn source_is_read_without_its_byte_order_mark() {

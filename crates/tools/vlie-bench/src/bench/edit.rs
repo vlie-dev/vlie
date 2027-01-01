@@ -414,7 +414,7 @@ pub fn parse_open(stderr: &str) -> Option<(Duration, Duration)> {
 /// Time to current diagnostics after each edit, in one loaded project, and
 /// the work each phase re-ran.
 fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<Figure>> {
-    let mut session = vlied::Session::open(&project.dir, None, args.jobs, |warning| {
+    let mut session = vlied_check::Session::open(&project.dir, None, args.jobs, |warning| {
         writeln!(std::io::stderr(), "warning: {warning}").expect("failed printing to stderr");
     })
     .with_context(|| format!("loading {}", project.dir.display()))?;

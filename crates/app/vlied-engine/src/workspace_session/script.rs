@@ -23,11 +23,11 @@ use vlie_workspace::SourceLayout;
 
 use super::WorkspaceSession;
 use super::editor::snapshot_result;
-use crate::overlay::CreatedFiles;
-use crate::script::gate::{Admitted, Gated, conclude, staging_mode, transaction_of};
-use crate::script::live::Revision;
-use crate::script::staged_turns::{EditorTurns, SessionTurns};
-use crate::script::{
+use vlied_script_commands::overlay::CreatedFiles;
+use vlied_script_commands::script::gate::{Admitted, Gated, conclude, staging_mode, transaction_of};
+use vlied_script_commands::script::live::Revision;
+use vlied_script_commands::script::staged_turns::{EditorTurns, SessionTurns};
+use vlied_script_commands::script::{
     CheckSettings, OpenError, ScriptCall, ScriptRun, apply_buffers, finish_staged, limits_of,
     run_on,
 };
@@ -86,7 +86,7 @@ impl WorkspaceSession {
     /// Re-raises a panic of the analysis. The session may then hold half a
     /// change, so its owner must replace it.
     ///
-    /// [`ScriptWorkspace::open`]: crate::script::ScriptWorkspace::open
+    /// [`ScriptWorkspace::open`]: vlied_script_commands::script::ScriptWorkspace::open
     pub fn run_script(
         &mut self,
         root: &Path,
@@ -248,7 +248,7 @@ impl WorkspaceSession {
 /// editor's workspace doesn't stand for `root` alone, and otherwise as
 /// [`ScriptWorkspace::open`] does.
 ///
-/// [`ScriptWorkspace::open`]: crate::script::ScriptWorkspace::open
+/// [`ScriptWorkspace::open`]: vlied_script_commands::script::ScriptWorkspace::open
 pub fn run_script_with_editor(
     editor: &Arc<SessionEndpoint>,
     root: &Path,
@@ -329,7 +329,7 @@ pub fn run_script_with_editor(
                 layout,
                 config,
                 editor_snapshot: editor.attached_actor().map(|actor| {
-                    crate::script::transaction::EditorSnapshot {
+                    vlied_script_commands::script::transaction::EditorSnapshot {
                         actor,
                         buffers: snapshot.open_buffers,
                     }

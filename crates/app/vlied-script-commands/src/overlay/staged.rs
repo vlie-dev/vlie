@@ -504,7 +504,7 @@ pub fn check_staged_overlays(
             settings.jobs,
         )?;
         let reporter = Reporter {
-            fixes: true,
+            actions: Some(vlied_edit_commands::diagnostic_actions::for_report),
             db,
             vfs: &vfs,
             project_root,

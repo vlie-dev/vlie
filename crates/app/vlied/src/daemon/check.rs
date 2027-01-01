@@ -102,7 +102,7 @@ pub(super) fn start(
         stderr_terminal: Some(call.stderr_terminal),
         ..Default::default()
     };
-    let stop = Arc::new(vlied::CallCancellation::default());
+    let stop = Arc::new(vlie_salsa::CallCancellation::default());
     let cancellation = Arc::clone(&stop);
     let request_id = call.request_id.clone();
     let trace = trace.clone();
@@ -205,7 +205,7 @@ pub(super) fn start(
 }
 
 /// Wait for a queued call to be interrupted without occupying a worker.
-async fn cancelled(cancellation: &vlied::CallCancellation) {
+async fn cancelled(cancellation: &vlie_salsa::CallCancellation) {
     while !cancellation.is_cancelled() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }

@@ -4,8 +4,9 @@
 use vlie::cli::OutputFormat;
 use vlie_core::ContentHash;
 use vlie_vfs::Vfs;
-use vlied_engine::check_fix::{CheckFixError, CheckFixOptions};
-use vlied_engine::{CheckReporting, CheckRequest, CheckScope, Measure, WorkspaceSession};
+use vlied_edit_commands::check_fix::{CheckFixError, CheckFixOptions};
+use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_engine::{WorkspaceSession};
 
 #[cfg(unix)]
 #[test]

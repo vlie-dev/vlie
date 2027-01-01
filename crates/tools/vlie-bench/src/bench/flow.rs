@@ -139,7 +139,7 @@ type RunSamples = [Vec<f64>; 4];
 /// Every body of `project`, timed `args.runs` times, as one figure per pass
 /// and percentile with one sample per run, plus the body count.
 pub fn measure(project: &Selected, args: &FlowArgs) -> Result<Vec<Figure>> {
-    let session = vlied::Session::open(&project.dir, None, args.jobs, |warning| {
+    let session = vlied_check::Session::open(&project.dir, None, args.jobs, |warning| {
         writeln!(std::io::stderr(), "warning: {warning}").expect("failed printing to stderr");
     })
     .with_context(|| format!("loading {}", project.dir.display()))?;
