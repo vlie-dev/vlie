@@ -492,6 +492,10 @@ description = "Measure and report what the unit tests and the gold fixtures cove
 run = "{{vars.xtask}} ci report"
 description = "Write report.json and summary.md of a CI run"
 
+[tasks."ci:job-durations"]
+run = "{{vars.xtask}} ci job-durations"
+description = "Report completed jobs that exceeded the ten-minute target"
+
 # The steps of the nightly run, and of its channel of pre-releases.
 [tasks."nightly:gate"]
 run = "{{vars.xtask}} nightly gate"

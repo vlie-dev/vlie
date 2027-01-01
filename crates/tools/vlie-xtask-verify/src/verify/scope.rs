@@ -180,7 +180,7 @@ fn is_tooling(path: &str) -> bool {
 }
 
 /// The crates whose tests read `path`, a file of a client, of the guide, or of
-/// the grammars that [`needs_no_rust`] and [`is_tooling`] leave out. They hold
+/// the grammars that `needs_no_rust` and `is_tooling` leave out. They hold
 /// the clients to the names the server sends, and the pages to the clients.
 pub fn test_readers(path: &str) -> &'static [&'static str] {
     match path {

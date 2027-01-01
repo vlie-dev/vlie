@@ -702,7 +702,7 @@ const BUILTINS_MARKER: &str = "kotlin.Function";
 
 /// The metadata stubs a klib component serves: its classes and package
 /// facades, with the function classes kotlinc synthesizes when the
-/// component declares the built-ins ([`BUILTINS_MARKER`]), as a platform
+/// component declares the built-ins (`BUILTINS_MARKER`), as a platform
 /// standard library's klib (`unique_name=kotlin`) and every source set of
 /// the standard library's common metadata that holds them
 /// (`unique_name=kotlin-stdlib-common`) do.

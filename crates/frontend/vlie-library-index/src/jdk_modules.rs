@@ -204,7 +204,7 @@ pub struct DescriptorSource<'a> {
     pub release: Option<u16>,
 }
 
-/// Stable fingerprint of `source`, hashing [`JDK_MODULES_SCHEMA_VERSION`],
+/// Stable fingerprint of `source`, hashing `JDK_MODULES_SCHEMA_VERSION`,
 /// the archive's path, its pool content hash, the release, and the file's
 /// length and nanosecond mtime, so a JDK replaced in place, even with an
 /// equal size and mtime, or a schema bump reads the descriptors again.

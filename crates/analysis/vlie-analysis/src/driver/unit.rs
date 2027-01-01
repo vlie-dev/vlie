@@ -124,7 +124,7 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> SmolStr {
 /// read of a cycle head that panicked the same way, so which unit gets the
 /// message depends on which worker ran the query first. Output must not
 /// depend on that (REQ-7370), so the message goes to the log
-/// ([`log_panic`]) and the diagnostic says only that a panic happened.
+/// (`log_panic`) and the diagnostic says only that a panic happened.
 pub const PANIC_SUMMARY: &str = "a panic, whose message is in the log";
 
 /// The internal-error diagnostic for a unit whose analysis panicked

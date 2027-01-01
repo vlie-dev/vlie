@@ -5,7 +5,7 @@
 //! and `K05002`).
 //!
 //! Reads only `ItemTree` and file headers (never `full_cst`), so body-only
-//! edits leave [`file_top_level_summary`] equal and Salsa backdates
+//! edits leave `file_top_level_summary` equal and Salsa backdates
 //! [`package_top_level_redeclarations`].
 
 use std::sync::Arc;

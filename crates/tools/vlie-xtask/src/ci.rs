@@ -12,6 +12,7 @@ pub mod exact_build;
 pub mod fuzz;
 pub mod gate;
 pub mod hikaricp;
+pub mod job_durations;
 pub mod oracle;
 pub mod prepare_env;
 pub mod select;
@@ -55,6 +56,8 @@ enum CiCommand {
     Coverage(coverage::CoverageArgs),
     /// Write the report of a CI run.
     Report(report::CiReportArgs),
+    /// Report completed jobs that exceeded the ten-minute target.
+    JobDurations(job_durations::JobDurationsArgs),
 }
 
 pub fn run(args: CiArgs) -> Result<ExitCode> {
@@ -70,6 +73,7 @@ pub fn run(args: CiArgs) -> Result<ExitCode> {
         CiCommand::OracleMatrix(args) => oracle::run(&args)?,
         CiCommand::Coverage(args) => coverage::run(&args)?,
         CiCommand::Report(args) => report::ci(&args)?,
+        CiCommand::JobDurations(args) => job_durations::run(&args)?,
     }
     Ok(ExitCode::SUCCESS)
 }

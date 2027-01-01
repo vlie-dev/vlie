@@ -108,14 +108,14 @@ pub fn called_words(
 }
 
 /// The fewest bits a filter has: about 300 distinct identifiers at a 1 %
-/// false positive rate with [`HASHES`] hash functions.
+/// false positive rate with `HASHES` hash functions.
 const MIN_BITS: usize = 2048;
 
 /// The hash functions each word sets a bit for.
 const HASHES: u32 = 4;
 
 /// The bits a filter gives each distinct word, about a 1 % false positive
-/// rate at [`HASHES`] functions, before rounding up to a power of two.
+/// rate at `HASHES` functions, before rounding up to a power of two.
 pub const BITS_PER_WORD: usize = 10;
 
 /// The identifiers one file spells, as a Bloom filter.

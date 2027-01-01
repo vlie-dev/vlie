@@ -144,7 +144,7 @@ pub(crate) fn run() -> Result<()> {
     Ok(())
 }
 
-/// The first of [`VENDORS`] whose JDK `major` `install` installs, given the
+/// The first of `VENDORS` whose JDK `major` `install` installs, given the
 /// mise tool name, or `None` when none does.
 pub fn first_installed(major: u32, mut install: impl FnMut(&str) -> bool) -> Option<&'static str> {
     VENDORS
@@ -153,7 +153,7 @@ pub fn first_installed(major: u32, mut install: impl FnMut(&str) -> bool) -> Opt
         .find(|vendor| install(&format!("java@{vendor}-{major}")))
 }
 
-/// The first of [`GRADLE_8_TOOLS`] that `install` installs, or `None` when none
+/// The first of `GRADLE_8_TOOLS` that `install` installs, or `None` when none
 /// succeeds.
 pub fn first_installed_gradle(mut install: impl FnMut(&str) -> bool) -> Option<&'static str> {
     GRADLE_8_TOOLS.iter().copied().find(|tool| install(tool))

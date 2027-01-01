@@ -317,7 +317,7 @@ fn fetch_and_unpack(download: &Download, dir: &Path, force_unzip: bool) -> Resul
 /// Download `url` to `to` with `curl`, showing its progress on stderr. A
 /// content encoding is decoded, because a description pins the digest of the
 /// file, and the Visual Studio Marketplace sends a package gzip-encoded. A
-/// host that doesn't answer, or sends nothing for [`STALL_SECONDS`], fails
+/// host that doesn't answer, or sends nothing for `STALL_SECONDS`, fails
 /// the download; a slow one may take as long as it needs.
 /// Downloads an archive into a local file.
 pub fn fetch(url: &str, to: &Path) -> Result<()> {

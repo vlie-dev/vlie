@@ -16,7 +16,7 @@ const MAIN_LINES: [&str; 2] = ["main", "origin/main"];
 /// Combine committed, staged, unstaged, and untracked paths, including both
 /// sides of renames so a move out of a checked directory still triggers it.
 /// Committed changes are those since `base`, or by default since the newest
-/// main-line commit `HEAD` contains ([`main_line_base`]). Without git, or
+/// main-line commit `HEAD` contains (`main_line_base`). Without git, or
 /// without a main line, the second value is `false` and every check runs.
 pub fn changed_files(root: &Path, base: Option<&str>) -> Result<(Vec<String>, bool)> {
     let mut files = BTreeSet::new();

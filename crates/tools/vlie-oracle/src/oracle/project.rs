@@ -636,7 +636,7 @@ pub fn is_descriptor(path: &Path) -> bool {
 }
 
 /// The javac arguments of `run` at `setting`, with `run.path` split into the
-/// module path and the class path by [`split_module_path`].
+/// module path and the class path by `split_module_path`.
 pub fn javac_args(run: &Run, setting: Setting, platform: &Platform, argfile: &Path) -> Vec<String> {
     let mut args: Vec<String> = [
         "-XDrawDiagnostics",

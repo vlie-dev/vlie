@@ -183,7 +183,7 @@ fn shared_source_compilations(
 /// `Some(0)` within the same compilation, `Some(depth)` along `depends_on`
 /// edges in BFS order within the same module, `Some(u32::MAX)` across modules
 /// (where [`filter_module_visible`] ranks), and `None` when `from` doesn't
-/// see it. Across modules, see [`sees_other_module`]. A file on `from`'s own
+/// see it. Across modules, see `sees_other_module`. A file on `from`'s own
 /// source path that none of those reach ranks after every one of them, in the
 /// order of the source path's entries, and a source path file is seen only
 /// through a source path ([`crate::source_path`]). Any other file no

@@ -67,7 +67,7 @@ fn all_lints_toml() -> String {
     lints_toml(&[], &[], vlie_core::JavaVersion::LATEST)
 }
 
-/// [`all_lints_toml`] with the javac lint categories in `disabled` off, as
+/// `all_lints_toml` with the javac lint categories in `disabled` off, as
 /// `-Xlint:-<category>` turns one off after `-Xlint:all`, and each
 /// diagnostic whose category is one of the javac `options` on, as javac
 /// reports it under that option or the option with a value,

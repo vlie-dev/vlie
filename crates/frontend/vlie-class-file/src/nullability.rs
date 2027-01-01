@@ -150,7 +150,7 @@ pub(crate) fn declared_annotations(attributes: &[AttributeInfo<'_>]) -> Vec<Java
 }
 
 /// Per parameter of a method with `arity` parameters, the annotations of its
-/// type in the order of [`declared_annotations`]; empty when no parameter has
+/// type in the order of `declared_annotations`; empty when no parameter has
 /// one.
 pub fn parameter_annotations(
     attributes: &[AttributeInfo<'_>],

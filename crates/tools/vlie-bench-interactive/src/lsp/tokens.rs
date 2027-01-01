@@ -66,7 +66,7 @@ pub const ROWS: &[(&str, Option<Bound>)] = &[
 /// Each row's latencies in seconds.
 pub type Samples = Vec<(&'static str, f64)>;
 
-/// The one of `sources` nearest [`LINES`] lines, within [`TOLERANCE`] of it,
+/// The one of `sources` nearest `LINES` lines, within `TOLERANCE` of it,
 /// ties broken by path, so two runs measure the same file.
 pub fn nearest(sources: &[(usize, PathBuf)]) -> Option<&Path> {
     sources

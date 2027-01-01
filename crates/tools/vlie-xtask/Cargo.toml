@@ -27,7 +27,7 @@ vlie-xtask-release = { path = "../vlie-xtask-release" }
 vlie-xtask-verify = { path = "../vlie-xtask-verify" }
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
-jiff = "1"
+jiff = { version = "1", features = ["serde"] }
 oneyaml = "1.4"
 # The coverage report finds the code that only a test build compiles.
 proc-macro2 = { version = "1", features = ["span-locations"] }

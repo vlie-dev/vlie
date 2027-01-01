@@ -34,6 +34,8 @@ mod fuzz;
 mod gate;
 #[path = "xtask_contracts/hikaricp.rs"]
 mod hikaricp;
+#[path = "xtask_contracts/job_durations.rs"]
+mod job_durations;
 #[path = "xtask_contracts/nightly_decide.rs"]
 mod nightly_decide;
 #[path = "xtask_contracts/nightly_gate.rs"]

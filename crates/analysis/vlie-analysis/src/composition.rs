@@ -4,7 +4,7 @@
 //! The composition of one file's diagnostics from its stages (SPC-0240).
 //!
 //! The stages run in the order of [`DIAGNOSTIC_STAGES`], which decides what
-//! wins where two of them report at one position. [`process_diagnostics`]
+//! wins where two of them report at one position. `process_diagnostics`
 //! then applies each filter in one fixed order, whatever the configuration.
 
 use std::sync::Arc;

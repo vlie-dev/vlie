@@ -18,7 +18,7 @@ use super::parse::{Level, ToolDiagnostic, parse_javac_line};
 /// diagnostic with its file's full path (ADR-0576).
 const FULL_PATH_JAVAC: &str = include_str!("FullPathJavac.java");
 
-/// The `jdk.compiler` packages [`FULL_PATH_JAVAC`] reads.
+/// The `jdk.compiler` packages `FULL_PATH_JAVAC` reads.
 const FULL_PATH_JAVAC_EXPORTS: &[&str] = &[
     "com.sun.tools.javac.api",
     "com.sun.tools.javac.file",
@@ -36,7 +36,7 @@ fn exports() -> impl Iterator<Item = String> {
     })
 }
 
-/// One JDK's javac behind [`FULL_PATH_JAVAC`].
+/// One JDK's javac behind `FULL_PATH_JAVAC`.
 pub struct FullPathJavac {
     java: PathBuf,
     classes: PathBuf,

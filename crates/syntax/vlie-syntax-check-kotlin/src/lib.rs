@@ -42,8 +42,8 @@ pub(crate) fn is_interface(node: &SyntaxNode) -> bool {
 /// statement whose result is discarded?
 ///
 /// This is the shared expression-vs-statement position test used by the
-/// syntactic-shape checks ([`syntax_shape`]) and by
-/// [`when::EmptyWhenExpression`]. It mirrors the split in HIR lowering between
+/// syntactic-shape checks (`syntax_shape`) and by
+/// `when::EmptyWhenExpression`. It mirrors the split in HIR lowering between
 /// `lower_stmt_or_expr` (statement contexts: block content, loop/if bodies,
 /// when-entry bodies, labeled statements — value never required) and
 /// `lower_expr` (value required everywhere else, the default).

@@ -395,7 +395,7 @@ fn staged_paths<'a>(
 }
 
 /// Checks `test` with `vlie check`. A run without a verdict
-/// ([`check_diagnostics`]) is a failed run.
+/// (`check_diagnostics`) is a failed run.
 pub fn run_vlie_test(
     vlie: &Path,
     test: &StagedTest,

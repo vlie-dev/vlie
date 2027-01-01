@@ -25,7 +25,7 @@ const USAGE: &str = concat!(
     "vlied --build-id | vlied --editor-protocol"
 );
 
-/// Reports [`USAGE`] and returns the exit code of a usage error.
+/// Reports `USAGE` and returns the exit code of a usage error.
 pub fn refuse() -> i32 {
     report(format_args!("{USAGE}"));
     2

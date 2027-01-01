@@ -855,7 +855,7 @@ impl ImportTarget {
 /// Reads the files the import lines of `files` name, and the files theirs
 /// name, filling each file's `imports`, and returns the imported files. A
 /// file named twice is read once, which also ends an import cycle; a file
-/// past [`MAX_CONFIG_FILES`] in all, or one that can't be read, is refused
+/// past `MAX_CONFIG_FILES` in all, or one that can't be read, is refused
 /// with its reason (REQ-1498).
 fn read_imports(
     files: &mut [ExtensionConfigFile],
@@ -965,7 +965,7 @@ fn skipped_dir(name: &str) -> bool {
 
 /// Every file under `root` whose name is in `names`, read as untrusted
 /// input: a symbolic link, a file over [`MAX_CONFIG_BYTES`], one that isn't
-/// UTF-8, and any past the first [`MAX_CONFIG_FILES`] are left out, each
+/// UTF-8, and any past the first `MAX_CONFIG_FILES` are left out, each
 /// with its reason (REQ-1484). Directories are read in name order, so every
 /// run finds the same files.
 pub fn collect_config_files(

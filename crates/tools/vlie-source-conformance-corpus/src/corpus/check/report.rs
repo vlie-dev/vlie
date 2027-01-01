@@ -192,7 +192,7 @@ impl Allowlist {
         }
     }
 
-    /// The entries, as [`AllowMatch::describe`] keys, that matched no project in
+    /// The entries, as `AllowMatch::describe` keys, that matched no project in
     /// `seen_paths` although the scan covered their paths.
     ///
     /// `scope` is the scanned path relative to the cache root: empty for the

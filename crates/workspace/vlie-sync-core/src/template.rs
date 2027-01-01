@@ -104,7 +104,7 @@ impl Roots {
     }
 
     /// The template spelling of the path field `path`: relative to the root
-    /// where it is under it, with [`GIVEN_ROOT_TOKEN`] ahead where it spells
+    /// where it is under it, with `GIVEN_ROOT_TOKEN` ahead where it spells
     /// the root as given, and unchanged where it is elsewhere. `None` for a
     /// path that is relative in the model, which [`Self::absolute`] would
     /// not give back.

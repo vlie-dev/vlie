@@ -237,7 +237,7 @@ impl LocalRepository<'_> {
         output
     }
 
-    /// The repository's directory, as [`local_repository`] finds it.
+    /// The repository's directory, as `local_repository` finds it.
     pub fn path(&self) -> &Path {
         self.path
             .get_or_init(|| {

@@ -311,41 +311,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-            > "$RUNNER_TEMP/job-times.json"
-          python3 - "$RUNNER_TEMP/job-times.json" <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
-          import datetime
-          import json
-          import sys
-
-          with open(sys.argv[1]) as source:
-              jobs = [job for page in json.load(source) for job in page["jobs"]]
-          completed = [j for j in jobs if j["conclusion"] != "skipped"
-                       and j["started_at"] and j["completed_at"]]
-
-          def seconds(job):
-              return (datetime.datetime.fromisoformat(job["completed_at"])
-                      - datetime.datetime.fromisoformat(job["started_at"])).total_seconds()
-
-          print("## Job durations")
-          print(f"Completed runner minutes: {sum(map(seconds, completed)) / 60:.1f}")
-          if completed:
-              started = min(datetime.datetime.fromisoformat(j["started_at"]) for j in completed)
-              finished = max(datetime.datetime.fromisoformat(j["completed_at"]) for j in completed)
-              print(f"Elapsed minutes through the completed jobs: {(finished - started).total_seconds() / 60:.1f}")
-          print("\nJobs over the ten-minute target (the shared builds are exempt):")
-          print("\n| Job | Minutes | Longest step | Step minutes |\n| --- | ---: | --- | ---: |")
-          for job in sorted(completed, key=seconds, reverse=True):
-              if seconds(job) <= 600 or job["name"].rsplit(" / ", 1)[-1] in {"Debug", "Build instrumented tests"}:
-                  continue
-              steps = [s for s in job["steps"] if s["started_at"] and s["completed_at"]]
-              longest = max(steps, key=seconds, default=None)
-              detail = longest["name"] if longest else "—"
-              duration = f"{seconds(longest) / 60:.1f}" if longest else "—"
-              print(f'| {job["name"]} | {seconds(job) / 60:.1f} | {detail} | {duration} |')
-          PYTHON
+        run: mise run ci:job-durations
       - run: mkdir -p "$RUNNER_TEMP/artifacts"
       - run: mise run ci:report --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
         env:

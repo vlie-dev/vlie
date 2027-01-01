@@ -235,7 +235,7 @@ pub struct SubtypeChecker<'db> {
     /// [`MAX_SUBTYPE_DEPTH`], preventing the current frame from memoizing its
     /// conservative result.
     hit_cycle_or_limit: bool,
-    /// Step counter for [`Self::invariant_arg_compatible`] complexity tests.
+    /// Step counter for `Self::invariant_arg_compatible` complexity tests.
     #[cfg(feature = "test-utils")]
     pub invariant_steps: usize,
 }
@@ -296,7 +296,7 @@ impl<'db> SubtypeChecker<'db> {
     }
 
     /// Pack the subtyping mode flags that affect [`Self::check_subtype`] and
-    /// [`Self::invariant_arg_compatible`] into a memo-key tag.
+    /// `Self::invariant_arg_compatible` into a memo-key tag.
     fn mode_bits(&self) -> u8 {
         u8::from(self.distinct_rigid)
             | (u8::from(self.all_type_params_rigid) << 1)

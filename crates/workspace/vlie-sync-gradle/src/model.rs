@@ -224,7 +224,7 @@ fn sync_and_merge_buildsrc(
 /// Splices `buildsrc_raw` — a `ProjectConfig` synced with `buildSrc` itself
 /// as the invocation root — into `raw`, remapping every id and path so the
 /// merged model reads as if `buildSrc` were an ordinary subproject of the
-/// build being synced. Pulled out of [`sync_and_merge_buildsrc`] as a pure
+/// build being synced. Pulled out of `sync_and_merge_buildsrc` as a pure
 /// function so the remapping itself — the part with real logic to get
 /// wrong — is unit-testable without invoking Gradle.
 pub fn merge_buildsrc_model(

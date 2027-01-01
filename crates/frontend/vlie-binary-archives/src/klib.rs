@@ -11,7 +11,7 @@
 //! one component under a top-level directory, `default/` by convention. A
 //! multiplatform library's composite metadata archive, a `.jar`, holds one
 //! component per source set under `<sourceSet>/default/`, which
-//! [`read_composite`] reads each as its own klib.
+//! `read_composite` reads each as its own klib.
 //!
 //! A klib's classes become metadata stubs like `.kotlin_builtins` ones, and
 //! each fragment's package declarations a file facade stub named
