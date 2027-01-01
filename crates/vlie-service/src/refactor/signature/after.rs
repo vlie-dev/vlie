@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::{SmolStr, format_smolstr};
 use salsa::Database as _;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::FileId;
 use vlie_hir::{DefKind, ExprId, FunctionLoc, InferenceResult};
 use vlie_infer::{BodyWithChanges, ChangedCall, ChangedMethod, ChangedSignatures, NewOverload};

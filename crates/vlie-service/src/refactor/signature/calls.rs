@@ -7,8 +7,8 @@
 use std::cmp::Reverse;
 
 use rowan::TextRange;
-use salsa::Database as _;
 use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_common::{FileId, SyntaxKind::*};
 use vlie_hir::DefKind;

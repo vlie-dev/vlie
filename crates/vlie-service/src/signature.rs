@@ -10,7 +10,9 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_def::{KotlinValueParam, MemberDeclKind, TypeRef};
 use vlie_hir::{DefKind, FunctionLoc, MemberId};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, WellKnownType, VlieDatabase};
+use vlie_salsa::{
+    AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, VlieDatabase, WellKnownType,
+};
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::access::Access;

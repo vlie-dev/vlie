@@ -15,7 +15,7 @@ use crate::context::InferenceContext;
 
 use super::inherited::Flexibility;
 pub(super) use super::source_scopes::collect_scope_defaults;
-use super::source_scopes::{annotation_nullness, annotation_read_only, is_type_use_annotation};
+use super::source_scopes::{is_type_use_annotation, resolve_java_annotation};
 use super::{Enhanced, Qualifiers, VariableBounds, flexibility_inside};
 
 /// Shared context for enhancing a Java source member's types.
@@ -27,6 +27,16 @@ pub(super) struct SourceEnhanceEnv<'a, 'db> {
 }
 
 impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
+    fn resolved(&self, ann: &Annotation) -> Option<Qualifiers> {
+        resolve_java_annotation(
+            self.ctx.db,
+            self.ctx.view,
+            self.owner_fim,
+            ann,
+            self.settings,
+        )
+    }
+
     /// A Java parameter can carry its own qualifier defaults. In FIR,
     /// enhanceValueParameter merges these into the callable defaults for
     /// that parameter alone.
@@ -42,7 +52,8 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         }
         let mut defaults = *self.defaults;
         super::source_scopes::apply_scope_annotations(
-            self.ctx,
+            self.ctx.db,
+            self.ctx.view,
             self.owner_fim,
             self.settings,
             annotations,
@@ -69,7 +80,7 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         ) {
             return ty.into();
         }
-        let (inner_ref, own_anns, element_forwarded_anns) =
+        let (inner_ref, resolved, element_forwarded_anns) =
             self.collect_position_annotations(type_ref, decl_anns);
         // Never weaken Java source JVM primitives (`int`, `boolean`, `void`, etc.)
         // after `canonicalize_type_in_view` mapped them to `kotlin.Int`/`kotlin.Unit`.
@@ -79,12 +90,8 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
 
         let (current, inside) = self.enhance_children(ty, inner_ref, &element_forwarded_anns);
         let qualifiers = Qualifiers {
-            nullness: JavaQualifier::agreed(own_anns.iter().filter_map(|ann| {
-                annotation_nullness(self.ctx, self.owner_fim, self.settings, ann)
-            })),
-            read_only: JavaQualifier::agreed(own_anns.iter().filter_map(|ann| {
-                annotation_read_only(self.ctx, self.owner_fim, self.settings, ann)
-            })),
+            nullness: JavaQualifier::agreed(resolved.iter().filter_map(|q| q.nullness)),
+            read_only: JavaQualifier::agreed(resolved.iter().filter_map(|q| q.read_only)),
         };
 
         // Reset any eagerly stamped simple-name nullability from `collector/types.rs`
@@ -102,7 +109,7 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
     }
 
     /// The type inside the `TypeRef::Annotated` layers of `type_ref`, the
-    /// annotations of the position itself, those of the declaration before
+    /// qualifiers of the position itself, those of the declaration before
     /// those of the type as a class file has them, and the declaration's
     /// annotations that a Java array forwards to its element. A type-use
     /// annotation is on the element (JLS 9.7.4), also when it is a
@@ -111,7 +118,7 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         &self,
         type_ref: Option<&'r TypeRef>,
         decl_anns: &'r [Annotation],
-    ) -> (Option<&'r TypeRef>, Vec<&'r Annotation>, Vec<Annotation>) {
+    ) -> (Option<&'r TypeRef>, Vec<Qualifiers>, Vec<Annotation>) {
         let mut type_anns: Vec<&'r Annotation> = Vec::new();
         let mut inner_ref = type_ref;
         while let Some(TypeRef::Annotated {
@@ -127,21 +134,19 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         }
 
         let is_array_ref = matches!(inner_ref, Some(TypeRef::Array { .. }));
-        let mut own_anns: Vec<&'r Annotation> = Vec::new();
-        let mut element_forwarded_anns: Vec<Annotation> = Vec::new();
-        if is_array_ref {
-            for ann in decl_anns {
-                if is_type_use_annotation(self.ctx, self.owner_fim, ann) {
-                    element_forwarded_anns.push(ann.clone());
-                } else {
-                    own_anns.push(ann);
-                }
+        let mut resolved = Vec::new();
+        let mut element_forwarded_anns = Vec::new();
+        for ann in decl_anns {
+            if is_array_ref
+                && is_type_use_annotation(self.ctx.db, self.ctx.view, self.owner_fim, ann)
+            {
+                element_forwarded_anns.push(ann.clone());
+            } else if let Some(q) = self.resolved(ann) {
+                resolved.push(q);
             }
-        } else {
-            own_anns.extend(decl_anns.iter());
         }
-        own_anns.extend(type_anns);
-        (inner_ref, own_anns, element_forwarded_anns)
+        resolved.extend(type_anns.into_iter().filter_map(|ann| self.resolved(ann)));
+        (inner_ref, resolved, element_forwarded_anns)
     }
 
     /// Recursively enhance type arguments, enclosing types and array elements,

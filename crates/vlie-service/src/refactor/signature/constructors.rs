@@ -6,8 +6,8 @@
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
-use smol_str::format_smolstr;
 use salsa::Database as _;
+use smol_str::format_smolstr;
 use vlie_common::{
     FileId,
     SyntaxKind::{self, *},

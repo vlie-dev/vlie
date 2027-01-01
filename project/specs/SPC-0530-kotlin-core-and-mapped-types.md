@@ -533,9 +533,9 @@ defaults. A bare `T` stays `T` when no bound is written or all written
 bounds are nullable. In warning mode, an explicit non-null qualifier
 applies to the warning projection alone.
 
-`vlie_infer::java_null_marked` says whether a Java class in source or
-a class file is in a `@NullMarked` scope, whatever the mode, for the
-code that writes an override of its members (`SPC-0300`).
+`vlie_infer::java_null_marked` says whether a Java class in source or a
+class file is in a `@NullMarked` scope, whatever the mode, for the code
+that writes an override of its members (`SPC-0300`).
 
 Direct `@Nonnull(when = When.UNKNOWN)` and JSpecify
 `@NullnessUnspecified` keep Java parameters, fields and method results

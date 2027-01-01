@@ -14,8 +14,8 @@
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
 use salsa::Database as _;
+use smol_str::SmolStr;
 use vlie_common::{FileId, Language};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 

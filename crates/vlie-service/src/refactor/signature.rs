@@ -41,8 +41,8 @@ use std::collections::BTreeMap;
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
 use salsa::Database as _;
+use smol_str::SmolStr;
 use vlie_common::{FileId, Language, SyntaxKind::*};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxToken;

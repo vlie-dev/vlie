@@ -4,8 +4,8 @@
 //! Whether every Java file takes the method's name where the change writes it.
 
 use rowan::{TextRange, TextSize};
-use smol_str::{SmolStr, format_smolstr};
 use salsa::Database as _;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::Language;
 use vlie_parser::ast::java::make::NameContext;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};

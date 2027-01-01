@@ -10,8 +10,8 @@
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
 use salsa::Database as _;
+use smol_str::SmolStr;
 use vlie_def::{ClassViewKey, MemberDecl, MemberDeclKind, Modifiers, TypeRef, Visibility};
 use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
 use vlie_parser::SyntaxNode;

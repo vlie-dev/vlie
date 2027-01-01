@@ -106,7 +106,7 @@ pub(crate) fn enhance_java_member_signature<'db>(
                         .into_iter()
                         .flat_map(|c| c.annotations.iter())
                         .filter(|ann| {
-                            source_scopes::is_type_use_annotation(ctx, &owner_fim, ann)
+                            source_scopes::is_type_use_annotation(ctx.db, ctx.view, &owner_fim, ann)
                         })
                         .cloned()
                         .collect()
@@ -128,8 +128,14 @@ pub(crate) fn enhance_java_member_signature<'db>(
                 ),
                 _ => return,
             };
-            let defaults =
-                source::collect_scope_defaults(ctx, owner, &owner_fim, &settings, member_anns);
+            let defaults = source::collect_scope_defaults(
+                ctx.db,
+                ctx.view,
+                owner,
+                &owner_fim,
+                &settings,
+                member_anns,
+            );
             let env = source::SourceEnhanceEnv {
                 ctx,
                 owner_fim: &owner_fim,
@@ -227,8 +233,9 @@ pub(crate) fn enhance_java_field_type<'db>(
             } else {
                 &field.annotations
             };
-            let defaults =
-                source::collect_scope_defaults(ctx, owner, &owner_fim, &settings, field_anns);
+            let defaults = source::collect_scope_defaults(
+                ctx.db, ctx.view, owner, &owner_fim, &settings, field_anns,
+            );
             let env = source::SourceEnhanceEnv {
                 ctx,
                 owner_fim: &owner_fim,

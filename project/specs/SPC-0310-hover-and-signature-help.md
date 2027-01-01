@@ -63,8 +63,7 @@ keyword renders the class name with the constructor parameters.
 byte-offset data that `crates/vlie-lsp/src/assist.rs` converts to LSP
 responses:
 
-- `hover(db: &VlieDatabase, file: SourceFile,
-  offset: TextSize) -> Option<HoverResult>`
+- `hover(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<HoverResult>`
   (`crates/vlie-service/src/hover.rs`)
 - `library_hover(db: &dyn Db, document: &LibraryDocument, offset: TextSize) -> Option<HoverResult>`
   (`crates/vlie-service/src/library.rs`)
@@ -75,8 +74,7 @@ responses:
   syntax, which `vlie hover` prints as text (SPC-0750)
 - `symbol_documentation(db: &dyn Db, view: ClassViewKey<'_>, symbol: &DefKind<'_>, hovered: Language) -> Option<String>`
   (reused by `completionItem/resolve` in `SPC-0300`)
-- `signature_help(db: &VlieDatabase, file: SourceFile,
-  offset: TextSize) -> Option<SignatureHelp>`
+- `signature_help(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<SignatureHelp>`
   (`crates/vlie-service/src/signature.rs`)
 
 Workspace `hover` and `signature_help` read library declarations through

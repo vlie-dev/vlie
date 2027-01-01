@@ -97,7 +97,10 @@ pub(super) fn package_qualifier(
 
 /// The top-level declarations of `file`, including every overload, and
 /// its Kotlin facade class, which Java names.
-pub(super) fn top_level(db: &VlieDatabase, file: SourceFile) -> Vec<(SmolStr, Option<DefKind<'_>>)> {
+pub(super) fn top_level(
+    db: &VlieDatabase,
+    file: SourceFile,
+) -> Vec<(SmolStr, Option<DefKind<'_>>)> {
     let package = package_of(db, file);
     let mut names: Vec<(SmolStr, Option<DefKind<'_>>)> =
         crate::workspace_symbols::file_symbols(db, file)
