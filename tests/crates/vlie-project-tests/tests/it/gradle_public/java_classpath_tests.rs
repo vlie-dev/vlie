@@ -3,9 +3,10 @@
 
 //! Gradle java classpath tests.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use super::*;
+use super::sync_gradle;
+use vlie_sync_core::SyncOptions;
 use vlie_fixtures::testing::lacks;
 use vlie_sync_core::config::ClasspathItem;
 use vlie_sync_core::config::CompilationConfig;

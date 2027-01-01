@@ -15,8 +15,6 @@ mod effective;
 #[cfg(test)]
 mod effective_tests;
 mod extras;
-#[cfg(all(test, unix))]
-mod failure_tests;
 #[cfg(test)]
 #[cfg(unix)]
 mod freshness_tests;

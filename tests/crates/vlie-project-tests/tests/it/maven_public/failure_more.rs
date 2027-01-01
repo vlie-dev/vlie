@@ -4,15 +4,10 @@
 //! How a Maven sync fails and what it keeps, driven by a fake wrapper in a
 //! temporary project.
 
-use super::lifecycle_tests::{calls, fake_project, generated_sources};
-use super::*;
+use super::fixture::{calls, fake_project, generated_sources};
+use super::sync_maven;
+use vlie_sync_core::SyncOptions;
 use vlie_sync_core::model_file::load_project_config;
-
-
-
-
-
-
 
 /// REQ-1139: a Maven wrapper checked out without its executable bit gets
 /// it, and the sync goes on.
@@ -50,7 +45,6 @@ fn a_maven_sync_keeps_the_working_set() {
         assert_eq!(written.working_set, [":core"], "resync {resync}");
     }
 }
-
 
 /// REQ-8698: a resync reuses nothing the last sync left, so a project the
 /// records call built still generates its sources.

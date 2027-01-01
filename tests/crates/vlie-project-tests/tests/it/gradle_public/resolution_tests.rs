@@ -8,11 +8,11 @@
 //! subprojects of a shared build and cost one sync between them.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use vlie_fixtures::testing::lacks;
 
-use super::*;
+use super::sync_gradle;
+use vlie_sync_core::SyncOptions;
 use vlie_sync_core::config::{ClasspathItem, ProjectConfig};
 
 /// Writes `files` into a new temporary build and syncs it, or `None` without

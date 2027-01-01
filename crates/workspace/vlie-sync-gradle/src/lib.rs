@@ -216,9 +216,6 @@ mod generation_integration_tests;
 mod invocation_tests;
 
 #[cfg(test)]
-mod java_classpath_tests;
-
-#[cfg(test)]
 mod jvm_discovery_tests;
 
 #[cfg(test)]
@@ -231,10 +228,10 @@ mod model_tests;
 mod output_tests;
 
 #[cfg(test)]
-mod resolution_tests;
-
-#[cfg(test)]
 mod test_support;
 
 #[cfg(test)]
 mod wrapper_tests;
+
+#[cfg(test)]
+mod resolution_output_tests;

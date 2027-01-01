@@ -17,3 +17,11 @@ fn sync_gradle(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, Sync
         vlie_sync_gradle::extract(root, &options, ExtractionScope::Root)
     })
 }
+
+mod java_classpath_tests;
+
+mod generation_integration_tests;
+
+mod output_tests;
+
+mod resolution_tests;
