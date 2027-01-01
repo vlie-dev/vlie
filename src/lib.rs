@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Thin client, shared CLI argument parser, daemon relay, logging,
+//! terminal helpers, and build identity.
+//!
 //! What the `vlie` client and the `vlied` engine share: the command line, the
 //! color decision, usage errors, the build identity, the handoff between the
 //! two (`SPC-0750`) and the calls a daemon takes (`SPC-0755`). It depends on
