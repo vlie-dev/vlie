@@ -1062,7 +1062,7 @@ synchronization.
 - tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-maven/src/recovery_tests.rs,
-  crates/workspace/vlie-sync-maven/src/effective_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/effective_tests.rs,
   crates/workspace/vlie-sync-maven/src/pom.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   crates/workspace/vlie-sync-maven/src/toolchain.rs]

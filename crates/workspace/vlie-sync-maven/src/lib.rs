@@ -13,8 +13,6 @@ mod build;
 mod compilation_tests;
 mod compiler;
 mod effective;
-#[cfg(test)]
-mod effective_tests;
 mod extras;
 #[cfg(test)]
 #[cfg(unix)]

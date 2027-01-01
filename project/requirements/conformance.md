@@ -1692,7 +1692,7 @@ non-sealed, and a local class that extends a sealed class.
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-maven/src/recovery.rs,
   crates/workspace/vlie-sync-maven/src/effective.rs,
-  crates/workspace/vlie-sync-maven/src/effective_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/effective_tests.rs,
   crates/workspace/vlie-sync-maven/src/tree.rs,
   crates/workspace/vlie-sync-maven/src/version.rs,
   crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,

@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(unix)]
-use super::lifecycle_tests::archive;
-use super::*;
+use super::fixture::archive;
+use std::path::{Path, PathBuf};
+use super::sync_maven;
+use vlie_sync_core::{ProjectConfig, SyncOptions};
 
 #[cfg(unix)]
 #[test]

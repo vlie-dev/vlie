@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(unix)]
+mod effective_tests;
+
+#[cfg(unix)]
 mod failure;
 
 #[cfg(unix)]
