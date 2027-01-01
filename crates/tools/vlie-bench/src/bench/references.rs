@@ -268,7 +268,7 @@ fn session(
         .env("XDG_CACHE_HOME", runtime.path())
         .env("VLIE_NO_DAEMON", "1");
     if profile_search {
-        command.env("VLIE_LOG", "warn,vlie_service::references=debug");
+        command.env("VLIE_LOG", "warn,vlie_ide_symbol_queries::references=debug");
     }
     let log = runtime.path().join("lsp.log");
     let mut client = Client::spawn(command, Some(&log), Box::new(reply_to))?;

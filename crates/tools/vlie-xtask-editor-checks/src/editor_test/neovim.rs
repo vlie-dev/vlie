@@ -364,7 +364,7 @@ fn check_settings(root: &Path, server_schema: &str) -> Result<()> {
 
 /// Every entry of the server's legend past the LSP's has a highlight link.
 fn check_semantic_legend(root: &Path) -> Result<()> {
-    let source = read(&root.join("crates/ide/vlie-service/src/semantic_tokens.rs"))?;
+    let source = read(&root.join("crates/ide/vlie-ide-semantic-tokens/src/semantic_tokens.rs"))?;
     let legend = |name: &str| -> Result<Vec<String>> {
         let body = Regex::new(&format!(r"(?s)pub const {name}: &\[&str\] = &\[(.*?)\];"))?
             .captures(&source)
@@ -633,7 +633,7 @@ mod tests {
             "editors/neovim/doc/vlie.txt",
             "editors/vscode/package.json",
             "editors/vscode/schema/settings.schema.json",
-            "crates/ide/vlie-service/src/semantic_tokens.rs",
+            "crates/ide/vlie-ide-semantic-tokens/src/semantic_tokens.rs",
         ] {
             let target = copy.path().join(path);
             std::fs::create_dir_all(target.parent().unwrap()).unwrap();

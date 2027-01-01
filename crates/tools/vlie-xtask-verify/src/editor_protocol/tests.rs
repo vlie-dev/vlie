@@ -152,7 +152,7 @@ fn wire_changes_require_a_bump() {
             "kinds.push(ActionKind::QuickFix)",
         ),
         (
-            "ide/vlie-ide-core/src/symbol.rs",
+            "ide/vlie-ide-symbol-queries/src/symbol.rs",
             "pub key: SmolStr",
             "pub key: u64",
         ),

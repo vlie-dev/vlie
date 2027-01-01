@@ -165,7 +165,7 @@ pub(super) const RANGES: &[WireSource] = &[
         ranges: &[same("const VERSION", "#[cfg(test)]")],
     },
     WireSource {
-        path: "crates/ide/vlie-ide-core/src/symbol.rs",
+        path: "crates/ide/vlie-ide-symbol-queries/src/symbol.rs",
         legacy: "crates/vlie-service/src/symbol.rs",
         ranges: &[same("pub struct SymbolId", "impl SymbolId")],
     },
@@ -200,7 +200,7 @@ pub(super) const RANGES: &[WireSource] = &[
         ranges: &[same("impl FixProvider for AddOverride", "fn languages")],
     },
     WireSource {
-        path: "crates/ide/vlie-ide-view/src/lenses.rs",
+        path: "crates/ide/vlie-ide-decorations/src/lenses.rs",
         legacy: "crates/vlie-service/src/lenses.rs",
         ranges: &[same("pub enum LensKind", "pub struct Lens")],
     },

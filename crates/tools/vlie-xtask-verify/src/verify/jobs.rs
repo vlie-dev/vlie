@@ -539,7 +539,7 @@ pub(super) mod tests {
     fn the_suite_is_tested_with_the_crates_it_uses() {
         let (_, graph) = workspace();
         for (krate, path) in [
-            ("vlie-service", "crates/ide/vlie-service/src/lib.rs"),
+            ("vlie-ide-quick-fixes", "crates/ide/vlie-ide-quick-fixes/src/lib.rs"),
             (
                 "vlie-test-support",
                 "tests/crates/vlie-test-support/src/lib.rs",

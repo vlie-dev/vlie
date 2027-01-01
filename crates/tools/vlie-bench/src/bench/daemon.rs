@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
-use vlie_service::SymbolKind;
+use vlie_ide_symbol_queries::SymbolKind;
 
 use super::isolated_daemon::IsolatedDaemon;
 use super::probe;
@@ -63,20 +63,20 @@ fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
         let Some(file) = db.lookup_file(id) else {
             continue;
         };
-        let symbols = vlie_service::file_symbols(db, file);
+        let symbols = vlie_ide_symbol_queries::file_symbols(db, file);
         for symbol in symbols.iter().filter(|symbol| {
             symbol.name == member
                 && symbol.kind == SymbolKind::Method
                 && symbol.container.ends_with(class)
         }) {
             let offset = symbol.selection_range.start();
-            let Some(definition) = vlie_service::symbol_at(db, file, offset) else {
+            let Some(definition) = vlie_ide_symbol_queries::symbol_at(db, file, offset) else {
                 continue;
             };
-            if vlie_service::prepare_rename(db, file, offset).is_err() {
+            if vlie_ide_rename::prepare_rename(db, file, offset).is_err() {
                 continue;
             }
-            let count = vlie_service::find_references(db, &definition, true).len();
+            let count = vlie_ide_symbol_queries::find_references(db, &definition, true).len();
             if best
                 .as_ref()
                 .is_none_or(|(previous, _, _)| count > *previous)

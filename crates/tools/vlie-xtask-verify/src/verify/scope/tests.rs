@@ -315,7 +315,7 @@ fn a_change_to_a_file_the_rust_tests_read_runs_them() -> Result<()> {
 
     // Paths that the tests put together: the legend test's below `editors/`,
     // and those that the guide and Zed checks build from a directory's name.
-    let legend = root.join("tests/crates/vlie-service-tests/tests/it/editor_legend.rs");
+    let legend = root.join("tests/crates/vlie-ide-tests/tests/it/editor_legend.rs");
     let legend = std::fs::read_to_string(legend)?;
     let client_file = regex::Regex::new(r#"(?:read|json)\("([^"]+)"\)|format!\("(zed/[^"]+)"\)"#)?;
     for found in client_file.captures_iter(&legend) {
@@ -323,7 +323,7 @@ fn a_change_to_a_file_the_rust_tests_read_runs_them() -> Result<()> {
         for language in ["java", "kotlin"] {
             let file = file.as_str().replace("{language}", language);
             let file = format!("editors/{file}");
-            assert!(test_readers(&file).contains(&"vlie-service"), "{file}");
+            assert!(test_readers(&file).contains(&"vlie-ide-semantic-tokens"), "{file}");
             files.insert(file);
         }
     }
@@ -366,7 +366,7 @@ fn reading_repository() -> (tempfile::TempDir, WorkspaceGraph) {
         ),
         (
             "crates/syntax/vlie-formatter/tests/it/formatting.rs",
-            r#"const A: &str = include_str!("../../../../../tests/crates/vlie-service-tests/tests/sweep/Shapes.java");"#,
+            r#"const A: &str = include_str!("../../../../../tests/crates/vlie-ide-tests/tests/sweep/Shapes.java");"#,
         ),
         (
             "crates/app/vlie-lsp/src/library.rs",
@@ -398,7 +398,7 @@ fn reading_repository() -> (tempfile::TempDir, WorkspaceGraph) {
         package("vlie-config", &[]),
         package("vlie-formatter", &["vlie-config"]),
         package("vlie-lsp", &["vlie-extension-starlark"]),
-        package("vlie-service", &["vlie-lsp"]),
+        package("vlie-ide-quick-fixes", &["vlie-lsp"]),
         package("vlie-extension-starlark", &[]),
         package("vlie-library-index", &[]),
         package("vlie-workspace", &[]),
@@ -426,10 +426,10 @@ fn a_change_tests_the_crates_whose_sources_name_the_file() {
         (
             "extensions/lombok/lombok.star",
             vec!["vlie-extension-starlark"],
-            vec!["vlie-extension-starlark", "vlie-lsp", "vlie-service"],
+            vec!["vlie-extension-starlark", "vlie-ide-quick-fixes", "vlie-lsp"],
         ),
         (
-            "tests/crates/vlie-service-tests/tests/sweep/Shapes.java",
+            "tests/crates/vlie-ide-tests/tests/sweep/Shapes.java",
             vec!["vlie-formatter"],
             vec!["vlie-formatter"],
         ),
@@ -492,10 +492,10 @@ fn the_readers_of_the_checkouts_own_files_are_tested() -> Result<()> {
         ("install.sh", "vlie-xtask"),
         (
             "tests/layers/types/kotlin/ImplicitPropertyTypes.kt",
-            "vlie-service-tests",
+            "vlie-ide-tests",
         ),
         ("tools/vlie-capture/VlieCapture.java", "vlie-sync-dispatch"),
-        ("editors/emacs/vlie.el", "vlie-service"),
+        ("editors/emacs/vlie.el", "vlie-ide-semantic-tokens"),
     ] {
         assert!(root.join(path).is_file(), "{path}");
         let tested = tested(&graph, Tier::Commit, path);
@@ -536,8 +536,8 @@ fn the_commit_tier_runs_the_suite_over_every_crate_it_links() {
         package("vlie-store", &[]),
         package("vlie-library-index", &["vlie-store"]),
         gold,
-        package("vlie-service", &[]),
-        package(TESTSUITE, &["vlie-gold", "vlie-service"]),
+        package("vlie-ide-quick-fixes", &[]),
+        package(TESTSUITE, &["vlie-gold", "vlie-ide-quick-fixes"]),
         package("vlie-ipc", &[]),
         package("vlie-test-support", &[]),
     ]);
@@ -555,8 +555,8 @@ fn the_commit_tier_runs_the_suite_over_every_crate_it_links() {
             true,
         ),
         (
-            "vlie-service",
-            "crates/ide/vlie-service/src/lib.rs",
+            "vlie-ide-quick-fixes",
+            "crates/ide/vlie-ide-quick-fixes/src/lib.rs",
             true,
             false,
         ),

@@ -504,7 +504,7 @@ pub(super) mod tests {
                 }
                 "vlie-declaration-index" | "vlie-library-index" => format!("crates/frontend/{name}"),
                 "vlie-sync-dispatch" | "vlie-workspace" => format!("crates/workspace/{name}"),
-                "vlie-service" => format!("crates/ide/{name}"),
+                "vlie-ide-quick-fixes" => format!("crates/ide/{name}"),
                 "vlie-lsp" | "vlied" => format!("crates/app/{name}"),
                 "vlie-xtask" => format!("crates/tools/{name}"),
                 "vlie-gold" | "vlie-testsuite" | "vlie-test-support" => {

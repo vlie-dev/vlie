@@ -185,13 +185,13 @@ fn is_tooling(path: &str) -> bool {
 fn test_readers(path: &str) -> &'static [&'static str] {
     match path {
         "editors/emacs/vlie.el" | "editors/neovim/lua/vlie/highlights.lua" => {
-            &["vlie-service", "vlie-xtask"]
+            &["vlie-ide-semantic-tokens", "vlie-ide-tests", "vlie-xtask"]
         }
         "editors/sublime/LSP-vlie.sublime-settings"
         | "editors/vim/coc-vlie/src/highlights.ts"
         | "editors/vscode/package.json"
         | "editors/zed/languages/java/semantic_token_rules.json"
-        | "editors/zed/languages/kotlin/semantic_token_rules.json" => &["vlie-service"],
+        | "editors/zed/languages/kotlin/semantic_token_rules.json" => &["vlie-ide-semantic-tokens", "vlie-ide-tests"],
         "SECURITY.md"
         | "editors/helix/languages.toml"
         | "editors/neovim/doc/vlie.txt"
