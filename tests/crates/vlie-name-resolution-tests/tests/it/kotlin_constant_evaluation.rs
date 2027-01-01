@@ -751,7 +751,9 @@ fn kotlin_deeply_nested_addition_does_not_overflow_stack() {
         value_in(db, func, &bwsm, &fim, root),
         Some(Constant::Int(10_000))
     );
-    assert!(is_of_integer_literals(&bwsm, root, true));
+    assert!(vlie_constant_evaluation::kotlin_literals::is_of_integer_literals(
+        &bwsm, root, true
+    ));
 }
 
 #[test]
