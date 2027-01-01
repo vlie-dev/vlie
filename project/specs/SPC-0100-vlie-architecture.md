@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 135 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 46 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 136 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 46 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -286,7 +286,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 135 member crates grouped in ten
+The workspace comprises root `vlie`, 136 member crates grouped in ten
 directories under `crates/<group>/`, and 46 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -465,7 +465,8 @@ together (`default-members`).
 | --- | --- |
 | `vlie-bench` | Local latency, memory, and server comparison CLI and CI budget gates (`SPC-0830`). |
 | `vlie-bench-harness` | Shared LSP client, `javac` facts oracle, server installer, and benchmark recording harness. |
-| `vlie-bench-servers` | Black-box LSP benchmark scenarios and multi-server comparison drivers. |
+| `vlie-bench-servers` | Multi-server comparison scenarios and drivers. |
+| `vlie-bench-interactive` | Interactive LSP latency, memory, and soak budgets. |
 | `vlie-corpus` | Upstream source corpus download and checks (`corpus`) and real-world project checking (`check-corpus`). |
 | `vlie-fixtures` | Fixture splitting, verdict hashing, reference compiler pins, and testdata utilities shared by conformance tools. |
 | `vlie-oracle` | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`). |
@@ -784,7 +785,7 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package, all 135 crates grouped
+Every workspace crate (the root `vlie` package, all 136 crates grouped
 under `crates/`, and all 46 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust

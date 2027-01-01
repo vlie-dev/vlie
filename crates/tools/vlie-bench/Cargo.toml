@@ -21,6 +21,7 @@ workspace = true
 [dependencies]
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
 vlie-bench-harness = { path = "../vlie-bench-harness" }
+vlie-bench-interactive = { path = "../vlie-bench-interactive" }
 vlie-bench-servers = { path = "../vlie-bench-servers" }
 vlied = { path = "../../app/vlied" }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }

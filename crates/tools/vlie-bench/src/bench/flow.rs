@@ -24,7 +24,7 @@ use vlie_cfg_queries::FlowBody;
 
 use super::probe::{self, Selected};
 use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
-use vlie_bench_servers::lsp::percentile;
+use vlie_bench_interactive::lsp::percentile;
 
 /// A flow pass and its per-body budget, in seconds.
 struct Pass {

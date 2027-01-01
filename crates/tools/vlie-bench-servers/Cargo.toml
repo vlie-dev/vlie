@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Black-box LSP benchmark and multi-server comparison scenarios"
+description = "Cross-server language service comparison scenarios"
 
 [lints]
 workspace = true

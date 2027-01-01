@@ -969,7 +969,7 @@ set. JDK module descriptors use a separate fingerprint key.
 | Word filter update, one file                 | Under 1 ms  | `REQ-1319`             | Timed after a declaration edit                                                                                                                                   |
 | Warm start reusing persisted library indexes | Under 2 s   | `REQ-1320`             | `vlie bench workspace` reports it over 50,000 files and 400 archives; two processes over one isolated library cache build no class or symbol index on the second |
 
-`cargo xtask bench lsp` (`crates/tools/vlie-bench-servers/src/lsp.rs`)
+`cargo xtask bench lsp` (`crates/tools/vlie-bench-interactive/src/lsp.rs`)
 and `cargo xtask bench workspace` provide the measurement harness;
 `vlie bench workspace` searches the classpath's types and members and
 reports the cold first search, the hot first and later searches, the

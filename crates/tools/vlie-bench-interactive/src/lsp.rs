@@ -46,7 +46,7 @@ use vlie_bench_harness::record::{
 };
 use vlie_bench_harness::sampler::{Sampler, peak, resident_after};
 
-/// Compiler-backed hooks supplied by `vlie-bench` so `vlie-bench-servers`
+/// Compiler-backed hooks supplied by `vlie-bench` so `vlie-bench-interactive`
 /// stays free of Vlie compiler crate dependencies.
 pub struct LspHooks {
     /// Default corpus probe names when no `--project` or `--dir` is given.

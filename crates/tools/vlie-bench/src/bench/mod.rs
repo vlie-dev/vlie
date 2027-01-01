@@ -81,7 +81,7 @@ enum BenchCommand {
     Workspace(workspace::WorkspaceBenchArgs),
     /// Measure each LSP request class's latency against its budget, over
     /// stdio (ADR-0442).
-    Lsp(vlie_bench_servers::lsp::LspArgs),
+    Lsp(vlie_bench_interactive::lsp::LspArgs),
     /// Measure exact reference answers on generated Java, Kotlin and mixed workspaces.
     References(references::ReferencesArgs),
     /// Check the LSP and batch memory budgets on the reference workspace.
@@ -108,7 +108,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<()> {
         BenchCommand::Infer(args) => infer::run(&args),
         BenchCommand::Compare(args) => vlie_bench_harness::compare::run(&args),
         BenchCommand::Workspace(args) => workspace::run(&args),
-        BenchCommand::Lsp(args) => vlie_bench_servers::lsp::run(args, &lsp_hooks::lsp_hooks()),
+        BenchCommand::Lsp(args) => vlie_bench_interactive::lsp::run(args, &lsp_hooks::lsp_hooks()),
         BenchCommand::References(args) => references::run(args),
         BenchCommand::Memory(args) => memory::run(&args),
         BenchCommand::Keystroke(args) => keystroke::run(args),

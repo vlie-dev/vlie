@@ -18,7 +18,7 @@ use vlie_lsp::debug::{Memory, Metrics};
 use super::probe;
 use vlie_bench_harness::lsp_client::Client;
 use vlie_bench_harness::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
-use vlie_bench_servers::lsp;
+use vlie_bench_interactive::lsp;
 
 const PACKAGES: usize = 500;
 const PAIRS_PER_PACKAGE: usize = 50;

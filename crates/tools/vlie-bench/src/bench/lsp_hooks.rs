@@ -9,7 +9,7 @@ use std::path::Path;
 
 use vlie_bench_harness::facts::positions::{Expected, Site};
 use vlie_bench_harness::facts::schema::Pos;
-use vlie_bench_servers::lsp::LspHooks;
+use vlie_bench_interactive::lsp::LspHooks;
 use vlie_parse_queries::{ParseMode, SyntaxNode, parse_kotlin};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -94,7 +94,7 @@ mod tests {
     use rowan::{TextRange, TextSize};
     use serde_json::json;
     use vlie_bench_harness::lsp_client::test_support::{connected, frame, read_frame};
-    use vlie_bench_servers::lsp::{KEYSTROKES, keystrokes_with};
+    use vlie_bench_interactive::lsp::{KEYSTROKES, keystrokes_with};
     use vlie_parse_queries::{Language, ParseMode, TextEdit};
 
     use super::*;
@@ -170,9 +170,9 @@ mod tests {
                     }
                 }
             });
-            let target = vlie_bench_servers::lsp::completion_site(
+            let target = vlie_bench_interactive::lsp::completion_site(
                 &mut client,
-                &vlie_bench_servers::lsp::file_uri(file),
+                &vlie_bench_interactive::lsp::file_uri(file),
                 &sites,
             )
             .unwrap();

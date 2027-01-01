@@ -1058,7 +1058,7 @@ closed-file RSS. After sampling, it writes missing content indexes in
 groups of 2,048 files and sweeps transient syntax trees between groups.
 
 - **`bench lsp`:** Drives `vlie lsp` over stdio
-  (`crates/tools/vlie-bench-servers/src/lsp.rs`) rather than calling
+  (`crates/tools/vlie-bench-interactive/src/lsp.rs`) rather than calling
   `vlie-service` in-process so measurements include protocol conversion
   and scheduling overhead. Runs on the probe set, `--project`, `--dir`,
   and optional `--workspace`, opens the largest `.java` and `.kt` files
@@ -1116,7 +1116,7 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   file's private references `INVALID`, and the saved record keeps the
   count of failed lookups and no private-references p50 or p95. The p95
   is over budget at 20 ms or more. For each language it also measures
-  semantic tokens (`crates/tools/vlie-bench-servers/src/lsp/tokens.rs`)
+  semantic tokens (`crates/tools/vlie-bench-interactive/src/lsp/tokens.rs`)
   on the source file nearest 1,000 lines, within 100 lines of it; a
   project with no such file gets no semantic-tokens rows. Each of
   `--positions` rounds sends full, `full/delta` and 100-line range

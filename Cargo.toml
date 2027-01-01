@@ -113,6 +113,7 @@ members = [
     "crates/tools/vlie-bench",
     "crates/tools/vlie-bench-harness",
     "crates/tools/vlie-bench-servers",
+    "crates/tools/vlie-bench-interactive",
     "crates/tools/vlie-corpus",
     "crates/tools/vlie-fixtures",
     "crates/tools/vlie-oracle",

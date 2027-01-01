@@ -59,7 +59,7 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     let mut files = args.file;
     for (dir, extension) in [(&args.java, "java"), (&args.kotlin, "kt")] {
         if let Some(dir) = dir {
-            let Some(file) = vlie_bench_servers::lsp::measured_file(dir, extension)? else {
+            let Some(file) = vlie_bench_interactive::lsp::measured_file(dir, extension)? else {
                 bail!(
                     "no .{extension} file of up to 5,000 lines outside build/ under {}",
                     dir.display()
@@ -211,7 +211,7 @@ fn check_budget(projects: &[ProjectRecord]) -> Result<()> {
             for (name, budget) in [
                 (
                     reparse_figure(mode),
-                    vlie_bench_servers::lsp::KEYSTROKE_BUDGET,
+                    vlie_bench_interactive::lsp::KEYSTROKE_BUDGET,
                 ),
                 (declined_figure(mode), NONE_DECLINED),
             ] {
@@ -317,15 +317,15 @@ fn measure(
         Figure::new(
             format!("{tree}: p95 keystroke reparse"),
             Unit::Seconds,
-            vec![vlie_bench_servers::lsp::percentile(&reparses, 0.95)],
+            vec![vlie_bench_interactive::lsp::percentile(&reparses, 0.95)],
         ),
         Figure::new(
             format!("{tree}: p50 keystroke reparse"),
             Unit::Seconds,
-            vec![vlie_bench_servers::lsp::percentile(&reparses, 0.5)],
+            vec![vlie_bench_interactive::lsp::percentile(&reparses, 0.5)],
         ),
         Figure::new(reparse_figure(mode), Unit::Seconds, reparses)
-            .with_budget(vlie_bench_servers::lsp::KEYSTROKE_BUDGET),
+            .with_budget(vlie_bench_interactive::lsp::KEYSTROKE_BUDGET),
         Figure::new(declined_figure(mode), Unit::Count, vec![declined as f64])
             .with_budget(NONE_DECLINED),
     ])
@@ -435,7 +435,7 @@ fn report(record: &Record) {
     println!();
     println!(
         "budget: a keystroke's reparse under {:.0} ms (ADR-0431), none declined",
-        vlie_bench_servers::lsp::KEYSTROKE_BUDGET.limit * 1000.0
+        vlie_bench_interactive::lsp::KEYSTROKE_BUDGET.limit * 1000.0
     );
 }
 
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn keystroke_gate_checks_minimum_per_file_and_mode() {
-        let budget = vlie_bench_servers::lsp::KEYSTROKE_BUDGET.limit;
+        let budget = vlie_bench_interactive::lsp::KEYSTROKE_BUDGET.limit;
         let mut projects = ["Keystroke.java", "Keystroke.kt"].map(|name| ProjectRecord {
             language: None,
             invalid_reason: None,
@@ -596,7 +596,7 @@ mod tests {
             let budget = if figure.name.ends_with("minimum keystroke reparse") {
                 // The clock isn't under test here.
                 figure.samples = vec![0.001];
-                Some(vlie_bench_servers::lsp::KEYSTROKE_BUDGET)
+                Some(vlie_bench_interactive::lsp::KEYSTROKE_BUDGET)
             } else if figure.name.ends_with("declined reparses") {
                 Some(NONE_DECLINED)
             } else {
