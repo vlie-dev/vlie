@@ -108,30 +108,3 @@ pub(crate) fn name_implicit_class(tree: &mut ItemTree, path: &str) {
         &mut tree.items,
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn empty_java_stem_defaults_to_main() {
-        let mut db = TestDb::new();
-        let (dot_java, _) = db.add_file_at(".java", "void main() {}", Language::Java);
-        let (dir_dot_java, _) = db.add_file_at("/dir/.java", "void main() {}", Language::Java);
-        let (normal, _) = db.add_file_at("/dir/App.java", "void main() {}", Language::Java);
-        db.seal_workspace();
-
-        let class_name = |sf: SourceFile| {
-            let tree = crate::queries::item_tree(db.db(), sf);
-            let Item::Class(class) = &tree.items[0] else {
-                panic!("expected implicit class");
-            };
-            assert!(class.modifiers.contains(Modifiers::IMPLICIT));
-            class.name.as_ref().map(|n| n.as_str().to_owned())
-        };
-        assert_eq!(class_name(dot_java).as_deref(), Some("Main"));
-        assert_eq!(class_name(dir_dot_java).as_deref(), Some("Main"));
-        assert_eq!(class_name(normal).as_deref(), Some("App"));
-    }
-}

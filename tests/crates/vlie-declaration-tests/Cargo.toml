@@ -15,6 +15,10 @@ test-tools = ["jdk"]
 workspace = true
 
 [dev-dependencies]
+rkyv.workspace = true
+text-size = { workspace = true }
+vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-metadata-kotlin = { path = "../../../crates/frontend/vlie-metadata-kotlin" }
 parking_lot = { workspace = true }

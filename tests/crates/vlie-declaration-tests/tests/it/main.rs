@@ -15,3 +15,4 @@ mod warm_types;
 mod kotlin_type_projection;
 mod mapped_types;
 mod kotlin_contracts;
+mod item_tree_api;
