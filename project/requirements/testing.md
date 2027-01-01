@@ -673,6 +673,7 @@ over-invalidation.
   tests/crates/vlie-oracle-tests/tests/it/fixture_inferred_types.rs,
   tests/crates/vlie-oracle-tests/tests/it/fixture_verdict.rs,
   crates/tools/vlie-oracle/src/verdict.rs,
+  tests/crates/vlie-oracle-tests/tests/it/verdict_public.rs,
   tests/crates/vlie-gold/src/type_records.rs,
   tests/crates/vlie-gold/src/type_records/corpus.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
@@ -723,6 +724,7 @@ kotlinc install to CI.
 - tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_reference.rs,
   tests/crates/vlie-oracle-tests/tests/it/fixture_verdict.rs,
   crates/tools/vlie-oracle/src/verdict.rs,
+  tests/crates/vlie-oracle-tests/tests/it/verdict_public.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a fixture's recorded verdict was captured from a different source

@@ -11,6 +11,7 @@ mod out_flag;
 #[cfg(unix)]
 mod stand_in;
 mod verdicts;
+mod verdict_public;
 
 mod fixture_fixture;
 mod fixture_inferred_types;
