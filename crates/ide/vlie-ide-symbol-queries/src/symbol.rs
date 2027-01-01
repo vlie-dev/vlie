@@ -73,7 +73,7 @@ impl SymbolId {
                 usage,
             });
         }
-        let owner = owner_of(symbol)?;
+        let owner = vlie_analysis_symbols::symbol::owner_of(symbol)?;
         if matches!(owner.origin(db), DeclOrigin::Bytecode) && !matches!(symbol, DefKind::Type(_)) {
             let member = match symbol {
                 DefKind::Function(m)
