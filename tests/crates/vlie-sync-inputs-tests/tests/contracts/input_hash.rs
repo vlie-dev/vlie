@@ -3,7 +3,7 @@
 
 mod cases {
     use std::io::{self, Read};
-    use vlie_sync_inputs::input_hash::{digest, HASH_BUFFER_BYTES};
+    use vlie_sync_inputs::input_hash::{HASH_BUFFER_BYTES, digest};
 
     /// Records how much each read asks for.
     struct Measured {

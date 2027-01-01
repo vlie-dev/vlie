@@ -90,4 +90,3 @@ pub fn published<'a>(commit: &str, tags: &'a [Value], releases: &[Value]) -> Opt
                 .any(|release| release["tag_name"] == *tag && release["draft"] == false)
         })
 }
-

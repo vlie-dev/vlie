@@ -177,7 +177,8 @@ diagnostic code numbering.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/xtask_contracts/prepare_env.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/xtask_contracts/prepare_env.rs]
 
 CI SHOULD pin the Kotlin stdlib version through `$KOTLIN_STDLIB` when
 byte-stable gold output matters.
@@ -275,8 +276,7 @@ cache management, and a uniform `mise run corpus-check-path`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 When `corpus check` finds a round-trip or structural failure in a unit,
@@ -315,8 +315,7 @@ so the test runs unignored on every platform.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The Kotlin corpus diagnostics sweep MUST skip, or parse only the first
@@ -481,8 +480,8 @@ inaccurate and easy to miss when reviewing raw byte ranges.
 - revised: 2026-12-19
 - verification: static
 
-Every `quickfix` code action offered for a diagnostic MUST have a fixture whose
-gold file shows the source after applying the CodeAction's
+Every `quickfix` code action offered for a diagnostic MUST have a
+fixture whose gold file shows the source after applying the CodeAction's
 WorkspaceEdit.
 
 Rendering the post-edit source in the gold file ensures that a malformed
@@ -496,12 +495,12 @@ or misaligned TextEdit cannot ship undetected.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs]
 
-When a fixture applies a `quickfix` code action's `WorkspaceEdit`, Vlie MUST
-NOT report the diagnostic code that offered the CodeAction at the edited
-position in the resulting source.
+When a fixture applies a `quickfix` code action's `WorkspaceEdit`, Vlie
+MUST NOT report the diagnostic code that offered the CodeAction at the
+edited position in the resulting source.
 
-A `quickfix` code action that leaves its own diagnostic in place fixes nothing, and
-only analyzing the edited source shows it.
+A `quickfix` code action that leaves its own diagnostic in place fixes
+nothing, and only analyzing the edited source shows it.
 
 ## REQ-9411
 
@@ -829,11 +828,11 @@ fixture names its upstream source and copies none of it.
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 CI's test jobs MUST report a hung test by name and use a generous hang
-guard, independently for each nextest test and each gold trial. The trial
-of a Java diagnostics fixture includes its reachability agreement check.
-A duration is no speed verdict. Tests MUST check answers, order, counted
-work or a controlled clock. Performance targets are evaluated only in the
-separate benchmark run (#4142).
+guard, independently for each nextest test and each gold trial. The
+trial of a Java diagnostics fixture includes its reachability agreement
+check. A duration is no speed verdict. Tests MUST check answers, order,
+counted work or a controlled clock. Performance targets are evaluated
+only in the separate benchmark run (#4142).
 
 ## REQ-9432
 
@@ -1027,7 +1026,8 @@ with the fixture suite as rules and diagnostics evolve.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
   tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
@@ -1080,7 +1080,8 @@ states how coverage is reported.
 - status: approved
 - revised: 2027-01-01
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_combine.rs,
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_combine.rs,
   tests/crates/vlie-xtask-tests/tests/it/coverage_plan_api.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_render.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_reuse.rs,
@@ -1139,7 +1140,8 @@ written for that path.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/archives.rs,
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/archives.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/gate.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs,
   tests/crates/vlie-xtask-tests/tests/it/test_jobs_workflow.rs]
@@ -1191,7 +1193,8 @@ repairs the parser, and every engine edit rebuilds it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
 
 The workspace test suite MUST fail when a committed generated source
 file differs from what its generator produces from the current grammar.
@@ -1322,9 +1325,9 @@ type or a declaration read from a class file.
 - revised: 2026-12-25
 - verification: static
 
-Each `quickfix` code action that isn't valid at every report of its diagnostic MUST
-have a fixture in which the diagnostic is reported and the fix isn't
-offered.
+Each `quickfix` code action that isn't valid at every report of its
+diagnostic MUST have a fixture in which the diagnostic is reported and
+the fix isn't offered.
 
 The fixture that applies a fix shows only the case the fix was written
 for, and a wrong edit costs a user more than a missing one.

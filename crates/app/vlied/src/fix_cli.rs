@@ -117,7 +117,9 @@ pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         Ok(vlied_edit_commands::fix::FixOutcome::Applied { outcome }) => {
             if !cli.quiet {
                 let total = outcome.replaced + outcome.created + outcome.moved + outcome.deleted;
-                report(format_args!("Applied '{code_action_id}' to {total} file(s)."));
+                report(format_args!(
+                    "Applied '{code_action_id}' to {total} file(s)."
+                ));
             }
             0
         }

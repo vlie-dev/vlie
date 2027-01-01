@@ -24,8 +24,8 @@ use vlie_inference_context::context::{
 use vlie_inference_flow_facts::InferenceFlow;
 
 use crate::expr::infer_expr;
-use vlie_inference_expressions::lambda_and_constructor_scheduling::infer_lambda_deferred;
 use vlie_inference_expression_disambiguation::patterns::infer_pat;
+use vlie_inference_expressions::lambda_and_constructor_scheduling::infer_lambda_deferred;
 
 /// Infer the types of `detached`, a Kotlin body lowered as one of the
 /// declared function `func`, whose value parameters start with those that
@@ -111,7 +111,9 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                     } else if method_tp_names.is_empty() {
                         resolve_type_ref_with_owner(ctx.db, ctx.fim(), tr, owner)
                     } else if let Some(method_owner) =
-                        vlie_inference_type_lookup::body_scope_type_lookup::own_type_param_owner(ctx)
+                        vlie_inference_type_lookup::body_scope_type_lookup::own_type_param_owner(
+                            ctx,
+                        )
                     {
                         let cls_tp = owner
                             .map(|o| vlie_hir_queries::class_type_params(ctx.db, ctx.view, o))

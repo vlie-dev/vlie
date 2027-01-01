@@ -159,11 +159,11 @@ of the eight binary pairs, the version, build and commit of
 `build-info.json`, and the signing status of each platform. The report
 of a release also has what the check of each final macOS archive said,
 the results of the provenance, SBOM and verification jobs, the first-use
-diagnostic-order and installation results from the candidate. A
-macOS or Windows pair without a signature is a warning in a release, and
-expected in a preparation (`SPC-0830` describes the shape and the
-severities). The `publish` job needs the report of the release, so a
-failure in it stops the publication.
+diagnostic-order and installation results from the candidate. A macOS or
+Windows pair without a signature is a warning in a release, and expected
+in a preparation (`SPC-0830` describes the shape and the severities).
+The `publish` job needs the report of the release, so a failure in it
+stops the publication.
 
 | Check                                                                                                           | Stage              | Owning job                                                          |
 | --------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------- |
@@ -184,7 +184,7 @@ failure in it stops the publication.
 | Bundle counts (8 archives, 8 VSIX, 8 signing records, 4 Linux packages, 16 SBOMs) and `SHA256SUMS`              | Packaging (shared) | `release-package.yml` (`bundle`)                                    |
 | Tag matches `v<version>`, on `origin/main`, annotated verified signature                                        | Release            | `release.yml` (`meta`)                                              |
 | Successful `release-prepare.yml` run for the exact tagged commit                                                | Release            | `release.yml` (`meta`)                                              |
-| Optimized `--profile dist` builds; in a manual run also PGO and BOLT                                | Release            | `release-build.yml` (`build`)                                       |
+| Optimized `--profile dist` builds; in a manual run also PGO and BOLT                                            | Release            | `release-build.yml` (`build`)                                       |
 | Musl static linkage (`readelf`) and Alpine `--network none` smoke test                                          | Release            | `release-build.yml` (`build`)                                       |
 | macOS Developer ID signing and notarization; Windows Authenticode signing and check                             | Release            | `release-build.yml` (`sign-macos`, `sign-windows`, `check-windows`) |
 | Native CLI/LSP release smoke test and pair version/build-ID check on final binaries                             | Release            | `release-build.yml` (`build`, `sign-macos`, `check-windows`)        |
@@ -192,7 +192,7 @@ failure in it stops the publication.
 | Assembled bundle checksum, asset count, provenance, and SBOM attestation verification                           | Release            | `release-verify.yml` (`verify`)                                     |
 | Downloaded macOS archive checksum, quarantine, Gatekeeper/notarization, pair, and smoke                         | Release            | `release-verify.yml` (`verify-macos`)                               |
 | Downloaded Windows archive checksum, Authenticode signature, pair, and smoke                                    | Release            | `release-verify.yml` (`verify-windows`)                             |
-| Optimized first-use installation and diagnostic-order checks                           | Release            | `release-verify.yml` (`first-use`)                                  |
+| Optimized first-use installation and diagnostic-order checks                                                    | Release            | `release-verify.yml` (`first-use`)                                  |
 | Source installation (`cargo install --locked --git ... vlie vlied`) on three systems                            | Release            | `release.yml` (`verify-cargo-install`)                              |
 | Draft release upload and `tools/verify-release.sh` verification                                                 | Release            | `release-publish.yml` (`draft`)                                     |
 | Native draft installer download, signed attestation verification, and final pair check                          | Release            | `release-publish.yml` (`verify-installers`)                         |
@@ -366,11 +366,11 @@ In `release-verify.yml`, the `first-use` job calls `first-use.yml` with
 the assembled optimized distribution after `verify` validates its
 checksums and attestations. It runs `xtask release-first-use` for Maven,
 Gradle, and mixed Android projects with cold and cached build-tool
-dependencies, with `--checks-only`. It uploads `first-use-checks`, writes
-the functional verdicts and each error to the summary page, and enforces
-syntax before completed sync and the expected semantic diagnostic after
-sync on the final optimized binary (`REQ-2043`). The manual first-use
-benchmark retains the cached 60-second goal.
+dependencies, with `--checks-only`. It uploads `first-use-checks`,
+writes the functional verdicts and each error to the summary page, and
+enforces syntax before completed sync and the expected semantic
+diagnostic after sync on the final optimized binary (`REQ-2043`). The
+manual first-use benchmark retains the cached 60-second goal.
 
 `release.yml` requires a passing preparation run before any optimized
 build starts, and passes its run ID to `release-publish.yml` so the
@@ -545,7 +545,7 @@ which also provides `codesign` and `notarytool`.
 | `linux-packages` (`release-acceptance.yml`)                                                   | `ubuntu-24.04`, `ubuntu-24.04-arm`                                                                 | Installs each architecture's packages in containers that run natively (`REQ-0967`)                                                                                           |
 | `editors` (`release-acceptance.yml`)                                                          | `ubuntu-24.04`                                                                                     | Installs the Linux x64 glibc archive and runs the Linux x64 VSIX, Neovim, CLI, and MCP scenarios                                                                             |
 | `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `report`, `draft`, `release` | `ubuntu-24.04`                                                                                     | None                                                                                                                                                                         |
-| `first-use` (`release-verify.yml`)                                                            | `ubuntu-24.04`                                                                                     | Installs the optimized Linux x64 glibc archive and checks Maven, Gradle, and Android first-use diagnostic order                                                            |
+| `first-use` (`release-verify.yml`)                                                            | `ubuntu-24.04`                                                                                     | Installs the optimized Linux x64 glibc archive and checks Maven, Gradle, and Android first-use diagnostic order                                                              |
 | `verify-macos` (`release-verify.yml`)                                                         | `macos-15-intel`, `macos-15`                                                                       | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                                         |
 | `verify-installers` (`release-publish.yml`)                                                   | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises draft-release download, signed attestation verification, and final binary start on each native architecture, including the musl archive in offline Alpine on Linux |
 | `verify-windows` (`release-verify.yml`)                                                       | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed                        |

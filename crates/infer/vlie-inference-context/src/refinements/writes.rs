@@ -19,7 +19,9 @@ use vlie_type_relations::SubtypeChecker;
 use super::NarrowTarget;
 
 mod scan;
-pub use scan::{DelayedArgument, MemberPlacement, compute_captured_mutated_locals, delayed_arguments};
+pub use scan::{
+    DelayedArgument, MemberPlacement, compute_captured_mutated_locals, delayed_arguments,
+};
 
 /// Grounded capture values at one validation state, keyed by the body and
 /// expression that perform each write.

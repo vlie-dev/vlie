@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use vlie_core::{FileId, canonical_target, require_under};
 use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_ide_edit::transaction::RefactoringTransaction;
-use vlie_lsp_session::session::WorkspaceActor;
 use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
+use vlie_lsp_session::session::WorkspaceActor;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::VlieDatabase;
 use vlie_script::{DiagnosticsDelta, RunOutput, Script, ScriptError, TransactionReport};
@@ -51,9 +51,9 @@ pub(super) fn path(root: &Path, candidate: &Path) -> Result<PathBuf, PrepareErro
 }
 
 mod editor;
-pub use editor::{changed_buffer, inverse_edits};
 #[cfg(feature = "test-utils")]
 pub use editor::REVISION_LOOKUPS;
+pub use editor::{changed_buffer, inverse_edits};
 
 /// Owned connection records from the analysis revision.
 #[derive(Clone)]
@@ -82,7 +82,11 @@ impl Prepared {
     /// Construct a specified initial report for a writer failure fixture.
     #[cfg(feature = "test-utils")]
     pub fn test_from_report(report: TransactionReport) -> Self {
-        Self { batch: WriteBatch::default(), report, editor: None }
+        Self {
+            batch: WriteBatch::default(),
+            report,
+            editor: None,
+        }
     }
 
     pub fn new(
@@ -364,7 +368,12 @@ pub fn render_introduced_diagnostics(
         let source = sf.content(db).clone();
         let language = sf.language(db);
         let options = vlied_format::options_or_default(formats, &file_path, language);
-        let fixes = vlied_edit_commands::diagnostic_actions::diagnostic_code_actions(db, sf, diagnostics.iter().copied(), &options);
+        let fixes = vlied_edit_commands::diagnostic_actions::diagnostic_code_actions(
+            db,
+            sf,
+            diagnostics.iter().copied(),
+            &options,
+        );
         for (diagnostic, fixes) in diagnostics.into_iter().zip(fixes) {
             let related = diagnostic
                 .related()

@@ -20,14 +20,12 @@ use vlie_core::FileId;
 use vlie_ide_diagnostic_reports::Demand;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
-use vlie_lsp_protocol::diagnostics::{
-    FileReport, Rendering, file_diagnostics_from_reports,
-};
-use vlie_lsp_execution::Snapshots;
-use vlie_lsp_editor_state::working_set::ModuleWorkingSets;
-use vlie_lsp_protocol::uri_mapper::UriMapper;
 use crate::Delivery;
 use crate::descriptors::{Descriptors, descriptor_reports_in};
+use vlie_lsp_editor_state::working_set::ModuleWorkingSets;
+use vlie_lsp_execution::Snapshots;
+use vlie_lsp_protocol::diagnostics::{FileReport, Rendering, file_diagnostics_from_reports};
+use vlie_lsp_protocol::uri_mapper::UriMapper;
 use vlie_lsp_scheduling::priority::{Budget, Workers};
 
 /// One file a batch reports on, with the views it analyzes.
@@ -94,12 +92,22 @@ pub struct Analyzed {
 
 impl Batch {
     pub fn new(
-        delivery: &Delivery, targets: Vec<Target>, jobs: Jobs,
-        budget: Option<Budget>, uris: UriMapper, working_sets: ModuleWorkingSets,
+        delivery: &Delivery,
+        targets: Vec<Target>,
+        jobs: Jobs,
+        budget: Option<Budget>,
+        uris: UriMapper,
+        working_sets: ModuleWorkingSets,
     ) -> Self {
         Self {
-            targets, active: delivery.last_active, jobs, budget,
-            rendering: delivery.rendering, uris, stale: delivery.stale.clone(), working_sets,
+            targets,
+            active: delivery.last_active,
+            jobs,
+            budget,
+            rendering: delivery.rendering,
+            uris,
+            stale: delivery.stale.clone(),
+            working_sets,
             admission: Admission {
                 withdrawals: delivery.withdrawals.clone(),
                 planned: delivery.withdrawals.load(Ordering::Acquire),

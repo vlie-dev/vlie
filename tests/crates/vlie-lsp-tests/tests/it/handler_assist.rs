@@ -4,8 +4,8 @@
 use serde_json::json;
 
 use gen_lsp_types::ParameterInformationLabel;
-use vlie_lsp::capabilities::Negotiated;
 use vlie_lsp::assist::{parameters, signature_help};
+use vlie_lsp::capabilities::Negotiated;
 
 #[test]
 fn label_offsets_count_in_utf16_units() {
@@ -51,8 +51,7 @@ fn each_overload_marks_its_own_active_parameter() {
         let shown = signature_help(help.clone(), &negotiated);
         let shown = serde_json::to_value(shown).unwrap();
         assert_eq!(shown["activeSignature"], json!(0), "{shown}");
-        let found =
-            [0, 1, 2].map(|index| shown["signatures"][index]["activeParameter"].clone());
+        let found = [0, 1, 2].map(|index| shown["signatures"][index]["activeParameter"].clone());
         assert_eq!(found, each, "{shown}");
         assert_eq!(shown["activeParameter"], active, "{shown}");
     }

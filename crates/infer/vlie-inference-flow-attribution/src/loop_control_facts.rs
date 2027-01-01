@@ -161,5 +161,7 @@ pub fn register_kotlin_lambda_args<'db>(
         expr_id,
         receiver_ty,
     );
-    vlie_inference_contract_attribution_kotlin::contracts::complete_lambda_classification(ctx, args);
+    vlie_inference_contract_attribution_kotlin::contracts::complete_lambda_classification(
+        ctx, args,
+    );
 }

@@ -19,8 +19,8 @@ use crate::uri;
 use vlie_lsp_scheduling::revisions::Reruns;
 
 use super::batch;
-use vlie_lsp_delivery::{Mode, Target, WorkingSetView};
 use vlie_lsp_delivery::push::{ComputedReport, compute, publish_descriptors};
+use vlie_lsp_delivery::{Mode, Target, WorkingSetView};
 
 /// Limit the work between turns of the main loop, even for large prior sets.
 
@@ -79,9 +79,7 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
         .open
         .keys()
         .cloned()
-        .chain(
-            state.delivery.retained_paths(),
-        )
+        .chain(state.delivery.retained_paths())
         .collect();
     spawn_resuming_job(state, "publish", Reruns::AFTER_INTERNAL, move |snapshots| {
         let (reports, mut descriptors) = compute(snapshots, &batch)?;
@@ -103,12 +101,19 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
 pub(super) fn register(router: &mut Router<ServerState>) {
     // willSave and didSave cover disjoint sets, so both results matter.
     on_each_job::<Computed>(router, |state, computed| {
-        if computed.generation != state.delivery.generation() || state.delivery.mode() != Mode::Push {
+        if computed.generation != state.delivery.generation() || state.delivery.mode() != Mode::Push
+        {
             return;
         }
         publish_computed(state, computed.reports);
         if let Some(descriptors) = computed.descriptors {
-            publish_descriptors(&mut state.delivery, &state.client, &state.open, &computed.documents, descriptors);
+            publish_descriptors(
+                &mut state.delivery,
+                &state.client,
+                &state.open,
+                &computed.documents,
+                descriptors,
+            );
         }
         if !matches!(computed.scope, Publish::WillSave(_)) {
             prune_excluded(state);
@@ -127,13 +132,26 @@ pub(super) fn register(router: &mut Router<ServerState>) {
 /// Prune the retained reports whose files left the working set.
 pub fn prune_excluded(state: &mut ServerState) {
     let workspace = &state.workspace;
-    let working_set = WorkingSetView { sets: &workspace.working_sets, db: &workspace.db, vfs: &workspace.vfs };
-    vlie_lsp_delivery::push::prune_excluded(&mut state.delivery, &state.client, &state.open, &working_set);
+    let working_set = WorkingSetView {
+        sets: &workspace.working_sets,
+        db: &workspace.db,
+        vfs: &workspace.vfs,
+    };
+    vlie_lsp_delivery::push::prune_excluded(
+        &mut state.delivery,
+        &state.client,
+        &state.open,
+        &working_set,
+    );
 }
 
 pub fn tick(state: &mut ServerState) {
     let workspace = &state.workspace;
-    let working_set = WorkingSetView { sets: &workspace.working_sets, db: &workspace.db, vfs: &workspace.vfs };
+    let working_set = WorkingSetView {
+        sets: &workspace.working_sets,
+        db: &workspace.db,
+        vfs: &workspace.vfs,
+    };
     let targets = state.delivery.closed_targets(&state.open, &working_set);
     if targets.is_empty() {
         return;
@@ -157,6 +175,16 @@ pub fn tick(state: &mut ServerState) {
 /// Deliver current reports through the connection's publication history.
 pub fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
     let workspace = &state.workspace;
-    let working_set = WorkingSetView { sets: &workspace.working_sets, db: &workspace.db, vfs: &workspace.vfs };
-    vlie_lsp_delivery::push::publish_computed(&mut state.delivery, &state.client, &state.open, &working_set, reports);
+    let working_set = WorkingSetView {
+        sets: &workspace.working_sets,
+        db: &workspace.db,
+        vfs: &workspace.vfs,
+    };
+    vlie_lsp_delivery::push::publish_computed(
+        &mut state.delivery,
+        &state.client,
+        &state.open,
+        &working_set,
+        reports,
+    );
 }

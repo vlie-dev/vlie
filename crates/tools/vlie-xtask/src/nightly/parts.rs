@@ -141,4 +141,3 @@ pub fn from_line(line: &str) -> Result<Failures> {
     }
     Ok(failures)
 }
-

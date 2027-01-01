@@ -227,23 +227,27 @@ impl SemanticGate<'_> {
             let baseline = self.diagnostics(db, &files, Some(&tx))?;
             // The workspace supplied the warm before-state. The exact
             // staged inputs may already have their own analyzed draft.
-            let (draft, trial_vfs) = if let Some(trial) = trial.filter(|trial| trial.matches_sources(&staged)) {
-                for source in &staged {
-                    if let TemporarySource::Create { path, .. } = source {
-                        let native = vlie_core::path_from_logical(path.as_str());
-                        let file = trial.vfs.lookup(&native).ok_or_else(|| raised(format!("missing trial source {path}")))?;
-                        files.extend(trial.vfs.ids_of(file));
+            let (draft, trial_vfs) =
+                if let Some(trial) = trial.filter(|trial| trial.matches_sources(&staged)) {
+                    for source in &staged {
+                        if let TemporarySource::Create { path, .. } = source {
+                            let native = vlie_core::path_from_logical(path.as_str());
+                            let file = trial
+                                .vfs
+                                .lookup(&native)
+                                .ok_or_else(|| raised(format!("missing trial source {path}")))?;
+                            files.extend(trial.vfs.ids_of(file));
+                        }
                     }
-                }
-                (trial.db, trial.vfs)
-            } else {
-                let mut draft = AnalysisDraft::from_workspace(db);
-                let (trial_vfs, created) = stage_temporary_sources(
-                    &mut draft, self.vfs, self.layout, &staged,
-                ).map_err(raised)?;
-                files.extend(created);
-                (draft, Arc::new(trial_vfs))
-            };
+                    (trial.db, trial.vfs)
+                } else {
+                    let mut draft = AnalysisDraft::from_workspace(db);
+                    let (trial_vfs, created) =
+                        stage_temporary_sources(&mut draft, self.vfs, self.layout, &staged)
+                            .map_err(raised)?;
+                    files.extend(created);
+                    (draft, Arc::new(trial_vfs))
+                };
             Ok((tx, Some((draft, trial_vfs, files, baseline))))
         })?;
         let Some((draft, trial_vfs, mut files, baseline)) = trial else {
@@ -510,12 +514,14 @@ impl SemanticGate<'_> {
                 )));
             }
             let file = report.unit;
-            let config = self.use_workspace_config.then(|| db.diagnostics_config()).flatten();
-            let findings: Vec<_> =
-                vlie_ide_diagnostic_reports::report_view(db, &report, config)
-                    .filter(|(_, severity)| *severity == Severity::Error)
-                    .map(|(diagnostic, _)| diagnostic)
-                    .collect();
+            let config = self
+                .use_workspace_config
+                .then(|| db.diagnostics_config())
+                .flatten();
+            let findings: Vec<_> = vlie_ide_diagnostic_reports::report_view(db, &report, config)
+                .filter(|(_, severity)| *severity == Severity::Error)
+                .map(|(diagnostic, _)| diagnostic)
+                .collect();
             if findings.is_empty() {
                 continue;
             }
@@ -830,4 +836,3 @@ struct Error {
     file: FileId,
     diagnostic: Diagnostic,
 }
-

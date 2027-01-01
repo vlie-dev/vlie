@@ -62,11 +62,8 @@ pub fn finish_diagnostic_cache_edit(
     };
     let surface_changed = before.len() != views.len()
         || before.iter().any(|(id, prior)| {
-            db
-                .lookup_file(*id)
-                .map(|sf| {
-                    vlie_ide_diagnostic_reports::file_cross_file_surface(db, sf)
-                })
+            db.lookup_file(*id)
+                .map(|sf| vlie_ide_diagnostic_reports::file_cross_file_surface(db, sf))
                 .as_ref()
                 != Some(prior)
         });
@@ -74,4 +71,3 @@ pub fn finish_diagnostic_cache_edit(
         .lock()
         .invalidate_after_batch(views, surface_changed);
 }
-

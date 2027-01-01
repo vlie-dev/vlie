@@ -127,7 +127,10 @@ impl LockFile {
     /// A snapshot is useful for reporting contention independently of the
     /// process-wide lock's ownership.
     pub fn queued_requests(&self) -> usize {
-        WAITERS.lock().get(&self.queue_key()).map_or(0, VecDeque::len)
+        WAITERS
+            .lock()
+            .get(&self.queue_key())
+            .map_or(0, VecDeque::len)
     }
 
     /// The lock, or this file again while another sync holds it.
@@ -375,4 +378,3 @@ pub fn ended_while_waiting(
             .then(|| Err(SyncError::Repeated(error.clone()))),
     }
 }
-

@@ -4,13 +4,16 @@
 mod cases {
     use std::collections::BTreeSet;
 
-    use vlie_xtask::ci::coverage::model::FileCoverage;
-    use vlie_xtask::ci::coverage::combine::*;
-    use std::collections::BTreeMap;
     use anyhow::Result;
-    use vlie_xtask::ci::coverage::{model::{Figures, Files, Measured, Part}, source::Counted};
-    use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan, Work};
+    use std::collections::BTreeMap;
+    use vlie_xtask::ci::coverage::combine::*;
+    use vlie_xtask::ci::coverage::model::FileCoverage;
+    use vlie_xtask::ci::coverage::{
+        model::{Figures, Files, Measured, Part},
+        source::Counted,
+    };
     use vlie_xtask_verify::verify::coverage_plan::{CrateInfo, Job, Suite};
+    use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan, Work};
 
     fn job(name: &str, work: Work) -> Job {
         Job {
@@ -93,7 +96,9 @@ mod cases {
             tree: "t".to_owned(),
             job: job.to_owned(),
             test_ids: match &measured {
-                Measured::Unit { tests, .. } => Some((0..*tests).map(|test| format!("it::test_{test}")).collect()),
+                Measured::Unit { tests, .. } => {
+                    Some((0..*tests).map(|test| format!("it::test_{test}")).collect())
+                }
                 Measured::Gold { .. } => None,
             },
             measured,

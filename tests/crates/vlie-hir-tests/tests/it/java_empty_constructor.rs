@@ -6,8 +6,10 @@ use rustc_hash::FxHashSet;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_hir_lower_java::lower_java::field_init::{FieldInit, FieldInitOverrides, lower_field_init};
 use crate::synthetic_lowering::{raw, with_ctx};
+use vlie_hir_lower_java::lower_java::field_init::{
+    FieldInit, FieldInitOverrides, lower_field_init,
+};
 
 #[test]
 fn empty_constructor_block_at_offset_zero_does_not_underflow() {

@@ -235,8 +235,9 @@ impl<'a, 'db> Call<'a, 'db> {
         candidates: Vec<Candidate<'db>>,
         args: &[ExprId<'db>],
     ) -> KotlinSelection<'db> {
-        let types =
-            vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, self.id);
+        let types = vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(
+            ctx, self.id,
+        );
         let arguments: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
         if args == self.args {
             return KotlinSelection::of_candidates::<crate::worklist_walk::WorklistWalk>(
@@ -273,8 +274,9 @@ impl<'a, 'db> Call<'a, 'db> {
                 .kotlin_selection(ctx, candidates.to_vec(), args)
                 .settles_on_first(ctx);
         }
-        let types =
-            vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, self.id);
+        let types = vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(
+            ctx, self.id,
+        );
         let arguments: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
         CallSelection::of_candidates(ctx, candidates.to_vec(), &arguments, args, &types)
             .settles_on_first()
@@ -285,9 +287,7 @@ impl<'a, 'db> Call<'a, 'db> {
         let InferTy::Resolved(function) = ctx.expr_ty(self.id) else {
             return None;
         };
-        vlie_inference_callback_attribution::callable_ref_target::function_parameters(
-            ctx, function,
-        )
+        vlie_inference_callback_attribution::callable_ref_target::function_parameters(ctx, function)
     }
 
     /// Whether the reference names its method by a class, whose methods it
@@ -570,9 +570,11 @@ impl<'a, 'db> Call<'a, 'db> {
             }
         }
         if !vlie_inference_context::utils::is_java(ctx) {
-            for function in vlie_inference_expression_disambiguation::callable_ref_mod::referenced_names(
-                ctx, self.id, name,
-            ) {
+            for function in
+                vlie_inference_expression_disambiguation::callable_ref_mod::referenced_names(
+                    ctx, self.id, name,
+                )
+            {
                 let level = match function {
                     ResolvedName::Member {
                         owner,

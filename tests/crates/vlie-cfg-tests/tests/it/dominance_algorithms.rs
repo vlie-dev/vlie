@@ -7,9 +7,9 @@ use la_arena::{Arena, ArenaMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use vlie_cfg_model::dominators::{Dominators, DominanceFrontiers};
-use vlie_cfg_model::cfg::{BasicBlockId, Cfg};
 use vlie_cfg_model::cfg::{BasicBlock, Terminator, compute_predecessors};
+use vlie_cfg_model::cfg::{BasicBlockId, Cfg};
+use vlie_cfg_model::dominators::{DominanceFrontiers, Dominators};
 
 fn synthetic_cfg<'db>(
     blocks: Arena<BasicBlock<'db>>,

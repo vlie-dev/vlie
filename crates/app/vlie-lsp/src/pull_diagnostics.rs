@@ -14,11 +14,11 @@ use gen_lsp_types::{
 use vlie_salsa::VlieDatabase;
 
 use crate::diagnostics::{FileReport, file_diagnostics};
-use vlie_lsp_delivery::descriptors::descriptor_reports_in;
 use crate::executor::on_snapshot_prepared;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
+use vlie_lsp_delivery::descriptors::descriptor_reports_in;
 
 use crate::delivery::delivered_views;
 use vlie_lsp_delivery::{log_internal_errors, sources};

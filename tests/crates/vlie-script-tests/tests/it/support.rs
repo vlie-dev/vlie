@@ -9,8 +9,8 @@ use std::sync::atomic::AtomicBool;
 use vlie_core::{FileId, Language};
 use vlie_salsa::{Db as _, TestDb, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_script::{
-    Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayDiagnostics, OverlayError,
-    RunOutput, Script, ScriptError, Snapshot, StagedChange, StagedSnapshot,
+    Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayDiagnostics,
+    OverlayError, RunOutput, Script, ScriptError, Snapshot, StagedChange, StagedSnapshot,
 };
 
 /// The workspace root every test file is below.

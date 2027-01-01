@@ -51,8 +51,7 @@ fn accessors_navigate_real_tree() {
     let file: KtSourceFile = parse.tree();
 
     // HasDeclarations::declarations() -> AstChildren<KtDeclaration>.
-    let KtDeclaration::KtClassDecl(class) =
-        file.declarations().next().expect("one declaration")
+    let KtDeclaration::KtClassDecl(class) = file.declarations().next().expect("one declaration")
     else {
         panic!("expected a class declaration");
     };
@@ -93,7 +92,9 @@ fn cast_kt_source_file() {
 
 #[test]
 fn kotlin_parse_entry_points_return_kt_source_file() {
-    use vlie_ast_kotlin::{parse_kotlin, parse_kotlin_expr, parse_kotlin_script, parse_kotlin_type};
+    use vlie_ast_kotlin::{
+        parse_kotlin, parse_kotlin_expr, parse_kotlin_script, parse_kotlin_type,
+    };
     use vlie_syntax::parser::ParseMode;
 
     let unit: KtSourceFile = parse_kotlin("package p\nclass C", ParseMode::Full).tree();

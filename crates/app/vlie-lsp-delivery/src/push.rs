@@ -3,15 +3,15 @@
 
 //! Snapshot report computation and delivery to the client.
 
-use std::collections::VecDeque;
-use std::path::PathBuf;
-use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
-use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_core::FileId;
-use vlie_lsp_protocol::{bridge::Client, diagnostics::FileReport, uri, uri_mapper::OpenDocument};
-use vlie_lsp_execution::Snapshots;
 use crate::descriptors::Descriptors;
 use crate::{Analyzed, Batch, Delivery, WorkingSetView, log_internal_errors};
+use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use vlie_core::FileId;
+use vlie_lsp_execution::Snapshots;
+use vlie_lsp_protocol::{bridge::Client, diagnostics::FileReport, uri, uri_mapper::OpenDocument};
 
 const CLOSED_BATCH: usize = 16;
 
@@ -62,7 +62,12 @@ pub fn compute(
 /// editor's reload can change, and clear what the client holds for them
 /// (REQ-9907).
 /// Remove retained reports for closed files outside the working set.
-pub fn prune_excluded(delivery: &mut Delivery, client: &Client, open_documents: &FxHashMap<PathBuf, OpenDocument>, working_set: &WorkingSetView<'_>) {
+pub fn prune_excluded(
+    delivery: &mut Delivery,
+    client: &Client,
+    open_documents: &FxHashMap<PathBuf, OpenDocument>,
+    working_set: &WorkingSetView<'_>,
+) {
     let open: FxHashSet<_> = open_documents.values().map(|doc| doc.file).collect();
     let excluded: Vec<FileId> = delivery
         .prior_diagnostics
@@ -87,7 +92,13 @@ pub fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> 
 }
 
 /// Deliver reports still current for the live editor state.
-pub fn publish_computed(delivery: &mut Delivery, client: &Client, open: &FxHashMap<PathBuf, OpenDocument>, working_set: &WorkingSetView<'_>, reports: Vec<ComputedReport>) {
+pub fn publish_computed(
+    delivery: &mut Delivery,
+    client: &Client,
+    open: &FxHashMap<PathBuf, OpenDocument>,
+    working_set: &WorkingSetView<'_>,
+    reports: Vec<ComputedReport>,
+) {
     let mut versions = FxHashMap::default();
     for doc in open.values() {
         versions.entry(doc.file).or_insert(doc.version);
@@ -102,10 +113,7 @@ pub fn publish_computed(delivery: &mut Delivery, client: &Client, open: &FxHashM
         }
         let empty = computed.report.items.is_empty();
         if empty {
-            let had_prior = delivery
-                .prior_diagnostics
-                .remove(&computed.file)
-                .is_some();
+            let had_prior = delivery.prior_diagnostics.remove(&computed.file).is_some();
             if current.is_none() && !had_prior {
                 delivery.published.remove(&computed.file);
                 continue;
@@ -118,13 +126,11 @@ pub fn publish_computed(delivery: &mut Delivery, client: &Client, open: &FxHashM
             continue;
         }
         log_internal_errors(client, &computed.uri, &computed.report);
-        let sent =
-            client
-                .notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
-                    uri: computed.uri.clone(),
-                    version: computed.version,
-                    diagnostics: computed.report.items,
-                });
+        let sent = client.notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
+            uri: computed.uri.clone(),
+            version: computed.version,
+            diagnostics: computed.report.items,
+        });
         if sent.is_ok() {
             if !empty {
                 delivery
@@ -143,7 +149,9 @@ pub fn publish_computed(delivery: &mut Delivery, client: &Client, open: &FxHashM
 }
 
 pub fn publish_descriptors(
-    delivery: &mut Delivery, client: &Client, open: &FxHashMap<PathBuf, OpenDocument>,
+    delivery: &mut Delivery,
+    client: &Client,
+    open: &FxHashMap<PathBuf, OpenDocument>,
     documents: &[PathBuf],
     descriptors: Vec<(PathBuf, FileReport)>,
 ) {
@@ -169,13 +177,11 @@ pub fn publish_descriptors(
         if last == Some(&report.result_id) || (last.is_none() && report.items.is_empty()) {
             continue;
         }
-        let sent =
-            client
-                .notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
-                    uri: uri::from_path(&path),
-                    version: None,
-                    diagnostics: report.items,
-                });
+        let sent = client.notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
+            uri: uri::from_path(&path),
+            version: None,
+            diagnostics: report.items,
+        });
         if sent.is_ok() {
             delivery
                 .published_descriptors
@@ -188,19 +194,38 @@ impl Delivery {
     /// Replace the recheck queue after an open batch publishes.
     pub fn queue_closed(&mut self, open: &FxHashMap<PathBuf, OpenDocument>) {
         let open: FxHashSet<_> = open.values().map(|doc| doc.file).collect();
-        self.closed = self.prior_diagnostics.keys().copied().filter(|file| !open.contains(file)).collect();
+        self.closed = self
+            .prior_diagnostics
+            .keys()
+            .copied()
+            .filter(|file| !open.contains(file))
+            .collect();
     }
 
     /// Admit the next bounded closed-file targets against current membership.
-    pub fn closed_targets(&mut self, open: &FxHashMap<PathBuf, OpenDocument>, working_set: &WorkingSetView<'_>) -> Vec<crate::Target> {
+    pub fn closed_targets(
+        &mut self,
+        open: &FxHashMap<PathBuf, OpenDocument>,
+        working_set: &WorkingSetView<'_>,
+    ) -> Vec<crate::Target> {
         let admitted = vlie_ide_diagnostic_reports::DiagnosticScope::new()
             .with_open(open.values().map(|doc| doc.file))
-            .with_reported(self.prior_diagnostics.keys().copied().filter(|&file| working_set.contains(file)));
-        take_batch(&mut self.closed).filter_map(|file| {
-            Some(crate::Target {
-                file, views: working_set.vfs.ids_of(file), uri: self.prior_diagnostics.get(&file)?.clone(),
-                version: None, demand: admitted.demand(file)?,
+            .with_reported(
+                self.prior_diagnostics
+                    .keys()
+                    .copied()
+                    .filter(|&file| working_set.contains(file)),
+            );
+        take_batch(&mut self.closed)
+            .filter_map(|file| {
+                Some(crate::Target {
+                    file,
+                    views: working_set.vfs.ids_of(file),
+                    uri: self.prior_diagnostics.get(&file)?.clone(),
+                    version: None,
+                    demand: admitted.demand(file)?,
+                })
             })
-        }).collect()
+            .collect()
     }
 }

@@ -388,7 +388,11 @@ pub type Decided = (Option<SmolStr>, &'static str, Option<SmolStr>);
 /// sync, by the module whose compilation reported them (ADR-0592), but for
 /// one a live check decided, which is current where the capture may be
 /// stale (ADR-0591).
-pub fn push_captured(db: &dyn Db, decided: &FxHashSet<Decided>, out: &mut Vec<CompilationDiagnostic>) {
+pub fn push_captured(
+    db: &dyn Db,
+    decided: &FxHashSet<Decided>,
+    out: &mut Vec<CompilationDiagnostic>,
+) {
     out.extend(
         crate::external::compilation_entries(db)
             .into_iter()

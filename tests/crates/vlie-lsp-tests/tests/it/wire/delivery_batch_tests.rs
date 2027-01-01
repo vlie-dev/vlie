@@ -15,12 +15,12 @@ use vlie_ide_diagnostic_reports::Demand;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::Wire;
+use vlie_lsp_delivery::Target;
+use vlie_lsp_execution::Snapshots;
 use vlie_lsp_protocol::uri;
 use vlie_lsp_scheduling::priority::Budget;
 use vlie_lsp_scheduling::revisions::Reruns;
-use vlie_lsp_delivery::Target;
 use vlie_lsp_session::delivery::batch;
-use vlie_lsp_execution::Snapshots;
 use vlie_lsp_session::executor::{on_job, spawn_resuming_job};
 use vlie_lsp_tests::wire::hold_until_cancelled;
 

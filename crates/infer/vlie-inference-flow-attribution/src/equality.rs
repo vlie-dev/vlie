@@ -19,8 +19,8 @@ use crate::refinements_facts::type_facts;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::refinements::collect_assigned_targets;
 use vlie_inference_flow_facts::{NarrowingVec, checker_for, excludes_null};
-use vlie_inference_type_lookup::body_scope_type_lookup::is_final_class;
 use vlie_inference_receiver_lookup::receiver_scope::member_classes;
+use vlie_inference_type_lookup::body_scope_type_lookup::is_final_class;
 use vlie_type_relations::functional::redeclares_object_method;
 
 /// Which comparison Kotlin code writes.

@@ -175,8 +175,20 @@ pub struct FileStamp {
 
 impl FileStamp {
     /// A stamp from raw filesystem observations, including the signed change time.
-    pub fn from_observation(size: u64, modified: SystemTime, device: u64, inode: u64, changed: (i64, i64)) -> Self {
-        Self { size, modified, device, inode, changed }
+    pub fn from_observation(
+        size: u64,
+        modified: SystemTime,
+        device: u64,
+        inode: u64,
+        changed: (i64, i64),
+    ) -> Self {
+        Self {
+            size,
+            modified,
+            device,
+            inode,
+            changed,
+        }
     }
 
     /// The coarsest supported filesystem change-time granularity.

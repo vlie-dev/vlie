@@ -8,12 +8,12 @@ use parking_lot::{Condvar, Mutex};
 use smol_str::SmolStr;
 use vlie_salsa::{Db as _, TestDb};
 
-use vlie_analysis::driver::unit::{PANIC_SUMMARY, run_unit, run_unit_with};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
-use vlie_analysis::driver::{Jobs, DriverError, UnitReport, CostKey, CostLedger};
-use vlie_analysis::driver::longest_first::{Meter, run};
 use vlie_analysis::driver::longest_first::plan::{Plan, file_bodies};
+use vlie_analysis::driver::longest_first::{Meter, run};
+use vlie_analysis::driver::unit::{PANIC_SUMMARY, run_unit, run_unit_with};
+use vlie_analysis::driver::{CostKey, CostLedger, DriverError, Jobs, UnitReport};
 use vlie_salsa::SourceFile;
 
 /// Long enough that only a missing worker reaches it.
@@ -136,7 +136,8 @@ fn a_file_is_collected_while_another_files_body_is_still_forcing() {
     let plan = plan_of(&db, &units);
     assert_eq!(plan.body_counts(), [1, 1, 0]);
     assert_eq!(
-        plan.bodies()[0].slot, 0,
+        plan.bodies()[0].slot,
+        0,
         "the heavy body must be claimed first"
     );
 
@@ -214,9 +215,8 @@ fn serial_collection_is_immediate_and_delivery_waits_for_caller_order() {
 /// force at the same time, and the file is collected once, after both.
 #[test]
 fn one_file_forces_its_bodies_in_parallel_and_collects_once() {
-    let (db, units) = files(&[
-        "interface Two { default int a() { return 1; } default int b() { return 2; } }",
-    ]);
+    let (db, units) =
+        files(&["interface Two { default int a() { return 1; } default int b() { return 2; } }"]);
     let plan = plan_of(&db, &units);
     assert_eq!(plan.body_counts(), [2]);
 

@@ -63,8 +63,7 @@ fn failed_allocations_do_not_change_live_bytes() {
         let before = alloc_stats::live_bytes();
         let calls = alloc_stats::allocations();
         let bytes = alloc_stats::allocated_bytes();
-        let failed =
-            alloc_stats::measure_allocs(Phase::TypeIntern, || allocator.alloc(impossible));
+        let failed = alloc_stats::measure_allocs(Phase::TypeIntern, || allocator.alloc(impossible));
         let after = alloc_stats::live_bytes();
         assert_eq!(alloc_stats::allocations(), calls + 1);
         assert_eq!(

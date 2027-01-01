@@ -4,9 +4,12 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use vlie_salsa::SourceFile;
-use vlie_analysis::driver::{DriverError, DriverEvent, Schedule, Jobs, UnitReport, CostKey, diagnostics_for, diagnostics_for_costed, order_by_cost, fan_out, resume_with, pool};
 use vlie_analysis::driver::unit::run_unit;
+use vlie_analysis::driver::{
+    CostKey, DriverError, DriverEvent, Jobs, Schedule, UnitReport, diagnostics_for,
+    diagnostics_for_costed, fan_out, order_by_cost, pool, resume_with,
+};
+use vlie_salsa::SourceFile;
 use vlie_salsa::TestDb;
 
 fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
@@ -212,9 +215,8 @@ fn analysis_workers_never_exceed_jobs() {
         } else {
             assert_eq!(seen.len(), threads, "{jobs:?}");
             assert!(
-                seen.iter().all(|(on_caller, name)| {
-                    !on_caller && name.starts_with("vlie-analysis-")
-                }),
+                seen.iter()
+                    .all(|(on_caller, name)| { !on_caller && name.starts_with("vlie-analysis-") }),
                 "{seen:?}"
             );
         }
@@ -257,8 +259,7 @@ fn a_costed_batch_records_what_it_measured_and_recalls_it_next_time() {
             .collect()
     };
     let (db, units) = files(&sources);
-    let plain =
-        diagnostics_for(db.db(), &units, &Schedule::LongestFirst, Jobs::Serial).unwrap();
+    let plain = diagnostics_for(db.db(), &units, &Schedule::LongestFirst, Jobs::Serial).unwrap();
     assert!(plain.iter().any(|r| !r.diagnostics.is_empty()));
 
     let ledger = MemoryCosts::default();
@@ -292,7 +293,6 @@ fn a_costed_batch_records_what_it_measured_and_recalls_it_next_time() {
             .insert(file(at), Duration::from_micros(micros));
     }
     assert_eq!(order_by_cost(fresh.db(), &fresh_units, &ledger), [1, 2, 0]);
-    let again =
-        diagnostics_for_costed(fresh.db(), &fresh_units, Jobs::Serial, &ledger).unwrap();
+    let again = diagnostics_for_costed(fresh.db(), &fresh_units, Jobs::Serial, &ledger).unwrap();
     assert_eq!(render(&again), render(&plain));
 }

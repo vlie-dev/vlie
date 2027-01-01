@@ -4,10 +4,13 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask::ci::select::*;
     use serde_json::Value;
+    use vlie_xtask::ci::select::*;
     use vlie_xtask_core::workspace::workspace_root;
-    use vlie_xtask_verify::verify::{graph::WorkspaceGraph, scope::{ChangeScope, Editor}};
+    use vlie_xtask_verify::verify::{
+        graph::WorkspaceGraph,
+        scope::{ChangeScope, Editor},
+    };
 
     fn select(event: Event, paths: &[&str]) -> Selection {
         let root = workspace_root().expect("the workspace");

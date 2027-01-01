@@ -20,8 +20,8 @@ use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 use self::names::Named;
 use super::Declared;
 use super::semantic::Semantic;
-use vlie_ide_symbol_queries::access::Access;
 use vlie_ide_declaration_rendering::render::{TypeArgument, TypeArguments, instantiated_text};
+use vlie_ide_symbol_queries::access::Access;
 
 /// How many nested types a written signature is rewritten through.
 const MAX_DEPTH: u8 = 32;

@@ -34,9 +34,8 @@ pub fn check_invoke_modifier<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             owner,
             member_index,
         };
-        if !vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(
-            ctx, &resolved,
-        ) {
+        if !vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(ctx, &resolved)
+        {
             let range = ctx.expr_diagnostic_range(at);
             report_missing_modifier(ctx, range, name);
         }

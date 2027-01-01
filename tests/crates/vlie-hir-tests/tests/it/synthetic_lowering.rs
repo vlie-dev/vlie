@@ -11,7 +11,7 @@ use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_hir_model::lower::LoweringCtx;
-use vlie_hir_model::{Expr, FunctionLoc, ItemLoc, ExprId};
+use vlie_hir_model::{Expr, ExprId, FunctionLoc, ItemLoc};
 
 pub fn raw(kind: SyntaxKind) -> rowan::SyntaxKind {
     rowan::SyntaxKind(kind as u16)

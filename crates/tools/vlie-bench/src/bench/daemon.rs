@@ -3,8 +3,8 @@
 
 //! Compare warm daemon calls with fresh processes on the probe set.
 
-use std::io::Write as _;
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -92,11 +92,13 @@ fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
     }
     let (count, file, offset) = best.context("no renamable declaration of the probe member")?;
     ensure!(count > 1, "the probe member has no references");
-    writeln!(std::io::stderr(), 
+    writeln!(
+        std::io::stderr(),
         "  {} contributes {count} references from {}:{offset}",
         project.name,
         file.display()
-    ).expect("failed printing to stderr");
+    )
+    .expect("failed printing to stderr");
     Ok((file, offset))
 }
 
@@ -155,14 +157,16 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
             let cold_stats = cold.stats().context("missing cold samples")?;
             let warm_stats = warm.stats().context("missing warm samples")?;
             all_faster &= warm_stats.min < cold_stats.min;
-            writeln!(std::io::stdout(), 
+            writeln!(
+                std::io::stdout(),
                 "{} {name}: cold {:.3}s ({:.1}% spread), warm {:.3}s ({:.1}% spread)",
                 project.name,
                 cold_stats.min,
                 cold_stats.spread() * 100.0,
                 warm_stats.min,
                 warm_stats.spread() * 100.0
-            ).expect("failed printing to stdout");
+            )
+            .expect("failed printing to stdout");
             figures.extend([cold, warm]);
         }
         records.push(ProjectRecord {
@@ -179,7 +183,8 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
         conditions,
         projects: records,
     };
-    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display())
+        .expect("failed printing to stdout");
     daemon.stop()?;
     ensure!(
         all_faster,

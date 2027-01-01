@@ -38,7 +38,9 @@ impl Drop for BackgroundGuard {
 }
 
 /// Whether the current thread is running background decoding.
-pub fn is_background() -> bool { BACKGROUND.get() }
+pub fn is_background() -> bool {
+    BACKGROUND.get()
+}
 
 /// Exclude concurrent prefetch work from the analysis-side decode total.
 pub fn in_background<T>(f: impl FnOnce() -> T) -> T {

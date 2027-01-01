@@ -9,10 +9,10 @@
 //! family of keys has a quota here, and a family without one is a mistake that
 //! the run reports.
 
-use std::io::Write as _;
 use anyhow::{Context, Result};
 use clap::Args;
 use serde::Deserialize;
+use std::io::Write as _;
 
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
@@ -86,7 +86,8 @@ pub(crate) fn run(args: &RetireCachesArgs) -> Result<()> {
     let github = GitHub::from_env()?;
     let main = github.get("git/ref/heads/main")?;
     if main["object"]["sha"] != args.commit.as_str() {
-        writeln!(std::io::stdout(), "`main` has moved past {}.", args.commit).expect("writing task output");
+        writeln!(std::io::stdout(), "`main` has moved past {}.", args.commit)
+            .expect("writing task output");
         return Ok(());
     }
     let caches = github
@@ -97,7 +98,13 @@ pub(crate) fn run(args: &RetireCachesArgs) -> Result<()> {
         .context("reading the caches")?;
     let retired = retired(&caches);
     for cache in &retired {
-        writeln!(std::io::stdout(), "retiring {} ({} bytes)", cache.key, cache.size_in_bytes).expect("writing task output");
+        writeln!(
+            std::io::stdout(),
+            "retiring {} ({} bytes)",
+            cache.key,
+            cache.size_in_bytes
+        )
+        .expect("writing task output");
         if !args.dry_run {
             github.delete(&format!("actions/caches/{}", cache.id))?;
         }
@@ -109,7 +116,11 @@ pub(crate) fn run(args: &RetireCachesArgs) -> Result<()> {
         retired.len()
     ))?;
     if used > BUDGET {
-        writeln!(std::io::stdout(), "::warning::the repository caches exceed the budget of {BUDGET} bytes").expect("writing task output");
+        writeln!(
+            std::io::stdout(),
+            "::warning::the repository caches exceed the budget of {BUDGET} bytes"
+        )
+        .expect("writing task output");
     }
     Ok(())
 }
@@ -134,4 +145,3 @@ pub fn retired(caches: &[Cache]) -> Vec<&Cache> {
     });
     on_main
 }
-

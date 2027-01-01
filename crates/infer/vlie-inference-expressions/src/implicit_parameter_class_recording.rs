@@ -12,9 +12,9 @@ use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_call_completion::implicit_parameter_candidates::CallCandidate;
 use vlie_inference_call_completion::implicit_parameter_candidates::candidates_at;
+use vlie_inference_receiver_lookup::implicit_parameter_types::implicit_it_type;
 /// The implicit parameter that `it` names somewhere.
 use vlie_inference_type_lookup::implicit_parameter_context::named_in;
-use vlie_inference_receiver_lookup::implicit_parameter_types::implicit_it_type;
 
 /// Record what `it` names where the body declares `class`, which an `it` in
 /// the class's members names too. `it` is never assigned, so its smart casts

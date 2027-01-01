@@ -29,25 +29,28 @@ pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         vlie_hir_queries::Expr::LocalRef(binding) => ctx.binding_types.get(binding).cloned(),
         vlie_hir_queries::Expr::Path(path) if path.segments.len() == 1 => {
             let name = &path.segments[0];
-            let found = vlie_inference_candidate_preparation::value_member_lookup::resolve_value_path(ctx, target, name);
-            let nearer = match &found {
-                candidate
-                    if vlie_inference_type_lookup::body_scope_type_lookup::is_local_read(
-                        ctx, candidate,
-                    ) =>
-                {
-                    None
-                }
-                ResolvedName::Error => {
-                    vlie_inference_candidate_preparation::extension_property_lookup::before::<Walk>(ctx, target, name, &[])
-                }
-                _ => vlie_inference_candidate_preparation::extension_property_lookup::before::<Walk>(
-                    ctx,
-                    target,
-                    name,
-                    std::slice::from_ref(&found),
-                ),
-            };
+            let found =
+                vlie_inference_candidate_preparation::value_member_lookup::resolve_value_path(
+                    ctx, target, name,
+                );
+            let nearer =
+                match &found {
+                    candidate
+                        if vlie_inference_type_lookup::body_scope_type_lookup::is_local_read(
+                            ctx, candidate,
+                        ) =>
+                    {
+                        None
+                    }
+                    ResolvedName::Error => {
+                        vlie_inference_candidate_preparation::extension_property_lookup::before::<
+                            Walk,
+                        >(ctx, target, name, &[])
+                    }
+                    _ => vlie_inference_candidate_preparation::extension_property_lookup::before::<
+                        Walk,
+                    >(ctx, target, name, std::slice::from_ref(&found)),
+                };
             if let Some(nearer) = nearer {
                 Some(InferTy::Resolved(match nearer {
                     ImplicitProperty::Declared(property, ty) => {

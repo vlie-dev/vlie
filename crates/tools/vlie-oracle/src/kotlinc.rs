@@ -80,7 +80,11 @@ pub fn cached_home(version: &str) -> PathBuf {
 fn download(version: &str) -> Result<PathBuf> {
     let name = format!("kotlin-compiler-{version}.zip");
     let url = format!("https://github.com/JetBrains/kotlin/releases/download/v{version}/{name}");
-    writeln!(std::io::stderr(), "No kotlinc {version} installed; downloading it into the cache").expect("writing oracle output");
+    writeln!(
+        std::io::stderr(),
+        "No kotlinc {version} installed; downloading it into the cache"
+    )
+    .expect("writing oracle output");
     let published = fetch(&format!("{url}.sha256"))?;
     let published = String::from_utf8_lossy(&published);
     let published = published.split_whitespace().next().unwrap_or_default();
@@ -113,4 +117,3 @@ fn download(version: &str) -> Result<PathBuf> {
         ),
     }
 }
-

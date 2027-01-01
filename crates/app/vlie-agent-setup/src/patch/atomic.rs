@@ -218,9 +218,11 @@ where
         source,
     })?;
     #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| PatchError::Io {
-        path: temp.path().to_path_buf(),
-        source,
+    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| {
+        PatchError::Io {
+            path: temp.path().to_path_buf(),
+            source,
+        }
     })?;
 
     // Reject if another writer replaced or modified the path concurrently.
@@ -310,9 +312,11 @@ where
         source,
     })?;
     #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| PatchError::Io {
-        path: temp.path().to_path_buf(),
-        source,
+    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| {
+        PatchError::Io {
+            path: temp.path().to_path_buf(),
+            source,
+        }
     })?;
 
     match temp.persist_noclobber(path) {
@@ -339,10 +343,7 @@ where
 /// Deletes an existing file under an exclusive advisory lock only if its
 /// bytes still equal `expected_before` and its metadata snapshot has not
 /// changed concurrently.
-pub(super) fn delete_existing_file(
-    path: &Path,
-    expected_before: &str,
-) -> Result<(), PatchError> {
+pub(super) fn delete_existing_file(path: &Path, expected_before: &str) -> Result<(), PatchError> {
     let file = File::open(path).map_err(|source| PatchError::Io {
         path: path.to_path_buf(),
         source,
@@ -377,9 +378,11 @@ pub(super) fn delete_existing_file(
     }
 
     #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforeRemove, path).map_err(|source| PatchError::Io {
-        path: path.to_path_buf(),
-        source,
+    crate::faults::at(crate::faults::Point::BeforeRemove, path).map_err(|source| {
+        PatchError::Io {
+            path: path.to_path_buf(),
+            source,
+        }
     })?;
 
     let current_meta = match std::fs::symlink_metadata(path) {

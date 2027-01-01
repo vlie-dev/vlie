@@ -65,14 +65,14 @@ run get every test.
 Test subjects are declared in `.config/test-jobs.toml`. A subject owns
 whole test packages or the modules and integration targets of one larger
 package. The planner checks the exact nextest inventory against these
-subjects, requiring one owner for every runnable test and every companion
-crate. `cargo xtask test-jobs` lists the jobs. The shared instrumented build
-supplies the archives, and each required test runs once, generating both
-its verdict and its coverage. A crate names the tools its tests start under
-`[package.metadata.vlie]` in its manifest. Each subject installs only the
-tools it needs. The coverage comparison check is informational. The job
-time target is ten minutes, with the main build exempt, and never fails a
-run.
+subjects, requiring one owner for every runnable test and every
+companion crate. `cargo xtask test-jobs` lists the jobs. The shared
+instrumented build supplies the archives, and each required test runs
+once, generating both its verdict and its coverage. A crate names the
+tools its tests start under `[package.metadata.vlie]` in its manifest.
+Each subject installs only the tools it needs. The coverage comparison
+check is informational. The job time target is ten minutes, with the
+main build exempt, and never fails a run.
 
 Merge Queue runs every test on the synthetic merge commit, including
 applicable dependency, grammar, and editor checks. It skips the Rust

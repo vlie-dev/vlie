@@ -7,7 +7,10 @@ use std::sync::Arc;
 use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
 
 use smol_str::SmolStr;
-use vlie_declaration_index::{ClassViewKey, canonical::{canonical_in_view, has_divergent_kotlin_builtins, has_reader_dependent_sources}};
+use vlie_declaration_index::{
+    ClassViewKey,
+    canonical::{canonical_in_view, has_divergent_kotlin_builtins, has_reader_dependent_sources},
+};
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 
 /// `canonical_in_view` maps every builtin to the reader's own identity,
@@ -20,9 +23,8 @@ fn kotlin_builtins_canonicalize_to_each_compilations_view() {
     use salsa::Setter;
     use vlie_salsa::{ClasspathInput, JarEntry};
 
-    let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-        "../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar",
-    );
+    let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
     let mut fixture = TestDb::new();
     let (_, common_file) = fixture.add_kotlin("package p\nclass C(val n: Int, val s: String)");
     let (_, jvm_file) = fixture.add_kotlin("package p\nfun read(c: C): Int = c.n");
@@ -74,8 +76,10 @@ fn kotlin_builtins_canonicalize_to_each_compilations_view() {
     let jvm_view = ClassViewKey::of_compilation(db, jvm_id);
 
     for name in ["Int", "String", "Number", "List"] {
-        let common_tid = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, common_view, name).unwrap();
-        let jvm_tid = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, jvm_view, name).unwrap();
+        let common_tid =
+            vlie_declaration_index::kotlin_builtin_type_id_in_view(db, common_view, name).unwrap();
+        let jvm_tid =
+            vlie_declaration_index::kotlin_builtin_type_id_in_view(db, jvm_view, name).unwrap();
         assert_eq!(common_tid.origin(db), DeclOrigin::Error, "{name}");
         assert_eq!(jvm_tid.origin(db), DeclOrigin::Bytecode, "{name}");
         assert_eq!(canonical_in_view(db, jvm_view, common_tid), jvm_tid);
@@ -83,7 +87,8 @@ fn kotlin_builtins_canonicalize_to_each_compilations_view() {
     }
 
     // `KotlinBuiltinDecl` resolves `Int`'s supertypes in the reader's own view.
-    let common_int = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, common_view, "Int").unwrap();
+    let common_int =
+        vlie_declaration_index::kotlin_builtin_type_id_in_view(db, common_view, "Int").unwrap();
     let common_number =
         vlie_declaration_index::kotlin_builtin_type_id_in_view(db, common_view, "Number").unwrap();
     assert_eq!(
@@ -92,7 +97,8 @@ fn kotlin_builtins_canonicalize_to_each_compilations_view() {
             .and_then(|s| s.superclass),
         Some(common_number)
     );
-    let jvm_number = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, jvm_view, "Number").unwrap();
+    let jvm_number =
+        vlie_declaration_index::kotlin_builtin_type_id_in_view(db, jvm_view, "Number").unwrap();
     assert_eq!(
         vlie_declaration_index::type_decl_in(db, jvm_view, common_int)
             .binary_supertypes(db)
@@ -108,9 +114,11 @@ fn kotlin_builtins_canonicalize_to_each_compilations_view() {
         ("kotlin", "Int", "Companion"),
         ("kotlin.collections", "Map", "Entry"),
     ] {
-        let jvm_outer = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, jvm_view, outer).unwrap();
+        let jvm_outer =
+            vlie_declaration_index::kotlin_builtin_type_id_in_view(db, jvm_view, outer).unwrap();
         let jvm_nested =
-            vlie_declaration_index::declared_nested_type_id_in(db, jvm_view, jvm_outer, nested).unwrap();
+            vlie_declaration_index::declared_nested_type_id_in(db, jvm_view, jvm_outer, nested)
+                .unwrap();
         assert_eq!(jvm_nested.origin(db), DeclOrigin::Bytecode);
         let error_nested = TypeId::new(
             db,

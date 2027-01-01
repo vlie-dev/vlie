@@ -736,7 +736,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code                        | Recovery                                                                                      |
 | --------------------------- | --------------------------------------------------------------------------------------------- |
-| `J09001`                    | type the selection `TypeKind::Error`; `quickfix` code action passes a `Class<T>` parameter                 |
+| `J09001`                    | type the selection `TypeKind::Error`; `quickfix` code action passes a `Class<T>` parameter    |
 | `J09002`                    | resolve to the raw `Outer.StaticInner`                                                        |
 | `J09003`                    | clamp the argument to its bound for downstream typing                                         |
 | `J09004`                    | truncate or pad the argument list with `TypeKind::Error`, or fall back to the raw type        |

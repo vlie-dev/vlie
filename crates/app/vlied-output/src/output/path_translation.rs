@@ -476,4 +476,3 @@ pub fn in_worker(text: &str) -> std::io::Result<String> {
         None => Ok(text.to_owned()),
     }
 }
-

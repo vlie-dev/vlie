@@ -27,12 +27,9 @@ fn a_builtin_mapped_to_a_nested_jdk_class_gets_its_id() {
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);
     db.seal_workspace();
-    let id = SymbolId::of_classpath_name_in(
-        db.db(),
-        ClassViewKey::POOL,
-        "kotlin.collections.Map.Entry",
-    )
-    .expect("the nested JDK class is on the classpath");
+    let id =
+        SymbolId::of_classpath_name_in(db.db(), ClassViewKey::POOL, "kotlin.collections.Map.Entry")
+            .expect("the nested JDK class is on the classpath");
     assert_eq!(id.key, "java/util/Map$Entry");
     assert_eq!(
         class_index_name("java.util.Map.Entry"),

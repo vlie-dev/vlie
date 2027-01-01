@@ -23,11 +23,11 @@ use vlie_formatter::FormatOptions;
 use vlie_gold::GoldWriter;
 use vlie_hir_queries::DefKind;
 use vlie_ide_change_signature::refactor_signature::*;
+use vlie_ide_code_actions::code_actions::CodeActionRegistry;
 use vlie_ide_edit::code_action_api::{
     CodeActionData, CodeActionProvider, OptionKind, Refusal, compute_refactoring_with_options,
 };
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError, apply};
-use vlie_ide_code_actions::code_actions::CodeActionRegistry;
 use vlie_ide_symbol_queries::navigation::symbol_at;
 use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_salsa::{AvailabilityLevel, ClasspathInput, SourceFile, TestDb, VlieDatabase};

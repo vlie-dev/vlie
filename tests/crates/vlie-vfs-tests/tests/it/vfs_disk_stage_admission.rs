@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_vfs::{ChangeKind, FileDurability, FileId, FileLanguage, RawFileEvent, Vfs, validate::{DiskStage, Staged, Walk}};
+use vlie_vfs::{
+    ChangeKind, FileDurability, FileId, FileLanguage, RawFileEvent, Vfs,
+    validate::{DiskStage, Staged, Walk},
+};
 
 fn java(dir: &Path, name: &str, text: &str) -> PathBuf {
     let path = dir.join(name);
@@ -148,7 +151,8 @@ fn an_incomplete_directory_stage_reports_unread_paths_without_deleting_members()
     let mut vfs = Vfs::new();
     let id = loaded(&mut vfs, &file);
     let stage = DiskStage::from_observations(
-        vfs.disk_reader(), vec![Staged::Rescan {
+        vfs.disk_reader(),
+        vec![Staged::Rescan {
             dir: root,
             walk: Arc::new(Walk {
                 files: Vec::new(),
@@ -224,7 +228,8 @@ fn duplicate_created_dir_events_deduplicate_unread() {
         unread: vec![unread.clone()],
     });
     let stage = DiskStage::from_observations(
-        vfs.disk_reader(), vec![
+        vfs.disk_reader(),
+        vec![
             Staged::Rescan {
                 dir: root.clone(),
                 walk: Arc::clone(&shared_walk),

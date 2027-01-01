@@ -459,15 +459,15 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                          |
-| -------- | --------------------------------------------------------------------------------- |
+| Code     | Recovery                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------- |
 | `J23001` | no effect on result types; `quickfix` code action adds to `throws` or surrounds with try/catch |
-| `J23002` | flag at the subclass declaration and continue                                     |
-| `J23003` | keep the catch clause and continue                                                |
-| `J23004` | keep both clauses in the CFG and flag the shadowed one                            |
-| `J23005` | flag the resource and continue analyzing the try block                            |
-| `J23006` | keep the catch clause and continue                                                |
-| `J23007` | keep the method reference typed and continue                                      |
-| `J23008` | keep all multi-catch alternatives and continue                                    |
-| `J23009` | keep the malformed resource entry and continue parsing the try statement          |
-| `J23010` | report the warning and keep the declaration or resource                           |
+| `J23002` | flag at the subclass declaration and continue                                                  |
+| `J23003` | keep the catch clause and continue                                                             |
+| `J23004` | keep both clauses in the CFG and flag the shadowed one                                         |
+| `J23005` | flag the resource and continue analyzing the try block                                         |
+| `J23006` | keep the catch clause and continue                                                             |
+| `J23007` | keep the method reference typed and continue                                                   |
+| `J23008` | keep all multi-catch alternatives and continue                                                 |
+| `J23009` | keep the malformed resource entry and continue parsing the try statement                       |
+| `J23010` | report the warning and keep the declaration or resource                                        |

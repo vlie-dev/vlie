@@ -18,7 +18,11 @@ fn a_pack_of_this_major_version_and_no_newer_minor_is_compatible() {
     assert!(!compatible(&prerelease));
     assert!(!compatible(&Version::new(API_VERSION.major + 1, 0, 0)));
     if API_VERSION.major > 0 {
-        assert!(!compatible(&Version::new(API_VERSION.major - 1, API_VERSION.minor, 0)));
+        assert!(!compatible(&Version::new(
+            API_VERSION.major - 1,
+            API_VERSION.minor,
+            0
+        )));
     }
 }
 

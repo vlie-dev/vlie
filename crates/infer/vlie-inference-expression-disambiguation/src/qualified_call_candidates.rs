@@ -14,20 +14,20 @@ use vlie_inference_context::context::{Expected, InferenceContext};
 
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
+use vlie_inference_candidate_mapping::receiver_call_candidates::receiver_call_candidates;
 use vlie_inference_candidate_preparation::candidate_preparation::CalledValue;
 use vlie_inference_candidate_preparation::candidate_preparation::extension_receiver_types;
 use vlie_inference_candidate_preparation::candidate_preparation::select_through_receiver;
 use vlie_inference_candidate_preparation::candidate_preparation::value_callee_type;
-use vlie_inference_candidate_mapping::receiver_call_candidates::receiver_call_candidates;
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
 use vlie_inference_context::utils::record_postponed_bindings;
 use vlie_inference_context::utils::substitute_type_params;
 use vlie_inference_context::utils::type_contains_any_postponed;
+use vlie_inference_overload_applicability::receiver_applicability::takes_receiver;
 use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_constraints::receiver_call_constraints::extract_postponed_bindings;
 use vlie_inference_receiver_constraints::receiver_call_constraints::extract_postponed_from_expected;
-use vlie_inference_overload_applicability::receiver_applicability::takes_receiver;
 use vlie_inference_receiver_lookup::call_site::MemberScope;
 use vlie_inference_receiver_lookup::call_site::candidate_vararg_element;
 use vlie_inference_receiver_lookup::call_site::defer_postponed_check;
@@ -140,19 +140,19 @@ pub fn extensions_in_scope_matching<'db>(
 ) -> smallvec::SmallVec<[Reached<'db>; 1]> {
     let accepts = |candidate: &Reached<'db>| {
         ctx.reads_if(|| {
-            !vlie_inference_member_attribution::property_cycles::is_recursive_property(ctx, candidate)
-                && match value_callee_type(ctx, expr, candidate) {
-                    Some(value) => (!is_lexical_function_value(ctx, candidate)
-                        || !is_infix_call_expr(ctx, expr))
-                        && vlie_inference_member_attribution::function_receiver_calls::takes_receiver(
-                            ctx, &value, receiver,
-                        ),
-                    None => {
-                        is_extension_function(ctx, candidate)
-                            && takes_receiver(ctx, candidate, Some(receiver))
-                    }
+            !vlie_inference_member_attribution::property_cycles::is_recursive_property(
+                ctx, candidate,
+            ) && match value_callee_type(ctx, expr, candidate) {
+                Some(value) => (!is_lexical_function_value(ctx, candidate)
+                    || !is_infix_call_expr(ctx, expr))
+                    && vlie_inference_member_attribution::function_receiver_calls::takes_receiver(
+                        ctx, &value, receiver,
+                    ),
+                None => {
+                    is_extension_function(ctx, candidate)
+                        && takes_receiver(ctx, candidate, Some(receiver))
                 }
-                && accepts(candidate)
+            } && accepts(candidate)
         })
     };
     let scopes = &ctx.bwsm.scopes;

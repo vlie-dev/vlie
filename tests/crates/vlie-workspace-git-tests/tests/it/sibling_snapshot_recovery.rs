@@ -11,13 +11,13 @@ use vlie_core::{FileId, SnapshotIdentityNamespace};
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
+use vlie_workspace::interner::TenantId;
+use vlie_workspace::interner::{ContentInterner, InternerPartition};
 use vlie_workspace_git::attach::snapshot::SiblingFile;
+use vlie_workspace_git::prepare_sibling_attach;
 use vlie_workspace_git::{
     SiblingBase, apply_prepared_attach, attach_sibling_workspace, bootstrap_workspace_interned,
 };
-use vlie_workspace_git::prepare_sibling_attach;
-use vlie_workspace::interner::{ContentInterner, InternerPartition};
-use vlie_workspace::interner::TenantId;
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -196,10 +196,7 @@ fn malformed_sibling_snapshots_are_rejected_and_recovered_via_cold_discovery() {
             partition,
             || {},
         );
-        assert!(
-            prepared_c.is_fast(),
-            "case: {label}"
-        );
+        assert!(prepared_c.is_fast(), "case: {label}");
         let report_c = apply_prepared_attach(&mut db_c, &mut vfs_c, prepared_c, &interner);
         assert_eq!(report_c.delta_files, Some(0), "case: {label}");
         assert_eq!(report_c.interned_hits, 4, "case: {label}");

@@ -7,8 +7,8 @@ use vlie_salsa::TestDb;
 use vlie_formatter::imports::ImportLayout;
 use vlie_ide_edit::formatting::FormatOptions;
 use {
-    vlie_ide_edit::code_action_api::CodeActionKind,
     vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
+    vlie_ide_edit::code_action_api::CodeActionKind,
 };
 
 fn rewrite(text: &str, at: &str) -> Option<String> {

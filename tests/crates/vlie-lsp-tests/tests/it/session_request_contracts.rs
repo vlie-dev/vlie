@@ -4,11 +4,11 @@
 use async_lsp::ErrorCode;
 use gen_lsp_types::Uri;
 use vlie_lsp_execution::response::answer;
-use vlie_lsp_session::executor::requests::{on_document, on_snapshot, reruns_of};
-use vlie_lsp_session::cancellation::cancellation_error;
 use vlie_lsp_scheduling::execution::Run;
 use vlie_lsp_scheduling::revisions::Reruns;
 use vlie_lsp_session::cancellation::SERVER_CANCELLED;
+use vlie_lsp_session::cancellation::cancellation_error;
+use vlie_lsp_session::executor::requests::{on_document, on_snapshot, reruns_of};
 
 #[test]
 fn unavailable_requests_finish_without_dispatching_work() {
@@ -16,11 +16,9 @@ fn unavailable_requests_finish_without_dispatching_work() {
     use gen_lsp_types::{ReferencesRequest, WorkspaceSymbolRequest};
     let mut state = vlie_lsp_tests::state::closed_state();
     let uri = Uri("file:///Untitled.java".to_owned());
-    let refs =
-        on_document::<ReferencesRequest, _, _>(&mut state, &uri, None, |_, _, _| Some(1));
+    let refs = on_document::<ReferencesRequest, _, _>(&mut state, &uri, None, |_, _, _| Some(1));
     assert!(matches!(refs.now_or_never(), Some(Ok(None))));
-    let symbols =
-        on_snapshot::<WorkspaceSymbolRequest, _, _>(&mut state, Vec::new(), |_| vec![1]);
+    let symbols = on_snapshot::<WorkspaceSymbolRequest, _, _>(&mut state, Vec::new(), |_| vec![1]);
     assert!(matches!(symbols.now_or_never(), Some(Ok(found)) if found.is_empty()));
 }
 
@@ -30,8 +28,7 @@ fn unavailable_requests_finish_without_dispatching_work() {
 #[test]
 fn a_diagnostic_pull_never_reruns() {
     use gen_lsp_types::{
-        DocumentDiagnosticRequest, ExecuteCommandRequest, HoverRequest,
-        WorkspaceDiagnosticRequest,
+        DocumentDiagnosticRequest, ExecuteCommandRequest, HoverRequest, WorkspaceDiagnosticRequest,
     };
     let state = vlie_lsp_tests::state::closed_state();
     assert_eq!(
@@ -52,8 +49,12 @@ fn a_diagnostic_pull_never_reruns() {
 #[test]
 fn a_propagated_panic_answers_an_internal_error() {
     let method = "textDocument/diagnostic";
-    let cancelled =
-        || cancellation_error(method, &vlie_lsp_session::capabilities::CapabilityFilter::new());
+    let cancelled = || {
+        cancellation_error(
+            method,
+            &vlie_lsp_session::capabilities::CapabilityFilter::new(),
+        )
+    };
     let Err(error) = answer::<u8>(method, Err(Run::Propagated), cancelled()) else {
         panic!("a propagated panic answered a result");
     };

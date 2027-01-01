@@ -14,9 +14,9 @@
 //! by [`KotlinSuite`] (`all`, `kotlin`, or `mixed`), staged into isolated
 //! generated projects, and checked in parallel against `kotlinc` and `vlie`.
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -168,7 +168,18 @@ pub fn run(
     work: &Path,
     out: &Path,
 ) -> Result<()> {
-    run_selected(paths, Selection { suite, shard, only: None }, kotlinc_home, vlie, work, out)
+    run_selected(
+        paths,
+        Selection {
+            suite,
+            shard,
+            only: None,
+        },
+        kotlinc_home,
+        vlie,
+        work,
+        out,
+    )
 }
 
 pub(super) fn run_selected(
@@ -195,7 +206,18 @@ pub fn run_with(
     work: &Path,
     out: &Path,
 ) -> Result<()> {
-    run_with_selection(stdlib, paths, Selection { suite, shard, only: None }, vlie, work, out)
+    run_with_selection(
+        stdlib,
+        paths,
+        Selection {
+            suite,
+            shard,
+            only: None,
+        },
+        vlie,
+        work,
+        out,
+    )
 }
 
 fn run_with_selection(
@@ -296,11 +318,16 @@ fn run_with_selection(
     )
     .expect("writing oracle output");
     for (reason, tests) in &report.skipped {
-        writeln!(std::io::stdout(), "skipped: {tests} test(s) {reason}").expect("writing oracle output");
+        writeln!(std::io::stdout(), "skipped: {tests} test(s) {reason}")
+            .expect("writing oracle output");
     }
     report::print_summary(&report);
     for name in &report.invalid_comparisons {
-        writeln!(std::io::stdout(), "invalid comparison (annotation definitions unavailable): {name}").expect("writing oracle output");
+        writeln!(
+            std::io::stdout(),
+            "invalid comparison (annotation definitions unavailable): {name}"
+        )
+        .expect("writing oracle output");
     }
     writeln!(std::io::stdout(), "report: {}", out.display()).expect("writing oracle output");
     if !tests.is_empty() && file_names.is_empty() {
@@ -319,7 +346,16 @@ pub fn stage_tests(
     work: &Path,
     stdlib: &KotlinStdlib,
 ) -> Result<StagedTests> {
-    stage_selection(paths, Selection { suite, shard, only: None }, work, stdlib)
+    stage_selection(
+        paths,
+        Selection {
+            suite,
+            shard,
+            only: None,
+        },
+        work,
+        stdlib,
+    )
 }
 
 /// Stages precisely the selected report names, rejecting stale or wrong-suite names.
@@ -330,7 +366,10 @@ pub fn stage_selection(
     stdlib: &KotlinStdlib,
 ) -> Result<StagedTests> {
     let Selection { suite, shard, only } = selection;
-    anyhow::ensure!(only.is_none() || shard == Shard::ALL, "an explicit test list cannot be sharded");
+    anyhow::ensure!(
+        only.is_none() || shard == Shard::ALL,
+        "an explicit test list cannot be sharded"
+    );
     let mut tests = Vec::new();
     let mut invalid = Vec::new();
     let mut skipped = BTreeMap::new();
@@ -360,9 +399,17 @@ pub fn stage_selection(
         Ok(())
     })?;
     if let Some(names) = only {
-        anyhow::ensure!(&seen == names, "selected Kotlin compiler tests missing or outside the suite: {:?}", names.difference(&seen).collect::<Vec<_>>());
+        anyhow::ensure!(
+            &seen == names,
+            "selected Kotlin compiler tests missing or outside the suite: {:?}",
+            names.difference(&seen).collect::<Vec<_>>()
+        );
     }
-    Ok(StagedTests { tests, skipped, invalid })
+    Ok(StagedTests {
+        tests,
+        skipped,
+        invalid,
+    })
 }
 
 /// Discovers report names and parses bundles identically for planning and execution.
@@ -383,8 +430,12 @@ fn visit_tests(
             if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("kt") {
                 continue;
             }
-            let raw = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-            let default_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("Test.kt");
+            let raw =
+                fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+            let default_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Test.kt");
             let bundle = parse_kotlin_testdata(&raw, default_name);
             let rel = path.strip_prefix(base).unwrap_or(path);
             let test_rel = format!("{prefix}{}", rel.to_string_lossy().replace('\\', "/"));
@@ -704,5 +755,3 @@ fn build_compiler_config(
         kotlin_compiler_args: kotlin_args,
     })
 }
-
-

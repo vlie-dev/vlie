@@ -8,13 +8,16 @@ use std::collections::BTreeMap;
 
 use vlie_fixtures::parse_kotlin_testdata;
 
-use vlie_oracle::oracle::keymap::KeyMap;
-use vlie_oracle::oracle::report;
-use vlie_oracle::oracle::kotlin_testdata::StagedModule;
-use vlie_oracle::oracle::kotlin_testdata::runs::*;
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 use vlie_core::Language;
+use vlie_oracle::oracle::keymap::KeyMap;
+use vlie_oracle::oracle::kotlin_testdata::StagedModule;
 use vlie_oracle::oracle::kotlin_testdata::StagedTest;
+use vlie_oracle::oracle::kotlin_testdata::runs::*;
+use vlie_oracle::oracle::report;
 
 /// A diagnostic cut from `vlie check`'s list would read as compiler-only,
 /// so the run asks for the whole list: the stand-in `vlie` reports its

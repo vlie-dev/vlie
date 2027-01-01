@@ -938,38 +938,38 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 Each failure enters or retains the member best-effort so downstream
 references and typing continue without cascading errors.
 
-| Code     | Recovery                                                                                    |
-| -------- | ------------------------------------------------------------------------------------------- |
-| `J13001` | The supertype walk is node-capped and never recurses through a revisited type.              |
-| `J13002` | Pick one parameterization, suppress `J13008` on the class, and continue member resolution.  |
+| Code     | Recovery                                                                                                 |
+| -------- | -------------------------------------------------------------------------------------------------------- |
+| `J13001` | The supertype walk is node-capped and never recurses through a revisited type.                           |
+| `J13002` | Pick one parameterization, suppress `J13008` on the class, and continue member resolution.               |
 | `J13003` | Deduplicate the superinterface list; `quickfix` code action removes the duplicate entry.                 |
-| `J13004` | Use the declared return type and keep the member entered.                                   |
-| `J13005` | Retain the declared visibility on the overriding method.                                    |
-| `J13006` | Ignore the extra checked exception for downstream typing.                                   |
-| `J13007` | Retain both members so callers keep resolving.                                              |
+| `J13004` | Use the declared return type and keep the member entered.                                                |
+| `J13005` | Retain the declared visibility on the overriding method.                                                 |
+| `J13006` | Ignore the extra checked exception for downstream typing.                                                |
+| `J13007` | Retain both members so callers keep resolving.                                                           |
 | `J13008` | Synthesize a stub member so the class's API resolves; `quickfix` code action implements missing methods. |
-| `J13009` | Enter one member and keep typing other declarations.                                        |
+| `J13009` | Enter one member and keep typing other declarations.                                                     |
 | `J13010` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
 | `J13026` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
 | `J13027` | Enter one method; `quickfix` code action inserts an explicit overriding method.                          |
-| `J13011` | Inheritance still resolves and inherited members stay visible.                              |
-| `J13028` | Inheritance still resolves and inherited members stay visible.                              |
-| `J13012` | Ignore the `@Override` assertion and keep the method declaration.                           |
-| `J13013` | Stop further override checks on the mismatched pair and retain both declarations.           |
-| `J13029` | Stop further override checks on the mismatched pair and retain both declarations.           |
-| `J13014` | Ignore `@Override` and keep the static method hiding declaration intact.                    |
-| `J13015` | Warning only; keep the method's `throws` clause intact.                                     |
-| `J13016` | Warning only; keep `equals(Object)` and inherited `Object.hashCode` intact.                 |
-| `J13017` | Warning only; keep the overriding method's declared parameter form intact.                  |
-| `J13025` | Warning only; keep the overriding method's declared parameter form intact.                  |
-| `J13018` | Warning only; keep the overriding or inherited method's return type intact.                 |
-| `J13019` | Retain the interface's default method declaration without further cascade.                  |
-| `J13020` | Keep the declared method on the anonymous class body for internal calls.                    |
-| `J13021` | Keep the superclass parameterization and members visible for body analysis.                 |
-| `J13022` | Keep the direct supertype parameterization and members visible for body analysis.           |
-| `J13023` | Keep the declared method without treating it as overriding the clashing member.             |
-| `J13030` | Keep the declared method without treating it as hiding the clashing member.                 |
-| `J13024` | Keep the declared override and inherited methods intact without further cascade.            |
+| `J13011` | Inheritance still resolves and inherited members stay visible.                                           |
+| `J13028` | Inheritance still resolves and inherited members stay visible.                                           |
+| `J13012` | Ignore the `@Override` assertion and keep the method declaration.                                        |
+| `J13013` | Stop further override checks on the mismatched pair and retain both declarations.                        |
+| `J13029` | Stop further override checks on the mismatched pair and retain both declarations.                        |
+| `J13014` | Ignore `@Override` and keep the static method hiding declaration intact.                                 |
+| `J13015` | Warning only; keep the method's `throws` clause intact.                                                  |
+| `J13016` | Warning only; keep `equals(Object)` and inherited `Object.hashCode` intact.                              |
+| `J13017` | Warning only; keep the overriding method's declared parameter form intact.                               |
+| `J13025` | Warning only; keep the overriding method's declared parameter form intact.                               |
+| `J13018` | Warning only; keep the overriding or inherited method's return type intact.                              |
+| `J13019` | Retain the interface's default method declaration without further cascade.                               |
+| `J13020` | Keep the declared method on the anonymous class body for internal calls.                                 |
+| `J13021` | Keep the superclass parameterization and members visible for body analysis.                              |
+| `J13022` | Keep the direct supertype parameterization and members visible for body analysis.                        |
+| `J13023` | Keep the declared method without treating it as overriding the clashing member.                          |
+| `J13030` | Keep the declared method without treating it as hiding the clashing member.                              |
+| `J13024` | Keep the declared override and inherited methods intact without further cascade.                         |
 
 ## javac 25 reachability notes
 

@@ -13,18 +13,18 @@ use vlie_salsa::VlieDatabase;
 use std::sync::Arc;
 
 use tokio::sync::{Semaphore, oneshot};
+use vlie_lsp_execution::{Lease, start, start_on};
 use vlie_lsp_scheduling::execution::{Run, Started};
 use vlie_lsp_scheduling::retry::{Rerun, with_reruns};
 use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
-use vlie_lsp_execution::{Lease, start, start_on};
+use vlie_lsp_scheduling::snapshots::{MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard};
 use vlie_lsp_session::executor::{
     SnapshotRoute, SnapshotWanted, indexed, rerun_on_state, reused, runs, wanted_run,
 };
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_tests::state::closed_state;
-use vlie_lsp_scheduling::snapshots::{MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard};
 use vlie_lsp_tests::scheduling::{holding, occupied, write_within};
+use vlie_lsp_tests::state::closed_state;
 
 /// REQ-9922: an edit that lands while a request runs cancels the run,
 /// and the request answers from a rerun on the edited text, never as
@@ -111,7 +111,9 @@ fn gateable() -> ServerState {
 fn gate(state: &mut ServerState) {
     state
         .gate_turn(state.workspace.db_mutations, |workspace| {
-            vlie_salsa::AnalysisDraft::from_workspace(workspace.db).database_mut().gc_sweep();
+            vlie_salsa::AnalysisDraft::from_workspace(workspace.db)
+                .database_mut()
+                .gc_sweep();
         })
         .unwrap();
 }

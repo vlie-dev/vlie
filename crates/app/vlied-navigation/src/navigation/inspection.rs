@@ -228,7 +228,10 @@ impl Listing {
 
     /// The omitted declarations and distinct owning files.
     pub fn omitted(&self) -> Omitted {
-        Omitted { results: self.omitted, files: self.files.len() }
+        Omitted {
+            results: self.omitted,
+            files: self.files.len(),
+        }
     }
 
     fn is_full(&self) -> bool {

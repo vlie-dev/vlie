@@ -10,8 +10,8 @@ use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::Candidate;
 use vlie_inference_context::state::JavaProperty;
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::java_accessor_shapes::Getters;
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
@@ -202,7 +202,8 @@ pub fn own_property<'db>(
     ctx.chosen(|| {
         let (property, ty) =
             crate::extension_member_lookup::member_property(ctx, holder, name, scope)?;
-        if vlie_inference_member_attribution::property_cycles::is_recursive_property(ctx, &property) {
+        if vlie_inference_member_attribution::property_cycles::is_recursive_property(ctx, &property)
+        {
             return None;
         }
         applies(ty).then_some((property, ty))

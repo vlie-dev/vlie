@@ -60,4 +60,3 @@ impl fmt::Display for Passes {
         f.write_str(&self.names().join(" and "))
     }
 }
-

@@ -24,11 +24,11 @@ use vlie_inference_context::state::DiamondSelection;
 use vlie_inference_context::utils::owner_is_java;
 use vlie_inference_context::utils::substitute_type_params;
 use vlie_inference_context::utils::type_contains_any_postponed;
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
-use vlie_inference_receiver_constraints::receiver_call_constraints::capture_extension_receiver;
 use vlie_inference_invocation_checks::receiver_and_constructor_selection::creation_constructors;
 use vlie_inference_invocation_checks::receiver_and_constructor_selection::delegated_class_type;
 use vlie_inference_overload_applicability::receiver_applicability::takes_receiver;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::capture_extension_receiver;
 use vlie_inference_receiver_lookup::call_site::KotlinConstructorCandidates;
 use vlie_inference_receiver_lookup::call_site::displayable_type_or_erased;
 use vlie_inference_receiver_lookup::call_site::extension_receiver_matches;
@@ -1574,8 +1574,10 @@ pub fn select_through_receiver<'db>(
     site: Type<'db>,
     candidates: &[ResolvedName<'db>],
 ) -> vlie_inference_context::state::ReceiverSelection<'db> {
-    let type_args =
-        vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, call.expr_id);
+    let type_args = vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(
+        ctx,
+        call.expr_id,
+    );
     let selection = vlie_inference_context::state::CallSelection::of_call(
         ctx,
         candidates,

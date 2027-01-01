@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_syntax_check_java::text_block::{has_inconsistent_indentation, has_trailing_whitespace};
+    use vlie_syntax_check_java::text_block::{
+        has_inconsistent_indentation, has_trailing_whitespace,
+    };
 
     #[test]
     fn stripped_closing_line_and_content_trailers_count() {

@@ -111,4 +111,3 @@ pub fn pluralize(stem: &str) -> String {
 pub fn strip_lang_prefix(stem: &str) -> &str {
     stem.strip_prefix("kt_").unwrap_or(stem)
 }
-

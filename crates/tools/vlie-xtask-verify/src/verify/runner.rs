@@ -163,7 +163,12 @@ impl<'a> Runner<'a> {
 }
 
 /// The process of one step.
-pub fn step_command(root: &Path, program: &str, args: &[String], envs: &[(&str, String)]) -> Command {
+pub fn step_command(
+    root: &Path,
+    program: &str,
+    args: &[String],
+    envs: &[(&str, String)],
+) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args).current_dir(root);
     for name in GOLD_OVERRIDES {
@@ -187,4 +192,3 @@ pub(super) fn tool_on_path(binary: &str) -> bool {
     }
     false
 }
-

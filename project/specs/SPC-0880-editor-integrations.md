@@ -364,12 +364,13 @@ uses each option's default for other actions.
   source/stub text via `workspace/textDocumentContent`. Other clients
   receive `file:` URIs pointing to read-only files extracted atomically
   under `<cache>/vlie/library`.
-- **Indexing progress (`crates/app/vlie-lsp-workspace-indexing/src/lib.rs`)**:
-  Indexing uses work-done progress titled `Indexing`, emits
-  `Indexing: N/M files` (and step suffixes `loading the classpath` /
-  `reading the index store`), and ends with `Indexed M files`,
-  `Superseded`, or `Cancelled`. A session with no workspace root indexes
-  too and ends with `Indexed 0 files`.
+- **Indexing progress
+  (`crates/app/vlie-lsp-workspace-indexing/src/lib.rs`)**: Indexing uses
+  work-done progress titled `Indexing`, emits `Indexing: N/M files` (and
+  step suffixes `loading the classpath` / `reading the index store`),
+  and ends with `Indexed M files`, `Superseded`, or `Cancelled`. A
+  session with no workspace root indexes too and ends with
+  `Indexed 0 files`.
 - **Sync status**: The server advertises `["vlie/syncStatus"]` under
   `capabilities.experimental.vlie.notifications`. After the latest sync
   for each open folder ends, it sends `vlie/syncStatus` with

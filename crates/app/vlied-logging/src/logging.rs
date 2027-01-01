@@ -116,7 +116,6 @@ impl WorkerLog {
     pub fn is_fallback(&self) -> bool {
         self.0.is_none()
     }
-
 }
 
 impl std::io::Write for WorkerLog {

@@ -148,4 +148,3 @@ pub fn check(root: PathBuf) -> (PathBuf, Folder) {
     };
     (root, folder)
 }
-

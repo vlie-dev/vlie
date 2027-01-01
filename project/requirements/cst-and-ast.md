@@ -182,7 +182,8 @@ from the parser event stream and the raw token list alone.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
 
 The files `crates/syntax/vlie-ast-java/src/generated.rs` and
 `crates/syntax/vlie-ast-kotlin/src/generated.rs` MUST NOT be edited by
@@ -208,7 +209,8 @@ crosses the boundary.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/accessors.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/accessors.rs]
 
 The AST generator MUST NOT emit a `*_token()` accessor for a punctuation
 token that a node can have more than once by its grammar rule.
@@ -261,7 +263,8 @@ children of that node MUST leave the named element out.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/naming.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/naming.rs]
 
 Typed AST accessor method names MUST omit the language prefix
 (`KtClassDecl::name()`, not `kt_name()`), while wrapper type names keep
@@ -273,7 +276,8 @@ their `Kt` prefix.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/naming.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/naming.rs]
 
 A typed AST accessor whose name is a strict or a reserved keyword of the
 Rust 2024 edition MUST take a trailing underscore (`type` becomes
@@ -433,8 +437,7 @@ K19003 for it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 The xtask corpus commands MUST detect each file's language from its
 extension, `.java` as Java, `.kt` as Kotlin and `.kts` as KotlinScript,

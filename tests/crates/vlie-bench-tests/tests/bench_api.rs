@@ -6,8 +6,8 @@
 use vlie_test_support as _;
 
 mod api_change {
-    use vlie_bench::bench::api_change::{SCENARIOS, compiler_errors};
     use std::path::Path;
+    use vlie_bench::bench::api_change::{SCENARIOS, compiler_errors};
 
     #[test]
     fn a_script_keeps_the_parameters_and_adds_one() {
@@ -47,8 +47,7 @@ mod api_change {
 }
 
 mod text_change {
-    use vlie_bench::bench::api_change::text::{TextChange, Added, edit, matching_lines};
-
+    use vlie_bench::bench::api_change::text::{Added, TextChange, edit, matching_lines};
 
     const CHANGE: TextChange<'_> = TextChange {
         old_name: "run",
@@ -114,8 +113,10 @@ mod text_change {
 }
 
 mod check {
-    use vlie_bench::bench::check::{cold_is_valid, validate_cold, phase_rows, parse, CheckArgs, run};
-    use vlie_bench_harness::record::{Stats, Figure, ProjectRecord, Unit};
+    use vlie_bench::bench::check::{
+        CheckArgs, cold_is_valid, parse, phase_rows, run, validate_cold,
+    };
+    use vlie_bench_harness::record::{Figure, ProjectRecord, Stats, Unit};
 
     #[test]
     fn cold_comparison_rejects_inversion_and_warm_spread() {
@@ -286,9 +287,12 @@ mod daemon {
 }
 
 mod edit {
-    use vlie_bench::bench::edit::{representative_file, median_with_a_body, edit, EditKind, EDIT_BUDGET, EditArgs, over_budget, default_label, measure_project, parse_open, rerun_figures, run};
     use std::path::Path;
     use std::time::Duration;
+    use vlie_bench::bench::edit::{
+        EDIT_BUDGET, EditArgs, EditKind, default_label, edit, measure_project, median_with_a_body,
+        over_budget, parse_open, representative_file, rerun_figures, run,
+    };
     use vlie_bench::bench::probe::{self, Selected};
     use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
     use vlie_runtime::counters::WorkCount;
@@ -382,8 +386,7 @@ mod edit {
         )
         .unwrap();
         let app = build_pkg.join("App.kt");
-        let app_source =
-            "package build\nclass App {\n    fun run() {\n        val value = 1 + 2 + 3\n    }\n}\n";
+        let app_source = "package build\nclass App {\n    fun run() {\n        val value = 1 + 2 + 3\n    }\n}\n";
         std::fs::write(&app, app_source).unwrap();
 
         let model = serde_json::json!({
@@ -447,7 +450,8 @@ mod edit {
             },
             |chosen| {
                 assert_eq!(*phases.borrow(), vec!["open"]);
-                let session = vlied_check::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
+                let session =
+                    vlied_check::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
                 assert!(
                     session.files().iter().any(|&id| session.path(id) == chosen),
                     "discovered file must be in the loaded session"
@@ -574,7 +578,9 @@ mod edit {
             .expect("an off-by-default kind");
         let mut session = vlied_check::Session::open(tmp.path(), None, Some(1), |_| {}).unwrap();
         let file = session.files()[0];
-        let on = |session: &vlied_check::Session| vlie_salsa::check_enabled(session.database(), file, kind);
+        let on = |session: &vlied_check::Session| {
+            vlie_salsa::check_enabled(session.database(), file, kind)
+        };
         assert!(!on(&session), "{}", kind.code());
         session.enable_all_diagnostics();
         assert!(on(&session), "{}", kind.code());
@@ -663,7 +669,9 @@ mod edit {
 }
 
 mod flow {
-    use vlie_bench::bench::flow::{PASSES, PERCENTILES, FlowArgs, measure, measure_on_analysis_stack};
+    use vlie_bench::bench::flow::{
+        FlowArgs, PASSES, PERCENTILES, measure, measure_on_analysis_stack,
+    };
     use vlie_bench::bench::probe::Selected;
     use vlie_bench_harness::record::Figure;
     use vlie_bench_interactive::lsp::percentile;
@@ -784,8 +792,10 @@ mod flow {
 }
 
 mod format {
-    use vlie_bench::bench::format::{generated_workload, generated, tree, measure, load, Workload, METHODS};
     use rowan::{TextRange, TextSize};
+    use vlie_bench::bench::format::{
+        METHODS, Workload, generated, generated_workload, load, measure, tree,
+    };
     use vlie_core::Language;
     use vlie_formatter::{FormatOptions, format_range, format_source};
 
@@ -893,11 +903,14 @@ mod infer {
 
     use parking_lot::Mutex;
 
-    use vlie_bench::bench::infer::{BUDGET, PERCENTILES, InferArgs, measure_on_analysis_stack, collect_bodies, time_bodies, build_record, render_report};
     use std::sync::Arc;
-    use vlie_salsa::VlieDatabase;
+    use vlie_bench::bench::infer::{
+        BUDGET, InferArgs, PERCENTILES, build_record, collect_bodies, measure_on_analysis_stack,
+        render_report, time_bodies,
+    };
     use vlie_bench::bench::probe::Selected;
     use vlie_bench_harness::record::{Conditions, Figure, Record};
+    use vlie_salsa::VlieDatabase;
 
     fn project_of(files: &[(&str, &str)]) -> (tempfile::TempDir, Selected) {
         let dir = tempfile::tempdir().unwrap();
@@ -1026,33 +1039,37 @@ mod infer {
         // Keep run 1's `Arc` allocations live across run 2 so the allocator
         // cannot recycle a freed address and create a false pointer match.
         let mut run1_results = Vec::with_capacity(bodies.len());
-        let run1: Vec<_> = time_bodies(db, &bodies).map(|sample| {
-            let (func, memoized, uncached) = (sample.func, &sample.memoized, &sample.uncached);
-            assert!(
-                !Arc::ptr_eq(memoized, uncached),
-                "run 1 returned the memoized InferenceResult for {func:?}"
-            );
-            run1_results.push((func, Arc::clone(uncached)));
-            sample.seconds
-        }).collect();
+        let run1: Vec<_> = time_bodies(db, &bodies)
+            .map(|sample| {
+                let (func, memoized, uncached) = (sample.func, &sample.memoized, &sample.uncached);
+                assert!(
+                    !Arc::ptr_eq(memoized, uncached),
+                    "run 1 returned the memoized InferenceResult for {func:?}"
+                );
+                run1_results.push((func, Arc::clone(uncached)));
+                sample.seconds
+            })
+            .collect();
         assert_eq!(run1.len(), bodies.len());
 
         let mut run2_index = 0usize;
-        let run2: Vec<_> = time_bodies(db, &bodies).map(|sample| {
-            let (func, memoized, uncached) = (sample.func, &sample.memoized, &sample.uncached);
-            let (prev_func, prev_result) = &run1_results[run2_index];
-            run2_index += 1;
-            assert_eq!(func, *prev_func);
-            assert!(
-                !Arc::ptr_eq(memoized, uncached),
-                "run 2 returned the memoized InferenceResult for {func:?}"
-            );
-            assert!(
-                !Arc::ptr_eq(prev_result, uncached),
-                "run 2 reused run 1's InferenceResult for {func:?}"
-            );
-            sample.seconds
-        }).collect();
+        let run2: Vec<_> = time_bodies(db, &bodies)
+            .map(|sample| {
+                let (func, memoized, uncached) = (sample.func, &sample.memoized, &sample.uncached);
+                let (prev_func, prev_result) = &run1_results[run2_index];
+                run2_index += 1;
+                assert_eq!(func, *prev_func);
+                assert!(
+                    !Arc::ptr_eq(memoized, uncached),
+                    "run 2 returned the memoized InferenceResult for {func:?}"
+                );
+                assert!(
+                    !Arc::ptr_eq(prev_result, uncached),
+                    "run 2 reused run 1's InferenceResult for {func:?}"
+                );
+                sample.seconds
+            })
+            .collect();
         assert_eq!(run2.len(), bodies.len());
     }
 
@@ -1174,10 +1191,10 @@ mod infer {
 mod isolated_daemon {
     use std::ffi::OsStr;
 
-    use vlie_bench::bench::isolated_daemon::IsolatedDaemon;
     use std::path::Path;
     #[cfg(unix)]
     use std::time::Duration;
+    use vlie_bench::bench::isolated_daemon::IsolatedDaemon;
 
     #[test]
     fn a_daemon_no_command_reached_needs_no_stop() {
@@ -1237,10 +1254,14 @@ mod isolated_daemon {
 }
 
 mod keystroke {
-    use vlie_bench::bench::keystroke::{reparseable_body_lines, measure, reference_inputs, LOCALS_PER_METHOD, METHODS, NONE_DECLINED, reparse_figure, declined_figure, check_budget, check_reparses, language_for_path, validate_input_len};
     use std::path::Path;
-    use vlie_parse_queries::{Language, ParseMode};
+    use vlie_bench::bench::keystroke::{
+        LOCALS_PER_METHOD, METHODS, NONE_DECLINED, check_budget, check_reparses, declined_figure,
+        language_for_path, measure, reference_inputs, reparse_figure, reparseable_body_lines,
+        validate_input_len,
+    };
     use vlie_bench_harness::record::{Figure, ProjectRecord, Unit};
+    use vlie_parse_queries::{Language, ParseMode};
 
     #[test]
     fn reparseable_body_lines_select_incremental_body_lines_for_all_indentations() {
@@ -1632,7 +1653,8 @@ mod lsp_hooks {
             });
 
             client.open(uri, language_id, text).unwrap();
-            let samples = keystrokes_with(&mut client, uri, text, lsp_hooks().keystroke_line).unwrap();
+            let samples =
+                keystrokes_with(&mut client, uri, text, lsp_hooks().keystroke_line).unwrap();
             assert_eq!(samples.len(), KEYSTROKES, "{uri}");
             drop(client);
             let changes = thread.join().unwrap();
@@ -1804,7 +1826,8 @@ mod lsp_hooks {
 
         let uri = "file:///build.gradle.kts";
         client.open(uri, "kotlin", script).unwrap();
-        let samples = keystrokes_with(&mut client, uri, script, lsp_hooks().keystroke_line).unwrap();
+        let samples =
+            keystrokes_with(&mut client, uri, script, lsp_hooks().keystroke_line).unwrap();
         assert_eq!(samples.len(), KEYSTROKES);
         drop(client);
         let methods = thread.join().unwrap();
@@ -1825,14 +1848,17 @@ mod memory {
 
     use vlie_lsp::debug::QueryMemory;
 
-    use vlie_bench::bench::memory::{LSP_LIMIT, BATCH_LIMIT, CHECKPOINTS, BATCH_PEAK, ANALYSIS_JOBS, FILES, RANKED_QUERIES, budget, checkpoint_figures, rss_figure, record, sample, render_checkpoint};
+    use anyhow::Result;
+    use serde_json::json;
     use std::thread;
     use std::time::Duration;
-    use serde_json::json;
-    use anyhow::Result;
-    use vlie_lsp::debug::{Memory, Metrics};
+    use vlie_bench::bench::memory::{
+        ANALYSIS_JOBS, BATCH_LIMIT, BATCH_PEAK, CHECKPOINTS, FILES, LSP_LIMIT, RANKED_QUERIES,
+        budget, checkpoint_figures, record, render_checkpoint, rss_figure, sample,
+    };
     use vlie_bench_harness::record::{Conditions, Record};
     use vlie_bench_harness_tests::lsp::{connected, frame, read_frame};
+    use vlie_lsp::debug::{Memory, Metrics};
 
     #[test]
     fn both_memory_budgets_reject_the_limit_and_missing_readings() {
@@ -2028,12 +2054,15 @@ mod memory {
 }
 
 mod parse {
-    use vlie_bench::bench::parse::{Language, BenchMode, ParseArgs, SourceFiles, BenchStats, compute_stats, mode_label, pass_order, diet_speedup, run_passes, run, run_in};
     use std::fs;
     use std::path::{Path, PathBuf};
-    use vlie_parse_queries::ParseMode;
-    use vlie_bench_harness::record::{Record, Unit};
     use std::time::Duration;
+    use vlie_bench::bench::parse::{
+        BenchMode, BenchStats, Language, ParseArgs, SourceFiles, compute_stats, diet_speedup,
+        mode_label, pass_order, run, run_in, run_passes,
+    };
+    use vlie_bench_harness::record::{Record, Unit};
+    use vlie_parse_queries::ParseMode;
 
     #[test]
     fn language_from_name_parses_correctly() {
@@ -2140,7 +2169,8 @@ mod parse {
 
     #[test]
     fn run_passes_records_one_duration_per_mode_and_iteration() {
-        let sources = SourceFiles::from_entries(vec![("A.java".into(), "class A { void f() { } }".into())]);
+        let sources =
+            SourceFiles::from_entries(vec![("A.java".into(), "class A { void f() { } }".into())]);
         let modes = BenchMode::Compare.parse_modes();
         let durations = run_passes(&sources, &Language::Java, modes, 3, "iter");
         assert_eq!(durations.len(), 2);
@@ -2234,8 +2264,11 @@ mod parse {
 }
 
 mod probe {
-    use vlie_bench::bench::probe::{PROBES, language_for, select, clear_dir, dir_bytes, parse_secs, parse_peak_rss, ProbeLanguage};
     use std::time::Duration;
+    use vlie_bench::bench::probe::{
+        PROBES, ProbeLanguage, clear_dir, dir_bytes, language_for, parse_peak_rss, parse_secs,
+        select,
+    };
 
     #[test]
     fn selection_includes_kotlin_and_mixed_probes_with_languages() {
@@ -2361,9 +2394,11 @@ mod probe {
 }
 
 mod references {
-    use vlie_bench::bench::references::{budgets, with_budgets, check_budgets, render_summary, INTERRUPTED};
     use anyhow::Result;
-    use vlie_bench_harness::record::{Figure, ProjectRecord, Conditions, Record, Unit};
+    use vlie_bench::bench::references::{
+        INTERRUPTED, budgets, check_budgets, render_summary, with_budgets,
+    };
+    use vlie_bench_harness::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
     fn check(name: &str, reference: bool, figures: &[Figure]) -> Result<()> {
         check_budgets(&budgets(name, reference), figures)
@@ -2459,9 +2494,9 @@ mod references {
 }
 
 mod workspace {
-    use vlie_bench::bench::workspace::{WorkspaceBenchArgs, assemble, sanitize, run};
     use anyhow::{Context, Result};
     use std::path::{Path, PathBuf};
+    use vlie_bench::bench::workspace::{WorkspaceBenchArgs, assemble, run, sanitize};
 
     fn source_files(root: &Path) -> Result<Vec<PathBuf>> {
         let mut files = Vec::new();

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::{Value, json};
-use vlie_mcp::{EvalItem, EvalOutcome, bound_evaluation};
 use vlie_mcp::result::{
     bounded_content, bounded_response, reset_result_counters, result_counters, text_block,
     text_block_size,
 };
+use vlie_mcp::{EvalItem, EvalOutcome, bound_evaluation};
 
 #[test]
 fn modern_structured_text_copy_fits_without_displacing_result_or_provenance() {

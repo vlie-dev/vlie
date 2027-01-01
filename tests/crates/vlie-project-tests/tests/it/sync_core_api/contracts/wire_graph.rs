@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_core::nested::wire::graph::{is_excluded, combine_maven_scope};
+    use vlie_sync_core::nested::wire::graph::{combine_maven_scope, is_excluded};
 
     /// REQ-9759: an exclusion names a group and an artifact, and `*` stands for
     /// every one.

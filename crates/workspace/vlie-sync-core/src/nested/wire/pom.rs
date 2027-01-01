@@ -273,4 +273,3 @@ pub fn declared_dependencies(docs: &[roxmltree::Document]) -> Vec<DeclaredDepend
     }
     declared
 }
-

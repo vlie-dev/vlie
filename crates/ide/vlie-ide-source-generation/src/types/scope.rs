@@ -391,7 +391,9 @@ impl<'db> NameScope<'db> {
             };
             classes.into_iter().any(|class| {
                 std::iter::once(class)
-                    .chain(vlie_ide_symbol_queries::implementation::all_supertypes(db, view, class))
+                    .chain(vlie_ide_symbol_queries::implementation::all_supertypes(
+                        db, view, class,
+                    ))
                     .any(|class| is_prefix(class.fqn_ref(db), fqn, depth))
             })
         })

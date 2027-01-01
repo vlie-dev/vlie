@@ -4,9 +4,12 @@
 mod cases {
     use std::time::{Duration, SystemTime};
 
-    use vlie_xtask_release::release::archive::*;
-    use std::{fs::{self, File}, path::{Path, PathBuf}};
     use flate2::read::GzDecoder;
+    use std::{
+        fs::{self, File},
+        path::{Path, PathBuf},
+    };
+    use vlie_xtask_release::release::archive::*;
     use vlie_xtask_release::release::{platforms::Platform, zip_archive};
 
     fn stage(files: &[&str]) -> tempfile::TempDir {

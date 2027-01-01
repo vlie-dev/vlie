@@ -383,9 +383,7 @@ fn write_bundle(
         owners: &[],
         approved_digests: None,
     };
-    with_dir_lock(dir, true, || {
-        reconcile(dir, bundle, options)
-    })
+    with_dir_lock(dir, true, || reconcile(dir, bundle, options))
 }
 
 /// Reports what [`apply_update`] would do to `dir` for the agents `owners`,
@@ -463,9 +461,11 @@ pub fn apply_bundle_update(
             });
         }
         #[cfg(feature = "test-utils")]
-        crate::faults::at(crate::faults::Point::AfterPreview, dir).map_err(|source| SkillsError::Io {
-            path: dir.to_path_buf(),
-            source,
+        crate::faults::at(crate::faults::Point::AfterPreview, dir).map_err(|source| {
+            SkillsError::Io {
+                path: dir.to_path_buf(),
+                source,
+            }
         })?;
         let report = reconcile(dir, bundle, options)?;
         check_applied(&approved.changes)?;
@@ -542,5 +542,3 @@ pub fn apply_uninstall(
         Ok(report)
     })
 }
-
-

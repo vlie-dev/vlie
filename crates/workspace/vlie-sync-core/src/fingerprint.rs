@@ -120,4 +120,3 @@ impl Inputs {
         read && Self::gather(root, self.tool, options).is_ok_and(|now| now == *self)
     }
 }
-

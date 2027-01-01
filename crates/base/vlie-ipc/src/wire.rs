@@ -182,10 +182,7 @@ impl Channel {
         }
     }
 
-    pub async fn accept(
-        stream: Box<dyn Io>,
-        expected: &Expected<'_>,
-    ) -> Result<Self, Error> {
+    pub async fn accept(stream: Box<dyn Io>, expected: &Expected<'_>) -> Result<Self, Error> {
         let mut frames = framed(stream);
         frames.codec_mut().set_max_frame_length(MAX_HELLO);
         let hello: Hello = receive(&mut frames).await?.ok_or(Error::Closed)?;

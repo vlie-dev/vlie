@@ -33,8 +33,19 @@ pub struct Aliases<'db> {
 impl<'db> Aliases<'db> {
     /// Seed an unchecked relation to exercise the recovery bounds on noncanonical links.
     #[cfg(feature = "test-utils")]
-    pub fn seed_raw_link(&mut self, place: NarrowTarget<'db>, representative: NarrowTarget<'db>, order: usize) {
-        self.links.insert(place, Alias { representative, order });
+    pub fn seed_raw_link(
+        &mut self,
+        place: NarrowTarget<'db>,
+        representative: NarrowTarget<'db>,
+        order: usize,
+    ) {
+        self.links.insert(
+            place,
+            Alias {
+                representative,
+                order,
+            },
+        );
         self.next_order = self.next_order.max(order.saturating_add(1));
     }
 

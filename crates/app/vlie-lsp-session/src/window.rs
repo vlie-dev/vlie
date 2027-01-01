@@ -17,10 +17,10 @@ pub mod build_sync;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 
-use gen_lsp_types::{SetTraceNotification, WorkDoneProgressCancelNotification};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::sync::FirstSyncAccepted;
+use gen_lsp_types::{SetTraceNotification, WorkDoneProgressCancelNotification};
 use vlie_lsp_delivery::window as delivery_window;
 use vlie_lsp_delivery::window::TelemetryEvent;
 

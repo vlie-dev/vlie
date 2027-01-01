@@ -9,9 +9,9 @@ use std::num::NonZeroU16;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
-use vlie_core::{Language, FileStamp};
-use vlie_project_model::{config, format::*};
+use vlie_core::{FileStamp, Language};
 use vlie_project_model::config::parse;
+use vlie_project_model::{config, format::*};
 
 fn section(toml: &str) -> FormatSection {
     parse(toml, Path::new(".vlie.toml")).unwrap().format
@@ -163,9 +163,15 @@ fn format_publication_rechecks_malformed_and_removed_configurations() {
     let malformed_revision = configs.cached_revision(&child).unwrap();
     fs::write(&child, "[format]\nindent_width = 1000").unwrap();
     assert!(configs.section_for(&target).is_err());
-    assert_eq!(configs.cached_revision(&child), Some(malformed_revision + 1));
+    assert_eq!(
+        configs.cached_revision(&child),
+        Some(malformed_revision + 1)
+    );
     assert!(configs.section_for(&target).is_err());
-    assert_eq!(configs.cached_revision(&child), Some(malformed_revision + 1));
+    assert_eq!(
+        configs.cached_revision(&child),
+        Some(malformed_revision + 1)
+    );
 
     fs::write(
         &child,

@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        path::Path,
+    };
     use vlie_xtask::ci::coverage::measure::*;
-    use std::{collections::{BTreeMap, BTreeSet}, path::Path};
     use vlie_xtask_core::workspace::workspace_root;
     use vlie_xtask_verify::verify::coverage_plan::Plan;
 
@@ -11,13 +14,20 @@ mod cases {
     fn archived_companion_tests_count_toward_their_package() {
         use vlie_xtask_verify::verify::coverage_plan::{CrateInfo, Mode};
         let plan = Plan {
-            commit: String::new(), tree: String::new(), mode: Mode::Changed,
-            jobs: Vec::new(), crates: BTreeMap::from([
+            commit: String::new(),
+            tree: String::new(),
+            mode: Mode::Changed,
+            jobs: Vec::new(),
+            crates: BTreeMap::from([
                 ("owner".to_owned(), CrateInfo::default()),
-                ("owner-tests".to_owned(), CrateInfo {
-                    test_crate: true, integration_targets: vec!["it".to_owned()],
-                    ..CrateInfo::default()
-                }),
+                (
+                    "owner-tests".to_owned(),
+                    CrateInfo {
+                        test_crate: true,
+                        integration_targets: vec!["it".to_owned()],
+                        ..CrateInfo::default()
+                    },
+                ),
             ]),
         };
         let crates = ["owner".to_owned(), "owner-tests".to_owned()];
@@ -45,18 +55,25 @@ mod cases {
         let folder = tempfile::tempdir().expect("a folder");
         let junit = folder.path().join("junit.xml");
         let plan = Plan {
-            commit: String::new(), tree: String::new(),
+            commit: String::new(),
+            tree: String::new(),
             mode: vlie_xtask_verify::verify::coverage_plan::Mode::Changed,
-            jobs: Vec::new(), crates: BTreeMap::from([
-                ("a".to_owned(), vlie_xtask_verify::verify::coverage_plan::CrateInfo::default()),
-            ]),
+            jobs: Vec::new(),
+            crates: BTreeMap::from([(
+                "a".to_owned(),
+                vlie_xtask_verify::verify::coverage_plan::CrateInfo::default(),
+            )]),
         };
         let crates = ["a".to_owned()];
         let required = BTreeSet::from(["a".to_owned()]);
         let optional = BTreeSet::new();
-        assert_eq!(read_unit_times(&junit, &plan, &crates, &optional).expect("none")["a"], (0, 0.0, 0));
+        assert_eq!(
+            read_unit_times(&junit, &plan, &crates, &optional).expect("none")["a"],
+            (0, 0.0, 0)
+        );
         assert!(read_unit_times(&junit, &plan, &crates, &required).is_err());
-        std::fs::write(&junit, "<testsuites tests=\"0\" time=\"0.1\"></testsuites>").expect("a file");
+        std::fs::write(&junit, "<testsuites tests=\"0\" time=\"0.1\"></testsuites>")
+            .expect("a file");
         assert!(read_unit_times(&junit, &plan, &crates, &required).is_err());
         assert!(read_unit_times(&junit, &plan, &crates, &optional).is_ok());
     }
@@ -70,9 +87,22 @@ mod cases {
         let filter = "package(=vlie-xtask-tests)";
         let mut command = nextest(&root, archive, filter);
         let arguments: Vec<_> = command.get_args().collect();
-        assert!(arguments.windows(2).any(|pair| pair[0] == "--archive-file" && pair[1] == archive.as_os_str()));
-        assert!(arguments.windows(2).any(|pair| pair[0] == "--filterset" && pair[1] == filter));
-        assert!(command.get_envs().any(|(name, value)| name == "VLIE_TEST_EXACT_ARCHIVE" && value == Some(std::ffi::OsStr::new("1"))));
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair[0] == "--archive-file" && pair[1] == archive.as_os_str())
+        );
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair[0] == "--filterset" && pair[1] == filter)
+        );
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == "VLIE_TEST_EXACT_ARCHIVE"
+                    && value == Some(std::ffi::OsStr::new("1")))
+        );
         let path = root.join("target/debug/xtask-test-stub");
         test_program_environment(
             &mut command,

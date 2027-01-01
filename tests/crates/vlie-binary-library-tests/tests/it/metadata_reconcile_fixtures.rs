@@ -4,7 +4,9 @@
 use vlie_binary_declarations::class_stub::ClassStub;
 use vlie_binary_declarations::kotlin_model::{KotlinConstructor, KotlinFunction, KotlinProperty};
 use vlie_metadata_kotlin::kotlin_metadata::descriptors::RelocationMap;
-use vlie_metadata_kotlin::kotlin_metadata::reconcile::{DiscardedJvmMethod, enrich_members_with_relocations, enrich_constructors_with_relocations};
+use vlie_metadata_kotlin::kotlin_metadata::reconcile::{
+    DiscardedJvmMethod, enrich_constructors_with_relocations, enrich_members_with_relocations,
+};
 
 pub(super) fn enrich_members(
     stub: &mut ClassStub,
@@ -28,4 +30,3 @@ pub(super) fn enrich_constructors(stub: &mut ClassStub, constructors: Vec<Kotlin
     let mut relocations = RelocationMap::default();
     enrich_constructors_with_relocations(stub, constructors, &mut relocations);
 }
-

@@ -5,10 +5,10 @@ use vlie_name_resolution::import_map::file_import_map;
 use vlie_salsa::TestDb;
 use vlie_type_model::Nullability;
 
-use vlie_inference_context::context::{InferenceContext, LambdaReceiver};
-use vlie_inference_context::pcla::{bind_receiver, fix_implicit_receivers, substitutions};
 use vlie_inference_constraints::{Bound, BoundSource, InferenceSession};
 use vlie_inference_constraints_kotlin::KotlinPolicy;
+use vlie_inference_context::context::{InferenceContext, LambdaReceiver};
+use vlie_inference_context::pcla::{bind_receiver, fix_implicit_receivers, substitutions};
 use vlie_type_model::{InferVarFlavour, Type, TypeKind};
 
 #[test]

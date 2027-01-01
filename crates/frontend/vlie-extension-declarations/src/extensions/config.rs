@@ -210,11 +210,7 @@ pub fn extension_stripped_elements(db: &dyn Db, file: SourceFile) -> Box<[(SmolS
 
 /// What a plugin's view of the classes in `tree`, a workspace file's, needs
 /// from the file, its configuration files included.
-pub fn file_context<'a>(
-    db: &'a dyn Db,
-    file: SourceFile,
-    tree: &'a ItemTree,
-) -> FileContext<'a> {
+pub fn file_context<'a>(db: &'a dyn Db, file: SourceFile, tree: &'a ItemTree) -> FileContext<'a> {
     let view = ClassViewKey::of_file(db, file.file_id(db));
     FileContext::of_tree(db, view, file.language(db), tree)
 }

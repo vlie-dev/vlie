@@ -5,7 +5,6 @@ mod cases {
     use std::collections::BTreeSet;
     use vlie_extension_starlark::{LoadError, RuleModule};
 
-
     /// Reviewed list of every global symbol exposed to repository rule files:
     /// Starlark standard globals plus `struct`, with no filesystem, network,
     /// clock, or random-number builtins (`REQ-1399`).

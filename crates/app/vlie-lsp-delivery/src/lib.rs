@@ -12,27 +12,27 @@
 
 pub mod batch;
 pub mod configuration;
-pub mod push;
 pub mod declarations;
 pub mod descriptors;
+pub mod push;
 pub mod refresh;
 pub mod window;
 
+use async_lsp::ResponseError;
+use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use async_lsp::ResponseError;
-use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
-use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
+use vlie_lsp_editor_state::working_set::WorkingSets;
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_protocol::capabilities::CapabilityFilter;
 use vlie_lsp_protocol::diagnostics::{FileReport, Rendering};
 use vlie_lsp_protocol::partial::PartialSender;
 use vlie_lsp_protocol::uri;
-use vlie_lsp_editor_state::working_set::WorkingSets;
 use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
@@ -100,7 +100,11 @@ pub struct DebounceElapsed(pub u64);
 
 impl Delivery {
     /// The mode and rendering the client's capabilities ask for.
-    pub fn configure(&mut self, filter: &CapabilityFilter, encoding: vlie_lsp_protocol::position::Encoding) {
+    pub fn configure(
+        &mut self,
+        filter: &CapabilityFilter,
+        encoding: vlie_lsp_protocol::position::Encoding,
+    ) {
         let negotiated = filter.negotiated();
         let pull = negotiated.pull_diagnostics;
         self.mode = if pull { Mode::Pull } else { Mode::Push };
@@ -125,23 +129,37 @@ pub struct WorkingSetView<'a> {
 
 impl WorkingSetView<'_> {
     pub fn contains(&self, file: FileId) -> bool {
-        self.sets.contains_file(self.db, file, self.vfs.file_path(file), self.vfs.language(file))
+        self.sets.contains_file(
+            self.db,
+            file,
+            self.vfs.file_path(file),
+            self.vfs.language(file),
+        )
     }
 }
 
 impl Delivery {
     /// A generation captured by a new push job.
-    pub fn generation(&self) -> u64 { self.generation }
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
 
     /// Invalidate push results planned before a configuration change.
-    pub fn invalidate(&mut self) { self.generation += 1; }
+    pub fn invalidate(&mut self) {
+        self.generation += 1;
+    }
 
     /// Withdraw a closed file so earlier diagnostic batches refuse to rerun.
-    pub fn withdraw(&mut self) { self.withdrawals.fetch_add(1, Ordering::Release); }
+    pub fn withdraw(&mut self) {
+        self.withdrawals.fetch_add(1, Ordering::Release);
+    }
 
     /// Whether this debounce still calls for usage collection and a push.
     pub fn debounce_due(&self, generation: u64) -> (bool, bool) {
-        (generation == self.debounce, generation == self.debounce && generation == self.generation && self.mode == Mode::Push)
+        (
+            generation == self.debounce,
+            generation == self.debounce && generation == self.generation && self.mode == Mode::Push,
+        )
     }
 
     /// Paths of the closed documents still holding a diagnostic report.
@@ -151,12 +169,26 @@ impl Delivery {
 
     /// A document closed. Clear the held report and return whether a build
     /// descriptor needs republication.
-    pub fn close_document(&mut self, client: &Client, file: FileId, uri: Uri, in_working_set: bool, is_build: bool, path: &Path) -> bool {
+    pub fn close_document(
+        &mut self,
+        client: &Client,
+        file: FileId,
+        uri: Uri,
+        in_working_set: bool,
+        is_build: bool,
+        path: &Path,
+    ) -> bool {
         self.saved_declarations.remove(&file);
-        if self.last_active == Some(file) { self.last_active = None; }
-        if self.mode != Mode::Push { return false; }
+        if self.last_active == Some(file) {
+            self.last_active = None;
+        }
+        if self.mode != Mode::Push {
+            return false;
+        }
         let republish = uri::to_path(&uri).is_some_and(|path_from_uri| {
-            self.published_descriptors.remove(&path_from_uri).is_some() || is_build || self.stale.contains(path)
+            self.published_descriptors.remove(&path_from_uri).is_some()
+                || is_build
+                || self.stale.contains(path)
         });
         clear(client, uri);
         if !in_working_set {
@@ -172,9 +204,18 @@ impl Delivery {
     }
 
     /// Deduplicate and display descriptorless notices against retained faults.
-    pub fn show_configuration_notices(&mut self, client: &Client, notices: configuration::ConfigurationNotices) {
-        for diagnostic in configuration::newly_active_configuration(&mut self.configuration_notices, notices) {
-            vlie_lsp_protocol::window_log::show_warning(client, format!("{}: {}", diagnostic.code(), diagnostic.message()));
+    pub fn show_configuration_notices(
+        &mut self,
+        client: &Client,
+        notices: configuration::ConfigurationNotices,
+    ) {
+        for diagnostic in
+            configuration::newly_active_configuration(&mut self.configuration_notices, notices)
+        {
+            vlie_lsp_protocol::window_log::show_warning(
+                client,
+                format!("{}: {}", diagnostic.code(), diagnostic.message()),
+            );
         }
     }
 }
@@ -225,7 +266,8 @@ pub fn schedule(delivery: &mut Delivery, client: &Client) {
     delivery.generation += 1;
     let generation = delivery.generation;
     delivery.debounce = generation;
-    if delivery.debounce_reset
+    if delivery
+        .debounce_reset
         .as_ref()
         .is_some_and(|sender| sender.send(generation).is_ok())
     {

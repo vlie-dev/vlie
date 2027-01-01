@@ -91,4 +91,3 @@ pub fn digest(mut reader: impl Read) -> io::Result<String> {
     }
     Ok(format!("{:016x}", hasher.digest()))
 }
-

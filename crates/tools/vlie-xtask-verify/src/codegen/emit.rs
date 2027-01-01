@@ -404,4 +404,3 @@ impl AstNode for {name} {{
         kinds.join(" | ")
     )
 }
-

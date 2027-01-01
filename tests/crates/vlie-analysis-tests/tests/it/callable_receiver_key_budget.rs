@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_analysis_symbols::{callables::{ReceiverKeys, MAX_BOUND_DEPTH}, navigation::view_of};
-use vlie_type_model::{Type, TypeKind};
+use vlie_analysis_symbols::{
+    callables::{MAX_BOUND_DEPTH, ReceiverKeys},
+    navigation::view_of,
+};
 use vlie_salsa::TestDb;
 use vlie_type_model::Nullability;
+use vlie_type_model::{Type, TypeKind};
 
 #[test]
 fn receiver_keys_revisits_type_param_at_shallower_depth() {

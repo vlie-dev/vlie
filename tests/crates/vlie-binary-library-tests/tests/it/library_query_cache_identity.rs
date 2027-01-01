@@ -1,18 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
 use std::fs::File;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use smol_str::SmolStr;
-use rustc_hash::FxHashMap;
+use tempfile::TempDir;
 use vlie_binary_archives::{JarClassIndex, jar::JarReadError};
 use vlie_core::ContentHash;
+use vlie_library_index::{disk_cache, queries::*, stub_memo::stub_memo};
 use vlie_runtime::archive_memo::ArchiveMemo;
 use vlie_salsa::InternedPath;
-use vlie_library_index::{queries::*, disk_cache, stub_memo::stub_memo};
-use std::io::{Cursor, Write};
-use tempfile::TempDir;
 use vlie_salsa::{JarEntry, VlieDatabase};
 
 #[test]
@@ -164,22 +164,14 @@ static DECODE_EVENTS: parking_lot::Mutex<FxHashMap<String, usize>> =
 struct DecodeObserver;
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for DecodeObserver {
-    fn on_event(
-        &self,
-        event: &tracing::Event<'_>,
-        _: tracing_subscriber::layer::Context<'_, S>,
-    ) {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
         let field = match event.metadata().target() {
             "vlie_class_file::decode" => "hash",
             _ => return,
         };
         struct Visitor<'a>(&'a str);
         impl tracing::field::Visit for Visitor<'_> {
-            fn record_debug(
-                &mut self,
-                field: &tracing::field::Field,
-                value: &dyn std::fmt::Debug,
-            ) {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
                 if field.name() == self.0 {
                     *DECODE_EVENTS
                         .lock()
@@ -557,7 +549,9 @@ fn a_cold_index_lookup_waits_for_no_writer() {
     let holder = std::thread::spawn(move || {
         store.write(|_| {
             held.send(()).unwrap();
-            released.recv_timeout(hang_guard).expect("lookup did not release its holder");
+            released
+                .recv_timeout(hang_guard)
+                .expect("lookup did not release its holder");
             Ok(())
         })
     });
@@ -659,7 +653,9 @@ fn the_stub_queries_write_no_disk_cache_inside_a_query() {
     let holder = std::thread::spawn(move || {
         store.write(|_| {
             held.send(()).unwrap();
-            released.recv_timeout(hang_guard).expect("lookup did not release its holder");
+            released
+                .recv_timeout(hang_guard)
+                .expect("lookup did not release its holder");
             Ok(())
         })
     });
@@ -681,7 +677,9 @@ fn the_stub_queries_write_no_disk_cache_inside_a_query() {
     );
     // A query that wrote would have timed out the holder, whose receiver
     // is gone: the assertions below then name the failure.
-    release.send(()).expect("the lookup finished while its writer was still held");
+    release
+        .send(())
+        .expect("the lookup finished while its writer was still held");
     holder.join().unwrap().unwrap();
 
     assert!(index.contains("pure.Plain"));

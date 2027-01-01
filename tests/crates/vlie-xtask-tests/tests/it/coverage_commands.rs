@@ -115,19 +115,30 @@ fn workspace(root: &Path) -> Result<()> {
             ".config/nextest.toml",
             "[profile.coverage.junit]\npath = \"junit.xml\"\n",
         ),
-        ("crates/new/Cargo.toml", "[package]\nname = \"new\"\n[dependencies]\nvlie = \"1\"\n"),
+        (
+            "crates/new/Cargo.toml",
+            "[package]\nname = \"new\"\n[dependencies]\nvlie = \"1\"\n",
+        ),
         ("crates/new/src/lib.rs", library),
         ("crates/new/src/tests.rs", "#[test]\nfn t() {}\n"),
-        ("crates/new/tests/it/main.rs", "#[test]\nfn one() {}\n#[test]\nfn two() {}\n"),
+        (
+            "crates/new/tests/it/main.rs",
+            "#[test]\nfn one() {}\n#[test]\nfn two() {}\n",
+        ),
         (
             ".config/test-jobs.toml",
             "[[group]]\nname = 'Product contracts'\npackages = ['new', 'vlie-testsuite']\n[[gold]]\nname = 'Lexical'\ndiagnostics = [1]\n",
         ),
         (
             "crates/vlie-testsuite/Cargo.toml",
-            &format!("[package]\nname = \"vlie-testsuite\"\n{tools}\n[dependencies]\nnew = \"1\"\n"),
+            &format!(
+                "[package]\nname = \"vlie-testsuite\"\n{tools}\n[dependencies]\nnew = \"1\"\n"
+            ),
         ),
-        ("crates/vlie-testsuite/src/lib.rs", "fn harness() {}\n#[test]\nfn helper_contract() {}\n"),
+        (
+            "crates/vlie-testsuite/src/lib.rs",
+            "fn harness() {}\n#[test]\nfn helper_contract() {}\n",
+        ),
         ("tests/diagnostics/java/01-a/A.java", ""),
         ("tests/layers/cst/kotlin/A.kt", ""),
         ("tests/pipeline/java/01-a/A.java", ""),
@@ -159,10 +170,14 @@ fn fake_cargo(root: &Path, fake: &Path) -> Result<()> {
     for name in ["diagnostics", "layers"] {
         let executable = fake.join(name);
         write_executable(&executable, GOLD_RUNNER)?;
-        writeln!(artifacts, "{}", json!({
-            "reason": "compiler-artifact", "package_id": "path+vlie-testsuite", "fresh": false,
-            "target": {"name": name, "kind": ["test"]}, "profile": {"test": true}, "executable": executable,
-        }))?;
+        writeln!(
+            artifacts,
+            "{}",
+            json!({
+                "reason": "compiler-artifact", "package_id": "path+vlie-testsuite", "fresh": false,
+                "target": {"name": name, "kind": ["test"]}, "profile": {"test": true}, "executable": executable,
+            })
+        )?;
     }
     write(fake, "artifacts.json", &artifacts)?;
     // The tests of `new` reach code of the root crate, which it depends on.
@@ -216,20 +231,60 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
 
     let archives = path("archives");
     let listing = path("listing.json");
-    succeeded(&coverage(&root, fake, &["plan", "--mode", "full", "--tests", &listing, "--out", &plan])?)?;
+    succeeded(&coverage(
+        &root,
+        fake,
+        &[
+            "plan", "--mode", "full", "--tests", &listing, "--out", &plan,
+        ],
+    )?)?;
     let planned: Value = serde_json::from_slice(&fs::read(&plan)?)?;
-    succeeded(&coverage(&root, fake, &["build", "--mode", "full", "--plan", &plan, "--out", &archives])?)?;
+    succeeded(&coverage(
+        &root,
+        fake,
+        &[
+            "build", "--mode", "full", "--plan", &plan, "--out", &archives,
+        ],
+    )?)?;
     assert_eq!(serde_json::from_slice::<Value>(&fs::read(&plan)?)?, planned);
     let jobs = planned["jobs"].as_array().context("jobs")?;
     let names: Vec<_> = jobs.iter().filter_map(|job| job["name"].as_str()).collect();
-    assert_eq!(names, ["Product contracts", "java: Lexical", "kotlin: layers gold fixtures", "java: pipeline gold fixtures"]);
+    assert_eq!(
+        names,
+        [
+            "Product contracts",
+            "java: Lexical",
+            "kotlin: layers gold fixtures",
+            "java: pipeline gold fixtures"
+        ]
+    );
     for job in jobs {
         let name = job["name"].as_str().context("job name")?;
         let archive = job["archive"].as_str().context("job archive")?;
         let extracted = tempfile::tempdir()?;
-        assert!(Command::new("tar").args(["--zstd", "-xf"]).arg(fake.join("archives").join(format!("{archive}.tar.zst"))).arg("-C").arg(extracted.path()).status()?.success());
+        assert!(
+            Command::new("tar")
+                .args(["--zstd", "-xf"])
+                .arg(fake.join("archives").join(format!("{archive}.tar.zst")))
+                .arg("-C")
+                .arg(extracted.path())
+                .status()?
+                .success()
+        );
         let verdict = path("verdict");
-        let args = ["measure", "--plan", &plan, "--job", name, "--archive", extracted.path().to_str().context("archive path")?, "--out", &parts, "--verdict", &verdict];
+        let args = [
+            "measure",
+            "--plan",
+            &plan,
+            "--job",
+            name,
+            "--archive",
+            extracted.path().to_str().context("archive path")?,
+            "--out",
+            &parts,
+            "--verdict",
+            &verdict,
+        ];
         succeeded(&coverage(&root, fake, &args)?)?;
         assert_eq!(fs::read_to_string(&verdict)?, "passed\n");
     }
@@ -244,7 +299,10 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     assert_eq!(lines("/unit/crates/vlie/total/lines")?, covered(1));
     assert_eq!(lines("/unit/crates/new/tests")?, json!(3));
     assert_eq!(lines("/unit/test_crates/vlie-testsuite/tests")?, json!(1));
-    assert_eq!(lines("/unit/test_crates/vlie-testsuite/total/lines")?, covered(1));
+    assert_eq!(
+        lines("/unit/test_crates/vlie-testsuite/total/lines")?,
+        covered(1)
+    );
     assert_eq!(lines("/integration_tests")?, json!({"new": 2}));
     assert_eq!(lines("/gold/crates/new/total/lines")?, covered(1));
     assert_eq!(lines("/gold/crates/vlie/total/lines")?, covered(0));
@@ -254,18 +312,56 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     );
     assert!(report.pointer("/gold/crates/vlie-testsuite").is_none());
     let log = fs::read_to_string(fake.join("log"))?;
-    assert_eq!(log.lines().filter(|line| line.starts_with("test --locked --workspace --no-run")).count(), 1);
-    assert_eq!(log.lines().filter(|line| line.starts_with("llvm-cov nextest ")).count(), 1);
-    assert!(log.contains("--archive-file") && log.contains("package(=new)"), "{log}");
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("test --locked --workspace --no-run"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("llvm-cov nextest "))
+            .count(),
+        1
+    );
+    assert!(
+        log.contains("--archive-file") && log.contains("package(=new)"),
+        "{log}"
+    );
     assert!(log.contains("gold layers --skip /java/"), "{log}");
     assert!(log.contains("tests/diagnostics/java/01-a/A.java"), "{log}");
     assert!(log.contains("tests/pipeline/java/01-a/A.java"), "{log}");
-    assert!(log.lines().filter(|line| line.starts_with("llvm-cov report ")).all(|line| line.contains("--no-default-ignore-filename-regex")), "{log}");
+    assert!(
+        log.lines()
+            .filter(|line| line.starts_with("llvm-cov report "))
+            .all(|line| line.contains("--no-default-ignore-filename-regex")),
+        "{log}"
+    );
 
     let extracted = tempfile::tempdir()?;
-    assert!(Command::new("tar").args(["--zstd", "-xf"]).arg(fake.join("archives/coverage-unit-0.tar.zst")).arg("-C").arg(extracted.path()).status()?.success());
+    assert!(
+        Command::new("tar")
+            .args(["--zstd", "-xf"])
+            .arg(fake.join("archives/coverage-unit-0.tar.zst"))
+            .arg("-C")
+            .arg(extracted.path())
+            .status()?
+            .success()
+    );
     let verdict = path("unit-verdict");
-    let measure = ["measure", "--plan", &plan, "--job", "Product contracts", "--archive", extracted.path().to_str().context("archive path")?, "--out", &parts, "--verdict", &verdict];
+    let measure = [
+        "measure",
+        "--plan",
+        &plan,
+        "--job",
+        "Product contracts",
+        "--archive",
+        extracted.path().to_str().context("archive path")?,
+        "--out",
+        &parts,
+        "--verdict",
+        &verdict,
+    ];
     // Export failure cannot turn the passed test verdict into a failed one.
     write(fake, "export.broken", "")?;
     assert!(!coverage(&root, fake, &measure)?.status.success());
@@ -273,7 +369,8 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     fs::remove_file(&verdict)?;
     fs::remove_file(fake.join("export.broken"))?;
     // Identical counts are insufficient when a different test ran.
-    let junit = fs::read_to_string(fake.join("new.junit"))?.replace("name=\"two\"", "name=\"other\"");
+    let junit =
+        fs::read_to_string(fake.join("new.junit"))?.replace("name=\"two\"", "name=\"other\"");
     write(fake, "new.junit", &junit)?;
     let mismatch = coverage(&root, fake, &measure)?;
     assert!(!mismatch.status.success());
@@ -310,13 +407,35 @@ fn the_build_that_fills_the_cache_builds_every_crate_and_runs_no_test() -> Resul
     fake_cargo(&root, fake)?;
     let path = |name: &str| fake.join(name).display().to_string();
     let (plan, archives) = (path("plan.json"), path("archives"));
-    let build = ["build", "--mode", "full", "--plan", &plan, "--out", &archives];
+    let build = [
+        "build", "--mode", "full", "--plan", &plan, "--out", &archives,
+    ];
     succeeded(&coverage(&root, fake, &build)?)?;
     let log = fs::read_to_string(fake.join("log"))?;
-    assert_eq!(log.lines().filter(|line| line.starts_with("test --locked --workspace --no-run")).count(), 1);
-    assert_eq!(log.lines().filter(|line| line.starts_with("nextest list ")).count(), 1);
-    assert_eq!(log.lines().filter(|line| line.starts_with("nextest archive ")).count(), 1);
-    assert!(!log.contains("llvm-cov nextest") && !log.contains("llvm-cov report") && !log.contains("gold "), "{log}");
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("test --locked --workspace --no-run"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("nextest list "))
+            .count(),
+        1
+    );
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("nextest archive "))
+            .count(),
+        1
+    );
+    assert!(
+        !log.contains("llvm-cov nextest")
+            && !log.contains("llvm-cov report")
+            && !log.contains("gold "),
+        "{log}"
+    );
     assert!(fake.join("archives/coverage-unit-0.tar.zst").is_file());
     assert!(fake.join("archives/coverage-gold-build.tar.zst").is_file());
 
@@ -325,10 +444,22 @@ fn the_build_that_fills_the_cache_builds_every_crate_and_runs_no_test() -> Resul
     fs::remove_file(fake.join("log"))?;
     let previous = fs::read(&plan)?;
     let warm = path("warm");
-    succeeded(&coverage(&root, fake, &["build", "--warm-only", "--plan", &plan, "--out", &warm])?)?;
+    succeeded(&coverage(
+        &root,
+        fake,
+        &["build", "--warm-only", "--plan", &plan, "--out", &warm],
+    )?)?;
     let log = fs::read_to_string(fake.join("log"))?;
-    assert_eq!(log.lines().filter(|line| line.starts_with("test --locked --workspace --no-run")).count(), 1);
-    assert!(!log.contains("nextest") && !log.contains("llvm-cov report"), "{log}");
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("test --locked --workspace --no-run"))
+            .count(),
+        1
+    );
+    assert!(
+        !log.contains("nextest") && !log.contains("llvm-cov report"),
+        "{log}"
+    );
     assert_eq!(fs::read(&plan)?, previous);
     assert!(fs::read_dir(&warm)?.next().is_none());
 
@@ -340,7 +471,10 @@ fn the_build_that_fills_the_cache_builds_every_crate_and_runs_no_test() -> Resul
     let output = coverage(&root, fake, &build)?;
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(error.contains("building the instrumented workspace"), "{error}");
+    assert!(
+        error.contains("building the instrumented workspace"),
+        "{error}"
+    );
     assert!(!Path::new(&plan).exists());
     assert!(fs::read_dir(&archives)?.next().is_none());
     assert!(!fs::read_to_string(fake.join("log"))?.contains("nextest archive"));

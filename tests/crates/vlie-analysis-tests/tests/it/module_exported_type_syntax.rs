@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_analysis_modules::module_graph::exports_leaks::{LeakCheck, type_syntax::flatten_class_type};
+use vlie_analysis_modules::module_graph::exports_leaks::{
+    LeakCheck, type_syntax::flatten_class_type,
+};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -141,7 +143,8 @@ fn deep_nested_type_arguments_preserve_emission_order() {
             let graph = module_graph(db);
             let kind = DiagnosticKind::ExportedApiTypeNotExported;
             let mut out = Vec::new();
-            let mut check = LeakCheck::new(db, file, &graph, vec![kind], &mut out).expect("module owner");
+            let mut check =
+                LeakCheck::new(db, file, &graph, vec![kind], &mut out).expect("module owner");
 
             let root = SyntaxNode::new_root(green);
             check.ty(&root, false);

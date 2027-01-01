@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir_model::{BodyScopes, ScopeData, ScopeIdx, ScopeKind};
 use la_arena::Arena;
-use smallvec::SmallVec;
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
+use vlie_hir_model::{BodyScopes, ScopeData, ScopeIdx, ScopeKind};
 
 #[test]
 fn empty_body_scopes_has_function_root() {

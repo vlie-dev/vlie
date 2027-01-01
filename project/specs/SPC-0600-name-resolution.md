@@ -91,11 +91,11 @@ states:
 
 | Aspect                                                                       | State                                                                          | Owning crates / modules                                                                                                                                                              |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Overall                                                                      | **Implemented**                                                                | `crates/frontend/vlie-declaration-resolution`, `crates/frontend/vlie-name-resolution`, `crates/frontend/vlie-declaration-index`, `crates/frontend/vlie-hir-queries`                                                                 |
-| File-level imports (`FileImportMap`) and import diagnostics                  | Implemented                                                                    | `crates/frontend/vlie-declaration-resolution/src/import_map.rs`                                                                                                                             |
+| Overall                                                                      | **Implemented**                                                                | `crates/frontend/vlie-declaration-resolution`, `crates/frontend/vlie-name-resolution`, `crates/frontend/vlie-declaration-index`, `crates/frontend/vlie-hir-queries`                  |
+| File-level imports (`FileImportMap`) and import diagnostics                  | Implemented                                                                    | `crates/frontend/vlie-declaration-resolution/src/import_map.rs`                                                                                                                      |
 | Workspace and module/compilation-scoped type index                           | Implemented (`ScopedTypeIndex`, `ModuleVisibility`, `FileCompilations`)        | `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, visibility.rs}`                                                                                           |
 | Body scope tower, enclosing/inner classes, member closure                    | Implemented (name-indexed scope lookup, per-scope answers)                     | `crates/frontend/vlie-name-resolution/src/resolve/mod.rs`, `crates/frontend/vlie-hir-model/src/scopes.rs`                                                                            |
-| Java simple/nested type resolution and enclosing member types                | Implemented (`resolve_type_ref_to_id_in_class_scope`, `resolve_supertype_ref`) | `crates/frontend/vlie-declaration-resolution/src/receivers.rs`, `crates/analysis/vlie-analysis/src/semantic.rs`                                                                             |
+| Java simple/nested type resolution and enclosing member types                | Implemented (`resolve_type_ref_to_id_in_class_scope`, `resolve_supertype_ref`) | `crates/frontend/vlie-declaration-resolution/src/receivers.rs`, `crates/analysis/vlie-analysis/src/semantic.rs`                                                                      |
 | JLS 14.22 pattern-scope completion; JLS 15.29 and Kotlin constant evaluation | Implemented                                                                    | `crates/frontend/vlie-name-resolution/src/completion.rs`, `crates/frontend/vlie-name-resolution/src/constant/java.rs`, `crates/frontend/vlie-name-resolution/src/constant/kotlin.rs` |
 | Scope-level completion enumeration (`visible_names_at`)                      | Implemented (memoized via `visible_names_in_scope`, `lru = 256`)               | `crates/frontend/vlie-name-completion/src/visible_names.rs`                                                                                                                          |
 
@@ -104,7 +104,8 @@ states:
 `vlie-declaration-resolution` owns declaration-level name lookup,
 including per-file imports (`FileImportMap`), written type references,
 visibility and inherited members. `vlie-name-resolution` consumes those
-queries and resolves identifiers in per-body lexical scopes (`BodyScopes`). It returns all matching candidates, including overloads,
+queries and resolves identifiers in per-body lexical scopes
+(`BodyScopes`). It returns all matching candidates, including overloads,
 and delegates applicability filtering, overload selection, and
 receiver-type resolution to `vlie-inference-bodies` (`REQ-2500`,
 `REQ-9300`). `vlie-name-resolution` does not depend on
@@ -120,13 +121,14 @@ scope-level completion enumeration (`visible_names_at`). Cross-file
 declaration indexing and `DeclProvider` live in
 `vlie-declaration-index`, scope-tree construction lives in
 `vlie-hir-queries`, and project-module graph diagnostics live in
-`vlie-analysis`. Typo suggestions and missing-import `quickfix` code action
-suggestions live outside `vlie-name-resolution` in the service layer,
-code actions, and symbol index (`REQ-1287`, `REQ-3422`; `AddImport`
-`quickfix` code actions for Java and Kotlin types and Kotlin top-level functions,
-properties, extensions, and typealiases are implemented in
-`crates/ide/vlie-ide-code-actions/src/code_actions.rs` and
-`crates/ide/vlie-ide-code-actions/src/code_actions/import.rs`, `SPC-0370`).
+`vlie-analysis`. Typo suggestions and missing-import `quickfix` code
+action suggestions live outside `vlie-name-resolution` in the service
+layer, code actions, and symbol index (`REQ-1287`, `REQ-3422`;
+`AddImport` `quickfix` code actions for Java and Kotlin types and Kotlin
+top-level functions, properties, extensions, and typealiases are
+implemented in `crates/ide/vlie-ide-code-actions/src/code_actions.rs`
+and `crates/ide/vlie-ide-code-actions/src/code_actions/import.rs`,
+`SPC-0370`).
 
 ## Boundary
 

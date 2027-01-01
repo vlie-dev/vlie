@@ -3,9 +3,9 @@
 
 //! Input selection for finite workspace reads without mutating editor state.
 
+use salsa::{Durability, Setter};
 use std::path::PathBuf;
 use std::sync::Arc;
-use salsa::{Durability, Setter};
 use vlie_lsp_protocol::text_source::TextSource;
 use vlie_salsa::{Db, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_vfs::{DiskRead, Vfs};
@@ -41,12 +41,20 @@ pub fn select(
         };
         let saved = workspace_vfs.disk_reader().read(&path);
         let (content, undecodable, exists) = match saved {
-            Ok(DiskRead::Loaded { content, undecodable, .. }) => (content, undecodable, true),
+            Ok(DiskRead::Loaded {
+                content,
+                undecodable,
+                ..
+            }) => (content, undecodable, true),
             Ok(DiskRead::TooLarge) => (Arc::from(""), None, true),
-            Err(error) if matches!(
-                error.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-            ) => (Arc::from(""), None, false),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                (Arc::from(""), None, false)
+            }
             Err(error) => {
                 if source == TextSource::Disk {
                     return Err(SelectionError { path, error });
@@ -60,7 +68,8 @@ pub fn select(
         } else {
             vlie_core::ContentHash::UNKNOWN
         };
-        let selected = overlays.selected(&path, disk_hash)
+        let selected = overlays
+            .selected(&path, disk_hash)
             .unwrap_or_else(|| input.content(owner).clone());
         let reselected = input.content(owner) != &selected;
         if reselected {
@@ -75,8 +84,10 @@ pub fn select(
                 continue;
             }
             if source == TextSource::Disk && (differs_from_disk || reselected) {
-                changes.push(VfsChange::modify(id, content.clone(), Durability::LOW)
-                    .decoded_from_disk(undecodable.clone()));
+                changes.push(
+                    VfsChange::modify(id, content.clone(), Durability::LOW)
+                        .decoded_from_disk(undecodable.clone()),
+                );
                 if !exists {
                     missing.insert(id);
                 }
@@ -96,8 +107,12 @@ pub fn select(
         let mut db = owner.rebuild_into(VlieDatabase::new());
         apply_vfs_changes(&mut db, &changes);
         if let Some(floor) = min_severity {
-            let configs: Vec<_> = db.diagnostics_configs().iter()
-                .filter_map(|(_, config)| (config.min_severity(&db) != Some(floor)).then_some(*config))
+            let configs: Vec<_> = db
+                .diagnostics_configs()
+                .iter()
+                .filter_map(|(_, config)| {
+                    (config.min_severity(&db) != Some(floor)).then_some(*config)
+                })
                 .collect();
             for config in configs {
                 config.set_min_severity(&mut db).to(Some(floor));
@@ -106,15 +121,24 @@ pub fn select(
         if let Some(workspace) = db.workspace()
             && !missing.is_empty()
         {
-            let files = workspace.files(&db).iter().copied()
-                .filter(|id| !missing.contains(id)).collect();
+            let files = workspace
+                .files(&db)
+                .iter()
+                .copied()
+                .filter(|id| !missing.contains(id))
+                .collect();
             workspace.set_files(&mut db).to(files);
         }
         db
     } else {
         owner.clone()
     };
-    Ok(SelectedWorkspace { db, vfs, unsaved, private })
+    Ok(SelectedWorkspace {
+        db,
+        vfs,
+        unsaved,
+        private,
+    })
 }
 
 /// The owned file table and input revision prepared for one finite read.

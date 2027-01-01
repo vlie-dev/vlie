@@ -5,8 +5,8 @@
 
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_hir_lower_java::lower_java::expr::lower_expr;
 use crate::synthetic_lowering::{assert_lowers_to_lone_missing, operator_less, with_ctx};
+use vlie_hir_lower_java::lower_java::expr::lower_expr;
 
 #[test]
 fn expression_without_an_operator_lowers_to_missing() {

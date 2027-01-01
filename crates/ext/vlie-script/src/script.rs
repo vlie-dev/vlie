@@ -24,16 +24,16 @@ use vlie_salsa::VlieDatabase;
 use crate::api;
 use crate::arguments::{self, Arguments};
 use crate::diagnostic;
+use crate::render::render;
+use crate::top_level::{ARGS, MAIN, TopLevel};
+use crate::workspace::{self, WorkspaceValue};
+use vlie_script_api::PackagedScripts;
+use vlie_script_execution::DiagnosticsDelta;
 use vlie_script_execution::error::ScriptError;
 use vlie_script_execution::limits::{Limits, MAX_LOG_BYTES};
-use crate::render::render;
 use vlie_script_execution::run::{READ_ONLY_REFUSAL, Run, Stop};
-use vlie_script_execution::DiagnosticsDelta;
-use vlie_script_api::PackagedScripts;
 use vlie_script_execution::snapshot::{Analysis, CodeActionMode, Snapshot};
-use crate::top_level::{ARGS, MAIN, TopLevel};
 use vlie_script_execution::watch::watched;
-use crate::workspace::{self, WorkspaceValue};
 
 /// A script ready to run.
 #[derive(Clone, Debug)]
@@ -467,8 +467,12 @@ fn attempt(
     if !run.is_stopped()
         && let Ok(result) = &result
         && let Some(tx) = result.transaction.as_deref()
-        && (result.gate_pending || invocation.script.is_transform()
-            || invocation.script.evaluation().is_some_and(|(_, verify)| verify == Verify::NoNewErrors))
+        && (result.gate_pending
+            || invocation.script.is_transform()
+            || invocation
+                .script
+                .evaluation()
+                .is_some_and(|(_, verify)| verify == Verify::NoNewErrors))
     {
         run.retain_staged_trial(tx);
     }

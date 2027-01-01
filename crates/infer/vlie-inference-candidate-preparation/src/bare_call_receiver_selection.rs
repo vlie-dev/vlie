@@ -13,8 +13,8 @@ use vlie_type_model::{InferTy, Type, TypeKind};
 use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::{Candidate, Site};
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::lexical_receiver_tower::ScopedReceiver;
 
 /// Declarations of one name in one layer.

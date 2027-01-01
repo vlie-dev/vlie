@@ -13,8 +13,8 @@ use vlie_type_model::{InferTy, Type, TypeArg, TypeKind};
 use vlie_inference_context::context::InferenceContext;
 use vlie_type_relations::SubtypeChecker;
 
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::kotlin_member_signatures::ReceiverMember;
 
 use vlie_inference_context::state::JavaProperty;

@@ -233,11 +233,7 @@ impl Allowlist {
 
     /// The entry that applies to this project and unit. An exact entry takes
     /// precedence over a prefix entry.
-    pub fn find_entry(
-        &self,
-        project_path: &str,
-        unit_name: Option<&str>,
-    ) -> Option<&AllowEntry> {
+    pub fn find_entry(&self, project_path: &str, unit_name: Option<&str>) -> Option<&AllowEntry> {
         for entry in self.exact.iter().chain(self.prefix.iter()) {
             let path_matches = match &entry.match_ {
                 AllowMatch::Exact(path) => path == project_path,

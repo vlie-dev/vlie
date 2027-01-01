@@ -19,15 +19,18 @@
 //! all covered inputs as well as source membership. A reload or later
 //! indexing drops the buffer because the scan reads after those changes.
 
-use std::ops::ControlFlow;
-use std::path::Path;
-use std::sync::Arc;
-use vlie_sync_dispatch::BuildInputs;
-use vlie_vfs::{RawFileEvent, Vfs};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::workspace::files_changed;
-use vlie_lsp_watch::{ConfigWatch, session_watch::{self, DiskChanged, ScannerSnapshotRequested, TrustCheck, WatchReply}};
+use std::ops::ControlFlow;
+use std::path::Path;
+use std::sync::Arc;
+use vlie_lsp_watch::{
+    ConfigWatch,
+    session_watch::{self, DiskChanged, ScannerSnapshotRequested, TrustCheck, WatchReply},
+};
+use vlie_sync_dispatch::BuildInputs;
+use vlie_vfs::{RawFileEvent, Vfs};
 
 /// Start native coverage before indexing walks the workspace.
 pub fn begin(state: &mut ServerState) {
@@ -38,7 +41,10 @@ pub fn begin(state: &mut ServerState) {
     if state.project_config().is_none() {
         config.set_names(vlie_workspace_extensions::ConfigNames::bundled());
     }
-    state.workspace.watch.start_coverage(state.connection_id, &state.client, &state.roots, config);
+    state
+        .workspace
+        .watch
+        .start_coverage(state.connection_id, &state.client, &state.roots, config);
 }
 
 /// Start the scanner once indexing has installed what it read.
@@ -50,18 +56,27 @@ pub fn indexed(state: &mut ServerState) {
 /// Update configuration watch coverage through the actual watch owner.
 pub fn refresh_config_watch(state: &mut ServerState) {
     let config = config_watch(state);
-    state.workspace.watch.refresh_config(&state.roots, &state.client, config);
+    state
+        .workspace
+        .watch
+        .refresh_config(&state.roots, &state.client, config);
 }
 
 /// Resume scanner and trust monitoring for the installed database.
 pub fn start_scanner(state: &mut ServerState) {
-    state.workspace.watch.start_scanner(&state.roots, &state.client, &state.workspace.vfs);
+    state
+        .workspace
+        .watch
+        .start_scanner(&state.roots, &state.client, &state.workspace.vfs);
     if state.client_trust == vlie_sync_dispatch::TrustPolicy::UserList
         && state.project_config().is_some()
         && let Some(root) = state.roots.first().cloned()
     {
         let config_dir = state.trust_config_dir();
-        state.workspace.watch.start_trust_checks(root, config_dir, &state.client);
+        state
+            .workspace
+            .watch
+            .start_trust_checks(root, config_dir, &state.client);
     }
 }
 
@@ -110,9 +125,18 @@ fn recover(state: &mut ServerState) {
 
 /// Route current watch reports to the workspace's change dispatcher.
 pub fn disk_changed(state: &mut ServerState, changed: DiskChanged) {
-    let Some((lost, events)) = session_watch::classify_events(&mut state.workspace.watch, &state.roots, changed) else { return; };
-    if lost { recover(state); }
-    files_changed(state, events.into_iter().map(|event| (event.path, event.kind)));
+    let Some((lost, events)) =
+        session_watch::classify_events(&mut state.workspace.watch, &state.roots, changed)
+    else {
+        return;
+    };
+    if lost {
+        recover(state);
+    }
+    files_changed(
+        state,
+        events.into_iter().map(|event| (event.path, event.kind)),
+    );
 }
 
 /// Reply to the scanner of the current watch generation.
@@ -122,7 +146,10 @@ pub fn snapshot_requested(state: &ServerState, requested: ScannerSnapshotRequest
 
 /// Cover current build inputs.
 pub fn watch_inputs(state: &mut ServerState, inputs: Vec<Arc<BuildInputs>>) -> bool {
-    state.workspace.watch.watch_inputs(&state.roots, &state.client, inputs)
+    state
+        .workspace
+        .watch
+        .watch_inputs(&state.roots, &state.client, inputs)
 }
 
 /// Process a client handoff answer and recover coverage if needed.
@@ -272,7 +299,11 @@ fn recover_extension_config(state: &mut ServerState) {
     crate::executor::spawn_disk_job(
         state,
         "extension configuration recovery",
-        move || Some(RecoveredExtensions::read(&root, generation, revision, names)),
+        move || {
+            Some(RecoveredExtensions::read(
+                &root, generation, revision, names,
+            ))
+        },
         |_| None,
     );
 }

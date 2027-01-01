@@ -641,4 +641,3 @@ pub fn effective_pom_classpaths(
 
     Ok(recovered)
 }
-

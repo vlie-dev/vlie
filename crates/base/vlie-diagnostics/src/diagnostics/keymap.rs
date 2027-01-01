@@ -54,7 +54,10 @@ pub struct CompilerKeyMap {
 impl CompilerKeyMap {
     /// Add codes for a javac key narrowed by one diagnostic fragment.
     pub fn add_fragment_codes(&mut self, key: &str, fragment: &str, codes: &[&str]) {
-        self.javac_fragment.insert((key.to_owned(), fragment.to_owned()), codes.iter().map(|code| (*code).to_owned()).collect());
+        self.javac_fragment.insert(
+            (key.to_owned(), fragment.to_owned()),
+            codes.iter().map(|code| (*code).to_owned()).collect(),
+        );
     }
 
     /// Builds the map from every descriptor in the table.

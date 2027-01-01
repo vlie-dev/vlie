@@ -118,21 +118,29 @@ pub fn run(args: EditArgs) -> Result<()> {
         let Some((edited_file, record)) = measure_project(
             project,
             |file| {
-                writeln!(std::io::stderr(), 
+                writeln!(
+                    std::io::stderr(),
                     "editing {} ({} runs, {})...",
                     project.name,
                     args.runs,
                     file.strip_prefix(&project.dir).unwrap_or(file).display()
-                ).expect("failed printing to stderr");
-                if args.checks_only { Ok(Vec::new()) } else { open_figures(&binary, project, file, &args) }
+                )
+                .expect("failed printing to stderr");
+                if args.checks_only {
+                    Ok(Vec::new())
+                } else {
+                    open_figures(&binary, project, file, &args)
+                }
             },
             |file| edit_figures(project, file, &args),
         )?
         else {
-            writeln!(std::io::stderr(), 
+            writeln!(
+                std::io::stderr(),
                 "skipping {} — no Java or Kotlin source with a block body",
                 project.name
-            ).expect("failed printing to stderr");
+            )
+            .expect("failed printing to stderr");
             continue;
         };
         edited_files.push((project.name.clone(), edited_file));
@@ -439,7 +447,11 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
     session.diagnostics(&all)?;
     let mut figures = Vec::new();
     if let Some(started) = started {
-        figures.push(Figure::new("edit:initial", Unit::Seconds, vec![started.elapsed().as_secs_f64()]));
+        figures.push(Figure::new(
+            "edit:initial",
+            Unit::Seconds,
+            vec![started.elapsed().as_secs_f64()],
+        ));
     }
 
     for kind in [EditKind::Body, EditKind::Signature] {
@@ -452,10 +464,14 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
             let started = (!args.checks_only).then(Instant::now);
             session.set_text(edited, text.clone());
             session.diagnostics(&[edited])?;
-            if let Some(started) = started { to_file.push(started.elapsed().as_secs_f64()); }
+            if let Some(started) = started {
+                to_file.push(started.elapsed().as_secs_f64());
+            }
             let after_file = vlie_analysis::counters::work_counts();
             session.diagnostics(&all)?;
-            if let Some(started) = started { to_project.push(started.elapsed().as_secs_f64()); }
+            if let Some(started) = started {
+                to_project.push(started.elapsed().as_secs_f64());
+            }
             let after_project = vlie_analysis::counters::work_counts();
             file_work = vlie_runtime::counters::delta(&before, &after_file);
             project_work = vlie_runtime::counters::delta(&after_file, &after_project);
@@ -500,28 +516,42 @@ pub fn rerun_figures(edit: &str, scope: &str, work: &[WorkCount]) -> Vec<Figure>
 
 fn report(record: &Record, all_diagnostics: bool) {
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "Editor path — minimum of runs").expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(std::io::stdout(), "Editor path — minimum of runs")
+        .expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{}", record.conditions.describe())
+        .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
         "diagnostics: {}",
         if all_diagnostics {
             "every one enabled"
         } else {
             "as the project configures them"
         }
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
-        "project", "open", "fixed", "analysis", "body file", "body proj", "sig file", "sig proj"
-    ).expect("failed printing to stdout");
+        "project",
+        "open",
+        "fixed",
+        "analysis",
+        "body file",
+        "body proj",
+        "sig file",
+        "sig proj"
+    )
+    .expect("failed printing to stdout");
     let min = |p: &ProjectRecord, name: &str| {
         p.figure(name)
             .and_then(Figure::stats)
             .map_or_else(|| "-".to_string(), |s| format!("{:.4}s", s.min))
     };
     for p in &record.projects {
-        writeln!(std::io::stdout(), 
+        writeln!(
+            std::io::stdout(),
             "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
             p.name,
             min(p, "open:total"),
@@ -531,16 +561,20 @@ fn report(record: &Record, all_diagnostics: bool) {
             min(p, "body:project"),
             min(p, "signature:file"),
             min(p, "signature:project"),
-        ).expect("failed printing to stdout");
+        )
+        .expect("failed printing to stdout");
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "Body edit to the file's diagnostics against the {:.0} ms budget:",
         EDIT_BUDGET.limit * 1000.0
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
     for p in &record.projects {
         let Some(stats) = p.figure("body:file").and_then(Figure::stats) else {
-            writeln!(std::io::stdout(), "  {:<18} missing", p.name).expect("failed printing to stdout");
+            writeln!(std::io::stdout(), "  {:<18} missing", p.name)
+                .expect("failed printing to stdout");
             continue;
         };
         let verdict = if EDIT_BUDGET.admits(stats.min) {
@@ -548,10 +582,17 @@ fn report(record: &Record, all_diagnostics: bool) {
         } else {
             "OVER"
         };
-        writeln!(std::io::stdout(), "  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0).expect("failed printing to stdout");
+        writeln!(
+            std::io::stdout(),
+            "  {:<18} {:.1} ms, {verdict}",
+            p.name,
+            stats.min * 1000.0
+        )
+        .expect("failed printing to stdout");
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "Work re-run per phase after each edit:").expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "Work re-run per phase after each edit:")
+        .expect("failed printing to stdout");
     for p in &record.projects {
         for edit in [EditKind::Body, EditKind::Signature] {
             for scope in ["file", "project"] {
@@ -579,15 +620,23 @@ fn report(record: &Record, all_diagnostics: bool) {
                     .map(|(phase, cells)| format!("{phase}: {}", cells.join(" ")))
                     .collect();
                 let label = format!("{}:{scope}", edit.name());
-                writeln!(std::io::stdout(), "  {:<18} {:<17} {}", p.name, label, line.join("; ")).expect("failed printing to stdout");
+                writeln!(
+                    std::io::stdout(),
+                    "  {:<18} {:<17} {}",
+                    p.name,
+                    label,
+                    line.join("; ")
+                )
+                .expect("failed printing to stdout");
             }
         }
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "`fixed` is everything before the opened file can be analyzed, which an editor \
          pays once per session; `file` is the time to the edited file's diagnostics and \
          `proj` to every file's."
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 }
-

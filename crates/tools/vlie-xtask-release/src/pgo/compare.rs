@@ -132,4 +132,3 @@ pub fn markdown(comparison: &Comparison, passes: Passes) -> String {
         comparison.ratio
     )
 }
-

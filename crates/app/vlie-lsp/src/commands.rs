@@ -244,7 +244,11 @@ pub fn execute(state: &mut ServerState, name: &str, arguments: &[Value]) -> Ran 
 pub fn register(router: &mut Router<ServerState>) {
     router
         .request::<ExecuteCommandRequest, _>(|state, params| {
-            let ran = execute(state, &params.command, params.arguments.as_deref().unwrap_or(&[]));
+            let ran = execute(
+                state,
+                &params.command,
+                params.arguments.as_deref().unwrap_or(&[]),
+            );
             async move { ran.await.map(Some) }
         })
         .event::<RestartRequested>(|state, _| {

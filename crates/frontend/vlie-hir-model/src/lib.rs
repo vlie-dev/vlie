@@ -7,7 +7,6 @@
 //! [`DefId`], [`FunctionLoc`], [`BodySourceMap`], [`BodyScopes`],
 //! [`BodySites`], and shared lowering context for the Vlie platform.
 
-
 pub mod binding;
 pub mod call_labels;
 pub mod counters;

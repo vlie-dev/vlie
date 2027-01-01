@@ -8,11 +8,11 @@ use std::fmt::Write as _;
 use vlie_gold::{GoldWriter, hir::collect_java_functions};
 use vlie_salsa::FqName;
 
-use vlie_cfg_queries::exhaustiveness::java::{Coverage, CoverageBudget, Matrix, Column, Cell};
+use vlie_cfg_queries::exhaustiveness::java::{Cell, Column, Coverage, CoverageBudget, Matrix};
 use vlie_core::Language;
 use vlie_hir_queries::{Expr, MatchArm};
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_type_model::{Type, TypeKind, Nullability};
+use vlie_type_model::{Nullability, Type, TypeKind};
 
 /// Each row constrains one pair of components. The first pair's four
 /// combinations establish exhaustiveness, but until its first component

@@ -1122,4 +1122,3 @@ pub enum SyntaxKind {
 }
 
 mod kind_impl;
-

@@ -3,15 +3,18 @@
 
 //! Coalesced feature refreshes and declaration comparisons.
 
+use crate::Mode;
+use gen_lsp_types::{
+    CodeLensRefreshRequest, DiagnosticRefreshRequest, FoldingRangeRefreshRequest,
+    InlayHintRefreshRequest, InlineValueRefreshRequest, SemanticTokensRefreshRequest,
+};
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::PathBuf;
 use std::time::Duration;
-use gen_lsp_types::{CodeLensRefreshRequest, DiagnosticRefreshRequest, FoldingRangeRefreshRequest, InlayHintRefreshRequest, InlineValueRefreshRequest, SemanticTokensRefreshRequest};
-use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_protocol::uri_mapper::OpenDocument;
 use vlie_salsa::VlieDatabase;
-use crate::Mode;
 
 /// The current editor inputs for declaration tracking and feature refresh.
 pub struct RefreshView<'a> {
@@ -82,10 +85,7 @@ impl Feature {
     pub fn supported(self, client: &Client, mode: Mode) -> bool {
         let negotiated = client.filter().negotiated();
         match self {
-            Feature::Diagnostics => {
-                mode == Mode::Pull
-                    && negotiated.diagnostic_refresh
-            }
+            Feature::Diagnostics => mode == Mode::Pull && negotiated.diagnostic_refresh,
             Feature::SemanticTokens => negotiated.semantic_refresh,
             Feature::FoldingRanges => negotiated.folding_refresh,
             Feature::InlayHints => negotiated.inlay_hint_refresh,
@@ -220,10 +220,7 @@ fn declaration_hash(
     file: FileId,
 ) -> Option<vlie_ide_invalidation::DeclarationHash> {
     let source = db.lookup_file(file)?;
-    Some(vlie_ide_invalidation::file_declaration_hash(
-        db,
-        source,
-    ))
+    Some(vlie_ide_invalidation::file_declaration_hash(db, source))
 }
 
 /// Record the initial declaration hash on open, when declaration-related
@@ -338,7 +335,11 @@ pub fn changed_library_documents(
         .collect()
 }
 
-pub fn ask_to_refetch_library(client: &Client, served: &vlie_lsp_editor_state::library_documents::Served, changed: Vec<String>) {
+pub fn ask_to_refetch_library(
+    client: &Client,
+    served: &vlie_lsp_editor_state::library_documents::Served,
+    changed: Vec<String>,
+) {
     let changed: Vec<_> = changed
         .into_iter()
         .filter(|path| served.contains_key(path))
@@ -361,4 +362,3 @@ pub fn ask_to_refetch_library(client: &Client, served: &vlie_lsp_editor_state::l
         }
     });
 }
-

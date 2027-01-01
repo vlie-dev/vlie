@@ -21,11 +21,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                                    |
+| Property          | Value                                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                                   |
 | Owning crates     | `vlie-ide-rename` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-symbols/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-session` (`edits.rs`) |
-| Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                                  |
+| Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                                 |
 
 ## Scope
 
@@ -116,12 +116,13 @@ pub enum RenameError {
 ```
 
 Rename is intentionally a standalone service entry point with its own
-`RenameError`, not a `CodeActionProvider` in `vlie_ide_code_actions::code_actions`
-(`SPC-0370`), because it takes a user-supplied target name, serves a
-dedicated LSP request pair (`prepareRename`/`rename`), and reports
-domain-specific conflicts; code-action dispatch concerns such as lazy
-`codeAction/resolve`, provider ordering, and Starlark fix providers
-therefore do not apply to rename.
+`RenameError`, not a `CodeActionProvider` in
+`vlie_ide_code_actions::code_actions` (`SPC-0370`), because it takes a
+user-supplied target name, serves a dedicated LSP request pair
+(`prepareRename`/`rename`), and reports domain-specific conflicts;
+code-action dispatch concerns such as lazy `codeAction/resolve`,
+provider ordering, and Starlark fix providers therefore do not apply to
+rename.
 
 `crates/ide/vlie-ide-rename/src/rename.rs` also exposes
 `pub(crate) fn facade_edits(db, file, new_file_name)` so

@@ -21,8 +21,8 @@
 
 use std::path::PathBuf;
 
-use vlie_vfs::{ChangeKind, DiskValidation, FileDurability, RawFileEvent};
 use vlie_lsp_disk_changes::EventPlan;
+use vlie_vfs::{ChangeKind, DiskValidation, FileDurability, RawFileEvent};
 
 use crate::guard::Update;
 use crate::router::Router;
@@ -70,7 +70,10 @@ pub fn sync_paths(
     };
     let mut result = Ok(());
     if !events.is_empty() {
-        let validated = state.workspace.vfs.validate_disk_events(&events, |_| FileDurability::Medium);
+        let validated = state
+            .workspace
+            .vfs
+            .validate_disk_events(&events, |_| FileDurability::Medium);
         result = vlie_lsp_disk_changes::operation_result(&validated);
         apply(state, validated);
     }
@@ -120,7 +123,12 @@ fn apply_changes(
     state.internal_change();
     state.before_db_mutation(Update::Disk);
     let workspace = &mut state.workspace;
-    let summary = vlie_lsp_disk_changes::apply_validated(&mut workspace.db, &mut workspace.vfs, &mut workspace.usages, validated.changes);
+    let summary = vlie_lsp_disk_changes::apply_validated(
+        &mut workspace.db,
+        &mut workspace.vfs,
+        &mut workspace.usages,
+        validated.changes,
+    );
     Some(summary)
 }
 

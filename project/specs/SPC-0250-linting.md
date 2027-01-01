@@ -36,17 +36,17 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Owning crates / modules | `vlie-diagnostics::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-sync-dispatch::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`), `vlie-compiler-options` (`javac_options.rs`), `vlie-syntax` (`analysis/mod.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`), `vlie-analysis-annotations-java` (`unused_imports.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie_ide_code_actions::code_actions`, `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`diagnostics.rs`) |
 
 Core lint configurability, `.vlie.toml` `[lint]` severity resolution,
 structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn`
 / `-Werror` / `-Xdoclint` / `-XD*` warning parity (`REQ-8910`), inline
 suppression (`SPC-0240`), and code-keyed `quickfix` code actions
-(`vlie_ide_code_actions::code_actions`) are implemented across the crates listed
-above.
+(`vlie_ide_code_actions::code_actions`) are implemented across the
+crates listed above.
 
 ## Scope
 
@@ -55,10 +55,10 @@ This specification defines what makes a diagnostic configurable
 build-tool compiler options govern check execution and effective
 severity, how configurable checks run inside existing analysis stages
 without a separate lint pass, and how lints connect to suppression,
-`quickfix` code actions, and extensions. The core `Diagnostic` and `DiagnosticKind`
-descriptor model lives in `SPC-0230`, stage composition and suppression
-mechanics live in `SPC-0240`, `.vlie.toml` loading lives in `SPC-0770`,
-and code-action transactions live in `SPC-0370`.
+`quickfix` code actions, and extensions. The core `Diagnostic` and
+`DiagnosticKind` descriptor model lives in `SPC-0230`, stage composition
+and suppression mechanics live in `SPC-0240`, `.vlie.toml` loading lives
+in `SPC-0770`, and code-action transactions live in `SPC-0370`.
 
 ## Boundary
 
@@ -681,8 +681,9 @@ precedence:
   `J54006 ManualHashCombination` (`Hint`)
   (`54-simplifiable-library-calls`, in
   `crates/analysis/vlie-analysis-hir-java/src/java/library_calls/mod.rs`,
-  `REQ-8975` to `REQ-8980`), all off by default, each with a `quickfix` code action
-  that applies the rewrite the diagnostic carries (`SPC-1854`).
+  `REQ-8975` to `REQ-8980`), all off by default, each with a `quickfix`
+  code action that applies the rewrite the diagnostic carries
+  (`SPC-1854`).
 - `K46001 KPlatformTypeCoercion` (`46-nullness`, `Warning`, in
   `vlie-inference-bodies`), enabled by default.
 
@@ -707,11 +708,11 @@ precedence:
   Vlie-only diagnostics, with foreign markers restricted to the declared
   names of their respective tools (`SPC-0240`).
 - Detection stages emit only diagnostics. The service registry in
-  `vlie_ide_code_actions::code_actions` offers import or qualification actions
-  and unused-import removal by diagnostic kind, plus organize imports
-  and Fix All for the file. The Java `AddOverride` rewrite uses the
-  selection independently of lint settings (`REQ-1287`, `SPC-0370`). The
-  CLI has no `--fix` option (`REQ-1286`).
+  `vlie_ide_code_actions::code_actions` offers import or qualification
+  actions and unused-import removal by diagnostic kind, plus organize
+  imports and Fix All for the file. The Java `AddOverride` rewrite uses
+  the selection independently of lint settings (`REQ-1287`, `SPC-0370`).
+  The CLI has no `--fix` option (`REQ-1286`).
 - **Generated sources**: Generated source files are indexed and analyzed
   like ordinary source files, so compilation errors in them are always
   reported regardless of configuration (`REQ-7422`). A configurable

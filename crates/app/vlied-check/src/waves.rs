@@ -3,7 +3,6 @@
 
 //! Wave-batched diagnostic collection and between-wave Salsa database rebuilds.
 
-
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
@@ -292,7 +291,9 @@ pub fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
                     wall: report.elapsed,
                 });
                 Reporter {
-                    actions: reporter.actions.filter(|_| !incomplete.contains(&vfs.file_of(file_id))),
+                    actions: reporter
+                        .actions
+                        .filter(|_| !incomplete.contains(&vfs.file_of(file_id))),
                     ..reporter
                 }
                 .append(report, &mut diagnostics_of[at]);

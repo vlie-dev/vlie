@@ -3,8 +3,8 @@
 
 use serde_json::json;
 
-use vlie_lsp_session::server::membership::editor_name;
 use vlie_lsp_session::server::ServerState;
+use vlie_lsp_session::server::membership::editor_name;
 
 fn name_of(params: serde_json::Value) -> String {
     editor_name(&serde_json::from_value(params).unwrap()).to_string()

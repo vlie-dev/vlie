@@ -32,8 +32,8 @@ use rustc_hash::FxHashSet;
 use tokio::sync::Notify;
 use vlie_core::MemoBudget;
 use vlie_core::config_defaults::MEMORY_LIMIT_MIB;
-use vlie_salsa::VlieDatabase;
 use vlie_lsp_protocol::bridge::Client;
+use vlie_salsa::VlieDatabase;
 
 use self::mapped_pages::FailedRelease;
 
@@ -153,7 +153,12 @@ pub enum Action {
 
 impl Idle {
     /// Configure memo capacities, resident memory and diet-tree limits.
-    pub fn configure(&mut self, memo_scale: Option<usize>, memory_limit: usize, diet_trees: Option<usize>) {
+    pub fn configure(
+        &mut self,
+        memo_scale: Option<usize>,
+        memory_limit: usize,
+        diet_trees: Option<usize>,
+    ) {
         self.budget = budget(memo_scale);
         self.set_memory_limit(memory_limit);
         self.diet_trees = diet_trees;
@@ -372,4 +377,3 @@ pub fn start(idle: &mut Idle, client: &Client) {
     });
     idle.ticker = Some(Ticker(ticker));
 }
-

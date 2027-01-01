@@ -487,7 +487,10 @@ impl Platform {
 /// The directory that holds Vlie's `vlie` log directory. Relative and empty
 /// values name none, because the client and the daemon run in different
 /// directories.
-pub fn log_directory(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+pub fn log_directory(
+    platform: Platform,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
     let set = |key: &str| {
         var(key)
             .map(PathBuf::from)

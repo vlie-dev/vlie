@@ -4,8 +4,8 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask::nightly::prune::*;
     use serde_json::Value;
+    use vlie_xtask::nightly::prune::*;
 
     fn release(id: u64, tag: &str) -> Value {
         json!({"id": id, "tag_name": tag, "draft": false, "prerelease": true})

@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::verdict::*;
-    use std::fs;
     use std::ffi::OsString;
+    use std::fs;
     use vlie_core::Language;
     use vlie_fixtures::{declared_module, split_multi_file_fixture};
     use vlie_oracle::oracle::workspace_root;
+    use vlie_oracle::verdict::*;
 
     #[test]
     fn persistent_javac_worker_isolates_each_compilation() {

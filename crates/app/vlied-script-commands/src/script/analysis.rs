@@ -12,8 +12,8 @@ use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
-    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, StagedChange, StagedInputs, StagedSnapshot, StagedTrial, StagedTurns,
-    TransactionHostError,
+    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, StagedChange, StagedInputs,
+    StagedSnapshot, StagedTrial, StagedTurns, TransactionHostError,
 };
 use vlie_sync_dispatch::path_map::SessionPaths;
 use vlie_vfs::Vfs;
@@ -220,9 +220,15 @@ impl Analysis for CheckAnalysis {
                     Some(tx)
                 },
             );
-            for fix in fixes.into_iter().flatten().filter(|fix| fix.id == code_action_id) {
+            for fix in fixes
+                .into_iter()
+                .flatten()
+                .filter(|fix| fix.id == code_action_id)
+            {
                 if found.as_ref().is_some_and(|tx| *tx != fix.edit) {
-                    return Err(TransactionHostError::AmbiguousFix(code_action_id.to_owned()));
+                    return Err(TransactionHostError::AmbiguousFix(
+                        code_action_id.to_owned(),
+                    ));
                 }
                 found = Some(fix.edit);
             }
@@ -267,7 +273,8 @@ impl Analysis for CheckAnalysis {
             .collect();
         let reports = self.reports(db, &units).ok()?;
         let reporter = Reporter {
-            actions: (fixes == CodeActionMode::Include).then_some(vlied_edit_commands::diagnostic_actions::for_report),
+            actions: (fixes == CodeActionMode::Include)
+                .then_some(vlied_edit_commands::diagnostic_actions::for_report),
             db,
             vfs: &self.vfs,
             project_root,
@@ -335,7 +342,8 @@ impl Analysis for CheckAnalysis {
             &overlays,
             paths,
             |_| {},
-        ).map_err(map_overlay_error)?;
+        )
+        .map_err(map_overlay_error)?;
         if !unsaved_paths.is_empty() {
             let reported: rustc_hash::FxHashSet<PathBuf> = outcome
                 .text_sources
@@ -383,7 +391,11 @@ impl Analysis for CheckAnalysis {
             .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
         let overlays = self.input_overlays(overlays)?;
         crate::overlay::staged::check_staged_overlays_cached(
-            super::Gated { db: staged_db, vfs: &self.vfs, layout: &self.layout },
+            super::Gated {
+                db: staged_db,
+                vfs: &self.vfs,
+                layout: &self.layout,
+            },
             &self.settings,
             &overlays,
             paths,
@@ -434,7 +446,10 @@ impl Analysis for CheckAnalysis {
             db: staged.db,
             analysis: Some(Arc::new(analysis)),
             checked: staged.checked,
-            inputs: Some(StagedInputs { vfs: staged.vfs, sources: staged.sources }),
+            inputs: Some(StagedInputs {
+                vfs: staged.vfs,
+                sources: staged.sources,
+            }),
         })
     }
 }

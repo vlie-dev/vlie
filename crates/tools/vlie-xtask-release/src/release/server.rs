@@ -397,4 +397,3 @@ pub fn log_tail(bytes: &[u8]) -> String {
 pub fn read_log_tail(file: &mut File) -> String {
     log_tail(&read_log_bytes(file))
 }
-

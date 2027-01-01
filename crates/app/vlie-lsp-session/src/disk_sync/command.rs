@@ -9,8 +9,8 @@ use vlie_vfs::{FileDurability, RawFileEvent};
 use vlie_workspace::Discovery;
 
 use super::{apply_changes, apply_discovered};
-use vlie_lsp_disk_changes::membership::Discovered;
 use crate::server::ServerState;
+use vlie_lsp_disk_changes::membership::Discovered;
 
 /// Apply a finite command's off-thread discovery after verifying its revision.
 pub fn refresh_for_command(
@@ -18,7 +18,10 @@ pub fn refresh_for_command(
     events: &[RawFileEvent],
     discovery: Option<Discovery>,
 ) -> Vec<PathBuf> {
-    state.workspace.membership.settle(events.iter().map(|event| event.path.as_path()));
+    state
+        .workspace
+        .membership
+        .settle(events.iter().map(|event| event.path.as_path()));
     let mut validated = state
         .workspace
         .vfs
@@ -29,7 +32,10 @@ pub fn refresh_for_command(
     let mut discovery_files_changed = false;
     if let Some(discovery) = discovery {
         if let Some(summary) = &summary {
-            state.workspace.membership.add_arrivals(summary.arrived.iter().copied());
+            state
+                .workspace
+                .membership
+                .add_arrivals(summary.arrived.iter().copied());
         }
         let generation = state.workspace.watch.generation();
         let outcome = apply_discovered(

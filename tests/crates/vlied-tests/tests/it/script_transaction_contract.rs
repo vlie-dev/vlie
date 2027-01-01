@@ -4,15 +4,15 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use vlie_core::FileId;
+use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::evaluation::EvalMode;
+use vlie_salsa::TestDb;
 use vlie_script::TransactionReport;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
 use vlied_script_commands::script::transaction::*;
-use vlie_core::Language;
-use vlie_salsa::TestDb;
 
 #[test]
 fn introduced_diagnostics_group_each_finding_once_in_first_seen_order() {
@@ -116,12 +116,12 @@ fn a_destination_that_appears_after_the_snapshot_is_a_conflict() {
 fn transaction_reports_successful_rollback_distinctly() {
     let _cache = crate::engine_test_cache();
     let mut prepared = Prepared::test_from_report(TransactionReport {
-            status: "dry_run",
-            files_changed: 2,
-            diff: String::new(),
-            error: None,
-            diagnostics_delta: None,
-        });
+        status: "dry_run",
+        files_changed: 2,
+        diff: String::new(),
+        error: None,
+        diagnostics_delta: None,
+    });
     prepared.record_write(Err(WriteError::RolledBack {
         source: Box::new(WriteError::Io {
             path: PathBuf::from("B.kt"),

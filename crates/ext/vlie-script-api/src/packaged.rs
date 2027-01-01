@@ -3,8 +3,8 @@
 
 //! Metadata of the scripts discoverable through the API.
 
-use std::sync::{Arc, LazyLock};
 use smol_str::SmolStr;
+use std::sync::{Arc, LazyLock};
 use vlie_extension_starlark::args::ArgSchema;
 
 /// The packaged scripts a run may list, found when `api` first asks, so a run
@@ -29,4 +29,3 @@ pub struct PackagedScriptInfo {
     /// The arguments it declares.
     pub args: ArgSchema,
 }
-

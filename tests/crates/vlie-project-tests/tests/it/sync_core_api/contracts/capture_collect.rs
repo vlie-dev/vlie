@@ -5,7 +5,10 @@ mod cases {
     use std::path::Path;
     #[cfg(unix)]
     use std::path::PathBuf;
-    use vlie_sync_core::{ProjectConfig, capture::{CapturedClass, CapturedCompilation, collect::*}};
+    use vlie_sync_core::{
+        ProjectConfig,
+        capture::{CapturedClass, CapturedCompilation, collect::*},
+    };
 
     /// ADR-0545: a compilation whose output lies under no module's
     /// directory belongs to the build's only module, and to none when the

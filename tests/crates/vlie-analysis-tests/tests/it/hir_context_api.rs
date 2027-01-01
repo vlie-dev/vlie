@@ -6,10 +6,12 @@ use std::cell::Cell;
 use vlie_salsa::TestDb;
 
 use std::sync::Arc;
-use vlie_analysis_hir_context::{HirCheck, HirVisitor, HirContext, HirFileContext, run_checks_on_body};
+use vlie_analysis_hir_context::{
+    HirCheck, HirContext, HirFileContext, HirVisitor, run_checks_on_body,
+};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{HirNode, InferenceResult, file_functions, function_body};
 use vlie_inference_bodies::inference;
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_type_model::Type;
 
 /// A toy check that counts how many nodes the walk enters, proving the
@@ -137,14 +139,7 @@ fn context_exposes_body_scopes_and_lazy_cfg() {
     let bwsm = function_body(db.db(), func);
     let infer = inference(db.db(), func);
     let shared = HirFileContext::new(db.db(), sf);
-    let cx = HirContext::new(
-        db.db(),
-        func,
-        &shared,
-        &bwsm,
-        &infer,
-        counted_cached_graph,
-    );
+    let cx = HirContext::new(db.db(), func, &shared, &bwsm, &infer, counted_cached_graph);
     assert_eq!(GRAPH_BUILDS.with(Cell::get), 0);
     SAW_SCOPES_AND_CFG.with(|seen| seen.set(false));
     let mut out = Vec::new();

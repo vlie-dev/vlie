@@ -102,4 +102,3 @@ pub fn linux_packages(version: &str) -> Vec<String> {
 pub fn linux_package(version: &str, arch: &str, format: &str) -> String {
     format!("vlie-{version}-linux-{arch}.{format}")
 }
-

@@ -6,15 +6,13 @@ use std::collections::BTreeMap;
 use salsa::Setter;
 use vlie_salsa::TestDb;
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
 use vlie_core::FileId;
 use vlie_ide_symbol_queries::SearchScope;
-use vlie_ide_symbol_search::workspace_symbols::*;
 use vlie_ide_symbol_search::workspace_symbols::matching::{humps, score};
-use vlie_salsa::{SourceFile, VlieDatabase, Db as _};
-
-
+use vlie_ide_symbol_search::workspace_symbols::*;
+use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 
 /// REQ-8357, REQ-8601: an edit rebuilds its own module's index and no
 /// other.

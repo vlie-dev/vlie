@@ -19,37 +19,37 @@ use vlie_inference_call_completion::call_result_completion::{
     classifier_fallback_applicable, infer_call_result, local_extension, receiver_miss,
     report_refused_value, type_value_call,
 };
+use vlie_inference_candidate_mapping::receiver_call_candidates::{
+    has_static_property, record_value_callee,
+};
 use vlie_inference_candidate_preparation::candidate_preparation::{
     check_completed_call_method_refs, erased_invocation_type, hidden_extensions_in_scope,
     kotlin_constructors, property_of_receiver, unfit_extension, value_callee_type,
 };
-use vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn;
-use vlie_inference_candidate_mapping::receiver_call_candidates::{
-    has_static_property, record_value_callee,
-};
 use vlie_inference_context::utils::begin_call;
+use vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::{
+    argument_types, package_qualified_class, package_qualified_functions,
+};
 use vlie_inference_expressions::invocation_attribution::{
     check_selected_arguments, check_supertype_constructor, class_name_miss,
     diagnose_constructor_call, erased_unchecked_diamond, finish_receiver_call,
     infer_anonymous_diamond, infer_constructor_call, kotlin_call_on_classes,
     lookup_receiver_method, static_miss, type_class_call,
 };
-use vlie_inference_receiver_constraints::receiver_call_constraints::{
-    ReceiverCall, check_self_recursion, java_get_class_result, kotlin_constructor_outer,
-    record_dispatch_receiver, record_retyped_poly_arg,
-};
 use vlie_inference_invocation_checks::receiver_and_constructor_selection::{
     SelectionLookup, delegated_class_type, report_resource_not_auto_closeable,
 };
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
+use vlie_inference_receiver_constraints::receiver_call_constraints::{
+    ReceiverCall, check_self_recursion, java_get_class_result, kotlin_constructor_outer,
+    record_dispatch_receiver, record_retyped_poly_arg,
+};
 use vlie_inference_receiver_lookup::call_site::{
     AnonymousDiamond, CallSite, ReceiverAccess, captured_bound_classes, invocation_is_unchecked,
     is_anonymous_class, is_enum, is_infix_call_expr, is_kotlin_inner_class,
     is_local_function_declaration, is_synthetic_componentn_call, is_synthetic_iterator_call,
     is_written_receiver_call, type_param_member_bounds,
-};
-use vlie_inference_expression_disambiguation::qualified_call_candidates::{
-    argument_types, package_qualified_class, package_qualified_functions,
 };
 use vlie_inference_type_attribution::application_diagnostics::maybe_emit_platform_coercion;
 use vlie_inference_type_attribution::invocation_types::{
@@ -327,7 +327,9 @@ fn infer_call<'db>(
         if let Some(target) = target {
             let arg_tys: Vec<InferTy<'db>> = args
                 .iter()
-                .map(|a| vlie_inference_expression_disambiguation::integer_literal::given_type(ctx, *a))
+                .map(|a| {
+                    vlie_inference_expression_disambiguation::integer_literal::given_type(ctx, *a)
+                })
                 .collect();
             diagnose_constructor_call::<crate::worklist_walk::WorklistWalk>(
                 ctx, expr_id, target, args, &arg_tys, false, false,
@@ -513,15 +515,14 @@ fn infer_call<'db>(
     };
     // A candidate that needs an unstable smart cast doesn't end the search of
     // the scope tower while one further out needs none (SPC-0550).
-    let found = match vlie_inference_call_selection::unstable_smartcast::searches(
-        ctx, args, &arg_tys,
-    ) {
-        Some([declared, narrowed]) => search(ctx, &declared, Pass::Declared).or_else(|| {
-            ctx.in_progress.refused_call_candidates.remove(&expr_id);
-            search(ctx, &narrowed, Pass::Final)
-        }),
-        None => search(ctx, &arg_tys, Pass::Final),
-    };
+    let found =
+        match vlie_inference_call_selection::unstable_smartcast::searches(ctx, args, &arg_tys) {
+            Some([declared, narrowed]) => search(ctx, &declared, Pass::Declared).or_else(|| {
+                ctx.in_progress.refused_call_candidates.remove(&expr_id);
+                search(ctx, &narrowed, Pass::Final)
+            }),
+            None => search(ctx, &arg_tys, Pass::Final),
+        };
     found.unwrap_or_else(|| ctx.error_ty())
 }
 
@@ -873,9 +874,7 @@ fn infer_call_at<'db>(
         _ => None,
     };
     let lexical_it = if kotlin_caller && actual.is_some() {
-        vlie_inference_call_completion::implicit_parameter_candidates::call_candidates(
-            ctx, expr_id,
-        )
+        vlie_inference_call_completion::implicit_parameter_candidates::call_candidates(ctx, expr_id)
     } else {
         Vec::new()
     };
@@ -1011,9 +1010,7 @@ fn infer_call_at<'db>(
             >(ctx, call, *actual, pass.fallback());
         takes_call = applicable;
         reached = names;
-        vlie_inference_candidate_preparation::bare_call_receiver_selection::declarations(
-            &reached,
-        )
+        vlie_inference_candidate_preparation::bare_call_receiver_selection::declarations(&reached)
     } else if kotlin_caller && receiver.is_none() {
         let callees = vlie_inference_call_completion::bare_call_applicability::callees::<
             crate::worklist_walk::WorklistWalk,
@@ -1292,18 +1289,21 @@ fn infer_call_at<'db>(
     let extension_in_scope = (!unsafe_nullable_receiver || takes_call)
         && candidates.iter().any(|c| match c {
             ResolvedName::Local(binding) => {
-                local_extension::<crate::worklist_walk::WorklistWalk>(ctx, *binding, call, None).is_some()
+                local_extension::<crate::worklist_walk::WorklistWalk>(ctx, *binding, call, None)
+                    .is_some()
             }
-            ResolvedName::Captured { .. } => vlie_inference_candidate_preparation::bare_call_receiver_selection::candidate(
-                ctx,
-                expr_id,
-                &Reached::declared(c.clone()),
-            )
-            .is_some_and(|candidate| {
-                vlie_inference_call_completion::bare_call_applicability::takes_arguments::<crate::worklist_walk::WorklistWalk>(
-                    ctx, call, candidate,
+            ResolvedName::Captured { .. } => {
+                vlie_inference_candidate_preparation::bare_call_receiver_selection::candidate(
+                    ctx,
+                    expr_id,
+                    &Reached::declared(c.clone()),
                 )
-            }),
+                .is_some_and(|candidate| {
+                    vlie_inference_call_completion::bare_call_applicability::takes_arguments::<
+                        crate::worklist_walk::WorklistWalk,
+                    >(ctx, call, candidate)
+                })
+            }
             ResolvedName::Extension { .. } | ResolvedName::TopLevelFn { .. } => true,
             ResolvedName::Member { owner, .. } => {
                 ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db) || is_extension_function(ctx, c)
@@ -1330,10 +1330,9 @@ fn infer_call_at<'db>(
         && kotlin_caller
         && let Some(recv) = receiver
         && let Some(InferTy::Resolved(actual)) = &receiver_ty
-        && let Some(test) =
-            vlie_inference_call_selection::unstable_smartcast::take_receiver_test(
-                ctx, recv, *actual,
-            ) {
+        && let Some(test) = vlie_inference_call_selection::unstable_smartcast::take_receiver_test(
+            ctx, recv, *actual,
+        ) {
         let classes =
             vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, test.narrowed);
         let member = kotlin_call_on_classes::<crate::worklist_walk::WorklistWalk, _>(
@@ -1746,16 +1745,15 @@ fn infer_call_at<'db>(
                 property.member_index,
                 expr_id,
             );
-            let cast =
-                vlie_inference_flow_attribution::smart_cast_application::member_callee_cast::<
-                    crate::worklist_walk::WorklistWalk,
-                >(
-                    ctx,
-                    expr_id,
-                    CalledOn::Written,
-                    (property.owner, property.member_index),
-                    property.ty,
-                );
+            let cast = vlie_inference_flow_attribution::smart_cast_application::member_callee_cast::<
+                crate::worklist_walk::WorklistWalk,
+            >(
+                ctx,
+                expr_id,
+                CalledOn::Written,
+                (property.owner, property.member_index),
+                property.ty,
+            );
             if let Some(result) =
                 vlie_inference_expressions::property_call_dispatch::invoke_member_callee::<
                     crate::worklist_walk::WorklistWalk,
@@ -2147,10 +2145,9 @@ fn infer_call_at<'db>(
             && let Some(on) = CalledOn::found_in_scope(ctx, &best)
             && let Some(InferTy::Resolved(declared)) = callee_ty
         {
-            let cast =
-                vlie_inference_flow_attribution::smart_cast_application::member_callee_cast::<
-                    crate::worklist_walk::WorklistWalk,
-                >(ctx, expr_id, on, (owner, member_index), declared);
+            let cast = vlie_inference_flow_attribution::smart_cast_application::member_callee_cast::<
+                crate::worklist_walk::WorklistWalk,
+            >(ctx, expr_id, on, (owner, member_index), declared);
             if let Some(result) =
                 vlie_inference_expressions::property_call_dispatch::invoke_member_callee::<
                     crate::worklist_walk::WorklistWalk,

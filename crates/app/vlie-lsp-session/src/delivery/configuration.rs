@@ -22,7 +22,9 @@ pub fn configuration_notices(state: &mut ServerState) {
 
 fn show_configuration_notices(state: &mut ServerState, notices: ConfigurationNotices) {
     if state.workspace.db.availability() >= vlie_salsa::AvailabilityLevel::FullSemantic {
-        state.delivery.show_configuration_notices(&state.client, notices);
+        state
+            .delivery
+            .show_configuration_notices(&state.client, notices);
     }
 }
 

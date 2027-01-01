@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use vlie_lexing::lexer;
     use vlie_syntax::parser::ParseMode;
     use vlie_syntax::parser::core::Parser;
     use vlie_syntax::parser::token_source::TokenSource;
-    use vlie_lexing::lexer;
 
     /// The end of the group that opens at the first token of `source`.
     fn end_of_first(source: &str) -> Option<usize> {

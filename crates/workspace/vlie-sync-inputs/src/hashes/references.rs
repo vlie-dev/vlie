@@ -287,4 +287,3 @@ pub(super) fn resolve_against(base: &Path, target: &str) -> PathBuf {
     // the path intact until the collector canonicalizes the input.
     base.join(Path::new(target))
 }
-

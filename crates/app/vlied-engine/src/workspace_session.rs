@@ -674,7 +674,9 @@ impl WorkspaceSession {
     /// The cancellation signal of the current watcher.
     #[cfg(feature = "test-utils")]
     pub fn test_watcher_cancellation(&self) -> Option<Arc<AtomicBool>> {
-        self.watcher.as_ref().map(|watcher| watcher.cancelled.clone())
+        self.watcher
+            .as_ref()
+            .map(|watcher| watcher.cancelled.clone())
     }
 
     /// Force the disk-change fallback without a watcher.

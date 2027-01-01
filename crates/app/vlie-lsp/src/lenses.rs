@@ -20,11 +20,11 @@ use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
-use vlie_lsp_editor_state::document::Document;
 use crate::executor::{available, on_document_to_completion};
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_editor_state::document::Document;
 
 /// The command a lens runs: the client's references view, opened at the
 /// lens on the counted places.

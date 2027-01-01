@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rustc_hash::FxHashSet;
-use vlie_salsa::VlieDatabase;
-use vlie_lsp_delivery::configuration::{ConfigurationNotices, descriptorless_configuration, newly_active_configuration};
+use vlie_lsp_delivery::configuration::{
+    ConfigurationNotices, descriptorless_configuration, newly_active_configuration,
+};
 use vlie_lsp_session::diagnostics::Rendering;
+use vlie_salsa::VlieDatabase;
 
 #[test]
 fn missing_platform_notice_is_delivered_once_until_the_fault_clears() {

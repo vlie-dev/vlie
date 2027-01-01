@@ -4,9 +4,12 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask_release::release::publish::*;
-    use std::{fs, path::{Path, PathBuf}};
     use serde_json::Value;
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+    use vlie_xtask_release::release::publish::*;
 
     fn arguments(verification: &Path, signer: &str) -> PublishDraftArgs {
         PublishDraftArgs {

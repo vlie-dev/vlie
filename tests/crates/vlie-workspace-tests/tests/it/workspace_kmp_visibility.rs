@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::SmolStr;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
-use vlie_core::{TargetPlatform, KmpMetadataVisibility};
+use vlie_core::{KmpMetadataVisibility, TargetPlatform};
 use vlie_project_model::{ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig};
 use vlie_workspace::kmp_metadata::*;
 
@@ -320,9 +320,7 @@ fn matches_gradle(fixture: &str) {
 /// `nonWebMain` and `nonAndroidMain`.
 #[test]
 fn a_recorded_build_sees_what_its_gradle_build_transforms() {
-    matches_gradle(include_str!(
-        "../fixtures/kmp/decompose.json"
-    ));
+    matches_gradle(include_str!("../fixtures/kmp/decompose.json"));
 }
 
 /// A Kotlin 2.1.21 JVM/JS build declares the common test dependency
@@ -331,18 +329,14 @@ fn a_recorded_build_sees_what_its_gradle_build_transforms() {
 /// transform still selects both components of the root metadata archive.
 #[test]
 fn kotlin_21_sees_what_its_gradle_build_transforms() {
-    matches_gradle(include_str!(
-        "../fixtures/kmp/kotlin-2.1.21.json"
-    ));
+    matches_gradle(include_str!("../fixtures/kmp/kotlin-2.1.21.json"));
 }
 
 /// Haze, a Compose Multiplatform library whose source sets include
 /// `skikoMain` and `webMain`, and whose sample adds a `kameraMain`.
 #[test]
 fn a_compose_build_sees_what_its_gradle_build_transforms() {
-    matches_gradle(include_str!(
-        "../fixtures/kmp/haze.json"
-    ));
+    matches_gradle(include_str!("../fixtures/kmp/haze.json"));
 }
 
 /// When a JVM compilation resolves a plain Java/POM artifact of a

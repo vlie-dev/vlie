@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::{Path, PathBuf};
-use vlie_project_model::{model::{ProjectConfig, PROJECT_CONFIG_VERSION}, path_map::SessionPaths, model_file::{translate_model, translate_compiler_paths}};
 use vlie_project_model::path_map::PathMap;
+use vlie_project_model::{
+    model::{PROJECT_CONFIG_VERSION, ProjectConfig},
+    model_file::{translate_compiler_paths, translate_model},
+    path_map::SessionPaths,
+};
 
 #[test]
 fn maps_container_model_source_roots_and_classpath() {
@@ -83,8 +87,7 @@ fn maps_a_container_model_opened_by_another_path() {
     };
     let map = PathMap::new(&[format!("{client_root}:{}", root.display())]).unwrap();
     let session =
-        SessionPaths::attach(map, PathBuf::from(client_root), Path::new("."), &[], &[])
-            .unwrap();
+        SessionPaths::attach(map, PathBuf::from(client_root), Path::new("."), &[], &[]).unwrap();
     #[cfg(unix)]
     let links = tempfile::tempdir().unwrap();
     #[cfg(unix)]

@@ -92,9 +92,10 @@ fn nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw(
 
 #[test]
 fn compiler_nested_supertype_arguments_differ_by_language_view() {
-    let fixture = include_str!(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt")
-    );
+    let fixture = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt"
+    ));
     let (_, classfile) = fixture
         .split_once("// ===== file: classfiles/binary/Bad.class =====\n")
         .expect("the compiler-produced nested erasure class");
@@ -121,7 +122,8 @@ fn compiler_nested_supertype_arguments_differ_by_language_view() {
     fixture.add_java("package java.util; public interface List<T> {}");
     fixture.seal_workspace();
     let db = fixture.db();
-    let superclass = vlie_declaration_index::resolve_type_id(db, "binary", "NestedResult").expect("superclass");
+    let superclass =
+        vlie_declaration_index::resolve_type_id(db, "binary", "NestedResult").expect("superclass");
     let decl = Arc::new(TypeDecl::bytecode(
         Arc::new(stub),
         DeclOrigin::Bytecode,

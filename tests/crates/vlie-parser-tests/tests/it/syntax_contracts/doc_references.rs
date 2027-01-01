@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_documentation_comment::reference::{tokens, check_module};
+    use vlie_documentation_comment::reference::{check_module, tokens};
 
     #[test]
     fn tokens_in_long_unicode_reference_keep_character_offsets() {

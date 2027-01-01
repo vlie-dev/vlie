@@ -5,7 +5,9 @@ use smol_str::SmolStr;
 use vlie_salsa::TestDb;
 
 use rustc_hash::FxHashSet;
-use vlie_analysis_compilation::class_files::{CompletedClassFiles, EXPANDED_TYPES, class_files_completed, declares_member};
+use vlie_analysis_compilation::class_files::{
+    CompletedClassFiles, EXPANDED_TYPES, class_files_completed, declares_member,
+};
 
 #[test]
 fn completed_classes_expand_shared_expression_types_once_per_file() {
@@ -78,7 +80,11 @@ fn a_record_replaces_the_files_earlier_one_and_forget_removes_it() {
     );
 
     completed.forget_file(first);
-    assert_eq!(completed.samples().next(), Some(second), "the sample moved to the file left");
+    assert_eq!(
+        completed.samples().next(),
+        Some(second),
+        "the sample moved to the file left"
+    );
     assert_eq!(classes(&completed), ["p.B"]);
 
     completed.forget_file(second);
@@ -144,8 +150,7 @@ fn sample_is_always_lowest_file_id_across_record_merge_subset_forget() {
     let (f3, id3) = db.add_java("package p; class C {}");
     db.seal_workspace();
 
-    let sample_of =
-        |acc: &CompletedClassFiles| acc.samples().next();
+    let sample_of = |acc: &CompletedClassFiles| acc.samples().next();
 
     // Record in reverse order: sample must still be id1.
     let mut rev = CompletedClassFiles::new();

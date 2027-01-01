@@ -21,8 +21,8 @@ use super::member_closure::{
     members_over_type_closure_impl, members_over_type_closure_instance, supertypes_of,
 };
 use super::visibility::{is_enum_constant_member, member_is_visible, type_is_visible};
-pub use vlie_declaration_resolution::enclosing_type_ids;
 use super::{ResolutionFacts, UseSite, kotlin_scopes, lookup, shared};
+pub use vlie_declaration_resolution::enclosing_type_ids;
 
 /// Step 1: the binding named `name` of the nearest scope that is `scope` or
 /// encloses it, is in force under `facts`, and satisfies `takes`.

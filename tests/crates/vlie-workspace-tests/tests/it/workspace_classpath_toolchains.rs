@@ -8,9 +8,15 @@ use vlie_salsa::VlieDatabase;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vlie_salsa::{Db, FileId, JarEntry, ClasspathInput};
-use vlie_vfs::{Vfs, FileLanguage};
-use vlie_workspace::{bootstrap_workspace, bootstrap::{*, classpath::*, model::resolve_synced_modules, platform::platform_view, archives::compute_file_hash}};
+use vlie_salsa::{ClasspathInput, Db, FileId, JarEntry};
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::{
+    bootstrap::{
+        archives::compute_file_hash, classpath::*, model::resolve_synced_modules,
+        platform::platform_view, *,
+    },
+    bootstrap_workspace,
+};
 
 struct HostJdkFixture {
     home: PathBuf,

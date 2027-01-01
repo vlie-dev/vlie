@@ -3,11 +3,18 @@
 
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
 
-use vlie_xtask_release::release::first_use::*;
-use std::{fs, process::Command, time::{Duration, Instant}};
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use vlie_xtask_release::release::{canonical_path, file_uri, server::{Framing, JsonRpcServer}};
+use std::{
+    fs,
+    process::Command,
+    time::{Duration, Instant},
+};
+use vlie_xtask_release::release::first_use::*;
+use vlie_xtask_release::release::{
+    canonical_path, file_uri,
+    server::{Framing, JsonRpcServer},
+};
 
 #[test]
 fn first_use_checks_require_installation_trust_and_diagnostic_order() {
@@ -17,9 +24,14 @@ fn first_use_checks_require_installation_trust_and_diagnostic_order() {
         "first_correct_semantic_event": 5,
     });
     assert!(validate_checks(&report).is_ok());
-    for (field, value) in [("installed", json!(false)), ("trusted", json!(false)),
-        ("sync_accept_event", Value::Null), ("sync_start_event", Value::Null),
-        ("first_syntax_event", json!(5)), ("first_correct_semantic_event", json!(3))] {
+    for (field, value) in [
+        ("installed", json!(false)),
+        ("trusted", json!(false)),
+        ("sync_accept_event", Value::Null),
+        ("sync_start_event", Value::Null),
+        ("first_syntax_event", json!(5)),
+        ("first_correct_semantic_event", json!(3)),
+    ] {
         let mut invalid = report.clone();
         invalid[field] = value;
         assert!(validate_checks(&invalid).is_err(), "{field}");

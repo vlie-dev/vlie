@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
-use vlie_vfs::RawFileEvent;
-use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::disk_sync::{rescanned, sync_paths};
-use vlie_lsp_disk_changes::rescan::Rescanned;
 use crate::session_disk_changes::{open, state_over, sync};
+use std::path::Path;
+use vlie_lsp_disk_changes::rescan::Rescanned;
+use vlie_lsp_session::disk_sync::{rescanned, sync_paths};
+use vlie_lsp_session::server::ServerState;
 use vlie_vfs::ChangeKind;
+use vlie_vfs::RawFileEvent;
 
 fn text_of(state: &ServerState, path: &Path) -> String {
     let file = state.workspace.vfs.lookup(path).unwrap();
@@ -71,7 +71,13 @@ async fn an_edit_proceeds_while_a_rescan_is_read_off_the_main_loop() {
     );
     assert_eq!(text_of(&state, &b), "class B { int disk; }");
     assert_eq!(text_of(&state, &a), "class A { int editor; }");
-    assert!(state.workspace.membership.pending_rescan_events().is_empty());
+    assert!(
+        state
+            .workspace
+            .membership
+            .pending_rescan_events()
+            .is_empty()
+    );
 
     std::fs::write(&b, "class B { int later; }").unwrap();
     state.workspace.watch.invalidate();
@@ -128,11 +134,7 @@ async fn a_directory_file_operation_applies_both_halves_together() {
             .is_some()
     );
     let events = state.workspace.membership.pending_rescan_events();
-    let stage = state
-        .workspace
-        .vfs
-        .prepare_disk_stage(events)
-        .read();
+    let stage = state.workspace.vfs.prepare_disk_stage(events).read();
     let generation = state.workspace.watch.generation();
     rescanned(
         &mut state,
@@ -199,7 +201,13 @@ async fn a_failed_rescan_releases_only_requests_of_its_generation() {
             .wait_for_file_operations()
             .is_none()
     );
-    assert!(state.workspace.membership.pending_rescan_events().is_empty());
+    assert!(
+        state
+            .workspace
+            .membership
+            .pending_rescan_events()
+            .is_empty()
+    );
 }
 
 /// A file a report settles on the main loop while a rescan is in flight

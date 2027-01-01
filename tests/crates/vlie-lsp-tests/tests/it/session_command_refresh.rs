@@ -5,9 +5,8 @@
 
 //! Finite command discovery and recovery.
 
-
-use vlie_lsp_scheduling::session_error::SessionError;
 use crate::session_disk_membership::reconcile_now;
+use vlie_lsp_scheduling::session_error::SessionError;
 
 #[tokio::test]
 async fn command_refresh_recovers_from_unreadable_sources_in_all_folders() {

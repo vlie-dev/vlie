@@ -262,4 +262,3 @@ impl VlieLang {
         rowan::SyntaxKind(kind as u16)
     }
 }
-

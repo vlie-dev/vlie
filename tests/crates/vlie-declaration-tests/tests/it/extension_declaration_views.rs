@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use vlie_salsa::{ClasspathInput, FqName, JarEntry, TestDb};
 
-use vlie_extension_abi as api;
 use vlie_declaration_index::ClassViewKey;
-use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_extension_abi as api;
 use vlie_extension_declarations::{class_declaration, declared_member_declaration};
+use vlie_salsa::{DeclOrigin, TypeId};
 
 #[test]
 fn missing_non_facade_source_type_returns_none_for_member_declaration() {
@@ -40,9 +40,9 @@ fn kotlin_builtin_class_declaration_exposes_supertypes() {
         Some(api::Type::Class { name, .. }) if name == "kotlin.Number"
     ));
     assert!(
-        decl.interfaces.iter().any(
-            |ty| matches!(ty, api::Type::Class { name, .. } if name == "kotlin.Comparable")
-        )
+        decl.interfaces
+            .iter()
+            .any(|ty| matches!(ty, api::Type::Class { name, .. } if name == "kotlin.Comparable"))
     );
 
     let list_tid = vlie_declaration_index::kotlin_builtin_type_id(db.db(), "List").unwrap();
@@ -59,9 +59,8 @@ fn library_nested_classes_follow_view_and_exclude_anonymous() {
     use std::collections::BTreeMap;
     use std::io::Write;
 
-    let fixture_jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-        "../vlie-binary-library-tests/tests/fixtures/java-fixtures.jar",
-    );
+    let fixture_jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-binary-library-tests/tests/fixtures/java-fixtures.jar");
     let mut reader = vlie_binary_archives::JarReader::from_path(&fixture_jar).unwrap();
     let box_bytes = reader.read_class_bytes("com/example/Box.class").unwrap();
     let lid_bytes = reader

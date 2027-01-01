@@ -9,7 +9,8 @@ fn inherited_configuration_places_end_at_the_directorys_own() {
     let root = base.path().join("group/app");
     std::fs::create_dir_all(&root).unwrap();
     let user = base.path().join("home/config.toml");
-    let places = || vlie_project_model::config::inherited_config_files_with_user(&root, Some(user.clone()));
+    let places =
+        || vlie_project_model::config::inherited_config_files_with_user(&root, Some(user.clone()));
     let expected: Vec<_> = root
         .ancestors()
         .skip(1)
@@ -18,7 +19,12 @@ fn inherited_configuration_places_end_at_the_directorys_own() {
         .collect();
     assert_eq!(places(), expected);
     // Which of them is there makes no difference.
-    std::fs::write(base.path().join(vlie_project_model::config::CONFIG_FILE_NAME), "").unwrap();
+    std::fs::write(
+        base.path()
+            .join(vlie_project_model::config::CONFIG_FILE_NAME),
+        "",
+    )
+    .unwrap();
     assert_eq!(places(), expected);
     std::fs::write(root.join(vlie_project_model::config::CONFIG_FILE_NAME), "").unwrap();
     assert!(places().is_empty());

@@ -10,8 +10,10 @@ use heed::RoTxn;
 use crate::{Db, Store, StoreError, Table};
 
 pub use crate::lease::{PublisherRegistry, encode_seq_record, is_publisher_lease_file};
-pub use crate::references::{META_CHECKOUT, META_REFERENCE, META_TOUCH, checkout_key, millis, now, time};
 pub use crate::reclaim::{META_RECLAIMED, META_RECLAIMING};
+pub use crate::references::{
+    META_CHECKOUT, META_REFERENCE, META_TOUCH, checkout_key, millis, now, time,
+};
 
 impl Store {
     /// Set a table's version without running version-retention maintenance.
@@ -45,7 +47,12 @@ impl Store {
     }
 
     /// Test the guarded table lookup.
-    pub fn test_table_exists(&self, txn: &RoTxn<'_>, table: Table, key: &[u8]) -> Result<bool, StoreError> {
+    pub fn test_table_exists(
+        &self,
+        txn: &RoTxn<'_>,
+        table: Table,
+        key: &[u8],
+    ) -> Result<bool, StoreError> {
         self.db_get_exists(self.tables()[table.index()], txn, key)
     }
 
@@ -61,6 +68,7 @@ impl Store {
 
     /// Open a guarded table cursor and drop it before returning.
     pub fn test_open_table_cursor(&self, txn: &RoTxn<'_>, table: Table) -> Result<(), StoreError> {
-        self.key_range_cursor(self.tables()[table.index()], txn, None).map(drop)
+        self.key_range_cursor(self.tables()[table.index()], txn, None)
+            .map(drop)
     }
 }

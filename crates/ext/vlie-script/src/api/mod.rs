@@ -8,5 +8,5 @@ mod value;
 
 pub(crate) use receiver::Me;
 pub use value::globals;
-use vlie_script_api::{describe, TYPES, Type};
 pub(crate) use vlie_script_api::hint;
+use vlie_script_api::{TYPES, Type, describe};

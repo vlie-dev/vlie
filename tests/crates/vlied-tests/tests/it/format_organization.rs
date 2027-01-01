@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use vlie_core::{ContentHash, Language};
+use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::{FileLanguage, Vfs};
 use vlied_format::organize::{analyzed_file, take_twin_content_checks};
 use vlied_format::{FmtOptions, run_fmt_with_analysis};
-use vlie_diagnostics::DiagnosticKind;
 
 #[test]
 fn omitted_formatter_copies_check_only_matching_content() {
@@ -35,9 +35,7 @@ fn omitted_formatter_copies_check_only_matching_content() {
     let mut twins = None;
     for (index, (file, text)) in expected.iter().enumerate().rev() {
         let copy = tmp.path().join(format!("Copy{index}.java"));
-        assert!(
-            analyzed_file(&mut db, &mut vfs, &mut twins, &copy, Language::Java, text) == *file
-        );
+        assert!(analyzed_file(&mut db, &mut vfs, &mut twins, &copy, Language::Java, text) == *file);
     }
     let unique = tmp.path().join("Outside.java");
     let text = "class Outside {}";
@@ -81,8 +79,7 @@ fn formatter_leaves_java_and_kotlin_untouched_on_capped_analysis() {
             capped: true,
         };
         let outcome =
-            run_fmt_with_analysis(&options, std::io::empty(), |_, _| report.clone())
-            .unwrap();
+            run_fmt_with_analysis(&options, std::io::empty(), |_, _| report.clone()).unwrap();
         assert_eq!(outcome.files_checked, 1);
         assert!(outcome.files_changed.is_empty(), "{name}: {outcome:?}");
         assert_eq!(std::fs::read_to_string(path).unwrap(), text);
@@ -108,9 +105,7 @@ fn formatter_leaves_file_untouched_on_a_partial_report() {
         partial: true,
         capped: false,
     };
-    let outcome =
-        run_fmt_with_analysis(&options, std::io::empty(), |_, _| report.clone())
-        .unwrap();
+    let outcome = run_fmt_with_analysis(&options, std::io::empty(), |_, _| report.clone()).unwrap();
     assert_eq!(outcome.files_checked, 1);
     assert!(outcome.files_changed.is_empty());
     assert_eq!(std::fs::read_to_string(path).unwrap(), text);

@@ -502,7 +502,12 @@ fn mapped_cli_diagnostic_code_actions_use_client_uris_in_stdout_and_files() {
         let fix = output
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .flat_map(|diagnostic| diagnostic["codeActions"].as_array().cloned().unwrap_or_default())
+            .flat_map(|diagnostic| {
+                diagnostic["codeActions"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
             .find(|fix| fix["title"] == "Import 'p.Single'")
             .unwrap_or_else(|| panic!("missing fix: {output}"));
         let changes = fix["edit"]["changes"].as_object().unwrap();

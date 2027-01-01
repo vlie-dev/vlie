@@ -129,4 +129,3 @@ pub fn retry<T>(wait: Duration, mut check: impl FnMut() -> Result<T>) -> Result<
     }
     unreachable!("the last attempt returns")
 }
-

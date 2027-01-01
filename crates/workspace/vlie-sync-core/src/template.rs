@@ -518,4 +518,3 @@ pub fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
     }
     Some(config)
 }
-

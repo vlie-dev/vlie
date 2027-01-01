@@ -4,8 +4,8 @@
 //! Takes the reports of an earlier run, as the debug build is taken: the queue
 //! measures the commit that lands on `main`, and `main` uses its reports.
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -92,9 +92,14 @@ pub fn find(args: &FindArgs) -> Result<()> {
     );
     match found {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
-        Ok(None) => writeln!(std::io::stdout(), "no run has measured this commit").expect("writing task output"),
+        Ok(None) => writeln!(std::io::stdout(), "no run has measured this commit")
+            .expect("writing task output"),
         // The run then measures itself, which is slower and no less right.
-        Err(error) => writeln!(std::io::stdout(), "::warning::earlier reports are unknown: {error:#}").expect("writing task output"),
+        Err(error) => writeln!(
+            std::io::stdout(),
+            "::warning::earlier reports are unknown: {error:#}"
+        )
+        .expect("writing task output"),
     }
     Ok(())
 }
@@ -113,7 +118,11 @@ pub fn awaited(
         if found.is_some() || !running || !pause() {
             return Ok(found);
         }
-        writeln!(std::io::stdout(), "waiting for the run that measures this commit").expect("writing task output");
+        writeln!(
+            std::io::stdout(),
+            "waiting for the run that measures this commit"
+        )
+        .expect("writing task output");
     }
 }
 
@@ -167,14 +176,26 @@ pub fn ensure_restorable(
     );
     let gold = report.gold.as_ref().context("the gold report is missing")?;
     for (prefix, actual) in [
-        ("kind:", gold.kinds.keys().map(String::as_str).collect::<BTreeSet<_>>()),
-        ("language:", gold.languages.keys().map(String::as_str).collect()),
+        (
+            "kind:",
+            gold.kinds
+                .keys()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>(),
+        ),
+        (
+            "language:",
+            gold.languages.keys().map(String::as_str).collect(),
+        ),
     ] {
         let expected: BTreeSet<_> = gold_inventory
             .keys()
             .filter_map(|key| key.strip_prefix(prefix))
             .collect();
-        ensure!(actual == expected, "the report lacks gold divisions for {prefix}");
+        ensure!(
+            actual == expected,
+            "the report lacks gold divisions for {prefix}"
+        );
     }
     ensure_files(directory, &report)
 }
@@ -247,7 +268,11 @@ pub fn restore(args: &RestoreArgs) -> Result<()> {
     match &restored {
         // The job that would have written the summary is skipped.
         Ok(summary) => actions::summary(summary)?,
-        Err(error) => writeln!(std::io::stdout(), "::warning::the earlier reports aren't taken: {error:#}").expect("writing task output"),
+        Err(error) => writeln!(
+            std::io::stdout(),
+            "::warning::the earlier reports aren't taken: {error:#}"
+        )
+        .expect("writing task output"),
     }
     actions::output("hit", &restored.is_ok().to_string())
 }
@@ -358,9 +383,16 @@ fn find_baseline(args: &BaselineArgs) -> Result<Option<u64>> {
 pub fn baseline(args: &BaselineArgs) -> Result<()> {
     match find_baseline(args) {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
-        Ok(None) => writeln!(std::io::stdout(), "no run of `main` has reports to compare with").expect("writing task output"),
-        Err(error) => writeln!(std::io::stdout(), "::warning::the reports of `main` are unknown: {error:#}").expect("writing task output"),
+        Ok(None) => writeln!(
+            std::io::stdout(),
+            "no run of `main` has reports to compare with"
+        )
+        .expect("writing task output"),
+        Err(error) => writeln!(
+            std::io::stdout(),
+            "::warning::the reports of `main` are unknown: {error:#}"
+        )
+        .expect("writing task output"),
     }
     Ok(())
 }
-

@@ -9,17 +9,17 @@ mod local;
 mod remote;
 
 mod address_and_token;
+mod frame_work_contract;
 mod jsonrpc_envelope;
 mod jsonrpc_frame;
 mod public_endpoint_handshake;
-mod unix_endpoint_permissions;
-mod windows_endpoint_permissions;
-mod wire_fixture;
-mod wire_public_frames;
 mod raw_handshake_contract;
-mod wire_admission_contract;
+mod unix_endpoint_permissions;
 #[cfg(unix)]
 mod unix_transport_contract;
+mod windows_endpoint_permissions;
 #[cfg(windows)]
 mod windows_transport_contract;
-mod frame_work_contract;
+mod wire_admission_contract;
+mod wire_fixture;
+mod wire_public_frames;

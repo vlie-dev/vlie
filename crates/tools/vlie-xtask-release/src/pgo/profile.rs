@@ -170,4 +170,3 @@ fn profdata_tool() -> Result<PathBuf> {
     );
     Ok(tool)
 }
-

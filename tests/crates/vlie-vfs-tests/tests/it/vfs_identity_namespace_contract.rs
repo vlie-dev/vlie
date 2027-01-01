@@ -7,7 +7,7 @@ use tempfile::TempDir;
 use vlie_core::{FileId, SnapshotIdentityNamespace};
 
 use std::path::PathBuf;
-use vlie_vfs::{Vfs, FileLanguage};
+use vlie_vfs::{FileLanguage, Vfs};
 
 #[test]
 fn sparse_validated_snapshot_keeps_sparse_entry_storage_and_ascending_order() {
@@ -22,8 +22,7 @@ fn sparse_validated_snapshot_keeps_sparse_entry_storage_and_ascending_order() {
         std::fs::write(path, "class X {}").unwrap();
     }
     let namespace =
-        SnapshotIdentityNamespace::validate(specs.len(), specs.iter().map(|(_, id)| *id))
-            .unwrap();
+        SnapshotIdentityNamespace::validate(specs.len(), specs.iter().map(|(_, id)| *id)).unwrap();
 
     let mut vfs = Vfs::new();
     vfs.reserve_snapshot_namespace(&namespace);
@@ -39,7 +38,11 @@ fn sparse_validated_snapshot_keeps_sparse_entry_storage_and_ascending_order() {
     vfs.mark_deleted(FileId::new(50));
     assert!(vfs.set_overlay(FileId::new(900), "class DOverlay {}"));
 
-    assert_eq!(vfs.physical_entry_count(), 4, "sparse map holds only physical files");
+    assert_eq!(
+        vfs.physical_entry_count(),
+        4,
+        "sparse map holds only physical files"
+    );
     assert_eq!(vfs.file_path(view), vfs.file_path(FileId::new(250)));
     assert_eq!(vfs.file_of(view), FileId::new(250));
 

@@ -88,7 +88,11 @@ impl SnapshotGuard {
     /// Unclaimed slots, allocated capacity and next purge threshold.
     #[cfg(feature = "test-utils")]
     pub fn slot_load(&self) -> (usize, usize, usize) {
-        (self.unclaimed.len(), self.unclaimed.capacity(), self.purge_at)
+        (
+            self.unclaimed.len(),
+            self.unclaimed.capacity(),
+            self.purge_at,
+        )
     }
 
     /// Hold `snapshot` for the run an analysis thread starts, so a breach

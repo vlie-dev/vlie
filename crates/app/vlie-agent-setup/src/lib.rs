@@ -54,8 +54,8 @@ mod atomic_output;
 pub mod cli;
 pub mod command;
 pub mod daemon_target;
+#[cfg(feature = "test-utils")]
+pub mod faults;
 pub mod patch;
 pub mod record;
 pub mod skills;
-#[cfg(feature = "test-utils")]
-pub mod faults;

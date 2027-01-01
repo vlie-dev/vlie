@@ -9,9 +9,9 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
+use vlie_ide_code_actions::code_actions::*;
 use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
-use vlie_ide_code_actions::code_actions::*;
 
 /// Renames a class header, asking for the name and the visibility.
 struct Header;
@@ -52,7 +52,12 @@ impl CodeActionProvider for Header {
         )]
     }
 
-    fn options(&self, _: &VlieDatabase, _: SourceFile, _: &CodeActionData) -> Vec<RefactoringOption> {
+    fn options(
+        &self,
+        _: &VlieDatabase,
+        _: SourceFile,
+        _: &CodeActionData,
+    ) -> Vec<RefactoringOption> {
         vec![
             RefactoringOption {
                 key: "name".into(),
@@ -125,7 +130,8 @@ fn compute(given: &[(&str, &str)]) -> Result<String, TransactionError> {
     let mut data = actions[0].data.clone();
     assert_eq!(registry.options(db.db(), file, &data).len(), 2);
     data.set_answers(answers(given));
-    let transaction = registry.compute_code_action(db.db(), file, &data, &FormatOptions::default())?;
+    let transaction =
+        registry.compute_code_action(db.db(), file, &data, &FormatOptions::default())?;
     let edits = &transaction.file_edits[0].edits;
     Ok(vlie_ide_edit::transaction::apply(
         file.content(db.db()),

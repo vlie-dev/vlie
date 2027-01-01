@@ -22,11 +22,9 @@ use vlie_lsp_protocol::cancellation::SERVER_CANCELLED;
 use vlie_lsp_protocol::router::Router;
 use vlie_lsp_scheduling::priority::*;
 use vlie_lsp_scheduling::revisions::Reruns;
-use vlie_lsp_session::executor::{
-    on_each_job, on_job, spawn_disk_job, spawn_job,
-};
-use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::executor::requests::request_snapshot;
+use vlie_lsp_session::executor::{on_each_job, on_job, spawn_disk_job, spawn_job};
+use vlie_lsp_session::server::ServerState;
 
 /// How long a test waits for held work to reach its thread.
 const ENTERED_WITHIN: Duration = Duration::from_secs(10);

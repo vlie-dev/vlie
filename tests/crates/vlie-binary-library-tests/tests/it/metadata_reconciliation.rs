@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::metadata_reconcile_fixtures::enrich_constructors;
-use vlie_metadata_kotlin::kotlin_metadata::{class_id_to_stub, decode_payload, JvmNames, MetadataAnnotation, MAX_RESOLVED_NAME_BYTES, jvm_accessor_names, descriptors, DiscardedJvmMethod};
-use vlie_metadata_kotlin::kotlin_proto::{NameTable, ProtoError};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_binary_declarations::class_stub::ClassStub;
+use vlie_metadata_kotlin::kotlin_metadata::{
+    DiscardedJvmMethod, JvmNames, MAX_RESOLVED_NAME_BYTES, MetadataAnnotation, class_id_to_stub,
+    decode_payload, descriptors, jvm_accessor_names,
+};
+use vlie_metadata_kotlin::kotlin_proto::{NameTable, ProtoError};
 
 use vlie_binary_declarations::class_stub::{
     MemberKind, MemberNullability, MemberSignature, MemberStub, TypeRef, Visibility,
@@ -185,7 +188,13 @@ fn metadata_overloads_parse_descriptors_once() {
         ));
     }
     descriptors::PARSES.set(0);
-    super::metadata_reconcile_fixtures::enrich_members(&mut stub, &functions, &[], false, &discarded);
+    super::metadata_reconcile_fixtures::enrich_members(
+        &mut stub,
+        &functions,
+        &[],
+        false,
+        &discarded,
+    );
     assert_eq!(stub.members.len(), functions.len());
     assert!(
         stub.members
@@ -208,7 +217,13 @@ fn metadata_discarded_annotations_are_linked_once() {
         }],
     }];
     let f = function("call", KotlinVisibility::Public, Some("()V"), 0);
-    super::metadata_reconcile_fixtures::enrich_members(&mut stub, &[f.clone(), f], &[], false, &discarded);
+    super::metadata_reconcile_fixtures::enrich_members(
+        &mut stub,
+        &[f.clone(), f],
+        &[],
+        false,
+        &discarded,
+    );
     assert_eq!(stub.members.len(), 1);
 }
 
@@ -450,7 +465,13 @@ fn discarded_deprecated_method_keeps_versioned_kotlin_annotations() {
         deprecated: true,
         annotations: annotations.clone(),
     }];
-    super::metadata_reconcile_fixtures::enrich_members(&mut stub, &[old, new], &[], true, &discarded);
+    super::metadata_reconcile_fixtures::enrich_members(
+        &mut stub,
+        &[old, new],
+        &[],
+        true,
+        &discarded,
+    );
     assert_eq!(stub.members.len(), 2);
     assert!(!stub.members[0].kotlin_only);
     assert!(stub.members[1].kotlin_only);
@@ -497,7 +518,13 @@ fn non_deprecated_synthetic_reified_inline_remains_callable() {
         Some("(Ljava/util/Collection;)[Ljava/lang/Object;"),
         1,
     );
-    super::metadata_reconcile_fixtures::enrich_members(&mut stub, &[reified_inline], &[], true, &discarded);
+    super::metadata_reconcile_fixtures::enrich_members(
+        &mut stub,
+        &[reified_inline],
+        &[],
+        true,
+        &discarded,
+    );
     assert_eq!(stub.members.len(), 1);
     assert_eq!(stub.members[0].name.as_str(), "toTypedArray");
     assert!(stub.members[0].kotlin_info.is_some());
@@ -881,15 +908,22 @@ fn package_members_without_jvm_artifacts_are_static() {
 
 #[test]
 fn descriptor_arity_counts_parameters() {
-    assert_eq!(descriptors::parse_method_descriptor("()V").map(|d| d.arity), Some(0));
-    assert_eq!(descriptors::parse_method_descriptor("(I[JLjava/lang/String;[[La/B;)V").map(|d| d.arity), Some(4));
-    assert_eq!(descriptors::parse_method_descriptor("(Lbroken").map(|d| d.arity), None);
+    assert_eq!(
+        descriptors::parse_method_descriptor("()V").map(|d| d.arity),
+        Some(0)
+    );
+    assert_eq!(
+        descriptors::parse_method_descriptor("(I[JLjava/lang/String;[[La/B;)V").map(|d| d.arity),
+        Some(4)
+    );
+    assert_eq!(
+        descriptors::parse_method_descriptor("(Lbroken").map(|d| d.arity),
+        None
+    );
 }
 
 #[test]
 fn jvm_names_raw_class_name_preserves_literal_dollar_only() {
-    
-
     let pool = vec![
         "p/Outer.Inner".to_owned(),
         "p/Foo$Bar".to_owned(),

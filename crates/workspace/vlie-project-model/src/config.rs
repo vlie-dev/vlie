@@ -334,13 +334,17 @@ struct RawProjectSection {
 /// Read the schema before deserializing keys, even when only one table is needed.
 #[cfg(feature = "test-utils")]
 /// Run the schema probe deserializer for schema introspection.
-pub fn deserialize_schema_probe<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+pub fn deserialize_schema_probe<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<(), D::Error> {
     RawSchemaProbe::deserialize(deserializer).map(drop)
 }
 
 #[cfg(feature = "test-utils")]
 /// Run the raw configuration deserializer for schema introspection.
-pub fn deserialize_raw_config<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+pub fn deserialize_raw_config<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<(), D::Error> {
     RawConfig::deserialize(deserializer).map(drop)
 }
 
@@ -452,11 +456,7 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
 }
 
 /// Parses the exact text read by a configuration consumer.
-pub fn parse_loaded(
-    content: &str,
-    path: &Path,
-    is_user: bool,
-) -> Result<Config, ConfigError> {
+pub fn parse_loaded(content: &str, path: &Path, is_user: bool) -> Result<Config, ConfigError> {
     let mut config = parse(content, path)?;
     if is_user {
         // The user configuration belongs to no project folder, so its globs

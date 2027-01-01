@@ -401,4 +401,3 @@ fn parse_params(sig: &[char], start: usize, end: usize) -> Result<Vec<ParsedPara
     }
     Ok(out)
 }
-

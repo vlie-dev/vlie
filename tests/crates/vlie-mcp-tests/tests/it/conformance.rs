@@ -17,12 +17,12 @@ use vlie_mcp::{
 };
 
 mod bounded_results;
-mod result_encoding;
-mod resource_watch;
-mod rate_limits;
-mod session_admission;
 mod call_lifecycle;
+mod rate_limits;
+mod resource_watch;
+mod result_encoding;
 mod scripts;
+mod session_admission;
 mod wire_metadata;
 
 const MODERN: &str = "2026-07-28";

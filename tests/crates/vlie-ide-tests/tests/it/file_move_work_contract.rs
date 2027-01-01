@@ -7,9 +7,9 @@ use vlie_salsa::TestDb;
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_salsa::SourceFile;
 use vlie_ide_edit::{formatting::ImportLayout, transaction::RefactoringTransaction};
 use vlie_ide_rename::{file_moves::*, rename::RenameError};
+use vlie_salsa::SourceFile;
 
 /// The text of each of `files` once `transaction` is applied.
 fn applied(db: &TestDb, transaction: &RefactoringTransaction, files: &[SourceFile]) -> Vec<String> {

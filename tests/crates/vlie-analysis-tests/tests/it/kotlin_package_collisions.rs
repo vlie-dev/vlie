@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
+use std::sync::Arc;
+use vlie_analysis_declarations_kotlin::semantic::redeclaration::package::*;
 use vlie_core::{FileId, Language};
+use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::{CompilationScope, FileAstId};
 use vlie_salsa::Db;
-use vlie_analysis_declarations_kotlin::semantic::redeclaration::package::*;
-use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::TestDb;
 
 #[test]
@@ -123,8 +123,7 @@ fn package_redeclarations_recompute_on_top_level_edit_and_backdate_on_body_edit(
     db.seal_workspace();
 
     let query = |db: &dyn Db| {
-        let pkg =
-            KotlinPackageScope::new(db, CompilationScope::of(db, a_id), SmolStr::new("p"));
+        let pkg = KotlinPackageScope::new(db, CompilationScope::of(db, a_id), SmolStr::new("p"));
         package_top_level_redeclarations(db, pkg)
     };
     let take_exec_count = || {

@@ -3,9 +3,9 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use vlie_core::ContentHash;
 use vlie_binary_archives::jimage::*;
 use vlie_binary_archives::verified::{BlockDigests, IO_CHUNK_BYTES};
+use vlie_core::ContentHash;
 
 #[test]
 fn a_location_cannot_repeat_an_attribute() {

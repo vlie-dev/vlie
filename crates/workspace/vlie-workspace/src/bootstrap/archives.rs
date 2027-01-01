@@ -82,10 +82,7 @@ pub fn processor_archives<'a>(
 /// reads the whole boot class path before the class path: a dependency that
 /// repackages `javax.crypto` doesn't shadow `jce.jar`'s. An archive both
 /// name keeps its boot position.
-pub fn after_boot_companions(
-    companions: Vec<PathBuf>,
-    archives: Vec<PathBuf>,
-) -> Vec<PathBuf> {
+pub fn after_boot_companions(companions: Vec<PathBuf>, archives: Vec<PathBuf>) -> Vec<PathBuf> {
     if companions.is_empty() {
         return archives;
     }

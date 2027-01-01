@@ -644,4 +644,3 @@ pub fn referenced_build_inputs<'a>(
     paths.dedup();
     paths
 }
-

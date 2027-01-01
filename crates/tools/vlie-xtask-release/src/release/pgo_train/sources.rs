@@ -218,4 +218,3 @@ pub fn first_per_language(files: &[Source]) -> Vec<&Source> {
     }
     chosen.into_iter().map(|(_, s)| s).collect()
 }
-

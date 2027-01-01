@@ -90,8 +90,7 @@ instead of analyzing against a stale project model.
   tests/crates/vlie-tests/tests/it/smoke.rs,
   editors/vscode/test/lookup.test.ts,
   editors/vim/coc-vlie/test/lookup.test.ts,
-  editors/neovim/test/spec/trust.lua,
-  editors/neovim/test/spec/unit.lua]
+  editors/neovim/test/spec/trust.lua, editors/neovim/test/spec/unit.lua]
 
 Vlie MUST NOT run a workspace's build scripts from the CLI, the MCP
 server, the daemon, or the language server until the user has trusted
@@ -170,7 +169,8 @@ a separate grant managed by the editor client.
 - status: approved
 - revised: 2026-12-09
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/invocation_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/invocation_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/invocation_contract.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/jvm_retry_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/wrapper_tests.rs]
@@ -215,7 +215,8 @@ NOT run `vlie sync` automatically after a build file changes.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/incremental_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/incremental_tests.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
@@ -283,7 +284,8 @@ module and write the modules that succeeded.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
@@ -305,7 +307,8 @@ per-run flag override.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
@@ -346,7 +349,8 @@ stale. Run `vlie sync`."
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs]
 
@@ -362,7 +366,8 @@ file, and configurable diagnostics are off in one.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs]
 
 A file's unqualified type lookups MUST resolve against its own module's
@@ -375,7 +380,8 @@ against every source file in the tree.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs]
 
 Maven sync MUST discover every module a multi-module reactor lists when
@@ -387,7 +393,8 @@ it runs on a modern JDK.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
@@ -448,7 +455,8 @@ suggest `gradle wrapper` or a Maven installation.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/tool.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
@@ -739,7 +747,8 @@ the build system.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/jvm_retry_tests.rs]
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/jvm_retry_tests.rs]
 
 When Gradle reports that the build requires a newer JVM runtime than the
 one running it, `vlie sync` MUST retry once with the smallest installed
@@ -751,7 +760,8 @@ JDK that satisfies the requirement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs]
@@ -815,7 +825,8 @@ fall back gracefully when no convention matches.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
@@ -915,7 +926,8 @@ project model MUST use that version as the module's Kotlin target.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
@@ -932,7 +944,8 @@ much as the first: on jackson-databind 8.7 s of the 12.6 s Maven time.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
@@ -979,7 +992,8 @@ module descriptor, which the `compile-java9` execution compiles with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
@@ -997,7 +1011,8 @@ generated type is a permanent false positive.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs]
@@ -1015,7 +1030,8 @@ roots stay empty without a compile.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
 When `vlie sync` runs with `--offline`, it MUST run every Maven command
@@ -1030,7 +1046,8 @@ reaches only Gradle.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs]
 
@@ -1048,7 +1065,8 @@ run to make faster.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
 When `vlie sync` reads a Maven project and the user did not explicitly
@@ -1065,7 +1083,8 @@ synchronization.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/effective_tests.rs,
@@ -1105,7 +1124,8 @@ element.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/impact_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/impact_tests.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/incremental_tests.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
@@ -1136,7 +1156,8 @@ be established reliably.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_kotlin_sync.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
@@ -1177,7 +1198,8 @@ model size bounded to the targets being worked on.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/actions_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/actions_tests.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/contracts/mod.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
@@ -1199,7 +1221,8 @@ build systems.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/reactor.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/contracts/reactor.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/freshness.rs]
 
 When `vlie sync` reads a multi-module Maven project it has synced
@@ -1246,7 +1269,8 @@ Maven version different from the project's wrapper.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/environment.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/environment.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/environment_contract.rs,
   tests/crates/vlie-project-tests/tests/it/private_network.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,

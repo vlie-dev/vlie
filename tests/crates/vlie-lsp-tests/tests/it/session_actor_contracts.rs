@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use async_lsp::ErrorCode;
+use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use async_lsp::ErrorCode;
 use tower::Service;
-use parking_lot::Mutex;
 use vlie_lsp_session::router::Router;
-use vlie_lsp_session::session::{SessionRouter, WorkspaceActor};
 use vlie_lsp_session::session::actor::{Dispatch, dispatch};
+use vlie_lsp_session::session::{SessionRouter, WorkspaceActor};
 
 /// One disk read suffices for all owners of a physical file. Its most
 /// recent unsaved editor wins over an even later saved buffer.

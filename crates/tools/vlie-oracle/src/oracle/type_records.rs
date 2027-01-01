@@ -117,4 +117,3 @@ pub fn configure_kotlin(command: &mut Command, plugin: &Path, output: &Path) -> 
 pub fn read_kotlin(path: &Path, files: &[(PathBuf, String)]) -> Result<Vec<TypeRecord>> {
     compiler_records(crate::verdict::kotlin::read_type_rows(path)?, files)
 }
-

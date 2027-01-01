@@ -4,13 +4,15 @@
 use std::path::{Path, PathBuf};
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::watch::{
-    RecoveredExtensions,
-    begin, disk_changed, indexed, install_recovered_extensions, is_extension_config,
-    is_extension_config_ancestor, replay_buffered, snapshot_requested, start_scanner,
+    RecoveredExtensions, begin, disk_changed, indexed, install_recovered_extensions,
+    is_extension_config, is_extension_config_ancestor, replay_buffered, snapshot_requested,
+    start_scanner,
 };
 use vlie_lsp_session::workspace::files_changed;
-use vlie_lsp_watch::session_watch::{DiskChanged, MAX_BUFFERED_EVENTS, ScannerSnapshotRequested, Watch};
 use vlie_lsp_tests::state::closed_state;
+use vlie_lsp_watch::session_watch::{
+    DiskChanged, MAX_BUFFERED_EVENTS, ScannerSnapshotRequested, Watch,
+};
 use vlie_vfs::{ChangeKind, RawFileEvent};
 
 /// REQ-9862: a batch the watcher or the scanner buffered while a folder
@@ -387,7 +389,8 @@ async fn a_project_extensions_config_name_is_covered_once_indexing_loads_it() {
     assert!(
         state
             .workspace
-            .watch.configuration()
+            .watch
+            .configuration()
             .covers(&root.join("lombok.config"))
     );
     assert!(!state.workspace.watch.configuration().covers(&own));
@@ -453,7 +456,8 @@ always = true
     let has_config = |state: &ServerState| {
         state
             .workspace
-            .watch.configuration()
+            .watch
+            .configuration()
             .covers(&root.join("own.config"))
     };
     assert!(!has_config(&state));

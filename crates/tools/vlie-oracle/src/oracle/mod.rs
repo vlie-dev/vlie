@@ -73,7 +73,11 @@ fn all_lints_toml() -> String {
 /// reports it under that option or the option with a value,
 /// `-Xdoclint:all/private`. A category is the one the javac of version
 /// `compiler` gives the diagnostic.
-pub fn lints_toml(disabled: &[String], options: &[String], compiler: vlie_core::JavaVersion) -> String {
+pub fn lints_toml(
+    disabled: &[String],
+    options: &[String],
+    compiler: vlie_core::JavaVersion,
+) -> String {
     let mut toml = String::from("[lint]\nenabled = true\n\n[lint.rules]\n");
     for kind in vlie_diagnostics::DiagnosticKind::ALL {
         let Some(category) = kind.javac_lint_at(compiler) else {
@@ -203,16 +207,17 @@ pub fn run(args: &OracleArgs) -> Result<()> {
         let work = root.join("target/oracle/kotlin-testdata");
         let version = crate::jdk::pins(&root)?.kotlinc.version;
         let kotlinc = reference_kotlinc(&version)?;
-        let only = args.only_tests.as_deref().map(kotlin_testdata::subjects::read_selection).transpose()?;
-        let selection = kotlin_testdata::Selection { suite: args.suite, shard: args.shard, only: only.as_ref() };
-        return kotlin_testdata::run_selected(
-            &args.paths,
-            selection,
-            &kotlinc,
-            &vlie,
-            &work,
-            &out,
-        );
+        let only = args
+            .only_tests
+            .as_deref()
+            .map(kotlin_testdata::subjects::read_selection)
+            .transpose()?;
+        let selection = kotlin_testdata::Selection {
+            suite: args.suite,
+            shard: args.shard,
+            only: only.as_ref(),
+        };
+        return kotlin_testdata::run_selected(&args.paths, selection, &kotlinc, &vlie, &work, &out);
     }
     files::run(args, &root, &vlie, &out)
 }
@@ -306,4 +311,3 @@ pub fn kotlinc_versions<'a>(versions: impl IntoIterator<Item = &'a str>) -> Stri
         format!("kotlinc-jvm {}", versions.join(", "))
     }
 }
-

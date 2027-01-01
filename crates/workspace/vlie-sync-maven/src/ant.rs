@@ -597,19 +597,11 @@ pub fn parse_unpacked_archives(
     out
 }
 
-pub fn declared_version(
-    project: roxmltree::Node,
-    group: &str,
-    artifact: &str,
-) -> Option<String> {
+pub fn declared_version(project: roxmltree::Node, group: &str, artifact: &str) -> Option<String> {
     listed_version(project, group, artifact).or_else(|| managed_version(project, group, artifact))
 }
 
-pub fn managed_version(
-    project: roxmltree::Node,
-    group: &str,
-    artifact: &str,
-) -> Option<String> {
+pub fn managed_version(project: roxmltree::Node, group: &str, artifact: &str) -> Option<String> {
     project
         .children()
         .find(|n| n.has_tag_name("dependencyManagement"))
@@ -657,4 +649,3 @@ pub fn interpolate(text: &str, project: roxmltree::Node) -> String {
     out.push_str(rest);
     out
 }
-

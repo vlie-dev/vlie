@@ -6,8 +6,8 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_formatter::{FormatOptions, imports::ImportLayout};
-use vlie_ide_edit::transaction::TransactionError;
 use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::transaction::TransactionError;
 use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
 #[test]
@@ -37,7 +37,8 @@ fn conflicting_names_qualify_only_the_use_in_java_and_kotlin() {
         assert_eq!(actions.len(), 1, "{text}");
         assert_eq!(actions[0].title, "Qualify as 'b.Helper'", "{text}");
         assert!(actions[0].preferred);
-        let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+        let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default())
+            .unwrap();
         let at = text.rfind("Helper").unwrap();
         let mut expected = text.to_owned();
         expected.insert_str(at, "b.");
@@ -257,8 +258,12 @@ fn organize_keeps_unused_imports_of_a_file_with_an_unresolved_name() {
         after.as_deref(),
         Some("package q;\nimport java.util.Map;\nclass A { Map<String, String> m; Missing x; }\n")
     );
-    let after =
-        vlie_ide_code_actions::code_actions::organized_text(db.db(), file, &[unused, missing], &options);
+    let after = vlie_ide_code_actions::code_actions::organized_text(
+        db.db(),
+        file,
+        &[unused, missing],
+        &options,
+    );
     assert_eq!(
         after.as_deref(),
         Some(
@@ -395,7 +400,8 @@ fn an_unresolved_type_offers_its_imports() {
     let titles: Vec<&str> = actions.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Import 'p.one.Helper'", "Import 'p.two.Helper'"]);
     assert!(actions.iter().all(|a| a.diagnostic == Some(0)));
-    let fix = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let fix =
+        compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     assert_eq!(
         fix.file_edits[0].edits[0].new_text,
         "\nimport p.one.Helper;"
@@ -439,7 +445,8 @@ fn an_unused_kotlin_import_is_removed_with_its_line() {
     );
     let actions = code_actions(db.db(), file, &[diagnostic]);
     assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
-    let fix = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let fix =
+        compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let after = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
     assert_eq!(after, "package p\n\nimport java.util.Map\n\nclass A\n");
 }
@@ -462,7 +469,8 @@ fn an_unused_import_is_removed_with_its_line() {
     );
     let actions = code_actions(db.db(), file, &[diagnostic]);
     assert_eq!(actions[0].title, "Remove unused import 'java.util.List'");
-    let fix = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let fix =
+        compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let after = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
     assert_eq!(
         after,
@@ -611,7 +619,8 @@ fn kotlin_script_import_follows_shebang_and_file_annotation() {
     let actions = code_actions(db.db(), file, &shown);
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Import 'p.Single'");
-    let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let tx =
+        compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     let expected = "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nimport p.Single\n\nval s: Single? = null\n";
     assert_eq!(
         vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
@@ -645,7 +654,8 @@ fn replace_text_offers_only_the_rewrite_a_diagnostic_carries() {
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].title, "Call 'Integer.parseInt'");
     assert!(actions[0].preferred);
-    let tx = compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let tx =
+        compute_code_action(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
     assert_eq!(
         vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
         "class A { int f(String s) { return Integer.parseInt(s); } }"

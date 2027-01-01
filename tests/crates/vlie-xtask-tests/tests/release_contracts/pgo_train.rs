@@ -1,9 +1,16 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_xtask_release::release::pgo_train::*;
-use std::{collections::BTreeSet, ffi::OsString, fs, path::Path, process::{Command, Stdio}, time::Duration};
 use anyhow::{Context as _, Result, bail};
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    fs,
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+use vlie_xtask_release::release::pgo_train::*;
 
 fn empty_filter() -> FilterArgs {
     FilterArgs {
@@ -393,7 +400,11 @@ done"#;
         ("textDocument/hover", false),
         ("shutdown", false),
     ] {
-        let answer = vlie_xtask_release::release::pgo_train::scenarios::ask(&mut server, method, &serde_json::json!({}));
+        let answer = vlie_xtask_release::release::pgo_train::scenarios::ask(
+            &mut server,
+            method,
+            &serde_json::json!({}),
+        );
         assert_eq!(answer.is_ok(), accepted, "{method}: {answer:?}");
     }
     Ok(())

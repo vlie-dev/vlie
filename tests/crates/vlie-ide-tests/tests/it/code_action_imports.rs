@@ -10,9 +10,9 @@ use salsa::Setter;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 
+use vlie_ide_code_actions::code_actions::{CodeAction, CodeActionKind, compute_code_action};
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
-use vlie_ide_code_actions::code_actions::{CodeActionKind, CodeAction, compute_code_action};
 
 fn fixture_archive(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

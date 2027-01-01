@@ -4,7 +4,6 @@
 mod cases {
     use vlie_xtask_release::release::installer_smoke::*;
 
-
     #[test]
     fn installers_smoke_repository_prefers_the_argument_then_the_workflow() {
         let some = |name: &str| Some(name.to_owned());

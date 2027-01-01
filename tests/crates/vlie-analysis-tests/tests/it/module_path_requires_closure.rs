@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use smol_str::SmolStr;
-use vlie_analysis_modules::module_graph::{ModuleGraph, ModuleNode, RequiresDir, ModulePath, module_path::unnamed_module_resolved};
+use std::sync::Arc;
+use vlie_analysis_modules::module_graph::{
+    ModuleGraph, ModuleNode, ModulePath, RequiresDir, module_path::unnamed_module_resolved,
+};
 
 /// A `requires` closure the workspace's descriptors state is followed
 /// from an `--add-modules` root, so a workspace module that a root

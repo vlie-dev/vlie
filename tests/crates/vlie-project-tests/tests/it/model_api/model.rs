@@ -993,7 +993,10 @@ fn a_glob_matches_module_ids() {
 /// file or a hand-edited model can hold any pattern.
 #[test]
 fn a_pattern_with_many_runs_ends_at_once() {
-    use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    };
     use tracing::field::{Field, Visit};
     use tracing_subscriber::prelude::*;
 
@@ -1007,7 +1010,11 @@ fn a_pattern_with_many_runs_ends_at_once() {
         }
     }
     impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for WildcardWork {
-        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
             if event.metadata().target() == "vlie_project_model::wildcard" {
                 event.record(&mut WildcardWork(Arc::clone(&self.0)));
             }
@@ -1035,7 +1042,10 @@ fn a_pattern_with_many_runs_ends_at_once() {
         ));
     });
     let steps = steps.load(Ordering::Relaxed);
-    assert!(steps > 0 && steps < 10_000, "wildcard work must stay bounded");
+    assert!(
+        steps > 0 && steps < 10_000,
+        "wildcard work must stay bounded"
+    );
 }
 
 /// REQ-9903: a run gives back what it took too much of, within one

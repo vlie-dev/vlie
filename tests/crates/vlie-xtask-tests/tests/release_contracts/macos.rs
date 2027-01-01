@@ -3,7 +3,6 @@
 
 use vlie_xtask_release::release::macos::*;
 
-
 #[test]
 fn the_secrets_are_all_set_or_none_is() {
     let values = |set: usize| {

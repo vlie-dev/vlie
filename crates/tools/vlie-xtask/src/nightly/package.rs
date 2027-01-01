@@ -6,9 +6,9 @@
 //! The archives have the names of a release's, which the installers read from
 //! `SHA256SUMS`.
 
-use std::io::Write as _;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -122,4 +122,3 @@ pub fn write_sums(directory: &Path) -> Result<()> {
     write!(std::io::stdout(), "{sums}").expect("writing task output");
     Ok(())
 }
-

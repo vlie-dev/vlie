@@ -62,11 +62,7 @@ impl<'a> Compilers<'a> {
 
     /// Run diagnostics and type attribution in independent tasks on the same
     /// worker. A failed worker is dropped and never returned to the pool.
-    pub fn capture(
-        &self,
-        options: &[OsString],
-        sources: &[PathBuf],
-    ) -> Result<(String, String)> {
+    pub fn capture(&self, options: &[OsString], sources: &[PathBuf]) -> Result<(String, String)> {
         let idle = self.idle.lock().pop();
         let mut worker = match idle {
             Some(worker) => worker,

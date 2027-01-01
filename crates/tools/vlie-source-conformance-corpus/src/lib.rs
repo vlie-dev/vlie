@@ -4,7 +4,7 @@
 //! Pinned upstream source files, lexer/parser/HIR conformance, and
 //! compiler verdict comparison.
 
-/// Downloading, dumping, and checking the upstream source corpora.
-pub mod corpus;
 /// Parsed commands and command dispatch.
 pub mod cli;
+/// Downloading, dumping, and checking the upstream source corpora.
+pub mod corpus;

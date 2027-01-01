@@ -16,7 +16,7 @@ mod parts;
 mod semantic;
 mod support;
 
+mod ext_contracts;
 mod starlark_argument_schema;
 mod starlark_plugins;
 mod starlark_rules;
-mod ext_contracts;

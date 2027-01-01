@@ -6,10 +6,12 @@
 use vlie_test_support as _;
 
 mod driver {
-    use vlie_bench_servers::servers::{choose, clear_state, build_phase_seconds, start_from_no_model, merge, once, scratch_clone};
-    use vlie_bench_harness::{servers::LaunchContext, outcome::Outcome};
+    use vlie_bench_harness::{outcome::Outcome, servers::LaunchContext};
     use vlie_bench_harness_tests::minimal_description;
     use vlie_bench_servers::servers::record::ScenarioResult;
+    use vlie_bench_servers::servers::{
+        build_phase_seconds, choose, clear_state, merge, once, scratch_clone, start_from_no_model,
+    };
 
     /// A run without a server it was asked for would pass for one that
     /// measured it.
@@ -149,7 +151,6 @@ mod catalog {
 
     use vlie_bench_servers::servers::catalog::{CATALOG, Spec};
 
-
     /// The identifiers SPC-0831's catalog table lists, read from the
     /// specification itself.
     fn specified() -> BTreeSet<String> {
@@ -209,10 +210,16 @@ mod catalog {
 }
 
 mod record {
-    use vlie_bench_servers::servers::record::{Kind, ScenarioResult, ComparisonRecord, ComparisonConditions, ServerConditions, ProjectResult, ServerResult, project_lines, summary};
     use serde_json::Value;
-    use vlie_bench_harness::{outcome::Tally, record::{Conditions, Unit}};
     use vlie_bench_harness::outcome::Outcome;
+    use vlie_bench_harness::{
+        outcome::Tally,
+        record::{Conditions, Unit},
+    };
+    use vlie_bench_servers::servers::record::{
+        ComparisonConditions, ComparisonRecord, Kind, ProjectResult, ScenarioResult,
+        ServerConditions, ServerResult, project_lines, summary,
+    };
 
     fn scenario(kind: Kind, runs: Vec<Vec<f64>>) -> ScenarioResult {
         let mut outcomes = Tally::default();
@@ -343,11 +350,14 @@ mod record {
 }
 
 mod milestones {
-    use vlie_bench_servers::servers::milestones::{plant, PLANTED_LINE, run, poll_within, passing};
-    use std::time::Duration;
-    use serde_json::json;
-    use vlie_bench_harness::{facts::positions::{Site, Expected}, outcome::Outcome};
     use super::session::{Fixture, Outcomes};
+    use serde_json::json;
+    use std::time::Duration;
+    use vlie_bench_harness::{
+        facts::positions::{Expected, Site},
+        outcome::Outcome,
+    };
+    use vlie_bench_servers::servers::milestones::{PLANTED_LINE, passing, plant, poll_within, run};
 
     /// REQ-4012: a project with no call and no type to ask for has no site,
     /// which isn't a request the server doesn't offer nor one answered at
@@ -444,12 +454,23 @@ mod session {
 
     use std::io::{BufReader, Write as _};
 
-    use vlie_bench_servers::servers::session::{Session, Progress, client_capabilities, provider_options};
-    use std::time::Instant;
     use serde_json::{Value, json};
-    use vlie_bench_harness::{facts::Facts, judge::failure, lsp_client::{Client, Message}, outcome::Outcome, record::Unit, servers::Description};
-    use vlie_bench_harness_tests::{lsp::{connected, frame, read_frame}, minimal_description};
-
+    use std::time::Instant;
+    use vlie_bench_harness::{
+        facts::Facts,
+        judge::failure,
+        lsp_client::{Client, Message},
+        outcome::Outcome,
+        record::Unit,
+        servers::Description,
+    };
+    use vlie_bench_harness_tests::{
+        lsp::{connected, frame, read_frame},
+        minimal_description,
+    };
+    use vlie_bench_servers::servers::session::{
+        Progress, Session, client_capabilities, provider_options,
+    };
 
     /// The project a session of a fake server works on: its files, the facts
     /// about them and a description that waits for no notification.
@@ -720,9 +741,12 @@ mod session {
 }
 
 mod completion {
-    use vlie_bench_servers::servers::scenarios::completion::{trigger_context, sync_kind, is_incomplete, find_item, listed_after_prefix, has_import_edit, prefix, utf16_len, keystroke, offset, pos_of, statement_end, replace};
     use serde_json::{Value, json};
     use vlie_bench_harness::facts::schema::Pos;
+    use vlie_bench_servers::servers::scenarios::completion::{
+        find_item, has_import_edit, is_incomplete, keystroke, listed_after_prefix, offset, pos_of,
+        prefix, replace, statement_end, sync_kind, trigger_context, utf16_len,
+    };
 
     #[test]
     fn a_keystroke_inserts_after_the_typed_characters_in_utf16_units() {
@@ -844,15 +868,20 @@ mod completion {
 }
 
 mod edits {
-    use vlie_bench_servers::servers::scenarios::edits::{Doc, Watch, NEW_BUFFER_USE_LINE, NEW_BUFFER_ERROR_LINE, offers_workspace_diagnostics, position_at, offset_at, differing, change_kind, sync_kinds, save_options, parameter_insertion, paste_block, braces, run, paste_and_undo, body_edit, burst, will_save_edits, save, pull_until, pull, new_buffer_text, error_lines, identifier_at};
+    use super::session::registration;
+    use super::session::{Fixture, Outcomes};
+    use serde_json::{Value, json};
     use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
-    use serde_json::{Value, json};
     use vlie_bench_harness::outcome::Outcome;
+    use vlie_bench_servers::servers::scenarios::edits::{
+        Doc, NEW_BUFFER_ERROR_LINE, NEW_BUFFER_USE_LINE, Watch, body_edit, braces, burst,
+        change_kind, differing, error_lines, identifier_at, new_buffer_text,
+        offers_workspace_diagnostics, offset_at, parameter_insertion, paste_and_undo, paste_block,
+        position_at, pull, pull_until, run, save, save_options, sync_kinds, will_save_edits,
+    };
     use vlie_bench_servers::servers::{Plan, catalog};
-    use super::session::registration;
-    use super::session::{Fixture, Outcomes};
 
     /// REQ-3990: a server that registers its diagnostic provider after
     /// `initialized`, with `workspaceDiagnostics` in the registration's
@@ -1159,16 +1188,21 @@ mod edits {
     }
 
     fn test_doc(text: &str, full: bool) -> Doc {
-        Doc::new("file:///A.java".to_string(), PathBuf::from("/A.java"), text.to_string(), full)
+        Doc::new(
+            "file:///A.java".to_string(),
+            PathBuf::from("/A.java"),
+            text.to_string(),
+            full,
+        )
     }
 }
 
 mod requests {
-    use vlie_bench_servers::servers::scenarios::requests::{run, evenly};
+    use super::session::{Fixture, Outcomes};
     use serde_json::json;
     use vlie_bench_harness::outcome::Outcome;
     use vlie_bench_servers::servers::Plan;
-    use super::session::{Fixture, Outcomes};
+    use vlie_bench_servers::servers::scenarios::requests::{evenly, run};
 
     fn plan() -> Plan {
         Plan {
@@ -1209,12 +1243,14 @@ mod requests {
 }
 
 mod formatting {
-    use vlie_bench_servers::servers::scenarios::requests::formatting::{on_type_triggers, format_twice, plant, method_lines};
+    use super::session::Fixture;
+    use super::session::registration;
     use serde_json::{Value, json};
     use vlie_bench_harness::{facts::schema::Pos, outcome::Outcome};
+    use vlie_bench_servers::servers::scenarios::requests::formatting::{
+        format_twice, method_lines, on_type_triggers, plant,
+    };
     use vlie_bench_servers::servers::scenarios::requests::text::lsp_range;
-    use super::session::registration;
-    use super::session::Fixture;
 
     /// REQ-3990: a server that registers on-type formatting after
     /// `initialized` formats on the characters the registration names.
@@ -1319,11 +1355,13 @@ mod formatting {
 }
 
 mod hints {
-    use vlie_bench_servers::servers::scenarios::requests::hints::{run, inline_value_lines, inline_value_params};
+    use super::session::{Fixture, Outcomes};
     use serde_json::json;
     use vlie_bench_harness::{facts::schema::Pos, outcome::Outcome};
+    use vlie_bench_servers::servers::scenarios::requests::hints::{
+        inline_value_lines, inline_value_params, run,
+    };
     use vlie_bench_servers::servers::{Plan, scenarios::requests::text::lsp_range};
-    use super::session::{Fixture, Outcomes};
 
     /// REQ-3944: a server that crashed gave no item to resolve because it
     /// crashed, not because it offers none.
@@ -1363,10 +1401,10 @@ mod hints {
 mod navigation {
     use std::path::PathBuf;
 
-    use vlie_bench_servers::servers::scenarios::requests::navigation::common_name_sites;
     use vlie_bench_harness::facts::positions::{Expected, Site};
     use vlie_bench_harness::facts::positions::{Location, Target};
     use vlie_bench_harness::facts::schema::{Pos, Span};
+    use vlie_bench_servers::servers::scenarios::requests::navigation::common_name_sites;
 
     fn site(name: &str, decl_line: u32, uses: usize) -> Site {
         let at = |line| Location {
@@ -1402,13 +1440,19 @@ mod navigation {
 }
 
 mod refactoring {
-    use vlie_bench_servers::servers::scenarios::requests::refactoring::{wait_error, run, renames_exactly, adds_back, offers_extract, blank_line, call_range, inserts, is_deferred, removes_planted, UNUSED_IMPORT};
+    use super::session::{Fixture, Outcomes};
+    use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
-    use serde_json::{Value, json};
-    use vlie_bench_harness::{facts::{schema::Pos, positions::Location}, outcome::Outcome};
+    use vlie_bench_harness::{
+        facts::{positions::Location, schema::Pos},
+        outcome::Outcome,
+    };
+    use vlie_bench_servers::servers::scenarios::requests::refactoring::{
+        UNUSED_IMPORT, adds_back, blank_line, call_range, inserts, is_deferred, offers_extract,
+        removes_planted, renames_exactly, run, wait_error,
+    };
     use vlie_bench_servers::servers::{Plan, scenarios::requests::text::lsp_range};
-    use super::session::{Fixture, Outcomes};
 
     /// An error pulled after the limit is late, however long one request may
     /// take.
@@ -1569,11 +1613,11 @@ mod refactoring {
 mod symbols {
     use serde_json::Value;
 
-    use vlie_bench_servers::servers::scenarios::requests::symbols::{broad_queries, run};
+    use super::session::{Fixture, Outcomes};
     use serde_json::json;
     use vlie_bench_harness::{facts::positions::Category, outcome::Outcome};
     use vlie_bench_servers::servers::Plan;
-    use super::session::{Fixture, Outcomes};
+    use vlie_bench_servers::servers::scenarios::requests::symbols::{broad_queries, run};
 
     /// REQ-3943: the empty query asks for every symbol and the letter for
     /// those most types start with, so no symbol answers neither.
@@ -1625,10 +1669,13 @@ mod symbols {
 mod text {
     use serde_json::json;
 
-    use vlie_bench_servers::servers::scenarios::requests::text::{offset, position, lsp_range, apply_edits, apply_workspace_edit, edits_for, apply_token_delta, decode_tokens, abbreviation, uri_names_class, uri_kind, first_uri};
     use serde_json::Value;
     use std::path::{Path, PathBuf};
     use vlie_bench_harness::facts::schema::Pos;
+    use vlie_bench_servers::servers::scenarios::requests::text::{
+        abbreviation, apply_edits, apply_token_delta, apply_workspace_edit, decode_tokens,
+        edits_for, first_uri, lsp_range, offset, position, uri_kind, uri_names_class,
+    };
 
     fn edit(l: u32, c: u32, el: u32, ec: u32, new_text: &str) -> Value {
         json!({"range": lsp_range(Pos(l, c), Pos(el, ec)), "newText": new_text})
@@ -1752,9 +1799,9 @@ mod text {
 }
 
 mod stress {
-    use vlie_bench_servers::servers::scenarios::stress::{offset, position_of, full_sync};
     use serde_json::json;
     use vlie_bench_harness::facts::schema::Pos;
+    use vlie_bench_servers::servers::scenarios::stress::{full_sync, offset, position_of};
 
     #[test]
     fn an_offset_counts_utf16_columns_and_clamps_to_the_line() {
@@ -1775,9 +1822,14 @@ mod stress {
 }
 
 mod broken {
-    use vlie_bench_servers::servers::scenarios::stress::broken::{Case, Break, broken_copy, broken, first_method_close, is_method_header, error_at_or_after};
     use serde_json::json;
-    use vlie_bench_harness::{facts::positions::{Site, Expected}, outcome::Outcome};
+    use vlie_bench_harness::{
+        facts::positions::{Expected, Site},
+        outcome::Outcome,
+    };
+    use vlie_bench_servers::servers::scenarios::stress::broken::{
+        Break, Case, broken, broken_copy, error_at_or_after, first_method_close, is_method_header,
+    };
     use vlie_bench_servers::servers::{catalog, scenarios::stress::position_of};
 
     const SOURCE: &str = "package p;\n\
@@ -1870,12 +1922,24 @@ mod broken {
 }
 
 mod concurrency {
-    use vlie_bench_servers::servers::scenarios::stress::concurrency::{identifier_end, answered_older_text, uncancelled, storm_calls, record_storm, five_in_flight, before_indexed, early_requests, interleave, IN_FLIGHT, OLDER_GRACE, collect_older_responses};
+    use super::session::{Fixture, Outcomes};
     use serde_json::{Value, json};
     use std::time::{Duration, Instant};
-    use vlie_bench_harness::{facts::{positions::{Site, Expected}, schema::Pos}, lsp_client::Response, outcome::Outcome, servers::LaunchContext};
+    use vlie_bench_harness::{
+        facts::{
+            positions::{Expected, Site},
+            schema::Pos,
+        },
+        lsp_client::Response,
+        outcome::Outcome,
+        servers::LaunchContext,
+    };
     use vlie_bench_servers::servers::catalog;
-    use super::session::{Fixture, Outcomes};
+    use vlie_bench_servers::servers::scenarios::stress::concurrency::{
+        IN_FLIGHT, OLDER_GRACE, answered_older_text, before_indexed, collect_older_responses,
+        early_requests, five_in_flight, identifier_end, interleave, record_storm, storm_calls,
+        uncancelled,
+    };
 
     #[test]
     fn an_identifier_ends_at_its_last_identifier_character() {
@@ -1974,13 +2038,25 @@ mod concurrency {
         assert_eq!(session.outcomes("M2"), [Outcome::Passed]);
         let now = std::cell::Cell::new(Instant::now());
         let mut waits = Vec::new();
-        let older = collect_older_responses(&[1, 2, 3, 4], || now.get(), |id, remaining| {
-            waits.push((id, remaining));
-            now.set(now.get() + remaining);
-            None::<Response>
-        });
+        let older = collect_older_responses(
+            &[1, 2, 3, 4],
+            || now.get(),
+            |id, remaining| {
+                waits.push((id, remaining));
+                now.set(now.get() + remaining);
+                None::<Response>
+            },
+        );
         assert!(older.is_empty());
-        assert_eq!(waits, [(1, OLDER_GRACE), (2, Duration::ZERO), (3, Duration::ZERO), (4, Duration::ZERO)]);
+        assert_eq!(
+            waits,
+            [
+                (1, OLDER_GRACE),
+                (2, Duration::ZERO),
+                (3, Duration::ZERO),
+                (4, Duration::ZERO)
+            ]
+        );
     }
 
     /// REQ-4012: M3 runs in a session of its own, where nothing else gives
@@ -2023,7 +2099,6 @@ mod concurrency {
         let mut broken = fixture.broken_session();
         let error = (Outcome::Error, None);
         assert_eq!(early_requests(&mut broken, &member, &file), (error, error));
-
     }
 
     #[test]
@@ -2036,12 +2111,14 @@ mod concurrency {
 }
 
 mod files {
-    use vlie_bench_servers::servers::scenarios::stress::files::{unwatched_precondition, run, discoverable, created, package_line, edited_files, same_path};
-    use std::path::PathBuf;
-    use serde_json::json;
-    use vlie_bench_harness::outcome::Outcome;
     use super::session::registration;
     use super::session::{Fixture, Outcomes};
+    use serde_json::json;
+    use std::path::PathBuf;
+    use vlie_bench_harness::outcome::Outcome;
+    use vlie_bench_servers::servers::scenarios::stress::files::{
+        created, discoverable, edited_files, package_line, run, same_path, unwatched_precondition,
+    };
 
     /// REQ-3996: a server that registers a watcher although the client
     /// declared no watched-file registration waits for events Q5 withholds,
@@ -2125,8 +2202,15 @@ mod files {
 }
 
 mod soak {
-    use vlie_bench_servers::servers::scenarios::stress::{offset, soak::{window_of, window_figure, flat_memory_outcome}};
-    use vlie_bench_harness::{facts::schema::Pos, outcome::Outcome, soak::{COMPLETION_EVERY, EDITS, space_edit}};
+    use vlie_bench_harness::{
+        facts::schema::Pos,
+        outcome::Outcome,
+        soak::{COMPLETION_EVERY, EDITS, space_edit},
+    };
+    use vlie_bench_servers::servers::scenarios::stress::{
+        offset,
+        soak::{flat_memory_outcome, window_figure, window_of},
+    };
 
     /// Applies one edit to `text`, as the server would.
     fn apply(text: &str, (start, end, insert): (Pos, Pos, &str)) -> String {

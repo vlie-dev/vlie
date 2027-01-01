@@ -144,7 +144,10 @@ impl TraceQueue {
         let (sender, receiver) = mpsc::sync_channel(capacity);
         let dropped = Arc::new(AtomicU64::new(0));
         (
-            Self { sender, dropped: dropped.clone() },
+            Self {
+                sender,
+                dropped: dropped.clone(),
+            },
             TraceDrain { receiver, dropped },
         )
     }
@@ -424,7 +427,6 @@ impl RequestTrace {
     pub fn hold_state(&self) -> impl Drop + '_ {
         self.0.state.lock()
     }
-
 
     /// Excludes this connection from emitted traces (used for `Control::Trace`).
     pub fn exclude_from_trace(&self) {

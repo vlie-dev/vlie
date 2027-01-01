@@ -162,12 +162,24 @@ impl DiskStagePlan {
 
 impl DiskStage {
     /// Read-only record of the source reads captured by this stage.
-    pub fn reads(&self) -> &FxHashMap<PathBuf, io::Result<DiskRead>> { &self.reads }
+    pub fn reads(&self) -> &FxHashMap<PathBuf, io::Result<DiskRead>> {
+        &self.reads
+    }
 
     /// Construct a stage from already captured observations.
     #[cfg(feature = "test-utils")]
-    pub fn from_observations(reader: DiskReader, events: Vec<Staged>, reads: FxHashMap<PathBuf, io::Result<DiskRead>>, settled: FxHashSet<PathBuf>) -> Self {
-        Self { reader, events, reads, settled }
+    pub fn from_observations(
+        reader: DiskReader,
+        events: Vec<Staged>,
+        reads: FxHashMap<PathBuf, io::Result<DiskRead>>,
+        settled: FxHashSet<PathBuf>,
+    ) -> Self {
+        Self {
+            reader,
+            events,
+            reads,
+            settled,
+        }
     }
 
     /// Leave every file at or under `path` as the VFS holds it when this

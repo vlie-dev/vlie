@@ -144,10 +144,14 @@ pub struct Opened {
 
 impl Opened {
     /// Number of recent image entries retained.
-    pub fn len(&self) -> usize { self.entries.len() }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
 
     /// Whether the recent image index is empty.
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 
     /// Read and promote an image matching the supplied stamp.
     pub fn get(&mut self, path: &Path, stamp: &Stamp) -> Option<Arc<JImage>> {

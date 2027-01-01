@@ -105,11 +105,7 @@ fn assert_interrupted(status: ExitStatus, case: &str) {
 
 /// Interrupt and wait without closing stdin, even if the producer leaves
 /// its end open. The deadline only guards against a hung process.
-fn interrupt_and_wait(
-    child: &mut Child,
-    engines: &[u32],
-    case: &str,
-) -> ExitStatus {
+fn interrupt_and_wait(child: &mut Child, engines: &[u32], case: &str) -> ExitStatus {
     eprintln!("interrupting {case}");
     let deadline = Instant::now() + Duration::from_secs(120);
     interrupt(child.id());
@@ -131,9 +127,11 @@ fn interrupt_and_wait(
 /// the client leaving. Its completion log follows cleanup and the reply.
 fn wait_for_cancelled_calls(home: &Home, count: usize) {
     eventually("the daemon completed the cancelled requests", || {
-        home.log().lines().filter(|line| {
-            line.contains("finished command call") && line.contains("cancelled")
-        }).count() >= count
+        home.log()
+            .lines()
+            .filter(|line| line.contains("finished command call") && line.contains("cancelled"))
+            .count()
+            >= count
     });
 }
 

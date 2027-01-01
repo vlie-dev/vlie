@@ -65,9 +65,9 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 - **Registration**: `textDocument/codeLens` (with
   `resolveProvider: true`) registers at `FullSemantic`
-  (`crates/app/vlie-lsp-protocol/src/registration.rs`). Library documents
-  list reference lenses for their resolved declarations, with symbols
-  identifying the document's archive view.
+  (`crates/app/vlie-lsp-protocol/src/registration.rs`). Library
+  documents list reference lenses for their resolved declarations, with
+  symbols identifying the document's archive view.
 - **References lens (`REQ-9837`)**: Placed on the declaration name range
   of every class, interface, enum, record, annotation, object, method,
   Kotlin top-level function, constructor, field, and Kotlin property. A
@@ -193,10 +193,10 @@ document (`SPC-0260`).
 - Before `FullSemantic`, a valid command returns `null` without sending
   an edit (`REQ-8807`).
 - Uses the same current-document checks as `codeAction/resolve`
-  (`SPC-0370`). A `quickfix` code action follows its diagnostic anchor, a source
-  action matches by kind and title, a rewrite follows its method symbol,
-  and extract local revalidates the anchored expression range and text
-  hash. A stale target returns `-32801 ContentModified`.
+  (`SPC-0370`). A `quickfix` code action follows its diagnostic anchor,
+  a source action matches by kind and title, a rewrite follows its
+  method symbol, and extract local revalidates the anchored expression
+  range and text hash. A stale target returns `-32801 ContentModified`.
 - Builds a validated `RefactoringTransaction`, converts it to an LSP
   `WorkspaceEdit`, and sends `workspace/applyEdit` labeled with the
   action's title.

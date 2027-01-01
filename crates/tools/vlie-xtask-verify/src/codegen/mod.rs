@@ -190,4 +190,3 @@ pub fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
     written.context("writing generated source to rustfmt stdin")?;
     String::from_utf8(out.stdout).context("rustfmt produced non-UTF-8 output")
 }
-

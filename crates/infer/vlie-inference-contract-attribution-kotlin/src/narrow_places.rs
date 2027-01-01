@@ -9,17 +9,15 @@ use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
-use vlie_inference_context::context::InferenceContext;
 use vlie_inference_candidate_preparation::place_receivers::{delegated_local, dispatch_receiver};
+use vlie_inference_context::context::InferenceContext;
 use vlie_inference_flow_facts::{NarrowTarget, place_read};
 
-use vlie_inference_type_lookup::body_scope_type_lookup::{
-    value_candidate,
-};
 use vlie_inference_member_attribution::member_access_and_type_resolution::path_candidates;
 use vlie_inference_receiver_lookup::lexical_receiver_tower::lexical_receivers;
 use vlie_inference_receiver_lookup::receiver_scope::{class_with_members_of, kotlin_this};
 use vlie_inference_type_attribution::member_type_projection::path_scope;
+use vlie_inference_type_lookup::body_scope_type_lookup::value_candidate;
 
 /// Use the same key for guards, reads, contracts and writes, including writes
 /// found before expression evaluation by the loop and exception prepasses.
@@ -662,4 +660,3 @@ fn dispatch_receiver_id<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) ->
         _ => owner,
     }
 }
-

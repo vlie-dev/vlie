@@ -68,7 +68,9 @@ impl Family {
 
     /// Tracks a command from a process snapshot.
     pub fn from_process(command: Process) -> Self {
-        Self { members: vec![command] }
+        Self {
+            members: vec![command],
+        }
     }
 
     /// All observed members of the command family, including exited parents.
@@ -196,4 +198,3 @@ fn parse_line(line: &str) -> Result<Option<Process>> {
         started,
     }))
 }
-

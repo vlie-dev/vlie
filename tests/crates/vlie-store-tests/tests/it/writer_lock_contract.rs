@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
+use parking_lot::Mutex;
 use std::fs::{OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use parking_lot::Mutex;
-use vlie_store::lock::{WriteLocks, LockError};
+use vlie_store::lock::{LockError, WriteLocks};
 
 /// Far longer than any step of a test takes on a loaded machine.
 const LONG: Duration = Duration::from_secs(60);
@@ -14,7 +14,11 @@ const LONG: Duration = Duration::from_secs(60);
 /// Inspect the on-disk queue under the same file lock as a peer reader.
 /// The format is an eight-byte ticket header followed by 20-byte records.
 fn queue_len(dir: &Path, deadline: Instant) -> usize {
-    let file = OpenOptions::new().read(true).write(true).open(dir.join("turnstile.lock")).unwrap();
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join("turnstile.lock"))
+        .unwrap();
     loop {
         match file.try_lock() {
             Ok(()) => break,
@@ -30,7 +34,10 @@ fn queue_len(dir: &Path, deadline: Instant) -> usize {
     if size == 0 {
         return 0;
     }
-    assert!(size >= 8 && (size - 8).is_multiple_of(20), "invalid queue length: {size}");
+    assert!(
+        size >= 8 && (size - 8).is_multiple_of(20),
+        "invalid queue length: {size}"
+    );
     ((size - 8) / 20) as usize
 }
 
@@ -118,18 +125,29 @@ fn a_dead_waiter_in_the_queue_is_cleared_at_once() {
     let locks = WriteLocks::open(dir.path()).unwrap();
     let held = locks.acquire(LONG).ok().unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "writer_lock_contract::a_dead_waiter_in_the_queue_is_cleared_at_once"])
+        .args([
+            "--exact",
+            "writer_lock_contract::a_dead_waiter_in_the_queue_is_cleared_at_once",
+        ])
         .env(CHILD, dir.path())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn().unwrap();
+        .spawn()
+        .unwrap();
     wait_for_queue_len(dir.path(), 1);
     child.kill().unwrap();
     child.wait().unwrap();
-    assert_eq!(queue_len(dir.path(), Instant::now() + LONG), 1, "the killed waiter left its queue record");
+    assert_eq!(
+        queue_len(dir.path(), Instant::now() + LONG),
+        1,
+        "the killed waiter left its queue record"
+    );
     drop(held);
     let held = locks.acquire(Duration::ZERO);
-    assert!(held.is_ok(), "orphaned queue entry blocked zero-wait acquire");
+    assert!(
+        held.is_ok(),
+        "orphaned queue entry blocked zero-wait acquire"
+    );
     assert_eq!(queue_len(dir.path(), Instant::now() + LONG), 0);
 }
 

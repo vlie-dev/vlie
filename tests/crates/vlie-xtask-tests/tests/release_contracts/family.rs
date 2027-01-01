@@ -4,7 +4,6 @@
 mod cases {
     use vlie_xtask_release::pgo::family::*;
 
-
     const fn process(id: u32, parent: u32, group: u32, started: i64) -> Process {
         Process {
             id,

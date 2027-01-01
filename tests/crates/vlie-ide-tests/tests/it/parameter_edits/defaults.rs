@@ -487,12 +487,13 @@ fn a_default_that_reads_its_neighbor_in_a_string_template_cannot_move_before_it(
         let db = writer.test_db().db();
         let file = writer.source_file(0);
         let at = file.content(db).find("a: Int").unwrap();
-        let (declaration, index) = vlie_ide_parameter_edits::change_signature::declaration::Declaration::at(
-            db,
-            file,
-            TextRange::empty(rowan::TextSize::try_from(at).unwrap()),
-        )
-        .unwrap();
+        let (declaration, index) =
+            vlie_ide_parameter_edits::change_signature::declaration::Declaration::at(
+                db,
+                file,
+                TextRange::empty(rowan::TextSize::try_from(at).unwrap()),
+            )
+            .unwrap();
         assert_eq!(
             declaration.check_default_order(index),
             Err(Refusal::DefaultDependency)

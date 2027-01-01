@@ -4,12 +4,12 @@
 //! Whether a model run generates sources, judged from the previous model
 //! and file times.
 
-use vlie_sync_maven::build::{COMPILE_RECORDS, ModelLifecycle, model_lifecycle};
 use super::super::fixture::{archive, calls, effective_pom, fake_project, ran_test_compile};
-use std::path::Path;
 use super::super::sync_maven;
-use vlie_sync_core::{ProjectConfig, SyncOptions};
+use std::path::Path;
 use vlie_sync_core::config::FailedBuild;
+use vlie_sync_core::{ProjectConfig, SyncOptions};
+use vlie_sync_maven::build::{COMPILE_RECORDS, ModelLifecycle, model_lifecycle};
 
 /// A built reactor of two aggregators, the root and `g`, and two modules:
 /// `a`, with tests, and `b`, which `g` lists, with none, so only its main

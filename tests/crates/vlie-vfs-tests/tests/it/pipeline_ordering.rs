@@ -133,7 +133,11 @@ fn every_overlay_returns_whenever_its_wake_marker_arrives() {
     }
     drop(taken_tx);
     sender.join().unwrap();
-    assert_eq!(pipeline.drain().len(), 1, "the disk batch retained its event");
+    assert_eq!(
+        pipeline.drain().len(),
+        1,
+        "the disk batch retained its event"
+    );
 }
 
 /// REQ-1088, REQ-8259: overlays queued before every call return at once,
@@ -151,15 +155,11 @@ fn queued_overlays_on_every_call_do_not_starve_disk_events() {
     let debouncer = Debouncer::new(window, 50, window, window);
     let opened = Instant::now();
     let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let (mut pipeline, _senders) = ChangePipeline::with_clock(
-        vfs,
-        SourceRootRegistry::new(),
-        debouncer,
-        {
+    let (mut pipeline, _senders) =
+        ChangePipeline::with_clock(vfs, SourceRootRegistry::new(), debouncer, {
             let ticks = Arc::clone(&ticks);
             move || opened + Duration::from_millis(ticks.load(Ordering::Relaxed))
-        },
-    );
+        });
     std::fs::write(&saved, "class Saved { int y; }").unwrap();
     pipeline.submit(modified(&saved));
 

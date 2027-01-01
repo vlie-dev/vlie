@@ -44,9 +44,7 @@ pub struct DiskCache {
 impl DiskCache {
     /// Create a disk cache rooted at `dir`.
     pub fn new(dir: PathBuf) -> Self {
-        Self {
-            dir,
-        }
+        Self { dir }
     }
 
     /// Return the on-disk path for a pack's cache entry under the given engine.
@@ -440,4 +438,3 @@ impl Hasher for Sha256Hasher {
         self.0.update(bytes);
     }
 }
-

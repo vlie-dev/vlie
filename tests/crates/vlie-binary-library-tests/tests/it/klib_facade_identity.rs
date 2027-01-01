@@ -28,9 +28,8 @@ fn composite_components_with_one_module_name_stay_apart() {
         unique_name: Some("kotlin-stdlib-common".into()),
         classes: Vec::new(),
     };
-    let facade = |prefix: &str| {
-        facade_name("kotlin", &component_identity(prefix, &contents), "0_kotlin")
-    };
+    let facade =
+        |prefix: &str| facade_name("kotlin", &component_identity(prefix, &contents), "0_kotlin");
     assert_eq!(
         facade("commonMain/default/"),
         "kotlin.__kotlin_stdlib_common__commonMain__0_kotlin"

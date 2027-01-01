@@ -12,11 +12,11 @@ use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use super::graph::WorkspaceGraph;
-use super::jobs::{Selected, TestList, TestTool, validate_test_coverage};
-use super::jobs::subjects;
-use super::changes::rust_diff;
 use super::EditScope;
+use super::changes::rust_diff;
+use super::graph::WorkspaceGraph;
+use super::jobs::subjects;
+use super::jobs::{Selected, TestList, TestTool, validate_test_coverage};
 use super::scope::ChangeScope;
 use super::selection;
 use vlie_xtask_core::workspace::git;
@@ -198,7 +198,10 @@ pub fn gold_inventory(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>>
                 format!("kind:{}", suite.name()),
                 format!("language:{language}"),
             ] {
-                inventory.entry(division).or_default().extend(ids.iter().cloned());
+                inventory
+                    .entry(division)
+                    .or_default()
+                    .extend(ids.iter().cloned());
             }
         }
     }
@@ -235,7 +238,8 @@ fn inventory_with_graph(root: &Path, graph: &WorkspaceGraph, mode: Mode) -> Resu
                 dir: dir.to_owned(),
                 test_crate: dir.starts_with("tests/crates/") || graph.test_crates.contains(name),
                 analysis: graph.gold_crates.contains(name),
-                test_dependencies: graph.tested_dependency_closure(&BTreeSet::from([name.to_owned()]))?,
+                test_dependencies: graph
+                    .tested_dependency_closure(&BTreeSet::from([name.to_owned()]))?,
                 integration_targets: graph
                     .integration_targets
                     .get(name)
@@ -245,7 +249,13 @@ fn inventory_with_graph(root: &Path, graph: &WorkspaceGraph, mode: Mode) -> Resu
             Ok((name.to_owned(), info))
         })
         .collect::<Result<_>>()?;
-    Ok(Plan { commit, tree, mode, jobs: Vec::new(), crates })
+    Ok(Plan {
+        commit,
+        tree,
+        mode,
+        jobs: Vec::new(),
+        crates,
+    })
 }
 
 /// The commit and tree that a plan describes.
@@ -270,39 +280,81 @@ pub fn from_test_list(root: &Path, mode: Mode, list: &TestList) -> Result<Plan> 
             let scope = ChangeScope::detect(root, &graph, Some("HEAD^1"))?;
             ensure!(scope.git_available, "git cannot tell what changed");
             let diff = rust_diff(root, Some("HEAD^1"));
-            (Selected::for_change(root, list, &graph, &scope, &diff)?, EditScope::Stated)
+            (
+                Selected::for_change(root, list, &graph, &scope, &diff)?,
+                EditScope::Stated,
+            )
         }
     };
-    let selected_names: BTreeSet<_> = selected.crates.iter().map(|krate| krate.krate.clone()).collect();
+    let selected_names: BTreeSet<_> = selected
+        .crates
+        .iter()
+        .map(|krate| krate.krate.clone())
+        .collect();
     let mut plan = inventory_with_graph(root, &graph, mode)?;
-    let mut jobs: Vec<_> = subjects::jobs(root, list, &graph, &selected_names)?.into_iter().map(|crate_job| {
-        let work = Work::Unit { crates: crate_job.crates.split_whitespace().map(str::to_owned).collect() };
-        let mut job = Job::new(crate_job.name, work, crate_job.tools);
-        job.filter = crate_job.filter;
-        job.partition = crate_job.partition;
-        job.test_ids = crate_job.test_ids;
-        job
-    }).collect();
+    let mut jobs: Vec<_> = subjects::jobs(root, list, &graph, &selected_names)?
+        .into_iter()
+        .map(|crate_job| {
+            let work = Work::Unit {
+                crates: crate_job
+                    .crates
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect(),
+            };
+            let mut job = Job::new(crate_job.name, work, crate_job.tools);
+            job.filter = crate_job.filter;
+            job.partition = crate_job.partition;
+            job.test_ids = crate_job.test_ids;
+            job
+        })
+        .collect();
     let mut covered_fixtures = BTreeSet::new();
     let gold_topics = subjects::gold_topics(root)?;
     for suite in Suite::ALL {
         for language in LANGUAGES {
             let chosen: Vec<_> = if suite == Suite::Layers {
-                if selected.layers { fixtures(root, suite, language)? } else { Vec::new() }
+                if selected.layers {
+                    fixtures(root, suite, language)?
+                } else {
+                    Vec::new()
+                }
             } else {
                 let prefix = format!("tests/{}/{language}/", suite.name());
-                selected.fixtures.iter().filter(|path| path.starts_with(&prefix)).cloned().collect()
+                selected
+                    .fixtures
+                    .iter()
+                    .filter(|path| path.starts_with(&prefix))
+                    .cloned()
+                    .collect()
             };
-            if chosen.is_empty() { continue; }
-            if suite != Suite::Layers { covered_fixtures.extend(chosen.iter().cloned()); }
+            if chosen.is_empty() {
+                continue;
+            }
+            if suite != Suite::Layers {
+                covered_fixtures.extend(chosen.iter().cloned());
+            }
             let mut topics: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for path in chosen {
-                let topic = if suite == Suite::Diagnostics { subjects::topic_for(&gold_topics, &path)?.to_owned() } else { suite.name().to_owned() };
+                let topic = if suite == Suite::Diagnostics {
+                    subjects::topic_for(&gold_topics, &path)?.to_owned()
+                } else {
+                    suite.name().to_owned()
+                };
                 topics.entry(topic).or_default().push(path);
             }
             for (topic, fixtures) in topics {
-                let work = Work::Gold { suite, language: language.to_owned(), shard: 1, shards: 1 };
-                let label = if suite == Suite::Diagnostics { format!("{language}: {topic}") } else { format!("{language}: {topic} gold fixtures") };
+                let work = Work::Gold {
+                    suite,
+                    language: language.to_owned(),
+                    shard: 1,
+                    shards: 1,
+                };
+                let label = if suite == Suite::Diagnostics {
+                    format!("{language}: {topic}")
+                } else {
+                    format!("{language}: {topic} gold fixtures")
+                };
                 let mut job = Job::new(label, work, [TestTool::Jdk, TestTool::Gold].into());
                 job.gold_fixtures = fixtures;
                 job.edits = edits.as_env().to_owned();
@@ -310,13 +362,19 @@ pub fn from_test_list(root: &Path, mode: Mode, list: &TestList) -> Result<Plan> 
             }
         }
     }
-    ensure!(covered_fixtures == selected.fixtures, "a selected gold fixture has no job");
+    ensure!(
+        covered_fixtures == selected.fixtures,
+        "a selected gold fixture has no job"
+    );
     let mut archives = BTreeMap::new();
     for job in &mut jobs {
         job.archive = match &job.work {
             Work::Unit { crates } => {
                 let index = archives.len();
-                archives.entry(crates.clone()).or_insert_with(|| format!("coverage-unit-{index}")).clone()
+                archives
+                    .entry(crates.clone())
+                    .or_insert_with(|| format!("coverage-unit-{index}"))
+                    .clone()
             }
             Work::Gold { .. } => "coverage-gold-build".to_owned(),
         };

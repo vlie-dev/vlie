@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::File;
-use std::rc::Rc;
 use std::cell::RefCell;
-use vlie_core::ContentHash;
-use vlie_binary_declarations::ClassStub;
-use vlie_binary_archives::jar::*;
-use zip::ZipArchive;
+use std::fs::File;
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
+use std::rc::Rc;
+use vlie_binary_archives::jar::*;
+use vlie_binary_declarations::ClassStub;
+use vlie_core::ContentHash;
+use zip::ZipArchive;
 
 fn rewrite_during_parse(rewrites: &RefCell<Vec<(PathBuf, Vec<u8>)>>) {
     if let Some((path, bytes)) = rewrites.borrow_mut().pop() {
@@ -147,8 +147,8 @@ fn jar_with_stale_unicode_path() -> Vec<u8> {
     const PLACEHOLDER: u16 = 0x4242;
     let mut field = vec![1u8, 0, 0, 0, 0];
     field.extend_from_slice(b"b/B.class");
-    let mut options = zip::write::FullFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let mut options =
+        zip::write::FullFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     options.add_extra_field(PLACEHOLDER, &field, false).unwrap();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     zip.start_file("a/A.class", options).unwrap();

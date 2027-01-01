@@ -3,12 +3,10 @@
 
 //! Read retained partially completed call and branch facts.
 
-
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_type_model::{InferTy, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-
 
 /// A Kotlin block's final value expression, following nested block tails.
 pub fn lambda_tail<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -157,7 +155,9 @@ pub fn joint_argument<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return Some(JoinedKind::Branches(branches));
     }
     let values = ctx.kotlin_joined_lambda_results.get(&arg)?;
-    vlie_inference_expression_disambiguation::qualified_call_candidates::callback_return_type(ctx, formal)?;
+    vlie_inference_expression_disambiguation::qualified_call_candidates::callback_return_type(
+        ctx, formal,
+    )?;
     let results = values
         .iter()
         .map(|value| match value {

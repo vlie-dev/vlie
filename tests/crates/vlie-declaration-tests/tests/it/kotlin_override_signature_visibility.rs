@@ -4,12 +4,12 @@
 use vlie_salsa::TestDb;
 
 use std::sync::Arc;
-use vlie_salsa::{Db, TypeId, DeclOrigin};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_index::declaration_resolver::DirectSupertypes;
 use vlie_declaration_types::ItemLoc;
-use vlie_item_tree::{MemberItem, Name, TypeRef, Visibility};
 use vlie_declarations_kotlin::override_visibility::{Overriding, widest_overridden_with};
+use vlie_item_tree::{MemberItem, Name, TypeRef, Visibility};
+use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 /// Lightweight supertype resolver for unit tests in `vlie-declarations-kotlin`, where
 /// `vlie-name-resolution` is not linked.
@@ -54,11 +54,9 @@ fn test_supertypes<'db>(
 #[test]
 fn is_underscore_property_matches_java_getter_name() {
     let mut db = TestDb::new();
-    db.add_java(
-        "package p; public class Base { protected boolean is_open() { return true; } }",
-    );
-    let (kt_file, kt_id) = db
-        .add_kotlin("package p\nclass Sub : Base() { override val is_open: Boolean = false }");
+    db.add_java("package p; public class Base { protected boolean is_open() { return true; } }");
+    let (kt_file, kt_id) =
+        db.add_kotlin("package p\nclass Sub : Base() { override val is_open: Boolean = false }");
     db.seal_workspace();
     let tree = vlie_item_tree::queries::item_tree(db.db(), kt_file);
     let sub_loc = ItemLoc::top_level(0);

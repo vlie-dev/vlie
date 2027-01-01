@@ -28,10 +28,10 @@
 //! each skipped example with its reason, apart from the figures. A hidden
 //! `-XD` option reaches both javac and Vlie's project, as a build passes it.
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -1064,7 +1064,10 @@ fn read_verdict(
 /// at its options (ADR-0590). One that names no file, such as an option's
 /// warning, has no position, so it gets an empty file name and line 0, which a
 /// compilation-level Vlie diagnostic pairs with (REQ-9998).
-pub fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> Result<(Vec<ToolDiagnostic>, bool)> {
+pub fn parse_helper(
+    text: &str,
+    staged: &[(String, PathBuf)],
+) -> Result<(Vec<ToolDiagnostic>, bool)> {
     let mut files: FxHashMap<PathBuf, usize> = FxHashMap::default();
     for (index, (_, path)) in staged.iter().enumerate() {
         if let Ok(canonical) = path.canonicalize() {
@@ -1304,4 +1307,3 @@ fn capture(
         .with_context(|| format!("collecting the capture of {}", project.display()))?;
     Ok(())
 }
-

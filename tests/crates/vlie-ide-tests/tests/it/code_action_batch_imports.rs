@@ -9,11 +9,11 @@ use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::AnalysisDraft;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
-use vlie_ide_code_actions::code_actions::*;
-use vlie_ide_edit::formatting::FormatOptions;
 use smol_str::SmolStr;
 use vlie_diagnostics::Diagnostic;
-use vlie_ide_edit::transaction::{apply, TransactionError};
+use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::formatting::FormatOptions;
+use vlie_ide_edit::transaction::{TransactionError, apply};
 
 /// Removes the import `line` of `text`, the `nth` of its spelling.
 fn remove(text: &str, line: &str, nth: usize) -> CodeActionData {
@@ -46,14 +46,33 @@ fn batched(text: &str, language: Language, mut fixes: Vec<CodeActionData>) -> St
     db.seal_workspace();
     let registry = if language == Language::Kotlin {
         let defaults = CodeActionRegistry::default();
-        let remove = defaults.providers().iter().copied().find(|provider| provider.codes().contains(&DiagnosticKind::KUnusedImport)).expect("remove import provider");
-        let fix_all = defaults.providers().iter().copied().find(|provider| provider.kind() == CodeActionKind::FixAll).expect("fix all provider");
+        let remove = defaults
+            .providers()
+            .iter()
+            .copied()
+            .find(|provider| provider.codes().contains(&DiagnosticKind::KUnusedImport))
+            .expect("remove import provider");
+        let fix_all = defaults
+            .providers()
+            .iter()
+            .copied()
+            .find(|provider| provider.kind() == CodeActionKind::FixAll)
+            .expect("fix all provider");
         CodeActionRegistry::new(Box::leak(Box::new([remove, fix_all, &HelperProvider])))
     } else {
         CodeActionRegistry::default()
     };
     let mut run = || {
-        let tx = registry.compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
+        let tx = registry
+            .compute_code_action(
+                db.db(),
+                file,
+                &CodeActionData::FixAll {
+                    fixes: fixes.to_vec(),
+                },
+                &FormatOptions::default(),
+            )
+            .unwrap();
         fixes.reverse();
         apply(text, &tx.file_edits[0].edits)
     };
@@ -152,7 +171,15 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
         replace(class, "return 0;", "return Helper.a();", "p.Helper"),
         replace(class, "return 1;", "return Helper.b();", "q.Helper"),
     ];
-    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(
+        db.db(),
+        file,
+        &CodeActionData::FixAll {
+            fixes: fixes.to_vec(),
+        },
+        &FormatOptions::default(),
+    )
+    .unwrap();
     assert_eq!(
         apply(class, &tx.file_edits[0].edits),
         "import p.Helper;\n\n\
@@ -164,7 +191,12 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
     let (db, file) = TestDb::single_java(&bound);
     let clash = replace(&bound, "return 1;", "return Helper.b();", "q.Helper");
     assert!(matches!(
-        compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: vec![clash] }, &FormatOptions::default()),
+        compute_code_action(
+            db.db(),
+            file,
+            &CodeActionData::FixAll { fixes: vec![clash] },
+            &FormatOptions::default()
+        ),
         Err(TransactionError::StaleContent(_))
     ));
     let (db, file) = TestDb::single_java(class);
@@ -174,7 +206,15 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
         },
         replace(class, "return 1;", "return Helper.b();", "q.Helper"),
     ];
-    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(
+        db.db(),
+        file,
+        &CodeActionData::FixAll {
+            fixes: fixes.to_vec(),
+        },
+        &FormatOptions::default(),
+    )
+    .unwrap();
     assert_eq!(
         apply(class, &tx.file_edits[0].edits),
         format!("import p.Helper;\n\n{class}")
@@ -220,7 +260,12 @@ impl CodeActionProvider for HelperProvider {
 /// with every name resolved.
 #[test]
 fn fixpoint_keeps_an_unused_import_that_a_replacement_needs() {
-    let remove = CodeActionRegistry::default().providers().iter().copied().find(|provider| provider.codes().contains(&DiagnosticKind::UnusedImport)).expect("remove import provider");
+    let remove = CodeActionRegistry::default()
+        .providers()
+        .iter()
+        .copied()
+        .find(|provider| provider.codes().contains(&DiagnosticKind::UnusedImport))
+        .expect("remove import provider");
     let registry = CodeActionRegistry::new(Box::leak(Box::new([remove, &HelperProvider])));
     let class = "class A { int x = missing; }\n";
     for import in ["import p.*;\n", "import p.Helper;\n"] {

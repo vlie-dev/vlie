@@ -8,8 +8,8 @@ use rustc_hash::FxHashSet;
 use vlie_core::FileId;
 use vlie_hir_queries::DefKind;
 use vlie_ide_edit::transaction::RefactoringTransaction;
+use vlie_ide_rename::rename::{accessors, occurrences::text_occurrences, rename};
 use vlie_ide_symbol_queries::navigation::symbol_at;
-use vlie_ide_rename::rename::{rename, accessors, occurrences::text_occurrences};
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {
     TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)

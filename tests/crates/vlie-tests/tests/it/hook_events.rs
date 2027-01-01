@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::PathBuf;
 use serde_json::Value;
+use std::path::PathBuf;
 use vlie::hook::{edited_paths, prior_text, response};
 
 #[test]
@@ -25,8 +25,7 @@ fn accepts_patch_and_native_event_paths_but_ignores_reads() {
         "*** Add File: B.kt\n",
         "*** End Patch"
     );
-    let event =
-        serde_json::json!({"tool_name":"apply_patch", "tool_input":{"command":command}});
+    let event = serde_json::json!({"tool_name":"apply_patch", "tool_input":{"command":command}});
     assert_eq!(
         edited_paths(&event),
         [PathBuf::from("A.java"), PathBuf::from("B.kt")]

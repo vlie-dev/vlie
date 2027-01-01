@@ -6,14 +6,19 @@
 use vlie_test_support as _;
 
 mod session {
+    use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
-    use serde_json::{Value, json};
     use vlie_bench_harness::facts::{Facts, schema::Pos};
     use vlie_bench_harness::record::{Bound, Figure, ProjectRecord, Unit};
-    use vlie_bench_interactive::lsp::{Class, LspArgs, Run, SHORT_DOCUMENT_LINES, figures, readiness, targets, gate, tokens, sources, measured_file};
-    use vlie_bench_interactive::lsp::sample::{METHODS, Sampled, PRIVATE_REFERENCES, FAILED_LOOKUPS};
+    use vlie_bench_interactive::lsp::sample::{
+        FAILED_LOOKUPS, METHODS, PRIVATE_REFERENCES, Sampled,
+    };
     use vlie_bench_interactive::lsp::sources::{largest_up_to, source_files};
+    use vlie_bench_interactive::lsp::{
+        Class, LspArgs, Run, SHORT_DOCUMENT_LINES, figures, gate, measured_file, readiness,
+        sources, targets, tokens,
+    };
 
     /// A project the command names fails the run when it isn't there, before
     /// anything is measured, also beside one that is. A probe is left out, and the
@@ -37,7 +42,8 @@ mod session {
             gate: false,
         };
         const TEST_PROBES: &[&str] = &["disruptor", "hikaricp", "vavr"];
-        let found = |args: LspArgs| targets(&args, tmp.path(), TEST_PROBES).map(|found| found.len());
+        let found =
+            |args: LspArgs| targets(&args, tmp.path(), TEST_PROBES).map(|found| found.len());
 
         assert_eq!(found(args(Some("present"), vec![], None)).unwrap(), 1);
         for named in [
@@ -127,7 +133,8 @@ mod session {
                 figures: figures(&[run], "java", false),
             }
         };
-        let failed = |record: &ProjectRecord| record.figure(FAILED_LOOKUPS).unwrap().samples.clone();
+        let failed =
+            |record: &ProjectRecord| record.figure(FAILED_LOOKUPS).unwrap().samples.clone();
         let p95 = format!("p95 {PRIVATE_REFERENCES}");
 
         let good = figures_after(&found);
@@ -502,10 +509,16 @@ mod session {
                 let timeout = Duration::from_secs(30);
                 let start = Instant::now();
                 let mut ticks = 0;
-                let error = vlie_bench_interactive::lsp::readiness_with_clock(&mut client, uri, timeout, || {
-                    ticks += 1;
-                    if ticks >= 5 { start + timeout } else { start }
-                }).unwrap_err();
+                let error = vlie_bench_interactive::lsp::readiness_with_clock(
+                    &mut client,
+                    uri,
+                    timeout,
+                    || {
+                        ticks += 1;
+                        if ticks >= 5 { start + timeout } else { start }
+                    },
+                )
+                .unwrap_err();
                 assert!(error.to_string().contains("readiness refused"), "{error}");
                 assert!(error.to_string().contains(&code.to_string()), "{error}");
                 drop(client);
@@ -522,7 +535,7 @@ mod sample {
     use anyhow::Result;
     use serde_json::{Value, json};
     use vlie_bench_harness::lsp_client::Client;
-    use vlie_bench_interactive::lsp::sample::{identifiers, word_at, position, sample};
+    use vlie_bench_interactive::lsp::sample::{identifiers, position, sample, word_at};
 
     /// A server over a socket that answers hover with an error when `fail`
     /// is set, and every other request with null.
@@ -666,11 +679,11 @@ mod tokens {
     use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc;
 
-    use std::time::Duration;
     use anyhow::Result;
     use serde_json::{Value, json};
+    use std::time::Duration;
     use vlie_bench_harness::lsp_client::Client;
-    use vlie_bench_interactive::lsp::tokens::{ROWS, COMPUTE_COLD, Samples, sample, computation};
+    use vlie_bench_interactive::lsp::tokens::{COMPUTE_COLD, ROWS, Samples, computation, sample};
 
     /// How the scripted server departs from a good one.
     #[derive(Copy, Clone)]
@@ -951,9 +964,12 @@ mod tokens {
 }
 
 mod report {
-    use vlie_bench_harness::record::{Figure, ProjectRecord};
-    use vlie_bench_interactive::lsp::{report::{method_rows, token_rows, judged, errors_figure}, tokens};
     use vlie_bench_harness::record::Unit;
+    use vlie_bench_harness::record::{Figure, ProjectRecord};
+    use vlie_bench_interactive::lsp::{
+        report::{errors_figure, judged, method_rows, token_rows},
+        tokens,
+    };
 
     /// Hover's p95 between the warm target and the hard limit meets one and
     /// misses the other; a method with no hard limit keeps one verdict.
@@ -1066,15 +1082,24 @@ mod report {
 mod gate {
     use std::path::Path;
 
-    use std::time::{Duration, Instant};
     use serde_json::json;
+    use std::time::{Duration, Instant};
     use vlie_bench_harness::facts::schema::Pos;
     use vlie_bench_harness::lsp_client::Response;
+    use vlie_bench_harness::record::{Conditions, ProjectRecord};
     use vlie_bench_harness::record::{Figure, Record, Unit};
     use vlie_bench_harness::soak::{EDITS, WINDOW};
-    use vlie_bench_interactive::lsp::{gate::{GROWTH, SoakTarget, memory_figure, growth, growth_figure, evaluate, completion_site, collect_completions, soak_edits}, sources::Gaps, sample, tokens, report, file_uri};
     use vlie_bench_interactive::lsp::sources::source_files;
-    use vlie_bench_harness::record::{Conditions, ProjectRecord};
+    use vlie_bench_interactive::lsp::{
+        file_uri,
+        gate::{
+            GROWTH, SoakTarget, collect_completions, completion_site, evaluate, growth,
+            growth_figure, memory_figure, soak_edits,
+        },
+        report, sample,
+        sources::Gaps,
+        tokens,
+    };
 
     fn record(last: f64) -> Record {
         let mut figures = vec![
@@ -1146,17 +1171,26 @@ mod gate {
         use vlie_bench_interactive::lsp::gate::evaluate_mode;
         let mut measured = record(1000.0);
         for figure in &mut measured.projects[0].figures {
-            if figure.unit == Unit::Seconds { figure.samples = vec![1000.0]; }
+            if figure.unit == Unit::Seconds {
+                figure.samples = vec![1000.0];
+            }
         }
         assert!(!evaluate(&measured, &[], &[]).0);
         assert!(evaluate_mode(&measured, &[], &[], true).0);
         let mut missing = measured.clone();
-        missing.projects[0].figures.retain(|f| f.name != "cold start: syntax answer");
+        missing.projects[0]
+            .figures
+            .retain(|f| f.name != "cold start: syntax answer");
         assert!(!evaluate_mode(&missing, &[], &[], true).0);
         assert!(!evaluate_mode(&measured, &["wrong answer".into()], &[], true).0);
         assert!(!evaluate_mode(&record(1200.0), &[], &[], true).0);
         measured.retain_checks();
-        assert!(measured.projects[0].figures.iter().all(|f| f.unit != Unit::Seconds));
+        assert!(
+            measured.projects[0]
+                .figures
+                .iter()
+                .all(|f| f.unit != Unit::Seconds)
+        );
         assert!(measured.projects[0].figure(GROWTH).is_some());
     }
 
@@ -1356,7 +1390,8 @@ mod gate {
                 .collect::<Vec<_>>()
                 .join(".")
         );
-        let jv = format!("{header}class A {{ void test(String value) {{\n    value.length();\n}} }}\n");
+        let jv =
+            format!("{header}class A {{ void test(String value) {{\n    value.length();\n}} }}\n");
         std::fs::write(&java, &jv).unwrap();
         let facts = [
             json!({"k":"block","file":"A.java","kind":"method","range":[3,34,5,1],"head":[3,10]}),

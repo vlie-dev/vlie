@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
-use vlie_project_model::trust::{*, paths::{normalize_existing_root, resolve_trust_file}};
+use vlie_project_model::trust::{
+    paths::{normalize_existing_root, resolve_trust_file},
+    *,
+};
 
 #[test]
 fn trust_file_inside_workspace_is_ignored_on_lookup_and_rejected_on_grant() {

@@ -1,13 +1,16 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use salsa::Setter as _;
+use smol_str::SmolStr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use smol_str::SmolStr;
-use vlie_salsa::{ClassOutputDirectory, Compilation, CompilationId, KotlinPluginConfig, KotlincOptions, ModuleAssignments, PatchArchive, PlatformArchive, TestDb};
 use vlie_ide_invalidation::portable::portable;
-use salsa::Setter as _;
+use vlie_salsa::{
+    ClassOutputDirectory, Compilation, CompilationId, KotlinPluginConfig, KotlincOptions,
+    ModuleAssignments, PatchArchive, PlatformArchive, TestDb,
+};
 
 /// A compilation whose every path is below `root`, spelled as a build
 /// tool on Windows does.
@@ -64,7 +67,9 @@ fn a_compilation_reads_alike_in_two_windows_checkouts() {
         let root = SmolStr::new(format!(r"\\?\{}", drive_path.replace('\\', "/")));
         let mut db = TestDb::new();
         let assignments = ModuleAssignments::new(db.db(), BTreeMap::new(), BTreeMap::new());
-        assignments.set_workspace_roots(db.db_mut()).to([root].into_iter().collect());
+        assignments
+            .set_workspace_roots(db.db_mut())
+            .to([root].into_iter().collect());
         db.db_mut().set_module_assignments(assignments);
         portable(db.db()).compilation(&compilation_at(drive_path))
     };

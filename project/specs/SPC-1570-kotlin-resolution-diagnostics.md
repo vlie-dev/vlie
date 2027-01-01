@@ -61,7 +61,9 @@ states:
 - `vlie-analysis-hir-kotlin` (`hir/tested_types.rs`): `K06001`,
   `K06008`.
 - `vlie-name-resolution` (`import_map.rs`): `K06013`, `K06014`.
-- `vlie-ide-code-actions` (`code_actions.rs`) attaches the `AddImport` `quickfix` code action to `K06001` and `K06004` and emits no diagnostics.
+- `vlie-ide-code-actions` (`code_actions.rs`) attaches the `AddImport`
+  `quickfix` code action to `K06001` and `K06004` and emits no
+  diagnostics.
 
 ## Scope
 
@@ -83,8 +85,8 @@ registered in `kind.rs` without an emission site.
   (`vlie-analysis`).
 - **Code split rationale**: Known binding-failure causes split out of
   `K06004` because each cause drives a distinct diagnostic hint and
-  `quickfix` code action (for example, qualifying `Outer.Nested` versus correcting a
-  misspelling). Likewise, Vlie splits `kotlinc`'s single
+  `quickfix` code action (for example, qualifying `Outer.Nested` versus
+  correcting a misspelling). Likewise, Vlie splits `kotlinc`'s single
   `UNRESOLVED_REFERENCE` factory across syntactic categories rather than
   reporting one code: unlike Java (which splits use sites into `J06001`,
   `J06004`, `J06005`, and `J06006`), Kotlin places the split boundary
@@ -92,11 +94,12 @@ registered in `kind.rs` without an emission site.
   (`K06004`, inference walk), unifying callee, bare name, qualifier
   segment, and property/field under `K06004` while keeping extension and
   annotation categories out of this pass. This split drives distinct
-  messages and per-code `quickfix` code action candidates: `vlie-ide-code-actions`
-  `AddImport` offers types and typealiases only for `K06001`, and also
-  offers top-level functions, properties, and receiver-compatible
-  extensions for `K06004` (`SPC-0370`). If extension or annotation
-  resolution needs no separate code, those categories stay in `K06004`.
+  messages and per-code `quickfix` code action candidates:
+  `vlie-ide-code-actions` `AddImport` offers types and typealiases only
+  for `K06001`, and also offers top-level functions, properties, and
+  receiver-compatible extensions for `K06004` (`SPC-0370`). If extension
+  or annotation resolution needs no separate code, those categories stay
+  in `K06004`.
 - **Absorbing error recovery**: Every condition yields an absorbing
   poison (`ResolvedName::Error`, `PathResolution::Unresolved`,
   `TypeKind::Error`), so one root cause produces one diagnostic and
@@ -793,8 +796,8 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`); FIR
   `MISSING_DEPENDENCY_CLASS`, `MISSING_DEPENDENCY_SUPERCLASS`. Verified
   by byte-level unit tests over hand-built temporary JARs in
-  `crates/frontend/vlie-declaration-resolution/src/import_map.rs` for the same
-  classpath-injection reason as `K06013`.
+  `crates/frontend/vlie-declaration-resolution/src/import_map.rs` for
+  the same classpath-injection reason as `K06013`.
 
 ### K06015 ConventionCallAmbiguity
 
@@ -1551,7 +1554,8 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 ## Failure paths
 
 - `K06001`, `K06004`: the node types as `TypeKind::Error` (absorbing),
-  and `K06004` records considered candidates for a did-you-mean `quickfix` code action.
+  and `K06004` records considered candidates for a did-you-mean
+  `quickfix` code action.
 - `K06002`: the jump recovers as a plain `return`.
 - `K06003`: resolves to the enum type.
 - `K06009`: types the name as `TypeKind::Error` and keeps the type-name

@@ -30,7 +30,10 @@ pub fn computes_fixes(format: OutputFormat) -> bool {
     )
 }
 
-use crate::load::{LoadTimings, Loaded, PrefetchPolicy, analyze_beside_prefetch, declaration_indexes, installed_diagnostics_config, source_stats_with, sources};
+use crate::load::{
+    LoadTimings, Loaded, PrefetchPolicy, analyze_beside_prefetch, declaration_indexes,
+    installed_diagnostics_config, source_stats_with, sources,
+};
 use crate::waves::{RebuildCeiling, Waves, collect_with_timings_sweeping};
 use crate::{CallCancellation, CheckScope, CheckScopeReport, FileDiagnostic, scope, strict};
 
@@ -220,7 +223,9 @@ pub fn run_loaded_check(
         fallback_sources,
         selected,
     } = context;
-    let CheckReporting { measure, strict, .. } = reporting;
+    let CheckReporting {
+        measure, strict, ..
+    } = reporting;
     let Loaded {
         db,
         vfs,

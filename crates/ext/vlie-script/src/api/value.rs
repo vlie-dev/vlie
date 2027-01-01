@@ -16,9 +16,9 @@ use super::{TYPES, Type};
 use crate::declaration::DeclarationValue;
 use crate::diagnostic::DiagnosticValue;
 use crate::file::FileValue;
-use vlie_script_execution::run::{Run, refuse};
 use crate::syntax::NodeValue;
 use crate::workspace::WorkspaceValue;
+use vlie_script_execution::run::{Run, refuse};
 
 fn alloc<'v>(heap: Heap<'v>, doc: &Doc) -> Value<'v> {
     match doc {
@@ -145,7 +145,9 @@ fn plain_type_of(value: Value<'_>) -> starlark::Result<String> {
         "string" => "str".to_owned(),
         "NoneType" => "None".to_owned(),
         "namespace" => vlie_script_api::descriptors::arguments::ARG.name.to_owned(),
-        "arg" => vlie_script_api::descriptors::arguments::ARG_SPEC.name.to_owned(),
+        "arg" => vlie_script_api::descriptors::arguments::ARG_SPEC
+            .name
+            .to_owned(),
         // A function says its name.
         "function" => value.to_str(),
         other => other.to_owned(),

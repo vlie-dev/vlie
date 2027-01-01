@@ -9,12 +9,12 @@ use vlie_salsa::{JarEntry, TestDb};
 
 use std::sync::Arc;
 use vlie_core::Language;
-use vlie_salsa::Db;
 use vlie_ide_declaration_rendering::library::*;
 use vlie_ide_symbol_queries::SearchScope;
 use vlie_ide_tests::library_jar::abstract_class;
 use vlie_ide_tests::library_jar::{class_file, jar_of};
 use vlie_ide_text_search::text_search::text_search;
+use vlie_salsa::Db;
 
 /// How many entries of the archives of [`Unfit`] a lookup passes over.
 const ENTRIES: usize = 200;

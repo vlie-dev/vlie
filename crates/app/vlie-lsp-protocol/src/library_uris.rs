@@ -23,7 +23,8 @@ pub struct LibraryUris {
 
 impl std::fmt::Debug for LibraryUris {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("LibraryUris")
+        formatter
+            .debug_struct("LibraryUris")
             .field("content", &self.content)
             .field("has_copy_resolver", &self.copy.is_some())
             .finish()
@@ -33,7 +34,10 @@ impl std::fmt::Debug for LibraryUris {
 impl LibraryUris {
     /// A client that fetches library documents over LSP.
     pub fn content() -> Self {
-        Self { content: true, ..Self::default() }
+        Self {
+            content: true,
+            ..Self::default()
+        }
     }
 
     /// A client that opens copies supplied by the editor's document cache.
@@ -42,7 +46,11 @@ impl LibraryUris {
         available: fn() -> bool,
         copy: impl Fn(&LibraryDocument) -> Option<PathBuf> + Send + Sync + 'static,
     ) -> Self {
-        Self { content: false, available: Some(available), copy: Some(Arc::new(copy)) }
+        Self {
+            content: false,
+            available: Some(available),
+            copy: Some(Arc::new(copy)),
+        }
     }
 
     /// Whether library document locations can be named for the client.

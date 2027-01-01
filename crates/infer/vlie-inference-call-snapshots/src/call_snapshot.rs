@@ -3,20 +3,24 @@
 
 //! Snapshot and restore the inference state touched by a speculative call.
 
-
 use la_arena::ArenaMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_binary_declarations::InvocationKind;
-use vlie_hir_queries::{BindingId, Expr, ExprId, FunctionLoc, HirNode, SchemaSources, TypeName, each_child};
+use vlie_hir_queries::{
+    BindingId, Expr, ExprId, FunctionLoc, HirNode, SchemaSources, TypeName, each_child,
+};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Type};
 
-use vlie_inference_context::context::{CallContractNarrowings, CallableRefMeta, DeferredAssignabilityKind, InferenceContext, Invocation, KotlinInvocationFact, PendingLocalSmartcast, SmartcastDemand, UnstableSmartcast, UnstableTypeTest};
+use vlie_inference_context::context::{
+    CallContractNarrowings, CallableRefMeta, DeferredAssignabilityKind, InferenceContext,
+    Invocation, KotlinInvocationFact, PendingLocalSmartcast, SmartcastDemand, UnstableSmartcast,
+    UnstableTypeTest,
+};
 use vlie_inference_context::state::NestedCall;
 use vlie_inference_flow_facts::{FlowNodeId, RefinementCheckpoint};
-
 
 fn clone_unstable_smartcast<'db>(cast: &UnstableSmartcast<'db>) -> UnstableSmartcast<'db> {
     UnstableSmartcast {

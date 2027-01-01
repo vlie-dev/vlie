@@ -92,7 +92,9 @@ async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
             let _root = other_guard;
             let _permit = permit;
             other
-                .run(&vlie_salsa::CallCancellation::default(), |_| other.root().to_path_buf())
+                .run(&vlie_salsa::CallCancellation::default(), |_| {
+                    other.root().to_path_buf()
+                })
                 .unwrap()
                 .unwrap()
         });
@@ -422,12 +424,7 @@ fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entri
     let after = host.interner().partition_stats(partition);
     assert_eq!(after.live_entries, 5);
     assert_eq!(after.shared_entries, 0);
-    assert!(
-        !host
-            .test_registry()
-            .lock()
-            .contains_key(&sibling_key)
-    );
+    assert!(!host.test_registry().lock().contains_key(&sibling_key));
     let remaining = host.sessions();
     assert_eq!(remaining.len(), 1);
     assert_ne!(remaining[0].root, sibling_canonical);
@@ -439,20 +436,25 @@ fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
     let host = DaemonHost::of_this_process(None).unwrap();
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
-    let keys = [CanonicalRoot::new(first.path()).unwrap(), CanonicalRoot::new(second.path()).unwrap()];
+    let keys = [
+        CanonicalRoot::new(first.path()).unwrap(),
+        CanonicalRoot::new(second.path()).unwrap(),
+    ];
     let previous = host.workspace(keys[0].clone());
     let roots = [keys[0].path().to_path_buf(), keys[1].path().to_path_buf()];
     let lookups = std::cell::RefCell::new(Vec::new());
-    let (map, slots) =
-        host.test_attachment_slots(&roots, |root| {
-            let mut registry = host.test_registry().try_lock().expect("the registry is free");
-            if root == roots[1] {
-                registry.remove(&keys[0]);
-            }
-            drop(registry);
-            lookups.borrow_mut().push(root.to_path_buf());
-            vlie_workspace::repo_group_id(root)
-        });
+    let (map, slots) = host.test_attachment_slots(&roots, |root| {
+        let mut registry = host
+            .test_registry()
+            .try_lock()
+            .expect("the registry is free");
+        if root == roots[1] {
+            registry.remove(&keys[0]);
+        }
+        drop(registry);
+        lookups.borrow_mut().push(root.to_path_buf());
+        vlie_workspace::repo_group_id(root)
+    });
     assert_eq!(*lookups.borrow(), [roots[1].clone(), roots[0].clone()]);
     assert_eq!(map.len(), 2);
     for (key, slot) in keys.iter().zip(&slots) {
@@ -460,10 +462,9 @@ fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
     }
     assert!(!Arc::ptr_eq(&slots[0], &previous));
     drop(map);
-    let (_map, reused) =
-        host.test_attachment_slots(&roots, |_| {
-            panic!("a warm attachment already has its groups")
-        });
+    let (_map, reused) = host.test_attachment_slots(&roots, |_| {
+        panic!("a warm attachment already has its groups")
+    });
     assert!(reused.iter().zip(&slots).all(|(a, b)| Arc::ptr_eq(a, b)));
 }
 
@@ -510,7 +511,10 @@ fn root_reclamation_checks_filesystem_outside_the_registry_lock() {
     let stale_slot = host.workspace(stale_key.clone());
     let replacement = host.test_replacement(&stale_slot);
     host.test_prune_missing_roots_with(|path| {
-        let mut registry = host.test_registry().try_lock().expect("the registry is free");
+        let mut registry = host
+            .test_registry()
+            .try_lock()
+            .expect("the registry is free");
         if path == stale_slot.root() {
             // The path has acquired a new slot since the snapshot. An
             // earlier observation must not remove its new session.
@@ -573,7 +577,9 @@ fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
         .unwrap()
         .unwrap();
     });
-    wait_entered.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+    wait_entered
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .unwrap();
     std::fs::remove_dir_all(&root_dir).unwrap();
 
     let sessions = host.sessions();

@@ -4,8 +4,8 @@
 //! A daemon of a benchmark's own, which no other client reaches and which ends
 //! with the measurement.
 
-use std::io::Write as _;
 use std::cell::Cell;
+use std::io::Write as _;
 use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

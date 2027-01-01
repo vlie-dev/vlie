@@ -9,21 +9,21 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Resumed work takes the current edited revision through the snapshot guard. | concurrency or cancellation | REQ-9887 | `tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs::a_granted_round_takes_the_edited_revision_through_the_guard` |
 
-mod resuming;
 pub mod deferred;
 pub mod disk;
 pub mod response;
+mod resuming;
 
 pub use resuming::{Resume, Resuming, SnapshotAccess, SnapshotRequest, Snapshots, grant};
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
-use vlie_salsa::VlieDatabase;
 use vlie_lsp_protocol::cancellation::revision_cancelled;
 use vlie_lsp_scheduling::execution::{Run, Started, analysis_scheduler, submit, unwound};
 use vlie_lsp_scheduling::snapshots::SnapshotGuard;
 use vlie_lsp_scheduling::superseding::CancelHandle;
+use vlie_salsa::VlieDatabase;
 
 /// What a run hands its analysis thread with its work and snapshot: the
 /// cancellation a newer request for the same document trips (REQ-1355),

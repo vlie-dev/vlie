@@ -6,19 +6,19 @@
 use vlie_test_support as _;
 
 mod bitset;
+mod callback_assignment;
 mod cfg;
 mod collection_mutation;
+mod dataflow_solver;
+mod dominance_algorithms;
 mod flow_body;
 mod flow_body_queries;
 mod flow_depth;
 mod flow_jumps;
+mod java_switch_coverage_bounds;
 mod liveness;
 mod nullability_flow;
-mod single_write;
-mod dominance_algorithms;
-mod dataflow_solver;
 mod pattern_bindings;
 mod persistent_bitset;
-mod callback_assignment;
+mod single_write;
 mod typed_callback_paths;
-mod java_switch_coverage_bounds;

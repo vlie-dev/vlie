@@ -716,4 +716,3 @@ fn daemon_configuration() -> Section {
         }),
     )
 }
-

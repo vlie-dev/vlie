@@ -75,9 +75,9 @@ pub use self::reruns::{
     PendingTurn, SnapshotRoute, SnapshotWanted, deliver_snapshot, indexed, indexing_failed,
     rerun_on_state, resume_waiting, runs, wanted_run, workspace_turn,
 };
-use vlie_lsp_execution::{Lease, Resuming, Snapshots, Work, start};
 use crate::cancellation::revision_cancelled;
 use crate::server::ServerState;
+use vlie_lsp_execution::{Lease, Resuming, Snapshots, Work, start};
 use vlie_lsp_scheduling::execution::{Run, Started, unwound};
 use vlie_lsp_scheduling::revisions::Reruns;
 use vlie_lsp_scheduling::superseding::{CancelHandle, Ticket};

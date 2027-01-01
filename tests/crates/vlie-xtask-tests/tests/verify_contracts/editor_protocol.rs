@@ -3,12 +3,11 @@
 
 //! Exercises the guard against changes to the live surface.
 
+use vlie_xtask_core::workspace::workspace_root;
 use vlie_xtask_verify::editor_protocol::ranges::{PROTOCOL, RANGES};
 use vlie_xtask_verify::editor_protocol::{
-    Sources, Surface, check, command_catalog, files_now, production, range, surface,
-    version,
+    Sources, Surface, check, command_catalog, files_now, production, range, surface, version,
 };
-use vlie_xtask_core::workspace::workspace_root;
 
 fn live() -> Sources {
     files_now(&workspace_root().unwrap()).unwrap()
@@ -28,7 +27,8 @@ fn rejection(base: &Sources, current: &Sources) -> String {
 }
 
 fn with_version(source: &str, version: u64) -> String {
-    let previous = vlie_xtask_verify::editor_protocol::version(source).expect("the current version");
+    let previous =
+        vlie_xtask_verify::editor_protocol::version(source).expect("the current version");
     source.replacen(
         &format!("pub const EDITOR_PROTOCOL: u32 = {previous};"),
         &format!("pub const EDITOR_PROTOCOL: u32 = {version};"),

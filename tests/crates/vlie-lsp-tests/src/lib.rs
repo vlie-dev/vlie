@@ -24,4 +24,3 @@ pub fn report(n: usize) -> FileReport {
         result_id,
     }
 }
-

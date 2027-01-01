@@ -61,18 +61,26 @@ pub fn reconcile_later(state: &mut ServerState, arrived: Vec<FileId>) {
 }
 
 /// Apply an admitted discovery and maintain the session's mutation accounting.
-pub(super) fn apply_discovered(state: &mut ServerState, discovered: Discovered) -> DiscoveredOutcome {
+pub(super) fn apply_discovered(
+    state: &mut ServerState,
+    discovered: Discovered,
+) -> DiscoveredOutcome {
     let generation = state.workspace.watch.generation();
     if discovered.generation == generation {
         state.guard_snapshots(Update::Disk, std::time::Instant::now());
     }
     let workspace = &mut state.workspace;
     let Some(reconciled) = vlie_lsp_disk_changes::membership::reconcile(
-        &mut workspace.membership, &mut workspace.db, &mut workspace.vfs,
-        generation, discovered,
+        &mut workspace.membership,
+        &mut workspace.db,
+        &mut workspace.vfs,
+        generation,
+        discovered,
     ) else {
         return DiscoveredOutcome {
-            unread: Vec::new(), changed: false, notify_files_changed: false,
+            unread: Vec::new(),
+            changed: false,
+            notify_files_changed: false,
         };
     };
     if reconciled.changed() {
@@ -81,8 +89,11 @@ pub(super) fn apply_discovered(state: &mut ServerState, discovered: Discovered) 
     }
     let workspace = &mut state.workspace;
     reconciled.finish(
-        &mut workspace.membership, &workspace.db, &workspace.vfs,
-        &mut workspace.layout, &mut workspace.usages,
+        &mut workspace.membership,
+        &workspace.db,
+        &workspace.vfs,
+        &mut workspace.layout,
+        &mut workspace.usages,
     )
 }
 

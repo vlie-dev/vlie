@@ -833,7 +833,14 @@ fn temporary_sources_preserve_lazy_file_without_loading_from_disk() {
             TemporarySource::Delete(id_b),
         ],
         |trial_db, _, _| {
-            assert_eq!(trial_db.lookup_file(id_a).unwrap().content(trial_db).as_ref(), trial_text.as_ref());
+            assert_eq!(
+                trial_db
+                    .lookup_file(id_a)
+                    .unwrap()
+                    .content(trial_db)
+                    .as_ref(),
+                trial_text.as_ref()
+            );
             assert!(trial_db.lookup_file(id_b).is_none());
         },
     )
@@ -1071,8 +1078,22 @@ fn temporary_sources_preserve_and_release_persisted_reader_leases() {
     assert!(db.lookup_file(id_a).unwrap().persisted(&db).is_some());
     assert!(db.lookup_file(id_b).unwrap().persisted(&db).is_some());
 
-    assert!(draft.database().lookup_file(id_a).unwrap().persisted(draft.database()).is_some());
-    assert!(draft.database().lookup_file(id_b).unwrap().persisted(draft.database()).is_some());
+    assert!(
+        draft
+            .database()
+            .lookup_file(id_a)
+            .unwrap()
+            .persisted(draft.database())
+            .is_some()
+    );
+    assert!(
+        draft
+            .database()
+            .lookup_file(id_b)
+            .unwrap()
+            .persisted(draft.database())
+            .is_some()
+    );
 
     // Unwind inside analyze still restores persisted handles without leaking leases.
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1088,7 +1109,14 @@ fn temporary_sources_preserve_and_release_persisted_reader_leases() {
     assert!(db.lookup_file(id_a).unwrap().persisted(&db).is_some());
     assert!(weak.upgrade().is_some());
 
-    assert!(draft.database().lookup_file(id_a).unwrap().persisted(draft.database()).is_some());
+    assert!(
+        draft
+            .database()
+            .lookup_file(id_a)
+            .unwrap()
+            .persisted(draft.database())
+            .is_some()
+    );
     drop(draft);
 
     // Dropping the database drops the last persisted reader leases and retires the store.

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use serde_json::json;
 use vlie_sync_bazel::actions::{CompilerInputs, parse_actions};
 use vlie_sync_bazel::model::AspectTarget;
-use serde_json::json;
 
 #[test]
 fn java_builder_flags_preserve_javac_options() {

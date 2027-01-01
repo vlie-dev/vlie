@@ -1,19 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_cfg_queries::flow_body::kotlin_body_cfg;
 use vlie_cfg_model::builder::KotlinInputs;
-use vlie_hir_queries::{Expr, InferenceResult, function_body};
+use vlie_cfg_queries::flow_body::kotlin_body_cfg;
 use vlie_hir_queries::flow::flow_skeleton;
+use vlie_hir_queries::{Expr, InferenceResult, function_body};
 
 #[test]
 fn materialized_callback_paths_follow_typed_stage() {
-    use vlie_cfg_queries::{CfgOp, Terminator};
     use vlie_binary_declarations::InvocationKind;
+    use vlie_cfg_queries::{CfgOp, Terminator};
     use vlie_hir_queries::{InferenceExtras, SparseMap};
 
-    let (mut fixture, file) =
-        vlie_salsa::TestDb::single_kotlin("fun f() { callback { 1 }; 0 }");
+    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin("fun f() { callback { 1 }; 0 }");
     fixture.seal_workspace();
     let db = fixture.db();
     let func = vlie_hir_queries::file_functions(db, file)[0];

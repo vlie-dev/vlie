@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) mod cases {
-    use std::collections::BTreeSet;
     use anyhow::Result;
+    use std::collections::BTreeSet;
     use ungrammar::Grammar;
     use vlie_xtask_verify::codegen::accessors::{Plan, Planner};
     use vlie_xtask_verify::codegen::tokens::{Kinds, Language};

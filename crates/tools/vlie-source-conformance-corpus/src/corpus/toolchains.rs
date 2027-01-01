@@ -192,7 +192,11 @@ pub struct Merged {
 /// `jdk` toolchain provides with a home that `exists`. New entries go first,
 /// so Maven, which takes the first entry that matches, picks one over a stale
 /// entry of the same version; every byte of `existing` is kept.
-pub fn merge(existing: Option<&str>, jdks: &[Jdk], exists: impl Fn(&Path) -> bool) -> Result<Merged> {
+pub fn merge(
+    existing: Option<&str>,
+    jdks: &[Jdk],
+    exists: impl Fn(&Path) -> bool,
+) -> Result<Merged> {
     let mut provided: Vec<String> = Vec::new();
     let mut stale = Vec::new();
     if let Some(text) = existing {

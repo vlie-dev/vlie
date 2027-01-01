@@ -465,7 +465,10 @@ pub struct DecodeLimits {
 
 impl Default for DecodeLimits {
     fn default() -> Self {
-        Self { types: MAX_TYPES, type_table_bytes: 64 << 20 }
+        Self {
+            types: MAX_TYPES,
+            type_table_bytes: 64 << 20,
+        }
     }
 }
 

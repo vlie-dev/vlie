@@ -3,7 +3,6 @@
 
 use vlie_xtask_release::release::notes::*;
 
-
 #[test]
 fn uses_only_tagged_notes() {
     let changelog = "## [Unreleased]\n\nNext\n\n## [0.0.1] - 2026-12-21\n\nFirst.\n\n## Older\n";

@@ -18,8 +18,8 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 - `vlie-analysis-declarations-kotlin` (`semantic/receivers.rs`):
   `K07001`–`K07003`.
 - `vlie-analysis-hir-kotlin` (`hir/outer_receivers.rs`): `K07004`.
-- `vlie-inference-member-attribution` (`call.rs`), `vlie-inference-bodies`
-  (`expr.rs`): `K07005`.
+- `vlie-inference-member-attribution` (`call.rs`),
+  `vlie-inference-bodies` (`expr.rs`): `K07005`.
   (`vlie-analysis/src/semantic/kotlin/inheritance.rs` references
   `K07005` only in comments to document that `K13012` defers abstract
   `super` calls to it.)

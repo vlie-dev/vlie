@@ -27,7 +27,6 @@ use vlie_xtask_core::actions;
 use vlie_xtask_core::filesystem::copy_tree;
 use vlie_xtask_core::workspace::workspace_root;
 
-
 const PROJECTS: [&str; 3] = ["maven", "gradle", "android"];
 const LIMIT: f64 = 60.0;
 pub const TIMEOUT: Duration = Duration::from_secs(300);
@@ -168,14 +167,33 @@ pub fn validate(report: &Value) -> Result<()> {
 /// than elapsed seconds. The session returns only when every required event
 /// and the exact expected semantic diagnostic arrived.
 pub fn validate_checks(report: &Value) -> Result<()> {
-    let event = |name: &str| report[name].as_u64().with_context(|| format!("missing {name}"));
-    ensure!(report["installed"] == true, "the installed binary wasn't verified");
+    let event = |name: &str| {
+        report[name]
+            .as_u64()
+            .with_context(|| format!("missing {name}"))
+    };
+    ensure!(
+        report["installed"] == true,
+        "the installed binary wasn't verified"
+    );
     ensure!(report["trusted"] == true, "the project wasn't trusted");
-    for name in ["sync_accept_event", "sync_start_event", "sync_end_event", "first_syntax_event", "first_correct_semantic_event"] {
+    for name in [
+        "sync_accept_event",
+        "sync_start_event",
+        "sync_end_event",
+        "first_syntax_event",
+        "first_correct_semantic_event",
+    ] {
         event(name)?;
     }
-    ensure!(event("first_syntax_event")? < event("sync_end_event")?, "syntax diagnostic arrived after sync ended");
-    ensure!(event("sync_end_event")? < event("first_correct_semantic_event")?, "semantic diagnostic arrived before sync ended");
+    ensure!(
+        event("first_syntax_event")? < event("sync_end_event")?,
+        "syntax diagnostic arrived after sync ended"
+    );
+    ensure!(
+        event("sync_end_event")? < event("first_correct_semantic_event")?,
+        "semantic diagnostic arrived before sync ended"
+    );
     Ok(())
 }
 
@@ -259,7 +277,12 @@ pub fn session(
 }
 
 /// The same first-use session without reading elapsed time for measurements.
-pub fn session_checks(server: &mut JsonRpcServer, project: &Path, report: &mut Value, timeout: Duration) -> Result<()> {
+pub fn session_checks(
+    server: &mut JsonRpcServer,
+    project: &Path,
+    report: &mut Value,
+    timeout: Duration,
+) -> Result<()> {
     session_mode(server, project, None, report, timeout)
 }
 
@@ -293,7 +316,10 @@ fn session_mode(
     loop {
         let (stamp, message) = server.receive_until(deadline)?;
         event += 1;
-        let observed = started.map_or_else(|| json!(event), |started| json!(stamp.duration_since(started).as_secs_f64()));
+        let observed = started.map_or_else(
+            || json!(event),
+            |started| json!(stamp.duration_since(started).as_secs_f64()),
+        );
         let method = message["method"].as_str();
         let params = &message["params"];
         match method {
@@ -542,7 +568,11 @@ fn trial(input: &Trial<'_>, report: &mut Value, checks_only: bool) -> Result<()>
         version.trim() == format!("vlie {}", input.version),
         "incorrect installed version: {version}"
     );
-    if let Some(started) = started { report["install_s"] = json!(started.elapsed().as_secs_f64()); } else { report["installed"] = json!(true); }
+    if let Some(started) = started {
+        report["install_s"] = json!(started.elapsed().as_secs_f64());
+    } else {
+        report["installed"] = json!(true);
+    }
     let result = (|| {
         wait(
             command(&binary, &environment, &project)
@@ -550,7 +580,11 @@ fn trial(input: &Trial<'_>, report: &mut Value, checks_only: bool) -> Result<()>
                 .arg(&project),
             false,
         )?;
-        if let Some(started) = started { report["trust_s"] = json!(started.elapsed().as_secs_f64()); } else { report["trusted"] = json!(true); }
+        if let Some(started) = started {
+            report["trust_s"] = json!(started.elapsed().as_secs_f64());
+        } else {
+            report["trusted"] = json!(true);
+        }
         let mut cmd = command(&binary, &environment, &project);
         cmd.arg("lsp");
         let mut server = JsonRpcServer::spawn_command(&mut cmd, Framing::ContentLength, TIMEOUT)?;
@@ -570,7 +604,11 @@ fn trial(input: &Trial<'_>, report: &mut Value, checks_only: bool) -> Result<()>
     result?;
     stopped?;
     gradle_stopped?;
-    if checks_only { validate_checks(report) } else { validate(report) }
+    if checks_only {
+        validate_checks(report)
+    } else {
+        validate(report)
+    }
 }
 
 /// Measures every trial, and passes the summary of those that ran to
@@ -586,7 +624,11 @@ pub fn report_rows(
     let summarized = if reports.is_empty() {
         Ok(())
     } else {
-        summarize(&if args.checks_only { checks_markdown(&reports) } else { markdown(&reports) })
+        summarize(&if args.checks_only {
+            checks_markdown(&reports)
+        } else {
+            markdown(&reports)
+        })
     };
     measured?;
     ensure!(
@@ -611,7 +653,11 @@ fn measure_rows(
         for mode in ["cold", "cached"] {
             let base = directory.join(mode);
             fs::DirBuilder::new().mode(0o700).create(&base)?;
-            let load = if args.checks_only { String::new() } else { fs::read_to_string("/proc/loadavg").unwrap_or_default() };
+            let load = if args.checks_only {
+                String::new()
+            } else {
+                fs::read_to_string("/proc/loadavg").unwrap_or_default()
+            };
             let load: Vec<_> = load
                 .split_whitespace()
                 .take(3)
@@ -620,7 +666,9 @@ fn measure_rows(
             let mut report = json!({
                 "project": name, "cache": mode, "version": args.version, "load": load
             });
-            if args.checks_only { report["checks_only"] = json!(true); }
+            if args.checks_only {
+                report["checks_only"] = json!(true);
+            }
             let input = Trial {
                 name,
                 mode,
@@ -690,14 +738,20 @@ pub fn markdown(reports: &[Value]) -> String {
     text
 }
 
-
 /// The event-order check results, with no timing columns.
 pub fn checks_markdown(reports: &[Value]) -> String {
     let mut text = "### First use of an installed release\n\n| Project | Caches | Result |\n| --- | --- | --- |\n".to_owned();
     for report in reports {
         let field = |key: &str| escape(report[key].as_str().unwrap_or("unknown"));
-        let result = report["error"].as_str().map_or_else(|| "passed".to_owned(), escape);
-        let _ = writeln!(text, "| {} | {} | {result} |", field("project"), field("cache"));
+        let result = report["error"]
+            .as_str()
+            .map_or_else(|| "passed".to_owned(), escape);
+        let _ = writeln!(
+            text,
+            "| {} | {} | {result} |",
+            field("project"),
+            field("cache")
+        );
     }
     text
 }
@@ -716,5 +770,10 @@ fn escape(text: &str) -> String {
 /// Measures first-use diagnostics on installed Linux release assets.
 pub fn run(args: &FirstUseArgs) -> Result<()> {
     let fixtures = workspace_root()?.join("tools/acceptance");
-    report_rows(args, &fixtures, |input, report| trial(input, report, args.checks_only), actions::summary)
+    report_rows(
+        args,
+        &fixtures,
+        |input, report| trial(input, report, args.checks_only),
+        actions::summary,
+    )
 }

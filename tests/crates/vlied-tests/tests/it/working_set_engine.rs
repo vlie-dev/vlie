@@ -4,10 +4,10 @@
 use vlie_diagnostics::DiagnosticKind;
 
 use std::path::PathBuf;
+use vlied_check::Session;
 use vlied_check::check::*;
-use vlied_engine::{run_check_scoped};
-use vlied_check::{Session};
-use vlied_script_commands::{script};
+use vlied_engine::run_check_scoped;
+use vlied_script_commands::script;
 use vlied_tests::gate_class;
 
 #[test]

@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
 use serde_json::json;
+use std::path::{Path, PathBuf};
 use vlie_core::{JavaVersion, Language};
 use vlie_ide_rename::file_moves::PackageName;
-use vlie_lsp::{file_ops::{destination_package, file_moves, new_file_text_in_workspace}, uri};
+use vlie_lsp::{
+    file_ops::{destination_package, file_moves, new_file_text_in_workspace},
+    uri,
+};
 use vlie_vfs::{FileLanguage, Vfs};
 
 /// REQ-9865, REQ-9866: batch planning visits the selected physical
@@ -31,12 +34,16 @@ fn file_ops_plan_overlaps_and_language_packages_large_batch() {
             None,
         ));
         files.push(json!({"oldUri": uri::from_path(&old), "newUri": uri::from_path(&new)}));
-        files.push(json!({"oldUri": uri::from_path(&path), "newUri": uri::from_path(&new.join(&name))}));
+        files.push(
+            json!({"oldUri": uri::from_path(&path), "newUri": uri::from_path(&new.join(&name))}),
+        );
     }
     let case = root.join("Case.java");
     std::fs::write(&case, "class Case {}").unwrap();
     let id = state.workspace.vfs.intern_file(&case, FileLanguage::Java);
-    files.push(json!({"oldUri": uri::from_path(&case), "newUri": uri::from_path(&root.join("case.java"))}));
+    files.push(
+        json!({"oldUri": uri::from_path(&case), "newUri": uri::from_path(&root.join("case.java"))}),
+    );
     expected.push((id, None, Some("case".to_owned())));
     for index in 0..2048 {
         state.workspace.vfs.intern_file(

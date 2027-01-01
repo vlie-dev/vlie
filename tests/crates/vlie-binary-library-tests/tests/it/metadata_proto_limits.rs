@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_metadata_kotlin::kotlin_proto::{Ctx, DecodeLimits, Flavor, NameTable, ProtoError, legacy_member_flags};
+use vlie_metadata_kotlin::kotlin_proto::{
+    Ctx, DecodeLimits, Flavor, NameTable, ProtoError, legacy_member_flags,
+};
 
 struct Names(Vec<&'static str>);
 
@@ -41,7 +43,14 @@ fn field_msg(field: u32, msg: &[u8], out: &mut Vec<u8>) {
 #[test]
 fn metadata_member_budget_exhaustion_fails_the_container() {
     let names = Names(vec!["p.C"]);
-    let ctx = Ctx::with_limits(&names, Flavor::Jvm, DecodeLimits { types: 0, ..DecodeLimits::default() });
+    let ctx = Ctx::with_limits(
+        &names,
+        Flavor::Jvm,
+        DecodeLimits {
+            types: 0,
+            ..DecodeLimits::default()
+        },
+    );
     let mut class = Vec::new();
     field_msg(9, &[16, 0, 26, 2, 48, 0], &mut class);
     assert!(matches!(
@@ -52,7 +61,14 @@ fn metadata_member_budget_exhaustion_fails_the_container() {
     let mut package = Vec::new();
     field_msg(30, &[10, 2, 48, 0], &mut package);
     field_msg(3, &[16, 0, 56, 0], &mut package);
-    let ctx = Ctx::with_limits(&names, Flavor::Klib, DecodeLimits { type_table_bytes: 0, ..DecodeLimits::default() });
+    let ctx = Ctx::with_limits(
+        &names,
+        Flavor::Klib,
+        DecodeLimits {
+            type_table_bytes: 0,
+            ..DecodeLimits::default()
+        },
+    );
     assert!(matches!(
         ctx.decode_package(&package),
         Err(ProtoError::TypeTableTooLarge)
@@ -84,7 +100,10 @@ fn metadata_nested_scopes_share_inherited_tables() {
     let (inner, _) = outer.enter_type_params(&[&[8, 0, 16, 1]]).unwrap();
     assert_eq!(outer.type_parameter_name(0).unwrap(), "T");
     assert_eq!(inner.type_parameter_name(0).unwrap(), "U");
-    assert_eq!(inner.type_messages().as_ptr(), outer.type_messages().as_ptr());
+    assert_eq!(
+        inner.type_messages().as_ptr(),
+        outer.type_messages().as_ptr()
+    );
     assert_eq!(
         inner.hidden_api_versions().as_ptr(),
         outer.hidden_api_versions().as_ptr()
@@ -125,7 +144,9 @@ fn shared_type_references_have_a_total_expansion_limit() {
         field_varint(14, i, &mut ty);
         field_msg(1, &ty, &mut table);
     }
-    let ctx = Ctx::new(&names, Flavor::Jvm).with_tables(Some(&table), None).unwrap();
+    let ctx = Ctx::new(&names, Flavor::Jvm)
+        .with_tables(Some(&table), None)
+        .unwrap();
     assert!(matches!(ctx.type_at(16, 0), Err(ProtoError::TooManyTypes)));
     let mut next = Vec::new();
     field_varint(2, 0, &mut next);

@@ -137,4 +137,3 @@ fn materialize_filtered_jar(
     }
     Some(dest.to_string_lossy().into_owned())
 }
-

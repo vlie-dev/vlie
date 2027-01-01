@@ -9,17 +9,17 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Usage collection retires only closed sources and maintains writeback order. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs::review_usage_store_membership_tracks_and_retires_in_order` |
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::Arc;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use salsa::Setter;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 use vlie_core::FileId;
 use vlie_item_tree::persist::CheckoutStore;
+use vlie_lsp_scheduling::revisions::SnapshotVersion;
 use vlie_salsa::{CompletionStats, UsageCounts, VlieDatabase};
 use vlie_vfs::Vfs;
-use vlie_lsp_scheduling::revisions::SnapshotVersion;
 
 pub mod permits;
 mod turns;
@@ -269,7 +269,11 @@ pub struct Refreshed {
 pub struct UsageInstallation {
     counts: Arc<UsageCounts>,
     counts_changed: bool,
-    attachments: Vec<(Arc<CheckoutStore>, Vec<vlie_salsa::SourceFile>, vlie_item_tree::persist::Presence)>,
+    attachments: Vec<(
+        Arc<CheckoutStore>,
+        Vec<vlie_salsa::SourceFile>,
+        vlie_item_tree::persist::Presence,
+    )>,
 }
 
 impl UsageInstallation {
@@ -285,7 +289,9 @@ impl UsageInstallation {
         }
         if self.counts_changed {
             match db.completion_stats() {
-                Some(stats) => { stats.set_counts(db).to(self.counts); }
+                Some(stats) => {
+                    stats.set_counts(db).to(self.counts);
+                }
                 None => {
                     let stats = CompletionStats::builder(self.counts)
                         .durability(vlie_salsa::Durability::MEDIUM)
@@ -301,21 +307,44 @@ impl UsageInstallation {
 impl Collector {
     /// Prepare a result of the current revision for installation. The writer
     /// determines whether its revision is still current before calling this.
-    pub fn prepare_installation(&mut self, db: &VlieDatabase, collected: UsageCollected) -> UsageInstallation {
+    pub fn prepare_installation(
+        &mut self,
+        db: &VlieDatabase,
+        collected: UsageCollected,
+    ) -> UsageInstallation {
         self.finished();
-        let UsageCollected { counts, refreshed, .. } = collected;
-        let attachments = refreshed.into_iter().filter_map(|refreshed| {
-            if !self.stores.iter().any(|folder| Arc::ptr_eq(&folder.store, &refreshed.store)) {
-                return None;
-            }
-            let files: Vec<_> = refreshed.files.iter()
-                .filter_map(|&(id, rewritten)| Some((db.lookup_file(id)?, rewritten)))
-                .filter(|&(file, rewritten)| rewritten || refreshed.presence.needs_attach(db, file))
-                .map(|(file, _)| file)
-                .collect();
-            (!files.is_empty()).then_some((refreshed.store, files, refreshed.presence))
-        }).collect();
-        let counts_changed = db.completion_stats().is_none_or(|stats| stats.counts(db) != &counts);
-        UsageInstallation { counts, counts_changed, attachments }
+        let UsageCollected {
+            counts, refreshed, ..
+        } = collected;
+        let attachments = refreshed
+            .into_iter()
+            .filter_map(|refreshed| {
+                if !self
+                    .stores
+                    .iter()
+                    .any(|folder| Arc::ptr_eq(&folder.store, &refreshed.store))
+                {
+                    return None;
+                }
+                let files: Vec<_> = refreshed
+                    .files
+                    .iter()
+                    .filter_map(|&(id, rewritten)| Some((db.lookup_file(id)?, rewritten)))
+                    .filter(|&(file, rewritten)| {
+                        rewritten || refreshed.presence.needs_attach(db, file)
+                    })
+                    .map(|(file, _)| file)
+                    .collect();
+                (!files.is_empty()).then_some((refreshed.store, files, refreshed.presence))
+            })
+            .collect();
+        let counts_changed = db
+            .completion_stats()
+            .is_none_or(|stats| stats.counts(db) != &counts);
+        UsageInstallation {
+            counts,
+            counts_changed,
+            attachments,
+        }
     }
 }

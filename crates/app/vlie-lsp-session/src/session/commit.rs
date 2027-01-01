@@ -3,8 +3,8 @@
 
 //! Capture editor revisions from the workspace actor.
 
-use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 use crate::server::WorkspaceData;
+use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 
 impl WorkspaceData {
     pub fn commit_buffers(&self) -> Vec<OpenBuffer> {

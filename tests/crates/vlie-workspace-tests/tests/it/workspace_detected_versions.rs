@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rustc_hash::FxHashMap;
-use vlie_vfs::Vfs;
-use vlie_workspace::bootstrap::{resolve_modules, apply_workspace_scan, discovery::discover_modules};
 use vlie_salsa::VlieDatabase;
+use vlie_vfs::Vfs;
+use vlie_workspace::bootstrap::{
+    apply_workspace_scan, discovery::discover_modules, resolve_modules,
+};
 
 #[test]
 fn undetected_root_inherits_configured_target_on_an_older_jdk() {

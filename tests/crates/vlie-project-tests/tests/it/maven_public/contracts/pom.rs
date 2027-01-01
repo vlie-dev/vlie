@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_maven::pom::*;
     use std::path::Path;
+    use vlie_sync_maven::pom::*;
 
     #[test]
     fn a_sibling_on_the_classpath_is_a_module_edge() {

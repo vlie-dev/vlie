@@ -4,7 +4,6 @@
 mod cases {
     use vlie_oracle::oracle::parse::*;
 
-
     #[test]
     fn javac_error_line_gives_file_position_key_and_fragment() {
         let line = "A.java:2:22: compiler.err.prob.found.req: (compiler.misc.inconvertible.types: java.lang.String, int)";

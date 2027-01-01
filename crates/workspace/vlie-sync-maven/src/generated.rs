@@ -441,4 +441,3 @@ pub fn generated_roots(build_dir: &Path, known: &[&Path]) -> Vec<SourceRootConfi
     }
     roots
 }
-

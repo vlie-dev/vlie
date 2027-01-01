@@ -207,7 +207,11 @@ pub fn size_memos(state: &mut ServerState) {
     let limit = analysis
         .and_then(|a| a.memory_limit)
         .unwrap_or(MEMORY_LIMIT_MIB);
-    state.workspace.idle.configure(analysis.and_then(|a| a.memo_scale), limit, analysis.and_then(|a| a.diet_trees));
+    state.workspace.idle.configure(
+        analysis.and_then(|a| a.memo_scale),
+        limit,
+        analysis.and_then(|a| a.diet_trees),
+    );
     set_capacities(
         &mut state.workspace.db,
         state.workspace.idle.memo_budget(),

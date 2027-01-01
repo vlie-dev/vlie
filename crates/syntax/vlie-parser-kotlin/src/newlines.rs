@@ -38,4 +38,3 @@ pub fn is_continuation_op(kind: SyntaxKind) -> bool {
 pub(crate) fn interrupted_with_newline(p: &Parser<'_>) -> bool {
     p.at_newline_boundary() && !is_continuation_op(p.current())
 }
-

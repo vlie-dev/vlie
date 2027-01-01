@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask::ci::coverage::source::*;
     use std::path::Path;
     use vlie_xtask::ci::coverage::model::Files;
+    use vlie_xtask::ci::coverage::source::*;
 
     fn write(root: &Path, path: &str, text: &str) {
         let path = root.join(path);

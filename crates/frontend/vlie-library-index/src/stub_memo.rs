@@ -42,14 +42,20 @@ pub struct StubMemoShard {
 
 impl StubMemoShard {
     /// Observe the archive use times retained by the memo.
-    pub fn use_times(&self) -> &FxHashMap<[u8; 16], Instant> { &self.used }
+    pub fn use_times(&self) -> &FxHashMap<[u8; 16], Instant> {
+        &self.used
+    }
 
     /// Advance an archive's read time in a controlled eviction schedule.
     #[cfg(feature = "test-utils")]
-    pub fn test_record_read(&mut self, hash: [u8; 16], when: Instant) { self.used.insert(hash, when); }
+    pub fn test_record_read(&mut self, hash: [u8; 16], when: Instant) {
+        self.used.insert(hash, when);
+    }
 
     /// Number of active decode registrations.
-    pub fn flight_count(&self) -> usize { self.flights.len() }
+    pub fn flight_count(&self) -> usize {
+        self.flights.len()
+    }
 
     pub fn get(&mut self, jar_hash: [u8; 16], path_str: &str) -> Option<Decoded> {
         if let Some(decoded) = self
@@ -110,7 +116,9 @@ pub struct Flight<'a> {
 
 impl Flight<'_> {
     /// Whether two callers share the same in-flight decode lock.
-    pub fn shares_lock(&self, other: &Self) -> bool { Arc::ptr_eq(&self.lock, &other.lock) }
+    pub fn shares_lock(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.lock, &other.lock)
+    }
 
     pub fn lock(&self) -> parking_lot::MutexGuard<'_, ()> {
         self.lock.lock()
@@ -143,13 +151,17 @@ pub struct StubMemo {
 }
 
 impl Default for StubMemo {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl StubMemo {
     /// Access one shard to arrange deterministic concurrent eviction tests.
     #[cfg(feature = "test-utils")]
-    pub fn test_shard(&self, index: usize) -> &Mutex<StubMemoShard> { &self.shards[index] }
+    pub fn test_shard(&self, index: usize) -> &Mutex<StubMemoShard> {
+        &self.shards[index]
+    }
 
     pub fn new() -> Self {
         Self {

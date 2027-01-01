@@ -85,7 +85,10 @@ fn stop_signals_and_joins_sleeping_thread_promptly() {
         .spawn()
         .unwrap();
     handle.stop();
-    assert!(matches!(snap_rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
+    assert!(matches!(
+        snap_rx.try_recv(),
+        Err(mpsc::TryRecvError::Disconnected)
+    ));
 }
 
 /// A triggered scanner waits for its trigger, and stops when its handle

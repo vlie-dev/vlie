@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) mod cases {
-    use vlie_xtask_verify::codegen::{Mode, reformat, run};
     use vlie_xtask_core::workspace::workspace_root;
+    use vlie_xtask_verify::codegen::{Mode, reformat, run};
 
     /// REQ-9462: the committed typed AST matches a fresh run on the current
     /// grammars, so a grammar edit can't land without its regeneration.

@@ -289,15 +289,19 @@ impl std::fmt::Debug for LibrarySymbolIndex {
 impl LibrarySymbolIndex {
     /// Simulate a damaged archived FST for the integrity check.
     #[cfg(feature = "test-utils")]
-    pub fn unchecked_names(&mut self) -> &mut Vec<u8> { &mut self.names }
+    pub fn unchecked_names(&mut self) -> &mut Vec<u8> {
+        &mut self.names
+    }
 
     /// Simulate damaged archived declarations for the integrity check.
     #[cfg(feature = "test-utils")]
-    pub fn unchecked_entries(&mut self) -> &mut Vec<LibrarySymbolEntry> { &mut self.entries }
+    pub fn unchecked_entries(&mut self) -> &mut Vec<LibrarySymbolEntry> {
+        &mut self.entries
+    }
 
     /// The index of `classes`, each a class's names with its stub when one
     /// could be read.
-        pub fn build<'a>(
+    pub fn build<'a>(
         classes: impl IntoIterator<Item = (LibraryClassName, Option<&'a ClassStub>)>,
     ) -> Self {
         let mut entries = Vec::new();
@@ -307,10 +311,7 @@ impl LibrarySymbolIndex {
         Self::from_parts(entries, LibraryCallables::default())
     }
 
-    pub fn from_parts(
-        entries: Vec<LibrarySymbolEntry>,
-        callables: LibraryCallables,
-    ) -> Self {
+    pub fn from_parts(entries: Vec<LibrarySymbolEntry>, callables: LibraryCallables) -> Self {
         let mut keyed: Vec<(String, LibrarySymbolEntry)> = entries
             .into_iter()
             .map(|entry| (entry.name.to_lowercase(), entry))

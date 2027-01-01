@@ -6,10 +6,10 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use std::sync::Arc;
 
-use vlie_cfg_model::dataflow::{Analysis, Direction, MAX_ITERATIONS, solve};
-use vlie_cfg_model::cfg::{BasicBlock, Cfg};
 use la_arena::ArenaMap;
 use vlie_cfg_model::cfg::Terminator;
+use vlie_cfg_model::cfg::{BasicBlock, Cfg};
+use vlie_cfg_model::dataflow::{Analysis, Direction, MAX_ITERATIONS, solve};
 
 /// A deliberately non-monotone analysis: every visit of a block bumps the
 /// counter, so the state never reaches a fixed point.

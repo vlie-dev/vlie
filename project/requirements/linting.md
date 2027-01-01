@@ -24,7 +24,8 @@ the facts it needs, never from a dedicated lint pass or query.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 Diagnostic configuration MUST resolve a code's severity from the
@@ -86,8 +87,9 @@ This v0.0.1 restriction no longer applies to later releases, which ship
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
-A `quickfix` code action implementation MUST live in the code-action layer keyed by
-diagnostic code, not on the check that detects the condition.
+A `quickfix` code action implementation MUST live in the code-action
+layer keyed by diagnostic code, not on the check that detects the
+condition.
 
 ## REQ-1289
 
@@ -190,7 +192,8 @@ every declaration's comment whatever its access.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
@@ -248,7 +251,8 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - revised: 2026-12-28
 - verification: judgement
 - verifier: person
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-analysis-tests/tests/split_regression.rs,
   tests/crates/vlie-analysis-tests/tests/it/source_comment_suppressions.rs,
   crates/analysis/vlie-analysis-suppression/src/suppression/xml.rs,
@@ -355,9 +359,9 @@ a JLS section or the library's documentation, for user education.
 - revised: 2026-09-27
 - verification: behavioural
 
-Library inspections SHOULD offer `quickfix` code actions that add an annotation,
-change visibility, or fix a placeholder count wherever the inspection's
-finding admits one.
+Library inspections SHOULD offer `quickfix` code actions that add an
+annotation, change visibility, or fix a placeholder count wherever the
+inspection's finding admits one.
 
 ## REQ-7256
 

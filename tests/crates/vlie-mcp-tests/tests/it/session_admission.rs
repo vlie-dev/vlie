@@ -17,13 +17,19 @@ fn observed_session<T>(
     std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
             reader(
-                BufReader::new(Input { chunks: input, current: Cursor::default() }),
+                BufReader::new(Input {
+                    chunks: input,
+                    current: Cursor::default(),
+                }),
                 Output(output, Vec::new()),
                 host,
             )
         });
         let result = client(send, receive);
-        (result, worker.join().expect("serve returns without panicking"))
+        (
+            result,
+            worker.join().expect("serve returns without panicking"),
+        )
     })
 }
 
@@ -54,7 +60,10 @@ fn completed_calls_still_count_toward_the_invocation_limit() {
             let reply = receive(&replies);
             assert_eq!(reply["id"], 1, "{reply}");
             assert_eq!(reply["error"]["code"], -32001, "{reply}");
-            assert_eq!(reply["error"]["message"], "Evaluation rate limit reached", "{reply}");
+            assert_eq!(
+                reply["error"]["message"], "Evaluation rate limit reached",
+                "{reply}"
+            );
 
             let mut discovery = call.clone();
             discovery["method"] = json!("server/discover");
@@ -81,7 +90,9 @@ fn cancellation_debug_records_exclude_untrusted_ids_and_reasons() {
             self.0.lock().extend_from_slice(bytes);
             Ok(bytes.len())
         }
-        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
 
     struct Hold {
@@ -90,20 +101,35 @@ fn cancellation_debug_records_exclude_untrusted_ids_and_reasons() {
         release: parking_lot::Mutex<Receiver<()>>,
     }
     impl EvalHost for Hold {
-        fn api_reference(&self) -> &str { "" }
-        fn scripts(&self, _: &Path) -> Vec<PackagedScript> { Vec::new() }
+        fn api_reference(&self) -> &str {
+            ""
+        }
+        fn scripts(&self, _: &Path) -> Vec<PackagedScript> {
+            Vec::new()
+        }
         fn script_output(&self, _: &str) {}
-        fn eval(&self, _: &Code, _: &EvalOptions, context: &EvalContext<'_>) -> Result<EvalOutcome, EvalError> {
+        fn eval(
+            &self,
+            _: &Code,
+            _: &EvalOptions,
+            context: &EvalContext<'_>,
+        ) -> Result<EvalOutcome, EvalError> {
             self.started.send(()).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             while !context.is_cancelled() {
-                assert!(Instant::now() < deadline, "host did not receive cancellation");
+                assert!(
+                    Instant::now() < deadline,
+                    "host did not receive cancellation"
+                );
                 std::thread::yield_now();
             }
             self.cancelled.send(()).unwrap();
             // Keep the reservation alive until the cancelled progress token
             // is reused by another subscription.
-            self.release.lock().recv_timeout(Duration::from_secs(5)).unwrap();
+            self.release
+                .lock()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
             Ok(EvalOutcome::success(Vec::new()))
         }
     }
@@ -119,7 +145,11 @@ fn cancellation_debug_records_exclude_untrusted_ids_and_reasons() {
     let (started, ready) = mpsc::sync_channel(0);
     let (cancelled, was_cancelled) = mpsc::channel();
     let (release, held) = mpsc::channel();
-    let host = Hold { started, cancelled, release: parking_lot::Mutex::new(held) };
+    let host = Hold {
+        started,
+        cancelled,
+        release: parking_lot::Mutex::new(held),
+    };
     let id = json!("private-request-id");
     let cancel = |request_id, reason| {
         json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{
@@ -129,13 +159,23 @@ fn cancellation_debug_records_exclude_untrusted_ids_and_reasons() {
     let valid = cancel(id.clone(), json!("private-password=secret\nsecond line"));
     let (replies, result) = observed_session(
         &host,
-        move |input, output, host| tracing::subscriber::with_default(subscriber, || {
-            serve(input, output, host, Path::new("selected"), "1.2.3")
-        }),
+        move |input, output, host| {
+            tracing::subscriber::with_default(subscriber, || {
+                serve(input, output, host, Path::new("selected"), "1.2.3")
+            })
+        },
         |send, replies| {
-            let listen = request(9, "subscriptions/listen", json!({"notifications":{}}), MODERN);
+            let listen = request(
+                9,
+                "subscriptions/listen",
+                json!({"notifications":{}}),
+                MODERN,
+            );
             send.send(frames(std::slice::from_ref(&listen))).unwrap();
-            assert_eq!(receive(&replies)["method"], "notifications/subscriptions/acknowledged");
+            assert_eq!(
+                receive(&replies)["method"],
+                "notifications/subscriptions/acknowledged"
+            );
             let mut call = request(1, "tools/call", params(json!({"script":"held"})), MODERN);
             call["id"] = id.clone();
             call["params"]["_meta"]["progressToken"] = json!("token");
@@ -155,8 +195,14 @@ fn cancellation_debug_records_exclude_untrusted_ids_and_reasons() {
             again["params"]["_meta"]["progressToken"] = json!("token");
             send.send(frames(&[again])).unwrap();
             let acknowledged = receive(&replies);
-            assert_eq!(acknowledged["method"], "notifications/subscriptions/acknowledged");
-            assert_eq!(acknowledged["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"], 9);
+            assert_eq!(
+                acknowledged["method"],
+                "notifications/subscriptions/acknowledged"
+            );
+            assert_eq!(
+                acknowledged["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"],
+                9
+            );
             release.send(()).unwrap();
             drop(send);
             replies
@@ -166,12 +212,22 @@ fn cancellation_debug_records_exclude_untrusted_ids_and_reasons() {
     assert!(replies.try_iter().next().is_none());
     let log = String::from_utf8(capture.0.lock().clone()).unwrap();
     assert_eq!(log.lines().count(), 2, "{log}");
-    assert_eq!(log.matches("cause=\"client cancellation\"").count(), 2, "{log}");
+    assert_eq!(
+        log.matches("cause=\"client cancellation\"").count(),
+        2,
+        "{log}"
+    );
     assert!(log.contains("reason_supplied=true"), "{log}");
     assert!(log.contains("reason_supplied=false"), "{log}");
     assert!(log.contains("subscription=true"), "{log}");
     assert!(log.contains("subscription=false"), "{log}");
-    for private in ["private-request-id", "private-password", "secret", "second line", "unknown reason"] {
+    for private in [
+        "private-request-id",
+        "private-password",
+        "secret",
+        "second line",
+        "unknown reason",
+    ] {
         assert!(!log.contains(private), "{log}");
     }
 }

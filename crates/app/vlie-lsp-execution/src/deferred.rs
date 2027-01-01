@@ -3,9 +3,9 @@
 
 //! Deferred writer turns and their workspace-index admission state.
 
-use std::sync::{Arc, Weak};
 use async_lsp::ErrorCode;
 use parking_lot::Mutex;
+use std::sync::{Arc, Weak};
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_scheduling::revisions::SnapshotVersion;
 
@@ -90,9 +90,12 @@ impl<S> SnapshotWanted<S> {
 
     /// Whether a turn is still live and belongs to the current workspace.
     pub fn current(&self, identity: &Arc<()>) -> bool {
-        self.is_pending() && self.workspace.as_ref().is_none_or(|origin| Arc::ptr_eq(origin, identity))
+        self.is_pending()
+            && self
+                .workspace
+                .as_ref()
+                .is_none_or(|origin| Arc::ptr_eq(origin, identity))
     }
-
 }
 
 /// A turn parked in shared workspace state, but belonging to its origin
@@ -169,7 +172,12 @@ impl<S> Rebuilds<S> {
 
     /// The revision of the current file table and Salsa storage.
     pub fn version(&self, internal_changes: u64, db_mutations: u64) -> SnapshotVersion {
-        SnapshotVersion::new(internal_changes, self.reloads, self.storage_rebuilds, db_mutations)
+        SnapshotVersion::new(
+            internal_changes,
+            self.reloads,
+            self.storage_rebuilds,
+            db_mutations,
+        )
     }
 
     /// Identity of the workspace actor, independent of database revisions.
@@ -195,7 +203,10 @@ impl<S> Rebuilds<S> {
     pub fn parked_counts(&self) -> (usize, usize) {
         (
             self.waiting.len(),
-            self.waiting.iter().filter(|entry| entry.wanted.is_pending()).count(),
+            self.waiting
+                .iter()
+                .filter(|entry| entry.wanted.is_pending())
+                .count(),
         )
     }
 
@@ -228,4 +239,3 @@ impl<S> Rebuilds<S> {
         matches!(self.index, IndexState::Building)
     }
 }
-

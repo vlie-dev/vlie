@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir_model::scope_index::ScopeIndex;
-use vlie_hir_model::{Binding, BindingId, ScopeData, ScopeIdx};
 use la_arena::Arena;
 use smol_str::SmolStr;
 use vlie_hir_model::ScopeKind;
+use vlie_hir_model::scope_index::ScopeIndex;
+use vlie_hir_model::{Binding, BindingId, ScopeData, ScopeIdx};
 
 fn scope<'db>(parent: Option<ScopeIdx<'db>>, bindings: &[BindingId<'db>]) -> ScopeData<'db> {
     ScopeData {

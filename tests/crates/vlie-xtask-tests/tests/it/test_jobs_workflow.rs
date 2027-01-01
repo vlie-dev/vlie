@@ -84,7 +84,10 @@ fn the_jobs_are_those_of_the_plan() -> Result<()> {
     assert!(text(running(build, "ci:coverage build --mode")?, "run").contains("--mode"));
     let measure = &coverage["measure"];
     assert_eq!(measure["name"], "${{ matrix.name }}");
-    assert_eq!(measure["strategy"]["matrix"]["include"], "${{ fromJSON(needs.build.outputs.jobs) }}");
+    assert_eq!(
+        measure["strategy"]["matrix"]["include"],
+        "${{ fromJSON(needs.build.outputs.jobs) }}"
+    );
     assert_eq!(measure["strategy"]["fail-fast"], false);
     assert!(text(measure, "if").contains("needs.build.outputs.jobs != '[]'"));
     let run = running(measure, "ci:coverage measure")?;
@@ -105,9 +108,16 @@ fn a_test_job_downloads_the_archives_of_its_crates() -> Result<()> {
     let coverage = jobs(COVERAGE)?;
     let build = &coverage["build"];
     let upload = using(build, &format!("./{UPLOAD}"))?;
-    assert_eq!(upload["with"]["directory"], "${{ runner.temp }}/coverage-build");
+    assert_eq!(
+        upload["with"]["directory"],
+        "${{ runner.temp }}/coverage-build"
+    );
     let measure = &coverage["measure"];
-    assert!(steps(measure)?.iter().any(|step| step["with"]["name"] == "${{ matrix.archive }}"));
+    assert!(
+        steps(measure)?
+            .iter()
+            .any(|step| step["with"]["name"] == "${{ matrix.archive }}")
+    );
     assert!(text(running(measure, "ci:coverage measure")?, "run").contains("--archive"));
     assert!(running(measure, "cargo build").is_err());
     let normal = jobs(BINARIES)?;
@@ -136,13 +146,19 @@ fn a_job_restores_only_the_layers_its_tests_read() -> Result<()> {
     const SETUP: &str = "./.github/actions/setup-test-environment";
     let coverage = jobs(COVERAGE)?;
     let measure = &coverage["measure"];
-    assert_eq!(using(measure, SETUP)?["with"], json!({
-        "runner": true,
-        "jdk": "${{ contains(matrix.tools, 'jdk') }}",
-        "gold": "${{ contains(matrix.tools, 'gold') }}",
-    }));
+    assert_eq!(
+        using(measure, SETUP)?["with"],
+        json!({
+            "runner": true,
+            "jdk": "${{ contains(matrix.tools, 'jdk') }}",
+            "gold": "${{ contains(matrix.tools, 'gold') }}",
+        })
+    );
     let tests = jobs(TESTS)?;
-    assert_eq!(using(&tests["jobs-invariance"], SETUP)?["with"], json!({"jdk": true}));
+    assert_eq!(
+        using(&tests["jobs-invariance"], SETUP)?["with"],
+        json!({"jdk": true})
+    );
     assert!(running(measure, "ci:prepare-env").is_err());
     Ok(())
 }
@@ -207,14 +223,22 @@ fn a_layer_is_restored_under_the_key_it_was_saved_with() -> Result<()> {
 fn a_step_for_a_tool_names_one_of_a_manifest() -> Result<()> {
     let root = repo_root()?;
     let graph = vlie_xtask_verify::verify::graph::WorkspaceGraph::load(&root)?;
-    let named: BTreeSet<String> = graph.test_tools.values().flatten().map(|tool| {
-        let value = serde_json::to_value(tool)?;
-        Ok(value.as_str().context("a tool's name")?.to_owned())
-    }).collect::<Result<_>>()?;
+    let named: BTreeSet<String> = graph
+        .test_tools
+        .values()
+        .flatten()
+        .map(|tool| {
+            let value = serde_json::to_value(tool)?;
+            Ok(value.as_str().context("a tool's name")?.to_owned())
+        })
+        .collect::<Result<_>>()?;
     let coverage = jobs(COVERAGE)?;
     let mut used = BTreeSet::from(["gold", "jdk"].map(str::to_owned));
     for step in steps(&coverage["measure"])? {
-        let tool = text(step, "if").strip_prefix("contains(matrix.tools, '").and_then(|rest| rest.split_once('\'')).map(|(tool, _)| tool.to_owned());
+        let tool = text(step, "if")
+            .strip_prefix("contains(matrix.tools, '")
+            .and_then(|rest| rest.split_once('\''))
+            .map(|(tool, _)| tool.to_owned());
         used.extend(tool);
     }
     // Kotlin and other tools with a mise pin are also installed by matrix.mise.
@@ -228,9 +252,15 @@ fn a_step_for_a_tool_names_one_of_a_manifest() -> Result<()> {
 #[test]
 fn a_change_builds_its_tests_once_for_verdict_and_coverage() -> Result<()> {
     let ci = jobs(".github/workflows/ci.yml")?;
-    assert_eq!(ci["binaries"]["with"]["tests"], "${{ needs.changes.outputs.tests == 'true' }}");
+    assert_eq!(
+        ci["binaries"]["with"]["tests"],
+        "${{ needs.changes.outputs.tests == 'true' }}"
+    );
     let tests = jobs(TESTS)?;
-    assert_eq!(tests["instrumented"]["uses"], "./.github/workflows/coverage.yml");
+    assert_eq!(
+        tests["instrumented"]["uses"],
+        "./.github/workflows/coverage.yml"
+    );
     assert_eq!(tests["instrumented"]["with"]["measure-only"], true);
     let coverage = jobs(COVERAGE)?;
     assert!(text(&coverage["build"], "if").contains("!inputs.collect-only"));
@@ -456,7 +486,12 @@ fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
     let (build, measure) = (&coverage["build"], &coverage["measure"]);
     assert!(text(build, "if").contains("needs.plan.outputs.hit != 'true'"));
     assert_eq!(build["needs"], "plan");
-    assert!(measure["needs"].as_array().context("coverage dependencies")?.contains(&Value::from("build")));
+    assert!(
+        measure["needs"]
+            .as_array()
+            .context("coverage dependencies")?
+            .contains(&Value::from("build"))
+    );
     let restore = using(build, "actions/cache/restore@")?;
     let save = using(build, "actions/cache/save@")?;
     let compile = running(build, "ci:coverage build --mode")?;
@@ -469,9 +504,17 @@ fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
     for step in [compile, warm] {
         assert!(position(restore) < position(step) && position(step) < position(save));
     }
-    assert!(!steps(measure)?.iter().any(|step| text(&step["with"], "key").contains("sccache")));
+    assert!(
+        !steps(measure)?
+            .iter()
+            .any(|step| text(&step["with"], "key").contains("sccache"))
+    );
     assert!(running(measure, "ci:coverage build").is_err());
-    assert!(steps(measure)?.iter().any(|step| step["with"]["name"] == "${{ matrix.archive }}"));
+    assert!(
+        steps(measure)?
+            .iter()
+            .any(|step| step["with"]["name"] == "${{ matrix.archive }}")
+    );
     assert!(text(running(measure, "ci:coverage measure")?, "run").contains("--archive"));
     assert!(text(save, "if").contains("github.ref == 'refs/heads/main'"));
     assert!(text(save, "if").contains("inputs.fill-cache"));
@@ -480,8 +523,14 @@ fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
     assert!(text(statistics, "run").contains("| tee -a \"$GITHUB_STEP_SUMMARY\""));
 
     let ci = jobs(".github/workflows/ci.yml")?;
-    assert_eq!(ci["changes"]["outputs"]["coverage-cache"], "${{ steps.select.outputs.coverage-cache }}");
-    assert_eq!(ci["coverage"]["with"]["fill-cache"], "${{ needs.changes.outputs.coverage-cache == 'true' }}");
+    assert_eq!(
+        ci["changes"]["outputs"]["coverage-cache"],
+        "${{ steps.select.outputs.coverage-cache }}"
+    );
+    assert_eq!(
+        ci["coverage"]["with"]["fill-cache"],
+        "${{ needs.changes.outputs.coverage-cache == 'true' }}"
+    );
     Ok(())
 }
 

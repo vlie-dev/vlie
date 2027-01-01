@@ -1,14 +1,19 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_sync_maven::toolchain::JarArtifact;
 use vlie_sync_core::config::SourceRootConfig;
+use vlie_sync_maven::toolchain::JarArtifact;
 
-use vlie_sync_maven::compiler::{compiler_plugin_args, java_level_number, parse_project_model};
-use vlie_sync_maven::tree::tree_artifacts;
 use std::path::{Path, PathBuf};
 use vlie_sync_core::SyncOptions;
-use vlie_sync_maven::{explicit_javac_output_dir, compiler::JavaLevel, pom::{parse_reactor, module_id}, runner::find_maven};
+use vlie_sync_maven::compiler::{compiler_plugin_args, java_level_number, parse_project_model};
+use vlie_sync_maven::tree::tree_artifacts;
+use vlie_sync_maven::{
+    compiler::JavaLevel,
+    explicit_javac_output_dir,
+    pom::{module_id, parse_reactor},
+    runner::find_maven,
+};
 
 fn parse_effective_pom_model(
     xml: &str,

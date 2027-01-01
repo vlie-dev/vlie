@@ -3,8 +3,8 @@
 
 //! Declarations of the file script API.
 
+use crate::{Method, PLAIN, Param, Pass, Type, field, record};
 use vlie_extension_starlark::Stability;
-use crate::{Method, Param, Pass, Type, field, record, PLAIN};
 
 /// The declaration of `file`.
 pub const FILE: Type = Type {

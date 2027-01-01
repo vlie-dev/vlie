@@ -336,19 +336,20 @@ for a property, a Java field, an enum entry and the implicit `it`
   only the failure-detail templates of `J06009`, `J33010`, `J33047`,
   `J33053`, `J33058`, `J90001`, and `K90001` forward free text
   (`REQ-9205`). Because Vlie serves as an IDE and AI context provider,
-  codes are split per actionable `quickfix` code action and machine-readable context
-  payload rather than collapsed to `javac` or `kotlinc` compiler-key
-  groupings: beyond splitting `javac`'s `prob.found.req` and
-  `cant.apply.symbol` by `compiler.misc.*` reason fragment, Vlie splits
-  `kotlinc`'s string-payload `INFERENCE_ERROR`/`NEW_INFERENCE_ERROR`
-  into structured theme-10 sub-codes (`K10001`–`K10009`), places
-  nullability-caused mismatches in theme `12` (`K12001`, `REQ-7709`),
-  and splits `SMARTCAST_IMPOSSIBLE` (theme `17`), `UNRESOLVED_REFERENCE`
-  (theme `06`), and `INVISIBLE_REFERENCE` (theme `04`) by cause. Split
-  codes may share a compiler key narrowed by `key(fragment)`/`key[kind]`
-  or carry no single compiler key (`vlie_only` or omitted
-  `Compiler ref:`). Re-evaluate a split if split codes under one
-  compiler key yield no distinct `quickfix` code action or context payload, if
+  codes are split per actionable `quickfix` code action and
+  machine-readable context payload rather than collapsed to `javac` or
+  `kotlinc` compiler-key groupings: beyond splitting `javac`'s
+  `prob.found.req` and `cant.apply.symbol` by `compiler.misc.*` reason
+  fragment, Vlie splits `kotlinc`'s string-payload
+  `INFERENCE_ERROR`/`NEW_INFERENCE_ERROR` into structured theme-10
+  sub-codes (`K10001`–`K10009`), places nullability-caused mismatches in
+  theme `12` (`K12001`, `REQ-7709`), and splits `SMARTCAST_IMPOSSIBLE`
+  (theme `17`), `UNRESOLVED_REFERENCE` (theme `06`), and
+  `INVISIBLE_REFERENCE` (theme `04`) by cause. Split codes may share a
+  compiler key narrowed by `key(fragment)`/`key[kind]` or carry no
+  single compiler key (`vlie_only` or omitted `Compiler ref:`).
+  Re-evaluate a split if split codes under one compiler key yield no
+  distinct `quickfix` code action or context payload, if
   cross-validation against `javac`/`kotlinc` shows per-fragment codes
   misattribute causes more often than the umbrella code, if catalog
   navigation cost outweighs independent toggling, or if compilers merge

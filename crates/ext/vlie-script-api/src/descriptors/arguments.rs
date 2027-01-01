@@ -3,8 +3,8 @@
 
 //! Declarations of the arguments script API.
 
-use vlie_extension_starlark::Stability;
 use crate::{Method, Param, Pass, Type, record};
+use vlie_extension_starlark::Stability;
 
 /// The declaration of `arg`.
 pub const ARG: Type = Type {
@@ -215,4 +215,3 @@ pub const ARG_SPEC: Type = record(
     "arg.string(doc = \"What it is.\")",
     &[],
 );
-

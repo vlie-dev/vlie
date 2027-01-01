@@ -15,9 +15,9 @@ use std::time::Instant;
 use parking_lot::Mutex;
 
 use vlie_analysis::DriverError;
-use vlie_lsp_session::session::{CommandSnapshot, Isolation, SessionEndpoint};
-use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_lsp_protocol::text_source::TextSource;
+use vlie_lsp_scheduling::session_error::SessionError;
+use vlie_lsp_session::session::{CommandSnapshot, Isolation, SessionEndpoint};
 use vlie_salsa::VlieDatabase;
 use vlie_script::{RunOutput, ScriptError, StagedTurns};
 use vlie_vfs::Vfs;
@@ -25,16 +25,17 @@ use vlie_workspace::SourceLayout;
 
 use super::WorkspaceSession;
 use super::editor::snapshot_result;
+use crate::{CheckError, Sources};
 use vlied_script_commands::overlay::CreatedFiles;
-use vlied_script_commands::script::gate::{Admitted, Gated, conclude, staging_mode, transaction_of};
+use vlied_script_commands::script::gate::{
+    Admitted, Gated, conclude, staging_mode, transaction_of,
+};
 use vlied_script_commands::script::live::Revision;
 use vlied_script_commands::script::staged_turns::{EditorTurns, SessionTurns};
 use vlied_script_commands::script::{
     CheckSettings, OpenError, ScriptCall, ScriptRun, apply_buffers, finish_staged, limits_of,
     run_on,
 };
-use crate::{CheckError, Sources};
-
 
 /// The state an attempt of a run reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,9 +166,7 @@ impl WorkspaceSession {
                 &mut output,
                 Some(prepared),
                 call.cancelled,
-                |tx| {
-                    settings.gate_delta(Gated::of(loaded), tx, trial, budget, cancelled)
-                },
+                |tx| settings.gate_delta(Gated::of(loaded), tx, trial, budget, cancelled),
             );
         } else if let Some(tx) = transaction_of(&output, call.script) {
             let staging = staging_mode(call.script).is_some();

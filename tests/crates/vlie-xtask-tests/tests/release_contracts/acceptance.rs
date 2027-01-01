@@ -12,9 +12,9 @@ use std::os::unix::fs::PermissionsExt;
 use serde_json::{Value, json};
 
 #[cfg(unix)]
-use vlie_xtask_release::release::acceptance::{check_mcp, check_project, run_scenario_with};
-#[cfg(unix)]
 use vlie_test_support::write_executable;
+#[cfg(unix)]
+use vlie_xtask_release::release::acceptance::{check_mcp, check_project, run_scenario_with};
 
 #[cfg(unix)]
 #[test]

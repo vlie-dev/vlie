@@ -231,7 +231,11 @@ pub fn staging_of(target: &Path, version: &str) -> PathBuf {
 fn download(version: &str) -> Result<PathBuf> {
     let (os, arch) = platform()?;
     let query = release_query(version, os, arch)?;
-    writeln!(std::io::stderr(), "No javac {version} installed; downloading Temurin {version} into the cache").expect("writing oracle output");
+    writeln!(
+        std::io::stderr(),
+        "No javac {version} installed; downloading Temurin {version} into the cache"
+    )
+    .expect("writing oracle output");
     let body = fetch(&query)?;
     let package = pick_package(&String::from_utf8_lossy(&body), version)?;
     let archive = fetch(&package.link)?;
@@ -321,4 +325,3 @@ pub fn fetch(url: &str) -> Result<Vec<u8>> {
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
-

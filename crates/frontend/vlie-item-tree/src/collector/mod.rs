@@ -11,7 +11,7 @@ pub(crate) mod kotlin;
 pub(crate) mod types;
 
 pub use java::class::synthesize_enum_members;
-pub use java::{implied_permits, fill_implicit_permits};
+pub use java::{fill_implicit_permits, implied_permits};
 pub use kotlin::annot::kt_annotation_entry as kotlin_annotation_entry;
 pub(crate) use kotlin::annot::{
     kt_annotation_entries as kotlin_annotation_entries, use_site_target as kotlin_use_site_target,

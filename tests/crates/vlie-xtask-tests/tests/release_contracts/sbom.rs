@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_xtask_release::release::sbom::*;
-use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 use vlie_xtask_release::release::output;
+use vlie_xtask_release::release::sbom::*;
 
 fn metadata() -> (Value, Value) {
     let packages = json!({"packages":[

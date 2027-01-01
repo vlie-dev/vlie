@@ -28,9 +28,9 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                       |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)                                                                                                                                                      |
+| Property                 | Value                                                                                                                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)                                                                                                                                                         |
 | Owning crate and modules | `vlie-inference-constraints` (`src/`), `vlie-inference-overload-applicability` (`solve/mod.rs`), `vlie-inference-member-attribution` (`overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-type-hierarchy` (`supertypes/mod.rs`), `vlie-salsa` (`core_types.rs`) |
 
 All 29 inventory behaviors are implemented in the constraint engine
@@ -151,7 +151,8 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   Unit tests in
   `tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs`,
   `tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs`,
-  and `tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs`
+  and
+  `tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs`
   verify `PropertyWriter`'s `getAnnotation(acls)` body-bound check
   (`REQ-2425`), self-recursive bounded calls (`REQ-2442`), inner-class
   shadowing, local-class primary-constructor property slot alignment,

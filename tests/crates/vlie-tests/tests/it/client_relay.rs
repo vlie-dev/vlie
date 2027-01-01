@@ -53,8 +53,7 @@ async fn a_closed_connection_is_unstarted_only_before_progress() {
             std::os::unix::fs::PermissionsExt::from_mode(0o700),
         )
         .unwrap();
-        let endpoint =
-            vlie_ipc::Endpoint::in_directory("relay-close", directory.path()).unwrap();
+        let endpoint = vlie_ipc::Endpoint::in_directory("relay-close", directory.path()).unwrap();
         endpoint.create_run_dir().unwrap();
         let listener = endpoint.bind().unwrap();
         let serve = async {

@@ -4,10 +4,10 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask::ci::exact_build::*;
-    use std::{collections::BTreeMap, path::PathBuf};
     use jiff::Timestamp;
     use serde_json::Value;
+    use std::{collections::BTreeMap, path::PathBuf};
+    use vlie_xtask::ci::exact_build::*;
     use vlie_xtask_core::workspace::workspace_root;
 
     fn current(event: &str, reference: &str, branch: &str) -> Current {

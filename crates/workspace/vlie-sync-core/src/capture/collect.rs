@@ -413,4 +413,3 @@ impl<'a> ModuleDirs<'a> {
             .find_map(|dir| self.modules.get(dir).copied())
     }
 }
-

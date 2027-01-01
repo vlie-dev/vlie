@@ -21,10 +21,10 @@ use tower::Service;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_workspace_writes::write::UnsavedBuffer;
 
-use vlie_lsp_scheduling::session_error::SessionError;
-use vlie_lsp_workspace_indexing::WorkspaceSharing;
 use crate::router::Router;
 use crate::server::{ServerState, WorkspaceData};
+use vlie_lsp_scheduling::session_error::SessionError;
+use vlie_lsp_workspace_indexing::WorkspaceSharing;
 
 /// One handler turn, boxed to cross to the writer's thread: one allocation
 /// for each protocol message or finite call, none within an analysis walk.
@@ -102,9 +102,10 @@ impl WorkspaceActor {
 
     /// Disk reads made by inspectors of the latest published buffer snapshot.
     pub fn buffer_disk_reads(&self) -> usize {
-        self.buffers.lock().as_ref().map_or(0, |snapshot| {
-            snapshot.disk_reads.load(Ordering::Relaxed)
-        })
+        self.buffers
+            .lock()
+            .as_ref()
+            .map_or(0, |snapshot| snapshot.disk_reads.load(Ordering::Relaxed))
     }
 
     /// Whether a commit permit prevents another owner from entering.

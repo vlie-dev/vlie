@@ -47,8 +47,7 @@ async fn review_cancelled_partial_stream_cannot_send_on_reused_token() {
                     let attempted = worker_attempted.clone();
                     tokio::spawn(async move {
                         release.notified().await;
-                        vlie_lsp_delivery::stream_partial(&stream, &[location("late")])
-                            .unwrap();
+                        vlie_lsp_delivery::stream_partial(&stream, &[location("late")]).unwrap();
                         attempted.notify_one();
                     });
                 }

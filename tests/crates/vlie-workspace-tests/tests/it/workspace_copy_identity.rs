@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
 use rustc_hash::FxHashMap;
+use std::path::Path;
 use vlie_vfs::Vfs;
 use vlie_workspace::bootstrap::dedup::earlier_copy_owner;
 

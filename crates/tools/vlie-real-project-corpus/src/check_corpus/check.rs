@@ -618,4 +618,3 @@ fn apply_stats(
     into.unresolved_per_kloc = stats.unresolved_per_kloc(lines);
     into.added = added;
 }
-

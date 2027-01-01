@@ -3,13 +3,14 @@
 
 use vlie_core::Language;
 
-use vlie_binary_declarations::{ClassStub, MemberStub};
 use vlie_binary_declarations::kotlin_model::KotlinMemberInfo;
-use vlie_ide_declaration_rendering::library::{LibraryDocument, Parsed, facade::*, render::render_kotlin};
+use vlie_binary_declarations::{ClassStub, MemberStub};
+use vlie_ide_declaration_rendering::library::{
+    LibraryDocument, Parsed, facade::*, render::render_kotlin,
+};
 
-const CALLABLES: &str = include_str!(
-    "../../../vlie-binary-library-tests/tests/fixtures/kotlin-callables/Callables.kt"
-);
+const CALLABLES: &str =
+    include_str!("../../../vlie-binary-library-tests/tests/fixtures/kotlin-callables/Callables.kt");
 const TOOLS: &str = include_str!(
     "../../../vlie-binary-library-tests/tests/fixtures/kotlin-renamed-facade/Tools.kt"
 );
@@ -138,8 +139,7 @@ fn a_typealias_is_located() {
         ),
     ] {
         let at = aliases.iter().position(|a| a.name == name).unwrap();
-        let (full, focus) =
-            locate(&Parsed::of(&rendered), &stub, Declared::TypeAlias(at)).unwrap();
+        let (full, focus) = locate(&Parsed::of(&rendered), &stub, Declared::TypeAlias(at)).unwrap();
         assert_eq!(line(&rendered.text, full), shown);
         assert_eq!(&rendered.text[focus], name);
         let source = document(class, TOOLS, true);

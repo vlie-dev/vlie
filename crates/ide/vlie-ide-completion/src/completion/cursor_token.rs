@@ -68,11 +68,7 @@ pub(super) const INLINE_TAGS: &[&str] = &[
 /// and ends after it, or ends at it while still open, such as a line comment
 /// or a string missing its closing quote. A cursor at a token's start is
 /// before it, so the token ending there is the one asked about.
-pub fn cursor_token(
-    root: &SyntaxNode,
-    offset: TextSize,
-    lexed: &TokenSnapshot,
-) -> CursorToken {
+pub fn cursor_token(root: &SyntaxNode, offset: TextSize, lexed: &TokenSnapshot) -> CursorToken {
     let kotlin = lexed.language().is_kotlin();
     for token in vlie_parse_queries::positioning::token_at_offset(root, offset) {
         let range = token.text_range();

@@ -645,4 +645,3 @@ fn parse_file(text: &str) -> Result<Vec<(OsString, OsString)>, usize> {
     }
     Ok(variables)
 }
-

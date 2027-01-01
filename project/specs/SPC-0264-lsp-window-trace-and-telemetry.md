@@ -27,9 +27,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                        |
+| Field          | Value                                                                                                                                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                  |
 | Owning modules | `crates/app/vlie-lsp-delivery/src/window.rs`, `crates/app/vlie-lsp-delivery/src/lib.rs` (`log_internal_errors`), `crates/app/vlie-lsp-session/src/window.rs`, `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/base/vlie-runtime/src/context.rs`, and `crates/app/vlied-logging/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,

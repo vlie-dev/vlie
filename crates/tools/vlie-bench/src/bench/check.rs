@@ -76,10 +76,21 @@ pub fn run(args: &CheckArgs) -> Result<()> {
 
     let mut projects = Vec::new();
     for project in &selected {
-        writeln!(std::io::stderr(), "benchmarking {} ({} runs)...", project.name, args.runs).expect("failed printing to stderr");
+        writeln!(
+            std::io::stderr(),
+            "benchmarking {} ({} runs)...",
+            project.name,
+            args.runs
+        )
+        .expect("failed printing to stderr");
         let mut measured = measure(&binary, project, args, phases, cache)?;
         if args.cold {
-            writeln!(std::io::stderr(), "benchmarking {} warm comparison...", project.name).expect("failed printing to stderr");
+            writeln!(
+                std::io::stderr(),
+                "benchmarking {} warm comparison...",
+                project.name
+            )
+            .expect("failed printing to stderr");
             let warm = measure(&binary, project, args, phases, CacheMode::Warm)?;
             validate_cold(&mut measured, &warm)?;
         }
@@ -343,10 +354,16 @@ fn leading_number(field: Option<&str>) -> Option<f64> {
 
 fn report(record: &Record, selected: &[Selected]) {
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "`vlie check` on the probe set — minimum of runs").expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "`vlie check` on the probe set — minimum of runs"
+    )
+    .expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{}", record.conditions.describe())
+        .expect("failed printing to stdout");
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "{:<18} {:>7} {:>9} {:>5} {:>9} {:>9} {:>7} {:>10} {:>8} {:>9} {:>9} {:>9}  probe",
         "project",
         "files",
@@ -360,19 +377,25 @@ fn report(record: &Record, selected: &[Selected]) {
         "peak RSS",
         "memos",
         "stubs"
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
     let min = |p: &ProjectRecord, name: &str| p.figure(name).and_then(Figure::stats).map(|s| s.min);
     let mut noisy = Vec::new();
     for (p, project) in record.projects.iter().zip(selected) {
         if let Some(reason) = &p.invalid_reason {
-            writeln!(std::io::stderr(), "WARNING: {}: invalid cold measurement: {reason}", p.name).expect("failed printing to stderr");
+            writeln!(
+                std::io::stderr(),
+                "WARNING: {}: invalid cold measurement: {reason}",
+                p.name
+            )
+            .expect("failed printing to stderr");
             continue;
         }
         let analysis = p.figure("file_analysis").and_then(Figure::stats);
         let spread = analysis.map_or(0.0, |s| s.spread());
         let lines = min(p, "lines").unwrap_or(0.0);
         let best = analysis.map_or(0.0, |s| s.min);
-        writeln!(std::io::stdout(), 
+        writeln!(std::io::stdout(),
             "{:<18} {:>7} {:>9} {:>5} {:>8.3}s {:>8.3}s {:>6.1}% {:>10.0} {:>7.3}s {:>9} {:>9} {:>9} {}",
             p.name,
             min(p, "files").unwrap_or(0.0),
@@ -399,28 +422,39 @@ fn report(record: &Record, selected: &[Selected]) {
 
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     for project in selected {
-        writeln!(std::io::stdout(), "  {:<18} {}", project.name, project.question).expect("failed printing to stdout");
+        writeln!(
+            std::io::stdout(),
+            "  {:<18} {}",
+            project.name,
+            project.question
+        )
+        .expect("failed printing to stdout");
     }
 
     if !noisy.is_empty() {
         writeln!(std::io::stdout()).expect("failed printing to stdout");
-        writeln!(std::io::stdout(), 
+        writeln!(
+            std::io::stdout(),
             "warning: {} project(s) varied more than 5% across runs — a difference \
              smaller than a project's spread is noise:",
             noisy.len()
-        ).expect("failed printing to stdout");
+        )
+        .expect("failed printing to stdout");
         for (name, spread) in noisy {
-            writeln!(std::io::stdout(), "  {name:<18} {:.1}%", 100.0 * spread).expect("failed printing to stdout");
+            writeln!(std::io::stdout(), "  {name:<18} {:.1}%", 100.0 * spread)
+                .expect("failed printing to stdout");
         }
     }
 
     report_phases(record);
 
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "Projects marked `falsification` are expected NOT to move. A change that \
          improves every project is evidence the measurement is wrong."
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 }
 
 /// Time per phase, minimum of runs, for a `--jobs 1` record.
@@ -430,7 +464,11 @@ fn report_phases(record: &Record) {
         return;
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "Self time per phase, minimum of runs (spread):").expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "Self time per phase, minimum of runs (spread):"
+    )
+    .expect("failed printing to stdout");
     for row in rows {
         writeln!(std::io::stdout(), "{row}").expect("failed printing to stdout");
     }

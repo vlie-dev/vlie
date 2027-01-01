@@ -321,7 +321,12 @@ pub struct ReceiverKeys<'db> {
 impl<'db> ReceiverKeys<'db> {
     /// Start collecting keys under the reader's class view.
     pub fn new(db: &'db dyn Db, view: ClassViewKey<'db>) -> Self {
-        Self { db, view, seen: FxHashSet::default(), keys: Vec::new() }
+        Self {
+            db,
+            view,
+            seen: FxHashSet::default(),
+            keys: Vec::new(),
+        }
     }
 
     /// Collected keys in first-discovery order.

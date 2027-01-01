@@ -101,10 +101,9 @@ fn type_tests_record_both_polarities() {
         let imports = vlie_name_resolution::import_map::file_import_map(db, file);
         let ty = nullable_object(db);
         let ctx = InferenceContext::new(db, func, hir, imports);
-        let (yes, no) =
-            vlie_inference_flow_attribution::refinements_conditions::extract_narrowings::<
-                vlie_inference_bodies::worklist_walk::WorklistWalk,
-            >(&ctx, ctx.bwsm.body.body_expr.unwrap(), |_| Some(ty));
+        let (yes, no) = vlie_inference_flow_attribution::refinements_conditions::extract_narrowings::<
+            vlie_inference_bodies::worklist_walk::WorklistWalk,
+        >(&ctx, ctx.bwsm.body.body_expr.unwrap(), |_| Some(ty));
         let (included, excluded) = if negated { (no, yes) } else { (yes, no) };
         let x = NarrowTarget::Local(make_binding_id());
         assert_eq!(included, [(x.clone(), Narrowing::IsType(ty))], "{source}");

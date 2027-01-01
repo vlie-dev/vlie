@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_maven::generated::*;
     use std::path::{Path, PathBuf};
+    use vlie_sync_maven::generated::*;
 
     #[test]
     fn lifecycle_outputs_keep_compilation_ownership_when_unavailable() {

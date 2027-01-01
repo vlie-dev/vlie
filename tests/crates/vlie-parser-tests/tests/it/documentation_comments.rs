@@ -562,8 +562,12 @@ fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
         .text_range()
         .start();
     let doc = match &attached {
-        vlie_documentation_comment::AttachedComment::Markdown(lines) => parse_markdown(lines).expect("markdown parse"),
-        vlie_documentation_comment::AttachedComment::Block(_) => panic!("expected markdown comment"),
+        vlie_documentation_comment::AttachedComment::Markdown(lines) => {
+            parse_markdown(lines).expect("markdown parse")
+        }
+        vlie_documentation_comment::AttachedComment::Block(_) => {
+            panic!("expected markdown comment")
+        }
     };
     assert!(
         doc.problems.is_empty(),

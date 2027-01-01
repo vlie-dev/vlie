@@ -3,10 +3,10 @@
 
 //! Applicability of candidates on Kotlin receivers whose members are mapped from Java.
 
-use vlie_type_model::Type;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::{Candidate, Receiver, Site};
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
+use vlie_type_model::Type;
 
 /// Whether a call with `args` has the shape one of the extensions
 /// `candidates` takes on `receiver`: `map.forEach { (k, v) -> }` is the

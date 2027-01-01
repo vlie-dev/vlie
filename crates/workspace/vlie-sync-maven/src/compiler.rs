@@ -390,11 +390,7 @@ pub fn parse_project_model(
     Some((main_roots, test_roots, java_level))
 }
 
-pub fn read_compiler_args(
-    node: roxmltree::Node,
-    list_tag: &str,
-    single_tag: &str,
-) -> Vec<String> {
+pub fn read_compiler_args(node: roxmltree::Node, list_tag: &str, single_tag: &str) -> Vec<String> {
     node.children()
         .filter(|n| n.has_tag_name(list_tag))
         .flat_map(|n| n.children())
@@ -694,4 +690,3 @@ pub fn bound_goals(build: roxmltree::Node) -> Vec<String> {
         .filter(|t| !t.is_empty())
         .collect()
 }
-

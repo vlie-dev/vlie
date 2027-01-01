@@ -3,9 +3,9 @@
 
 //! Responses for completed analysis work.
 
+use crate::PROPAGATED;
 use async_lsp::{ErrorCode, ResponseError};
 use vlie_lsp_scheduling::execution::Run;
-use crate::PROPAGATED;
 
 /// What request `method` answers for how its last run ended, with
 /// `cancelled` the error a cancellation gets.
@@ -31,4 +31,3 @@ pub fn answer<T>(
         Err(Run::Cancelled | Run::Done(_)) => Err(cancelled),
     }
 }
-

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_syntax_kind::SyntaxKind;
     use vlie_syntax_check_java::modifier::{DeclContext, allowed_modifiers};
+    use vlie_syntax_kind::SyntaxKind;
 
     /// ADR-0391 outcome 1: every declaration kind that carries modifiers has
     /// a row in every context it can appear in.

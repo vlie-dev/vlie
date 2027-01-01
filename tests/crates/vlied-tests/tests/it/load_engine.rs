@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use vlie_salsa::CallCancellation;
+use vlied_check::CheckError;
 use vlied_check::load::{
     BaselineLoad, PREFETCH_ARCHIVE_WEIGHT, PrefetchPolicy, analyze_beside_prefetch,
     load_effective_baseline, load_until,
 };
-use vlie_salsa::{CallCancellation};
-use vlied_check::{CheckError};
 
 #[test]
 fn prefetch_is_joined_only_when_source_dominates_the_classpath() {

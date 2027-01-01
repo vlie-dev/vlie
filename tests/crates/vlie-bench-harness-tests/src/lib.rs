@@ -69,6 +69,9 @@ pub mod lsp {
 
 /// Minimal valid server description used by benchmark fixtures.
 pub fn minimal_description() -> vlie_bench_harness::servers::Description {
-    vlie_bench_harness::servers::Description::parse("example", include_str!("../tests/fixtures/minimal_server.toml"))
-        .expect("minimal server description parses")
+    vlie_bench_harness::servers::Description::parse(
+        "example",
+        include_str!("../tests/fixtures/minimal_server.toml"),
+    )
+    .expect("minimal server description parses")
 }

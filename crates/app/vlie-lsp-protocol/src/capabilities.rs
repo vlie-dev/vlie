@@ -586,4 +586,3 @@ fn contains_number(set: &[Value], number: i64) -> bool {
 fn is_empty_object(value: &Value) -> bool {
     value.as_object().is_some_and(Map::is_empty)
 }
-

@@ -212,4 +212,3 @@ pub fn dir_is_writable(dir: &Path) -> bool {
         Err(_) => false,
     }
 }
-

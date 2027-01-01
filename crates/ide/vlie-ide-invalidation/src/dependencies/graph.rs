@@ -187,11 +187,17 @@ impl Condensation {
     }
 
     /// Number of strongly connected components.
-    pub fn component_count(&self) -> usize { self.fingerprints.len() }
+    pub fn component_count(&self) -> usize {
+        self.fingerprints.len()
+    }
     /// Component containing this node.
-    pub fn component_of(&self, node: u32) -> u32 { self.component[node as usize] }
+    pub fn component_of(&self, node: u32) -> u32 {
+        self.component[node as usize]
+    }
     /// The distinct outgoing component edges, in component order.
-    pub fn outgoing_edges(&self) -> &[Box<[u32]>] { &self.leads_to }
+    pub fn outgoing_edges(&self) -> &[Box<[u32]>] {
+        &self.leads_to
+    }
 
     /// The fingerprint of all `node` reaches, itself included.
     pub fn fingerprint(&self, node: u32) -> u64 {

@@ -25,7 +25,10 @@ fn migrated_subjects_own_every_representative_test_once() {
             "vlie-inference-tests",
             "it",
             &["java_constraints::fixture", "kotlin_solver_forks::fixture"],
-            &["Inference: Java and shared types", "Inference: Kotlin and bodies"],
+            &[
+                "Inference: Java and shared types",
+                "Inference: Kotlin and bodies",
+            ],
         ),
         (
             "vlie-inference-tests",
@@ -67,8 +70,16 @@ fn migrated_subjects_own_every_representative_test_once() {
         (
             "vlie-project-tests",
             "it",
-            &["model_api::fixture", "bazel_public::fixture", "maven_public::fixture"],
-            &["Project model and sync orchestration", "Bazel sync", "Maven sync"],
+            &[
+                "model_api::fixture",
+                "bazel_public::fixture",
+                "maven_public::fixture",
+            ],
+            &[
+                "Project model and sync orchestration",
+                "Bazel sync",
+                "Maven sync",
+            ],
         ),
         (
             "vlie-project-tests",
@@ -81,7 +92,10 @@ fn migrated_subjects_own_every_representative_test_once() {
         let testcases: BTreeMap<_, _> = tests
             .iter()
             .map(|&name| {
-                (name, json!({"ignored": false, "filter-match": {"status": "matches"}}))
+                (
+                    name,
+                    json!({"ignored": false, "filter-match": {"status": "matches"}}),
+                )
             })
             .collect();
         let list: TestList = serde_json::from_value(json!({
@@ -96,8 +110,15 @@ fn migrated_subjects_own_every_representative_test_once() {
         let selected = BTreeSet::from([package.to_owned()]);
         let jobs = subjects::jobs(&root, &list, &graph, &selected).unwrap();
         let found: BTreeSet<_> = jobs.iter().map(|job| job.name.as_str()).collect();
-        assert_eq!(found, expected.iter().copied().collect(), "{package}::{target}");
-        assert!(jobs.iter().all(|job| job.crates == package && !job.filter.is_empty()));
+        assert_eq!(
+            found,
+            expected.iter().copied().collect(),
+            "{package}::{target}"
+        );
+        assert!(
+            jobs.iter()
+                .all(|job| job.crates == package && !job.filter.is_empty())
+        );
     }
 }
 

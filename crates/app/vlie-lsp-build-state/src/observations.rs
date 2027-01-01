@@ -89,4 +89,3 @@ pub fn read_observation(
         outcome,
     })
 }
-

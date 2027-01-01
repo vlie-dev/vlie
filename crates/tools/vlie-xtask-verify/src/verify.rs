@@ -678,4 +678,3 @@ fn mise_where(root: &Path, tool: &str) -> Option<String> {
 fn strs(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
-

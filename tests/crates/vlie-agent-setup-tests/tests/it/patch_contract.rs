@@ -699,4 +699,3 @@ fn edit_json_array_validates_segments_rejects_non_array_and_roundtrips() {
         Some(json!([{"command": "other"}]))
     );
 }
-

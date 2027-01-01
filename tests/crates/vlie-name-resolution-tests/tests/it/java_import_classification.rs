@@ -5,8 +5,10 @@ use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::ImportItem;
 
-use vlie_declaration_resolution::import_map::{StarPath, star_path, import_map_with, file_import_map, OWNER_SCAN_STEPS};
 use vlie_declaration_resolution::StarImportSource;
+use vlie_declaration_resolution::import_map::{
+    OWNER_SCAN_STEPS, StarPath, file_import_map, import_map_with, star_path,
+};
 use vlie_salsa::TestDb;
 
 #[test]

@@ -10,8 +10,8 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use vlie::cli::OutputFormat;
 use vlie_core::FileId;
 use vlie_diagnostics::Severity;
-use vlie_ide_diagnostic_reports::reported_severity;
 use vlie_ide_code_actions::code_actions::AnalyzedDiagnostics;
+use vlie_ide_diagnostic_reports::reported_severity;
 use vlie_workspace_writes::write::WriteError;
 use vlied_check::{CheckError, CheckOutcome, LoadConfigError, installed_diagnostics_config};
 
@@ -172,11 +172,12 @@ pub fn compile_globs(patterns: &[String]) -> Result<GlobSet, CheckFixError> {
         })
 }
 
-
-
 /// The diagnostics of one compilation view used for the fixpoint decision.
 /// A compilation view and its completeness for fixpoint processing.
-pub fn analyzed_fixpoint_view(db: &vlie_salsa::VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
+pub fn analyzed_fixpoint_view(
+    db: &vlie_salsa::VlieDatabase,
+    file_id: FileId,
+) -> AnalyzedDiagnostics {
     let Some(sf) = db.lookup_file(file_id) else {
         return AnalyzedDiagnostics::default();
     };
@@ -207,4 +208,3 @@ pub fn analyzed_fixpoint_view(db: &vlie_salsa::VlieDatabase, file_id: FileId) ->
         partial: false,
     }
 }
-

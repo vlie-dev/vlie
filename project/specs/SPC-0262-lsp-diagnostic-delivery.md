@@ -25,9 +25,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                  |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                            |
+| Field          | Value                                                                                                                                                                                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                  |
 | Owning modules | `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/cache.rs`, `crates/app/vlie-lsp-delivery/src/`, `crates/app/vlie-lsp-session/src/delivery.rs`, `delivery/`, `refresh.rs`, `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `diagnostics/` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
@@ -97,22 +97,22 @@ flowchart LR
   fewer than two (`SPC-0260`). `Schedule::PriorityFirst` places the most
   recently opened, edited or saved document's views before other open
   views. Push publishes, closed-file ticks and workspace pulls run the
-  batch on `diagnostics_resuming` as resuming work (`vlie-lsp-delivery/src/batch.rs`,
-  `SPC-0260`): the plan is made on the run's first snapshot, a round a
-  change cancels requeues the whole batch on a newer snapshot the
-  executor grants within the same Salsa storage under the run's rerun
-  rules, and the diagnostic stages whose dependencies retain valid
-  values and durability come back as Salsa memo hits (`REQ-9887`,
-  SPC-0110). A storage rebuild ends the run's snapshot sequence, so an
-  allowed outer rerun prepares its own plan. A push or closed-file
-  batch's `Reruns::AFTER_INTERNAL` grants a round after an internal
-  change. A workspace pull is server-cancellable, so its `Reruns::NEVER`
-  grants none: a change ends the pull with `-32802 ServerCancelled`, and
-  the client's next pull finds the stages the cancelled one finished
-  memoized. Every report is rendered on the snapshot of the round that
-  produced it, and build descriptors on the snapshot of the round that
-  finished. Document pulls and save warm-ups use
-  `diagnostics_for_streaming_at` with `Schedule::Given` and
+  batch on `diagnostics_resuming` as resuming work
+  (`vlie-lsp-delivery/src/batch.rs`, `SPC-0260`): the plan is made on
+  the run's first snapshot, a round a change cancels requeues the whole
+  batch on a newer snapshot the executor grants within the same Salsa
+  storage under the run's rerun rules, and the diagnostic stages whose
+  dependencies retain valid values and durability come back as Salsa
+  memo hits (`REQ-9887`, SPC-0110). A storage rebuild ends the run's
+  snapshot sequence, so an allowed outer rerun prepares its own plan. A
+  push or closed-file batch's `Reruns::AFTER_INTERNAL` grants a round
+  after an internal change. A workspace pull is server-cancellable, so
+  its `Reruns::NEVER` grants none: a change ends the pull with
+  `-32802 ServerCancelled`, and the client's next pull finds the stages
+  the cancelled one finished memoized. Every report is rendered on the
+  snapshot of the round that produced it, and build descriptors on the
+  snapshot of the round that finished. Document pulls and save warm-ups
+  use `diagnostics_for_streaming_at` with `Schedule::Given` and
   `Jobs::Serial` on the request's own snapshot.
 - **Rendering**. `file_diagnostics_from_reports` merges precomputed
   diagnostics, resolves each diagnostic's level before configuration per
@@ -126,8 +126,9 @@ flowchart LR
   index once even when many findings refer to it. Tags, code-description
   links and related information pass through the client capability
   filter.
-- **Internal-error logging (`vlie-lsp-delivery/src/lib.rs::log_internal_errors`,
-  `REQ-9822`)** checks the outgoing codes against
+- **Internal-error logging
+  (`vlie-lsp-delivery/src/lib.rs::log_internal_errors`, `REQ-9822`)**
+  checks the outgoing codes against
   `DiagnosticKind::JInternalError.code()` (`J90001`) and
   `DiagnosticKind::KInternalError.code()` (`K90001`). Push and pull
   delivery log each matching message with its document URI through
@@ -187,13 +188,13 @@ module is in the working set (`ServerState::file_in_working_set`,
   background permit can't analyze a file that has since left it.
   Document pulls and warm-ups take their views from the server state at
   each start. A batch records how often a close had withdrawn a file
-  when it was planned (`vlie-lsp-delivery/src/batch.rs::Admission`) and ends, before
-  its first round or a resumed one, when that count moved. The close
-  that moved it publishes the open documents again in push mode, which
-  also queues the closed files anew, and a workspace pull answers
-  `-32802 ServerCancelled`. A round already running on the closing
-  revision is not stopped, and its report for the closed document is
-  discarded.
+  when it was planned (`vlie-lsp-delivery/src/batch.rs::Admission`) and
+  ends, before its first round or a resumed one, when that count moved.
+  The close that moved it publishes the open documents again in push
+  mode, which also queues the closed files anew, and a workspace pull
+  answers `-32802 ServerCancelled`. A round already running on the
+  closing revision is not stopped, and its report for the closed
+  document is discarded.
 
 ### Pull mode
 

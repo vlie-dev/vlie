@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
-use vlie_salsa::FileId;
-use vlie_vfs::{ChangeKind, DiskValidation};
-use vlie_lsp_session::disk_sync::{apply, sync_paths};
-use vlie_lsp_disk_changes::is_build_file;
-use vlie_lsp_session::server::ServerState;
 use crate::session_disk_membership::reconcile_now;
+use std::path::{Path, PathBuf};
+use vlie_lsp_disk_changes::is_build_file;
+use vlie_lsp_session::disk_sync::{apply, sync_paths};
+use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::workspace::files_changed;
 use vlie_salsa::Db as _;
+use vlie_salsa::FileId;
+use vlie_vfs::{ChangeKind, DiskValidation};
 
 #[test]
 fn build_files_and_sources_are_told_apart() {
@@ -31,11 +31,7 @@ fn build_files_and_sources_are_told_apart() {
 pub(crate) fn state_over(root: &Path) -> ServerState {
     let mut state = vlie_lsp_tests::state::closed_state();
     state.roots = vec![root.to_path_buf()];
-    vlie_workspace::bootstrap_workspace(
-        &mut state.workspace.db,
-        &mut state.workspace.vfs,
-        root,
-    );
+    vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, root);
     state
 }
 
@@ -126,18 +122,14 @@ async fn a_rename_chain_reaches_both_destinations() {
         assert!(members(&state).contains(&file));
     }
     assert!(
-        state.workspace.vfs.lookup(&a).is_none_or(|f| state
+        state
             .workspace
-            .db
-            .lookup_file(f)
-            .is_none())
+            .vfs
+            .lookup(&a)
+            .is_none_or(|f| state.workspace.db.lookup_file(f).is_none())
     );
     let mut fresh = vlie_lsp_tests::state::closed_state();
-    vlie_workspace::bootstrap_workspace(
-        &mut fresh.workspace.db,
-        &mut fresh.workspace.vfs,
-        &root,
-    );
+    vlie_workspace::bootstrap_workspace(&mut fresh.workspace.db, &mut fresh.workspace.vfs, &root);
     assert_eq!(members(&state).len(), members(&fresh).len());
 }
 

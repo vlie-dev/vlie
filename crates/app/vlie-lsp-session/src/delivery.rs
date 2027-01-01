@@ -15,20 +15,20 @@ pub mod configuration;
 pub mod documents;
 pub mod push;
 
-use std::collections::BTreeSet;
-use std::ops::ControlFlow;
-use std::sync::Arc;
-use gen_lsp_types::Uri;
-use vlie_core::FileId;
-use vlie_salsa::VlieDatabase;
-use vlie_lsp_protocol::diagnostics::file_diagnostics;
+pub use self::configuration::configuration_notices;
+pub use self::documents::{did_save, document_changed, document_opened, will_save};
+use self::push::{Publish, publish};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
+use gen_lsp_types::Uri;
+use std::collections::BTreeSet;
+use std::ops::ControlFlow;
+use std::sync::Arc;
+use vlie_core::FileId;
 use vlie_lsp_delivery::{Batch, DebounceElapsed, Mode, Target, sources};
-use self::push::{Publish, publish};
-pub use self::configuration::configuration_notices;
-pub use self::documents::{did_save, document_changed, document_opened, will_save};
+use vlie_lsp_protocol::diagnostics::file_diagnostics;
+use vlie_salsa::VlieDatabase;
 
 /// The views delivery analyzes for the file `file`: all of them while a
 /// document has it open or it is in the working set, and none otherwise, so
@@ -52,7 +52,10 @@ pub fn configuration_changed(state: &mut ServerState) {
         state.delivery.invalidate();
         publish(state, Publish::All);
     }
-    crate::refresh::request(state, vlie_lsp_delivery::refresh::Cause::ConfigurationChanged);
+    crate::refresh::request(
+        state,
+        vlie_lsp_delivery::refresh::Cause::ConfigurationChanged,
+    );
 }
 
 /// A file the client doesn't show was created, deleted or changed on disk,
@@ -102,12 +105,20 @@ pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
             crate::refresh::request(state, vlie_lsp_delivery::refresh::Cause::LeftWorkingSet);
         }
     }
-    let is_build = uri::to_path(&uri).is_some_and(|path| vlie_lsp_disk_changes::is_build_file(&path));
+    let is_build =
+        uri::to_path(&uri).is_some_and(|path| vlie_lsp_disk_changes::is_build_file(&path));
     let path = state.workspace.vfs.file_path(file);
-    let republish = state.delivery.close_document(&state.client, file, uri, in_working_set, is_build, path);
+    let republish =
+        state
+            .delivery
+            .close_document(&state.client, file, uri, in_working_set, is_build, path);
     if state.delivery.mode() == Mode::Push {
-        if republish { schedule(state); }
-        if !in_working_set { publish(state, Publish::All); }
+        if republish {
+            schedule(state);
+        }
+        if !in_working_set {
+            publish(state, Publish::All);
+        }
     }
 }
 
@@ -118,12 +129,25 @@ pub fn schedule(state: &mut ServerState) {
 
 /// The worker count a session selected from initialization and project settings.
 pub fn analysis_jobs(state: &ServerState) -> vlie_analysis::Jobs {
-    vlie_analysis::resolve_jobs(state.requested_jobs, state.project_config().and_then(|config| config.analysis.jobs)).0
+    vlie_analysis::resolve_jobs(
+        state.requested_jobs,
+        state
+            .project_config()
+            .and_then(|config| config.analysis.jobs),
+    )
+    .0
 }
 
 /// Prepare the concrete inputs of a delivery batch on the writer.
 pub fn batch(state: &ServerState, targets: Vec<Target>) -> Batch {
-    Batch::new(&state.delivery, targets, analysis_jobs(state), state.background.clone(), state.uri_mapper(), state.workspace.working_sets.module_selection())
+    Batch::new(
+        &state.delivery,
+        targets,
+        analysis_jobs(state),
+        state.background.clone(),
+        state.uri_mapper(),
+        state.workspace.working_sets.module_selection(),
+    )
 }
 
 /// Compute `file`'s diagnostics off the main loop so the pull that follows
@@ -164,4 +188,3 @@ pub fn register(router: &mut Router<ServerState>) {
     });
     push::register(router);
 }
-

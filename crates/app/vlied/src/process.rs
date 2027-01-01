@@ -10,7 +10,8 @@ use vlied_output::project_cli;
 /// Whether a panic on any thread ends the process with exit code 2. Every
 /// command but `vlie lsp` sets it; the language server recovers from the
 /// panics of its request handlers and keeps the protocol's exit codes.
-pub(crate) static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static EXIT_ON_PANIC: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Whether an unhandled panic should end the process.
 pub fn exit_on_panic() -> bool {

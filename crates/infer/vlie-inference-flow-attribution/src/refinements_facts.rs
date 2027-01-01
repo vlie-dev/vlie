@@ -11,8 +11,8 @@ use vlie_hir_queries::{BindingId, Body, BodyScopes, Expr, ExprId};
 use vlie_salsa::Db;
 use vlie_type_model::{InferTy, Type, TypeKind};
 
-use vlie_inference_contract_attribution_kotlin::narrow_places::resolve_fact_target;
 use vlie_inference_context::context::InferenceContext;
+use vlie_inference_contract_attribution_kotlin::narrow_places::resolve_fact_target;
 use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 
 /// Facts established by one outcome of a boolean condition.

@@ -45,8 +45,6 @@ fn observe(
     prompt
 }
 
-
-
 /// Observations are raw bytes, and neither a failed read nor a special
 /// file is assigned the digest of an empty file. Missing breaks the
 /// digest history, including when a file is recreated byte for byte.
@@ -383,7 +381,6 @@ fn a_later_sync_of_a_folder_supersedes_the_earlier() {
     assert_eq!(syncs.end(Path::new("/w/a"), second, true), Ended::Reload);
 }
 
-
 /// Stale-model anchors use the same physical path identity as source
 /// files, even when the editor opened its workspace through a symlink.
 #[cfg(unix)]
@@ -404,7 +401,6 @@ fn stale_model_anchors_use_physical_paths() {
     let (_, folder) = vlie_lsp_build_state::staleness::check(alias);
     assert_eq!(folder.anchors, [vlie_vfs::Vfs::canonical_path(&model)]);
 }
-
 
 /// REQ-1132: the files a sync conventionally reads and the model it
 /// writes are told apart from sources.

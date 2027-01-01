@@ -4,10 +4,10 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask::nightly::publish::*;
-    use std::fs;
     use serde_json::Value;
+    use std::fs;
     use vlie_xtask::nightly::parts::{self, Failures};
+    use vlie_xtask::nightly::publish::*;
     use vlie_xtask_release::release::checksums::{self, SUMS};
 
     const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";

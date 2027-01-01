@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 
+use rustc_hash::FxHashSet;
 use std::num::NonZeroUsize;
 use std::path::Path;
-use rustc_hash::FxHashSet;
 use vlied_output::FileDiagnostic;
 use vlied_output::output::labelled_message;
 use vlied_output::output::limit::{Omitted, cut, report_order};

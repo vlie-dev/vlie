@@ -36,8 +36,8 @@ fn baseline_rejects_malformed_records_and_accepts_metadata() {
         r#"{"file":"A.java","code":"E"}"#,
         r#"{"file":3,"code":"E","message":"bad"}"#,
     ] {
-        let error = parse_baseline(text.as_bytes(), root.path(), Path::new("baseline.jsonl"))
-            .unwrap_err();
+        let error =
+            parse_baseline(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap_err();
         assert!(error.to_string().contains("line 1"));
         assert!(std::error::Error::source(&error).is_some());
     }
@@ -78,8 +78,7 @@ fn baseline_rejects_malformed_records_and_accepts_metadata() {
         )
         .is_err()
     );
-    let diag_with_source =
-        r#"{"file":"A.java","code":"E","message":"bad","text_source":"disk"}"#;
+    let diag_with_source = r#"{"file":"A.java","code":"E","message":"bad","text_source":"disk"}"#;
     let mut parsed = parse_baseline(
         diag_with_source.as_bytes(),
         root.path(),

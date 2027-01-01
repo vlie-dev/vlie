@@ -42,7 +42,11 @@ fn edit_measurement_propagates_either_analysis_failure() {
             let project = tempfile::tempdir().unwrap();
             std::fs::write(project.path().join(name), source).unwrap();
             let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
-            let files: Vec<_> = report.files_indexed.iter().filter_map(|&id| db.lookup_file(id)).collect();
+            let files: Vec<_> = report
+                .files_indexed
+                .iter()
+                .filter_map(|&id| db.lookup_file(id))
+                .collect();
             assert_eq!(
                 executions.load(Ordering::Acquire),
                 0,
@@ -78,7 +82,11 @@ fn edit_measurement_without_a_body_has_no_duration() {
     let project = tempfile::tempdir().unwrap();
     std::fs::write(project.path().join("A.java"), "interface A { void f(); }").unwrap();
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
-    let files: Vec<_> = report.files_indexed.iter().filter_map(|&id| db.lookup_file(id)).collect();
+    let files: Vec<_> = report
+        .files_indexed
+        .iter()
+        .filter_map(|&id| db.lookup_file(id))
+        .collect();
     assert_eq!(files.len(), 1);
     assert_eq!(measure_edit(&mut db, &files), Ok(None));
 }

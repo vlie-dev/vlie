@@ -93,12 +93,24 @@ mod cases {
             "declaration",
             vlie_script::declaration::methods::declaration_methods,
         );
-        check(&vlie_script_api::descriptors::workspace::WORKSPACE, methods(WORKSPACE.methods()));
-        check(&vlie_script_api::descriptors::file::FILE, methods(FILE.methods()));
+        check(
+            &vlie_script_api::descriptors::workspace::WORKSPACE,
+            methods(WORKSPACE.methods()),
+        );
+        check(
+            &vlie_script_api::descriptors::file::FILE,
+            methods(FILE.methods()),
+        );
         static EDITS: MethodsStatic = MethodsStatic::new("edits", vlie_script::edits::edit_methods);
-        check(&vlie_script_api::descriptors::edits::EDITS, methods(EDITS.methods()));
+        check(
+            &vlie_script_api::descriptors::edits::EDITS,
+            methods(EDITS.methods()),
+        );
         static TX: MethodsStatic = MethodsStatic::new("tx", vlie_script::edits::tx::tx_methods);
-        check(&vlie_script_api::descriptors::transaction::TX, methods(TX.methods()));
+        check(
+            &vlie_script_api::descriptors::transaction::TX,
+            methods(TX.methods()),
+        );
         check(
             &vlie_script_api::descriptors::declaration::DECLARATION,
             methods(DECLARATION.methods()),
@@ -106,7 +118,10 @@ mod cases {
         let global = GlobalsBuilder::new()
             .with(vlie_script::workspace::globals)
             .with(vlie_script::api::globals);
-        check(&vlie_script_api::descriptors::workspace::GLOBAL, globals(global));
+        check(
+            &vlie_script_api::descriptors::workspace::GLOBAL,
+            globals(global),
+        );
         let arg = GlobalsBuilder::new().with(vlie_script::arguments::arg_types);
         check(&vlie_script_api::descriptors::arguments::ARG, globals(arg));
     }

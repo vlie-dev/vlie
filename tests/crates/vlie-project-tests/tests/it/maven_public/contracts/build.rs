@@ -4,7 +4,6 @@
 mod cases {
     use vlie_sync_maven::build::*;
 
-
     #[test]
     fn build_phase_line_formats_skipped_and_fallback_outcomes() {
         assert_eq!(

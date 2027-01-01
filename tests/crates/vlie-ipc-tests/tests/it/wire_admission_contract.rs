@@ -3,8 +3,8 @@
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
-use vlie_ipc::{Channel, Error, Message, StreamKind, VersionRange};
 use vlie_ipc::wire::*;
+use vlie_ipc::{Channel, Error, Message, StreamKind, VersionRange};
 
 #[test]
 fn version_ranges_share_their_highest_common_version() {

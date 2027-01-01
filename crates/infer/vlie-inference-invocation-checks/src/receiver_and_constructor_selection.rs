@@ -72,7 +72,10 @@ impl<'a, 'db> SelectionLookup<'a, 'db> {
         let supers = vlie_type_hierarchy::supertypes::parameterized_supertypes(
             ctx.db,
             ctx.view,
-            vlie_inference_member_attribution::member_access_and_type_resolution::capture_receiver(ctx, receiver_ty),
+            vlie_inference_member_attribution::member_access_and_type_resolution::capture_receiver(
+                ctx,
+                receiver_ty,
+            ),
         )
         .to_vec();
         Self {

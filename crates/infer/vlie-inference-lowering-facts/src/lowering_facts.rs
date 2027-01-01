@@ -844,9 +844,7 @@ fn classify_kotlin_coercions<'db>(
     // Platform type (`T!`) checked against a non-null Kotlin target (`T`).
     if from_platform
         && to.nullability(db) == Nullability::NotNull
-        && vlie_inference_flow_attribution::refinements_facts::type_excludes_null(
-            db, view, to,
-        )
+        && vlie_inference_flow_attribution::refinements_facts::type_excludes_null(db, view, to)
     {
         out.push(Coercion {
             kind: CoercionKind::NullCheck,

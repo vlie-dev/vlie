@@ -83,7 +83,12 @@ pub fn dispatch(command: Commands, context: Context<'_>) -> i32 {
     }
 }
 
-pub fn run(query: Query, limit: Option<usize>, target: QueryWorkspace, context: Context<'_>) -> i32 {
+pub fn run(
+    query: Query,
+    limit: Option<usize>,
+    target: QueryWorkspace,
+    context: Context<'_>,
+) -> i32 {
     let Context {
         config,
         quiet,

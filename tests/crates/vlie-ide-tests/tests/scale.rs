@@ -89,7 +89,6 @@ fn a_50k_file_workspace_answers_symbol_queries() {
 
     assert_eq!(warm, cold);
 
-
     // A broad query matches every file's declarations and keeps the best.
     let broad = workspace_symbols(db.db(), "c", &scope);
     assert_eq!(broad.len(), 256);
@@ -111,9 +110,6 @@ fn a_50k_file_workspace_answers_symbol_queries() {
     let after = workspace_symbols(db.db(), "Renamed", &scope);
 
     assert_eq!(names(&after), ["Renamed"]);
-
-
-
 }
 
 /// A database over `count` files of `modules` modules, sealed, with the
@@ -171,7 +167,6 @@ fn a_warm_start_answers_from_the_stored_indexes() {
 
     assert_eq!(loaded, COUNT);
     assert_eq!(answered, expected);
-
 }
 
 /// A usage list is validated by a lookup of each name its file spells in one
@@ -256,7 +251,6 @@ const LIBRARY_CLASSES: usize = 20_000;
 fn library_index_survives_a_restart() {
     const PHASE: &str = "VLIE_TEST_LIBRARY_PHASE";
     if let Ok(phase) = std::env::var(PHASE) {
-
         let cache = vlie_library_index::default_cache_dir(None);
         assert_eq!(cache.exists(), phase == "warm");
         let _library_cache = vlie_library_index::open_stub_cache();

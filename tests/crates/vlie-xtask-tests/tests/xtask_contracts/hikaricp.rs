@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask::ci::hikaricp::*;
     use std::path::Path;
+    use vlie_xtask::ci::hikaricp::*;
 
     #[test]
     fn a_repeated_attempt_asks_the_mirror() {

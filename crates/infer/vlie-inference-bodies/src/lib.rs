@@ -188,13 +188,13 @@ pub fn callables_applicable_to_call<'db>(
         crate::worklist_walk::WorklistWalk,
     >(db, func, call, receiver, candidates)
 }
+pub use vlie_inference_callback_attribution::function_throws::function_type_throws;
 pub use vlie_inference_candidate_mapping::extension_overload_mapping::{
     ExtensionOverload, extensions_accepting,
 };
-pub use vlie_inference_callback_attribution::function_throws::function_type_throws;
+pub use vlie_inference_expression_disambiguation::extension_overload_candidates::extension_overloads;
 pub use vlie_inference_expressions::named_arguments::kotlin_value_parameters;
 pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
-pub use vlie_inference_expression_disambiguation::extension_overload_candidates::extension_overloads;
 
 inventory::submit! {
     vlie_inference_interface::body_inference_hooks::BodyInferenceProvider {
@@ -1579,13 +1579,12 @@ fn inference_inner<'db>(
         );
         result.with_match_flow(coverage, Vec::new())
     } else {
-        let switches =
-            vlie_inference_branch_coverage::flow_match::expected_exhaustive_switches(
-                db,
-                view,
-                &bwsm_for_match.body,
-                &result,
-            );
+        let switches = vlie_inference_branch_coverage::flow_match::expected_exhaustive_switches(
+            db,
+            view,
+            &bwsm_for_match.body,
+            &result,
+        );
         result.with_match_flow(Vec::new(), switches)
     };
     (Arc::new(result), facts.map(Arc::new))

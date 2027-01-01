@@ -70,15 +70,24 @@ fn the_last_failure_names_the_download_and_keeps_its_status() -> Result<()> {
 #[test]
 fn a_command_past_the_limit_is_stopped_with_its_children() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let output = attempt(directory.path(), 1, "(while [ ! -f release ]; do sleep 0.05; done; echo late > late) & echo $! >> children; wait")?;
+    let output = attempt(
+        directory.path(),
+        1,
+        "(while [ ! -f release ]; do sleep 0.05; done; echo late > late) & echo $! >> children; wait",
+    )?;
     assert!(!output.status.success());
     assert!(text(&output).contains("the tool: stopped after"));
     let children = fs::read_to_string(directory.path().join("children"))?;
     assert_eq!(children.lines().count(), 2);
     for pid in children.lines() {
-        let process = Command::new("ps").args(["-o", "stat=", "-p", pid]).output()?;
+        let process = Command::new("ps")
+            .args(["-o", "stat=", "-p", pid])
+            .output()?;
         let state = String::from_utf8_lossy(&process.stdout);
-        assert!(!process.status.success() || state.trim_start().starts_with('Z'), "child {pid}: {state}");
+        assert!(
+            !process.status.success() || state.trim_start().starts_with('Z'),
+            "child {pid}: {state}"
+        );
     }
     fs::write(directory.path().join("release"), "release")?;
     assert!(!directory.path().join("late").exists());

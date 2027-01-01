@@ -139,17 +139,17 @@ fn hashed<'t>(part: &DeclarationPart<'t>) -> Option<[&'t [u8]; 2]> {
 impl DeclarationHash {
     /// Hash the significant declaration tokens of either a full or diet syntax tree.
     pub fn of_tree(root: &SyntaxNode) -> Self {
-    let mut hasher = Xxh3::new();
-    walk_declarations(
-        root,
-        |_| false,
-        |part| {
-            for piece in hashed(&part).into_iter().flatten() {
-                hasher.update(piece);
-            }
-        },
-    );
-    Self(hasher.digest())
+        let mut hasher = Xxh3::new();
+        walk_declarations(
+            root,
+            |_| false,
+            |part| {
+                for piece in hashed(&part).into_iter().flatten() {
+                    hasher.update(piece);
+                }
+            },
+        );
+        Self(hasher.digest())
     }
 }
 
@@ -269,9 +269,11 @@ pub fn environment_fingerprint(db: &dyn Db) -> u64 {
 #[cfg(feature = "test-utils")]
 pub mod join_probe {
     //! Records the modules whose declaration hashes are joined on this thread.
-    use std::cell::RefCell;
     use smol_str::SmolStr;
+    use std::cell::RefCell;
     thread_local! { pub(super) static JOINED: RefCell<Vec<SmolStr>> = const { RefCell::new(Vec::new()) }; }
     /// Return the accumulated module names and clear the record.
-    pub fn take() -> Vec<SmolStr> { JOINED.with(|joined| std::mem::take(&mut *joined.borrow_mut())) }
+    pub fn take() -> Vec<SmolStr> {
+        JOINED.with(|joined| std::mem::take(&mut *joined.borrow_mut()))
+    }
 }

@@ -241,4 +241,3 @@ pub fn wire_nested_maven_to_outer_gradle(
 
     warnings
 }
-

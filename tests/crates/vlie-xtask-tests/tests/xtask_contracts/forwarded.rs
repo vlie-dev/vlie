@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask::exit_code;
     use std::process::{Command as Process, ExitCode};
+    use vlie_xtask::exit_code;
 
     fn run(script: &str) -> ExitCode {
         let status = Process::new("sh").args(["-c", script]).status();

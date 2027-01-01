@@ -140,8 +140,7 @@ async fn review_sync_registers_configuration_changes_before_pulling() {
     impl Request for Pending {
         type Params = Value;
         type Result = bool;
-        const METHOD: LspRequestMethod<'static> =
-            LspRequestMethod::Custom("test/configPending");
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/configPending");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
     for refused in [false, true] {
@@ -225,9 +224,7 @@ async fn review_sync_configuration_requires_one_result_per_item() {
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
     let mut wire = vlie_lsp_tests::wire::Wire::serve(|router| {
-        router.request::<Telemetry, _>(|state, _| {
-            std::future::ready(Ok(state.settings.telemetry))
-        });
+        router.request::<Telemetry, _>(|state, _| std::future::ready(Ok(state.settings.telemetry)));
     });
     wire.initialize_with(json!({
         "processId": null,

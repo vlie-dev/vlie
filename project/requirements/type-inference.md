@@ -41,7 +41,8 @@ produces an `InferenceResult` side table.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
@@ -441,7 +442,8 @@ normally.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/contract_scope_shadowing.rs,
   tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
   tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
@@ -1151,7 +1153,8 @@ compiler's code nor its structure.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_policy_boundary.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   tests/diagnostics/kotlin/10-type-inference/KandyOrdinaryReceiversScales.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,

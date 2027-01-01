@@ -31,7 +31,9 @@ pub async fn admit_disk<E: Send + 'static>(
             work()
         })
         .await?
-        .map_err(|payload| DiskAdmissionError::WorkerPanicked(vlie_lsp_protocol::panic_message(&*payload)))
+        .map_err(|payload| {
+            DiskAdmissionError::WorkerPanicked(vlie_lsp_protocol::panic_message(&*payload))
+        })
 }
 
 /// Run a disk job, distinguishing cancellation from a panic.
@@ -50,4 +52,3 @@ pub fn run_job<E>(work: impl FnOnce() -> E) -> Run<E> {
         Err(payload) => Run::Panicked(vlie_lsp_protocol::panic_message(&*payload)),
     }
 }
-

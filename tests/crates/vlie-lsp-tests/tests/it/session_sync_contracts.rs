@@ -4,11 +4,13 @@
 use std::sync::atomic::Ordering;
 
 use std::path::PathBuf;
-use vlie_vfs::Vfs;
-use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::window;
 use vlie_lsp_delivery::window::Progress;
-use vlie_lsp_session::sync::{Synced, failed_builds, finish_sync, offer_first_syncs, remove_folder, start_sync};
+use vlie_lsp_session::server::ServerState;
+use vlie_lsp_session::sync::{
+    Synced, failed_builds, finish_sync, offer_first_syncs, remove_folder, start_sync,
+};
+use vlie_lsp_session::window;
+use vlie_vfs::Vfs;
 
 #[test]
 fn a_delayed_sync_acceptance_cannot_start_after_folder_removal() {

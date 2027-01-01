@@ -993,7 +993,9 @@ pub fn record_retyped_poly_arg<'db>(
 ) {
     if vlie_inference_context::utils::is_java(ctx) {
         let recorded =
-            vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(ctx.db, ctx.view, ty);
+            vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(
+                ctx.db, ctx.view, ty,
+            );
         ctx.in_progress
             .record_expr(arg_id, InferTy::Resolved(recorded));
     } else if !ty.has_transient_capture(ctx.db) {

@@ -168,7 +168,15 @@ pub fn soak_edits(
     soak_edits_mode(client, target, pace, edits, rss, figures, false)
 }
 
-fn soak_edits_mode(client: &mut Client, target: &SoakTarget, pace: Duration, edits: usize, mut rss: impl FnMut(usize) -> Result<u64>, figures: &mut Vec<Figure>, checks_only: bool) -> Result<()> {
+fn soak_edits_mode(
+    client: &mut Client,
+    target: &SoakTarget,
+    pace: Duration,
+    edits: usize,
+    mut rss: impl FnMut(usize) -> Result<u64>,
+    figures: &mut Vec<Figure>,
+    checks_only: bool,
+) -> Result<()> {
     let started = Instant::now();
     let here = json!({"line": target.position.0, "character": target.position.1});
     let mut samples = vec![Vec::new(); edits / WINDOW];
@@ -191,7 +199,12 @@ fn soak_edits_mode(client: &mut Client, target: &SoakTarget, pace: Duration, edi
                     edit / WINDOW,
                 )?;
             }
-            collect_completions_mode(&mut samples, flight.harvest(client), &target.label, checks_only)?;
+            collect_completions_mode(
+                &mut samples,
+                flight.harvest(client),
+                &target.label,
+                checks_only,
+            )?;
             if (edit + 1) % WINDOW == 0 {
                 let window = (edit + 1) / WINDOW;
                 figures.push(Figure::new(
@@ -203,7 +216,12 @@ fn soak_edits_mode(client: &mut Client, target: &SoakTarget, pace: Duration, edi
         }
         Ok(())
     })();
-    let drained = collect_completions_mode(&mut samples, flight.drain(client), &target.label, checks_only);
+    let drained = collect_completions_mode(
+        &mut samples,
+        flight.drain(client),
+        &target.label,
+        checks_only,
+    );
     for (window, samples) in samples.iter().enumerate() {
         if samples.len() == WINDOW / COMPLETION_EVERY {
             figures.push(
@@ -236,7 +254,12 @@ pub fn collect_completions(
     collect_completions_mode(samples, answers, label, false)
 }
 
-fn collect_completions_mode(samples: &mut [Vec<f64>], answers: Vec<(usize, Result<Response>)>, label: &str, checks_only: bool) -> Result<()> {
+fn collect_completions_mode(
+    samples: &mut [Vec<f64>],
+    answers: Vec<(usize, Result<Response>)>,
+    label: &str,
+    checks_only: bool,
+) -> Result<()> {
     let mut failure = None;
     for (window, answer) in answers {
         let response = match answer {
@@ -263,7 +286,11 @@ fn collect_completions_mode(samples: &mut [Vec<f64>], answers: Vec<(usize, Resul
             });
             continue;
         }
-        samples[window].push(if checks_only { 0.0 } else { response.latency().as_secs_f64() });
+        samples[window].push(if checks_only {
+            0.0
+        } else {
+            response.latency().as_secs_f64()
+        });
     }
     failure.map_or(Ok(()), Err)
 }
@@ -284,7 +311,12 @@ pub fn evaluate(record: &Record, failures: &[String], without_tokens: &[String])
 }
 
 /// Check required successful replies and memory, optionally omitting latency thresholds.
-pub fn evaluate_mode(record: &Record, failures: &[String], without_tokens: &[String], checks_only: bool) -> (bool, String) {
+pub fn evaluate_mode(
+    record: &Record,
+    failures: &[String],
+    without_tokens: &[String],
+    checks_only: bool,
+) -> (bool, String) {
     let mut passed = failures.is_empty() && !record.projects.is_empty();
     let mut summary = String::new();
     let _ = writeln!(
@@ -292,7 +324,11 @@ pub fn evaluate_mode(record: &Record, failures: &[String], without_tokens: &[Str
         "## LSP budgets\n\n{}\n\n{}\n\n\
          | Project | Scenario | Measured | Limit | Result |\n| --- | --- | ---: | ---: | --- |",
         record.conditions.describe(),
-        if checks_only { "A request row counts failures. Memory growth is percent." } else { "Latency values are milliseconds. Memory growth is percent." }
+        if checks_only {
+            "A request row counts failures. Memory growth is percent."
+        } else {
+            "Latency values are milliseconds. Memory growth is percent."
+        }
     );
     for project in &record.projects {
         let mut row = |name: &str, measured: Option<f64>, limit: f64, over: bool| {
@@ -309,9 +345,19 @@ pub fn evaluate_mode(record: &Record, failures: &[String], without_tokens: &[Str
         let mut latency = |name: &str, measured: Option<f64>, budget: Bound, failed: bool| {
             if checks_only {
                 // The sample exists only when the request completed; its duration is irrelevant.
-                row(name, measured.map(|_| f64::from(u8::from(failed))), 0.0, failed || measured.is_none());
+                row(
+                    name,
+                    measured.map(|_| f64::from(u8::from(failed))),
+                    0.0,
+                    failed || measured.is_none(),
+                );
             } else {
-                row(name, measured.map(|value| value * 1000.0), budget.limit * 1000.0, failed || measured.is_none_or(|value| !budget.admits(value)));
+                row(
+                    name,
+                    measured.map(|value| value * 1000.0),
+                    budget.limit * 1000.0,
+                    failed || measured.is_none_or(|value| !budget.admits(value)),
+                );
             }
         };
         for (name, budget) in [
@@ -376,4 +422,3 @@ pub fn evaluate_mode(record: &Record, failures: &[String], without_tokens: &[Str
     }
     (passed, summary)
 }
-

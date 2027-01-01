@@ -3,11 +3,11 @@
 
 use serde_json::{Value, json};
 use vlie_binary_archives::{JdkSource, check_jdk_readable};
-use vlie_sync_dispatch::{BuildSystem, Freshness, ProjectConfig};
 use vlie_sync_dispatch::sync::{Launcher, LauncherInspection, ModelInspection};
+use vlie_sync_dispatch::{BuildSystem, Freshness, ProjectConfig};
 use vlied_output::doctor::{
-    JdkDiscovery, analysis_platform, build_tool, configuration, model_section,
-    network, store_size, workspace_store, write_report,
+    JdkDiscovery, analysis_platform, build_tool, configuration, model_section, network, store_size,
+    workspace_store, write_report,
 };
 
 #[test]
@@ -196,7 +196,10 @@ fn analysis_platform_records_unreadable_jdk_error() {
     assert_eq!(section.summary, "Analysis JDK image is unreadable.");
     assert!(section.hint.unwrap().contains("JAVA_HOME"));
     assert_eq!(section.details["origin"], "JAVA_HOME");
-    assert_eq!(section.details["path"], bad_image.to_string_lossy().into_owned());
+    assert_eq!(
+        section.details["path"],
+        bad_image.to_string_lossy().into_owned()
+    );
     let error = section.details["error"].as_str().expect("error detail");
     assert!(!error.is_empty());
 }

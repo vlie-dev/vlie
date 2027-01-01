@@ -547,7 +547,9 @@ impl ScriptWorkspace {
                 };
                 let budget = (started, self.limits);
                 let stop = || cancelled.load(Ordering::Acquire);
-                let admitted = self.check.gate(workspace, tx, trial, staging, budget, stop)?;
+                let admitted = self
+                    .check
+                    .gate(workspace, tx, trial, staging, budget, stop)?;
                 if admitted.prepared.is_none() {
                     finish(&revision.db, &revision.vfs, &admitted.tx, next_pass)?;
                 }

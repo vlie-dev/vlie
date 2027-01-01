@@ -12,7 +12,9 @@ mod verified {
 
     use std::fs;
     use std::path::{Path, PathBuf};
-    use vlie_xtask_guide::guide::{Block, Step, checked_binary, run_guide, run_page, runnable, verified_blocks};
+    use vlie_xtask_guide::guide::{
+        Block, Step, checked_binary, run_guide, run_page, runnable, verified_blocks,
+    };
 
     fn lines(text: &[&str]) -> Vec<String> {
         text.iter().map(|line| (*line).to_owned()).collect()
@@ -75,12 +77,15 @@ mod verified {
 
     #[test]
     fn matches_marked_output_in_full_with_elisions() -> Result<()> {
-        let step = Step { command: "vlie".to_owned(), output: lines(&["vlie ...", "...", "done (1)"]) };
-        assert!(step.matches_output( "vlie 1.2.3\ndone (1)\n")?);
-        assert!(step.matches_output( "vlie 1.2.3\na\nb\ndone (1)\n")?);
-        assert!(!step.matches_output( "vlie 1.2.3\ndone (1)\nmore\n")?);
-        assert!(!step.matches_output( "other\nvlie 1.2.3\ndone (1)\n")?);
-        assert!(!step.matches_output( "vlie 1.2.3\ndone 1\n")?);
+        let step = Step {
+            command: "vlie".to_owned(),
+            output: lines(&["vlie ...", "...", "done (1)"]),
+        };
+        assert!(step.matches_output("vlie 1.2.3\ndone (1)\n")?);
+        assert!(step.matches_output("vlie 1.2.3\na\nb\ndone (1)\n")?);
+        assert!(!step.matches_output("vlie 1.2.3\ndone (1)\nmore\n")?);
+        assert!(!step.matches_output("other\nvlie 1.2.3\ndone (1)\n")?);
+        assert!(!step.matches_output("vlie 1.2.3\ndone 1\n")?);
         Ok(())
     }
 
@@ -230,7 +235,12 @@ mod verified {
             run_guide(root.path(), &bin.join("vlie"), &[("maven", "true")], false)
         };
 
-        for file in [".vimrc", ".config/emacs/init.el", ".config/nvim/init.lua", ".config/helix/languages.toml"] {
+        for file in [
+            ".vimrc",
+            ".config/emacs/init.el",
+            ".config/nvim/init.lua",
+            ".config/helix/languages.toml",
+        ] {
             run(&format!("echo added >> ~/{file}"))?;
             let error = run(&format!("echo added > ~/{file}")).map_err(|e| e.to_string());
             assert!(
@@ -270,8 +280,8 @@ mod support {
     use anyhow::Result;
 
     use anyhow::{Context, ensure};
-    use vlie_xtask_guide::guide::support::{check, editor_pages};
     use vlie_xtask_core::workspace::workspace_root;
+    use vlie_xtask_guide::guide::support::{check, editor_pages};
 
     const WORKFLOW: &str = ".github/workflows/release-build.yml";
     const OLDEST: &str = "tests/toolchains/sync/mise.toml";
@@ -317,7 +327,8 @@ mod support {
     }
 
     fn replace(root: &Path, file: &str, from: &str, to: &str) -> Result<()> {
-        let text = fs::read_to_string(root.join(file)).with_context(|| format!("reading {file}"))?;
+        let text =
+            fs::read_to_string(root.join(file)).with_context(|| format!("reading {file}"))?;
         ensure!(text.contains(from), "{file} lacks `{from}`");
         fs::write(root.join(file), text.replacen(from, to, 1))?;
         Ok(())

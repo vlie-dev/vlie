@@ -24,14 +24,13 @@ pub use publish::{Destination, publish_workspace_file};
 /// Native operations for exercising races between handle lookup and use.
 #[cfg(feature = "test-utils")]
 pub mod test_utils {
-    pub use super::platform::{open_root, open_relative, read_entries, rename_file_no_replace};
     #[cfg(unix)]
     pub use super::platform::open_at;
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
     pub use super::platform::rename_exclusive;
+    pub use super::platform::{open_relative, open_root, read_entries, rename_file_no_replace};
     pub use super::{remove_tree, walk};
 }
-
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 /// Access mode for a scoped file operation.

@@ -29,8 +29,7 @@ fn trace_finish_delivers_the_loss_marker_after_a_full_queue() {
     }
     drop(queue);
     drain.write(File::create(&output).unwrap()).unwrap();
-    let json: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
     let events = json["traceEvents"].as_array().unwrap();
     assert_eq!(events.len(), 2);
     assert_eq!(events[0]["name"], "thread_name");

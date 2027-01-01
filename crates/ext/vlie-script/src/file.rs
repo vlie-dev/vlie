@@ -29,9 +29,9 @@ use crate::diagnostic::{self, DiagnosticValue};
 use crate::json;
 use crate::key::{Key, kind_name};
 use crate::place::{Place, Position};
+use crate::syntax::NodeValue;
 use vlie_script_execution::run::{Run, refuse};
 use vlie_script_execution::snapshot::CodeActionMode;
-use crate::syntax::NodeValue;
 
 /// One source file of one run.
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]

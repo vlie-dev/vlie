@@ -7,8 +7,8 @@
 pub mod execution;
 pub mod jobs;
 pub mod priority;
-pub mod revisions;
 pub mod retry;
+pub mod revisions;
 pub mod session_error;
 pub mod snapshots;
 pub mod superseding;

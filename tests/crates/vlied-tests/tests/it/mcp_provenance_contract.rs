@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use serde_json::json;
 use vlie_lsp_protocol::text_source::TextSource;
 use vlie_mcp::EvalItem;
 use vlied::mcp::*;
-use serde_json::json;
 
 #[test]
 fn diagnostic_provenance_looks_up_each_file_once() {

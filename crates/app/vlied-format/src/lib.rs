@@ -24,7 +24,9 @@ use vlie_core::{ContentHash, Language};
 use vlie_salsa::VlieDatabase;
 use vlie_sync_dispatch::{ConfigError, FormatConfigs};
 use vlie_vfs::{FileLanguage, Vfs};
-use vlie_workspace_writes::write::{self, FileReplacement, UnsavedBuffer, WriteBatch, WriteError, WriteOptions};
+use vlie_workspace_writes::write::{
+    self, FileReplacement, UnsavedBuffer, WriteBatch, WriteError, WriteOptions,
+};
 
 /// Options driving a `vlie fmt` invocation.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -124,9 +126,18 @@ pub fn run_fmt_with_buffers<R: std::io::Read>(
     stdin_reader: R,
     unsaved_buffers: impl Fn(&[PathBuf]) -> std::io::Result<Vec<UnsavedBuffer>>,
 ) -> Result<FmtOutcome, FmtError> {
-    format_with(options, stdin_reader, |db, file| {
-        vlie_analysis::compute_file_diagnostics(db, file, vlie_salsa::AvailabilityLevel::FullSemantic)
-    }, unsaved_buffers)
+    format_with(
+        options,
+        stdin_reader,
+        |db, file| {
+            vlie_analysis::compute_file_diagnostics(
+                db,
+                file,
+                vlie_salsa::AvailabilityLevel::FullSemantic,
+            )
+        },
+        unsaved_buffers,
+    )
 }
 
 /// Execute formatting using a caller-provided semantic diagnostic report.
@@ -231,7 +242,9 @@ fn format_with<R: std::io::Read>(
                 language,
                 &content.text,
             );
-            let Ok(organized) = organize::organized_text_with(&db, file, &fmt_opts, || analyze(&db, file)) else {
+            let Ok(organized) =
+                organize::organized_text_with(&db, file, &fmt_opts, || analyze(&db, file))
+            else {
                 continue;
             };
             organized
@@ -259,8 +272,12 @@ fn format_with<R: std::io::Read>(
             // checks the hash before touching any source. It preserves the
             // encoding and stages rollback data before replacing files.
             let canonical = Vfs::canonical_path(&path);
-            let root = roots.iter().filter(|root| canonical.starts_with(root)).max_by_key(|root| root.components().count())
-                .cloned().or_else(|| canonical.parent().map(Path::to_path_buf))
+            let root = roots
+                .iter()
+                .filter(|root| canonical.starts_with(root))
+                .max_by_key(|root| root.components().count())
+                .cloned()
+                .or_else(|| canonical.parent().map(Path::to_path_buf))
                 .ok_or_else(|| FmtError::Usage(format!("no workspace for {}", path.display())))?;
             let replacement = FileReplacement {
                 path: std::path::absolute(&path).map_err(io_error)?,
@@ -268,7 +285,11 @@ fn format_with<R: std::io::Read>(
                 new_text: printed.code,
                 encoding: vfs.disk_reader().encoding_for(&canonical),
             };
-            batches.entry(root).or_default().replacements.push(replacement);
+            batches
+                .entry(root)
+                .or_default()
+                .replacements
+                .push(replacement);
         }
         outcome.files_changed.push(path);
     }
@@ -276,7 +297,10 @@ fn format_with<R: std::io::Read>(
     for (root, batch) in batches {
         // Formatting is explicitly requested even for an uncommitted file;
         // hash and unsaved-buffer checks still apply.
-        let write_options = WriteOptions { allow_dirty: true, trust_config_dir: None };
+        let write_options = WriteOptions {
+            allow_dirty: true,
+            trust_config_dir: None,
+        };
         write::write_batch(&root, &batch, &write_options, &unsaved_buffers)?;
     }
     outcome.warnings.extend(configs.daemon_warnings());

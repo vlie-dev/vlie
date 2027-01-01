@@ -21,12 +21,12 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                      |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
-| Gold fixtures     | `245` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                          |
+| Metric            | Value                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                              |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                      |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                            |
+| Gold fixtures     | `245` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                  |
 | Emitting crate    | `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-expressions` (`flow.rs`), `vlie-inference-call-selection` (`unstable_smartcast.rs`) |
 
 ## Scope
@@ -51,13 +51,14 @@ reason.
   properties) instead of one umbrella code with a free-text reason
   argument.
 - **Per-reason split rationale and trade-off**: Each instability reason
-  routes to a distinct `quickfix` code action (such as copying to a local `val`,
-  hoisting before a lambda, or sealing a class or property) and needs
-  independent suppression granularity (matching the `K16001`/`K16002`
-  delegation split); `quickfix` code actions cannot reliably key on free-text
-  message arguments. The trade-off is that this split breaks 1:1 mapping
-  with `kotlinc`'s single `SMARTCAST_IMPOSSIBLE` factory and requires
-  suppressing multiple codes to silence all smart-cast failures.
+  routes to a distinct `quickfix` code action (such as copying to a
+  local `val`, hoisting before a lambda, or sealing a class or property)
+  and needs independent suppression granularity (matching the
+  `K16001`/`K16002` delegation split); `quickfix` code actions cannot
+  reliably key on free-text message arguments. The trade-off is that
+  this split breaks 1:1 mapping with `kotlinc`'s single
+  `SMARTCAST_IMPOSSIBLE` factory and requires suppressing multiple codes
+  to silence all smart-cast failures.
 - A write smart casts a local variable to the type of the value it
   stores (`SPC-0560`), so a read after it needs no check. A variable
   that a closure reassigns gets no such smart cast, and its reads report

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
-use vlie_ide_edit::diagnostic_correspondence::{Change, Edits, Finding, edit_reads, introduced, resolved_count, surviving_findings};
+use vlie_ide_edit::diagnostic_correspondence::{
+    Change, Edits, Finding, edit_reads, introduced, resolved_count, surviving_findings,
+};
 use vlie_ide_edit::transaction::{TextEdit, apply};
 
 /// Whether `diagnostic` stands at the edited position `at`. A diagnostic that
@@ -39,12 +41,7 @@ fn finding(start: u32, end: u32) -> Finding {
 }
 
 /// The findings of `after` new to `before`, once `edits` change `text`.
-fn new_to(
-    text: &str,
-    edits: &[TextEdit],
-    before: &[Finding],
-    after: &[Finding],
-) -> Vec<Finding> {
+fn new_to(text: &str, edits: &[TextEdit], before: &[Finding], after: &[Finding]) -> Vec<Finding> {
     let changed = apply(text, edits);
     let change = Change {
         before: text,

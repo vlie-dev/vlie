@@ -3,8 +3,8 @@
 
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
-use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::delivery::documents::republished_on_save;
+use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::uri;
 
 fn open(state: &mut ServerState, path: &str, text: &str) -> FileId {
@@ -32,11 +32,13 @@ fn edit(state: &mut ServerState, path: &str, text: &str) {
             },
             version,
         },
-        content_changes: vec![gen_lsp_types::TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
-            gen_lsp_types::TextDocumentContentChangeWholeDocument {
-                text: text.to_owned(),
-            },
-        )],
+        content_changes: vec![
+            gen_lsp_types::TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+                gen_lsp_types::TextDocumentContentChangeWholeDocument {
+                    text: text.to_owned(),
+                },
+            ),
+        ],
     });
 }
 

@@ -184,12 +184,12 @@ well for `K27016`) in
 
 ### `quickfix` code action decision for `K27018`
 
-`K27018` offers no `quickfix` code action. Rewriting full-form name-based
-destructuring `(val a = x, var b = y) = p` to positional destructuring
-depends on the receiver's `componentN()` declaration order and can
-silently swap bindings or fail to compile when property order differs
-from names, while raising `languageVersion` to `2.5` is a build-file
-configuration change outside the Kotlin source file.
+`K27018` offers no `quickfix` code action. Rewriting full-form
+name-based destructuring `(val a = x, var b = y) = p` to positional
+destructuring depends on the receiver's `componentN()` declaration order
+and can silently swap bindings or fail to compile when property order
+differs from names, while raising `languageVersion` to `2.5` is a
+build-file configuration change outside the Kotlin source file.
 
 ### Conditions
 

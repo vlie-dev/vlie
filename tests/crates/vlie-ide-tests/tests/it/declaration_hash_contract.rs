@@ -5,7 +5,10 @@ use smol_str::SmolStr;
 use vlie_salsa::TestDb;
 
 use std::collections::BTreeMap;
-use vlie_ide_invalidation::declarations::{DeclarationHash, declaration_hash_of_text, file_declaration_hash, workspace_declaration_fingerprint, join_probe};
+use vlie_ide_invalidation::declarations::{
+    DeclarationHash, declaration_hash_of_text, file_declaration_hash, join_probe,
+    workspace_declaration_fingerprint,
+};
 use vlie_parse_queries::SyntaxNode;
 
 /// A Java file's diet tree, which skips its bodies, hashes as its full

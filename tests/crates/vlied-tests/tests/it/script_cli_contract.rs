@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::Path;
-use vlie::cli::{EvaluationOptions, OutputFormat, ScriptWorkspace as Target, TransactionMode, TransactionVerify, TransformOptions};
+use vlie::cli::{
+    EvaluationOptions, OutputFormat, ScriptWorkspace as Target, TransactionMode, TransactionVerify,
+    TransformOptions,
+};
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_script::{RunOutput, Script, ScriptError};
 use vlie_vfs::Vfs;
@@ -239,7 +242,9 @@ fn script_file_reports_unresolvable_workspace_root() {
 
     let (mut reader, writer) = std::io::pipe().unwrap();
     let result = {
-        let _entered = vlie_lsp_protocol::logging::Scope::new(writer).context().enter();
+        let _entered = vlie_lsp_protocol::logging::Scope::new(writer)
+            .context()
+            .enter();
         script_file(&missing_root, Path::new("check.star"), dir.path())
     };
     assert_eq!(result.unwrap_err(), 2);

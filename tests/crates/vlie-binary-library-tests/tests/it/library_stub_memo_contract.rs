@@ -3,13 +3,13 @@
 
 use tempfile::TempDir;
 
+use super::library_query_cache_identity::{jar_of_classes, minimal_class};
+use smol_str::SmolStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use smol_str::SmolStr;
 use vlie_binary_declarations::ClassStub;
-use vlie_library_index::stub_memo::*;
 use vlie_library_index::queries::load_class_stub_cached;
-use super::library_query_cache_identity::{jar_of_classes, minimal_class};
+use vlie_library_index::stub_memo::*;
 
 fn decoded(stub: Arc<ClassStub>) -> Decoded {
     Decoded { stub, stored: true }
@@ -59,7 +59,9 @@ fn only_cold_archives_leave_the_stub_memo() {
     assert_eq!(memo.size(), 3);
     // A read an hour later keeps the whole archive.
     let idx = StubMemo::shard_index(&hash, "memo/cold/A.class");
-    memo.test_shard(idx).lock().test_record_read(hash, now + hour);
+    memo.test_shard(idx)
+        .lock()
+        .test_record_read(hash, now + hour);
     assert_eq!(memo.evict_cold(hour, now + hour), 0);
     assert_eq!(memo.evict_cold(hour, now + hour + hour), 3);
     assert_eq!(memo.size(), 0);

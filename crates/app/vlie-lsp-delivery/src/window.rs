@@ -19,10 +19,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gen_lsp_types::{
     LogMessageNotification, LogMessageParams, LogTraceNotification, LogTraceParams,
     MessageActionItem, MessageType, ProgressNotification, ProgressParams, ProgressToken,
-    ShowDocumentParams, ShowDocumentRequest, ShowMessageRequest,
-    ShowMessageRequestParams, TelemetryEventNotification, TraceValue, Uri, WorkDoneProgressBegin,
-    WorkDoneProgressCreateParams,
-    WorkDoneProgressCreateRequest, WorkDoneProgressEnd, WorkDoneProgressReport,
+    ShowDocumentParams, ShowDocumentRequest, ShowMessageRequest, ShowMessageRequestParams,
+    TelemetryEventNotification, TraceValue, Uri, WorkDoneProgressBegin,
+    WorkDoneProgressCreateParams, WorkDoneProgressCreateRequest, WorkDoneProgressEnd,
+    WorkDoneProgressReport,
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
@@ -167,11 +167,10 @@ pub fn log_debug(window: &Window, client: &Client, message: impl Into<String>) {
     if window.trace() == Trace::Off {
         return;
     }
-    let _ = client
-        .notify::<LogMessageNotification>(LogMessageParams {
-            kind: MessageType::Debug,
-            message: message.into(),
-        });
+    let _ = client.notify::<LogMessageNotification>(LogMessageParams {
+        kind: MessageType::Debug,
+        message: message.into(),
+    });
 }
 
 /// Show `message` once for condition `key`, until [`clear_condition`]
@@ -196,7 +195,12 @@ pub fn clear_condition(window: &mut Window, key: &str) {
 
 /// Trace `message`, with `verbose` detail at the verbose level, as far as
 /// the client's trace level allows (REQ-9821).
-pub fn trace(window: &Window, client: &Client, message: impl Into<String>, verbose: impl FnOnce() -> String) {
+pub fn trace(
+    window: &Window,
+    client: &Client,
+    message: impl Into<String>,
+    verbose: impl FnOnce() -> String,
+) {
     let verbose = match window.trace() {
         Trace::Off => return,
         Trace::Messages => None,
@@ -400,7 +404,12 @@ pub struct ProgressReady<W> {
 /// Start work-done progress titled `title`, and emit `work` with it once
 /// the client has created the token, or at once with a progress that
 /// reports nothing when the client doesn't support work-done progress.
-pub fn start_progress<W: Send + 'static>(window: &mut Window, client: &Client, title: &str, work: W) {
+pub fn start_progress<W: Send + 'static>(
+    window: &mut Window,
+    client: &Client,
+    title: &str,
+    work: W,
+) {
     let client = client.clone();
     let (name, mut progress) = window.reserve_progress(client.clone());
     if !window.progress_support {
@@ -420,4 +429,3 @@ pub fn start_progress<W: Send + 'static>(window: &mut Window, client: &Client, t
         let _ = client.emit(ProgressReady { progress, work });
     });
 }
-

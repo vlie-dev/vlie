@@ -4,11 +4,11 @@
 mod cases {
     use std::path::PathBuf;
 
-    use vlie_oracle::oracle::examples::pair::*;
     use std::collections::BTreeMap;
-    use vlie_oracle::oracle::{KeyMap, Level, parse::ToolDiagnostic, examples::Example};
-    use vlie_oracle::oracle::report::LevelVerdict;
+    use vlie_oracle::oracle::examples::pair::*;
     use vlie_oracle::oracle::parse::{Related, Span};
+    use vlie_oracle::oracle::report::LevelVerdict;
+    use vlie_oracle::oracle::{KeyMap, Level, examples::Example, parse::ToolDiagnostic};
 
     fn example(name: &str, keys: &[&str]) -> Example {
         Example {

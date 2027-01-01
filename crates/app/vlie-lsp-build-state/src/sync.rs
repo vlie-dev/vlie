@@ -155,4 +155,3 @@ pub fn refusal_message(policy: vlie_sync_dispatch::TrustPolicy, root: &Path) -> 
         root.display()
     )
 }
-

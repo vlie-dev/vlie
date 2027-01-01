@@ -108,7 +108,10 @@ fn daemon_completion_bypasses_a_saturated_check() {
         .expect("the batch saturated its lane");
     for (_, server, uri, position) in &mut editors {
         completion(server, uri, *position, 4);
-        assert!(check.try_wait().unwrap().is_none(), "the check still holds its lane");
+        assert!(
+            check.try_wait().unwrap().is_none(),
+            "the check still holds its lane"
+        );
     }
     let mut sweep = home
         .vlie()

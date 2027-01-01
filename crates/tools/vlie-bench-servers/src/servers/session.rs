@@ -617,11 +617,7 @@ pub fn client_capabilities(watched_file_registration: bool) -> Result<Value> {
 /// request among `messages` laid over them in order. A provider offered
 /// without options, as `true` or by a registration with none, has an empty
 /// object; one offered neither way has `Value::Null`.
-pub fn provider_options(
-    capabilities: &Value,
-    messages: &[Message],
-    capability: &str,
-) -> Value {
+pub fn provider_options(capabilities: &Value, messages: &[Message], capability: &str) -> Value {
     let mut options = match capabilities.get(capability) {
         None | Some(Value::Null) | Some(Value::Bool(false)) => Value::Null,
         Some(Value::Number(n)) if n.as_u64() == Some(0) => Value::Null,

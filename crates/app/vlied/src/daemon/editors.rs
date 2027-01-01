@@ -223,8 +223,19 @@ pub struct Connection<'a> {
 
 impl<'a> Connection<'a> {
     /// Create a registration adapter over an established channel.
-    pub fn new(id: u64, sender: &'a mut Sender, receiver: &'a mut Receiver, patience: Duration) -> Self {
-        Self { id, sender, receiver, patience, broken: None }
+    pub fn new(
+        id: u64,
+        sender: &'a mut Sender,
+        receiver: &'a mut Receiver,
+        patience: Duration,
+    ) -> Self {
+        Self {
+            id,
+            sender,
+            receiver,
+            patience,
+            broken: None,
+        }
     }
 
     /// Send one query and wait for its answer: `None` once the worker is gone.

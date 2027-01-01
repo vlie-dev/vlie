@@ -11,10 +11,10 @@
 
 pub mod text;
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Instant;
@@ -148,7 +148,8 @@ pub(super) fn run(args: &ApiChangeArgs) -> Result<()> {
         conditions,
         projects,
     };
-    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display())
+        .expect("failed printing to stdout");
     Ok(())
 }
 
@@ -177,7 +178,12 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
     copy(&checkout, &project.root)?;
     let original = project.sources()?;
 
-    writeln!(std::io::stderr(), "{}: compiling before the change", scenario.project).expect("failed printing to stderr");
+    writeln!(
+        std::io::stderr(),
+        "{}: compiling before the change",
+        scenario.project
+    )
+    .expect("failed printing to stderr");
     let before = project.compile()?;
     ensure!(
         before.is_empty(),
@@ -185,17 +191,24 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
         scenario.project,
         listed(&before)
     );
-    writeln!(std::io::stderr(), "{}: syncing the build model", scenario.project).expect("failed printing to stderr");
+    writeln!(
+        std::io::stderr(),
+        "{}: syncing the build model",
+        scenario.project
+    )
+    .expect("failed printing to stderr");
     project.vlie(["trust", "--grant"])?;
     project.vlie(["sync"])?;
 
-    writeln!(std::io::stderr(), "{}: one transaction", scenario.project).expect("failed printing to stderr");
+    writeln!(std::io::stderr(), "{}: one transaction", scenario.project)
+        .expect("failed printing to stderr");
     let mut transaction = project.transaction(&original)?;
     let verified = project.sources()?;
     transaction.errors = project.compile()?;
 
     project.write(&original, &verified)?;
-    writeln!(std::io::stderr(), "{}: text edits", scenario.project).expect("failed printing to stderr");
+    writeln!(std::io::stderr(), "{}: text edits", scenario.project)
+        .expect("failed printing to stderr");
     let mut text = project.text_edits(&original)?;
     let edited = project.sources()?;
     text.errors = project.compile()?;
@@ -208,15 +221,28 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
         transaction.changed.difference(&text.changed).count(),
         text.changed.difference(&transaction.changed).count(),
     );
-    writeln!(std::io::stdout(), "{}: `{}`", scenario.project, scenario.script()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "| Measure | Transaction | Text edits |\n| :--- | ---: | ---: |").expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "{}: `{}`",
+        scenario.project,
+        scenario.script()
+    )
+    .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "| Measure | Transaction | Text edits |\n| :--- | ---: | ---: |"
+    )
+    .expect("failed printing to stdout");
     let mut figures = Vec::new();
     let mut row = |name: &str, unit: Unit, values: [f64; 2]| {
         let digits = usize::from(unit == Unit::Seconds) * 2;
-        writeln!(std::io::stdout(), 
+        writeln!(
+            std::io::stdout(),
             "| {name} | {:.digits$} | {:.digits$} |",
-            values[0], values[1]
-        ).expect("failed printing to stdout");
+            values[0],
+            values[1]
+        )
+        .expect("failed printing to stdout");
         for (side, value) in ["transaction", "text"].into_iter().zip(values) {
             figures.push(Figure::new(format!("{side}: {name}"), unit, vec![value]));
         }
@@ -241,7 +267,12 @@ fn measure(root: &Path, vlie: &Path, scenario: &Scenario) -> Result<ProjectRecor
     );
     for (side, outcome) in [("transaction", &transaction), ("text edits", &text)] {
         if !outcome.errors.is_empty() {
-            writeln!(std::io::stdout(), "\nafter the {side}:\n{}", listed(&outcome.errors)).expect("failed printing to stdout");
+            writeln!(
+                std::io::stdout(),
+                "\nafter the {side}:\n{}",
+                listed(&outcome.errors)
+            )
+            .expect("failed printing to stdout");
         }
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");

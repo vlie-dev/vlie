@@ -12,7 +12,8 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/cache_writer.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
@@ -87,7 +88,8 @@ verified by hash.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
@@ -106,7 +108,8 @@ declaration MUST fail integrity validation before it can erase entries.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
@@ -134,7 +137,8 @@ unless `--force` is given.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
@@ -196,7 +200,8 @@ Linux.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   tests/crates/vlie-store-tests/tests/it/archived_coordinates.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs]
@@ -273,7 +278,8 @@ lock MUST be treated as stale.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -362,7 +368,8 @@ the session, and the user can't see the cause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs]

@@ -72,14 +72,16 @@ impl BuildPrompts {
 
     /// In-flight reports awaiting replay, with their original connections.
     pub fn replays(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
-        self.pending.iter().filter_map(|(&check, pending)| {
-            pending.replay.then_some((check, pending.connection))
-        })
+        self.pending
+            .iter()
+            .filter_map(|(&check, pending)| pending.replay.then_some((check, pending.connection)))
     }
 
     /// The surviving root scope of an in-flight check.
     pub fn scope(&self, check: u64) -> Option<&[PathBuf]> {
-        self.pending.get(&check).map(|pending| pending.roots.as_slice())
+        self.pending
+            .get(&check)
+            .map(|pending| pending.roots.as_slice())
     }
 
     /// Start a report at the captured watch generation, superseding older
@@ -143,7 +145,9 @@ impl BuildPrompts {
     /// Whether this report may still deliver in its selected folder.
     pub fn accepts(&self, check: u64, observation: &Observation) -> bool {
         self.is_latest(check, &observation.reported)
-            && self.scope(check).is_some_and(|roots| roots.contains(&observation.root))
+            && self
+                .scope(check)
+                .is_some_and(|roots| roots.contains(&observation.root))
     }
 
     /// Retire the observations and check scopes for departed folders. A
@@ -334,4 +338,3 @@ impl BuildPrompts {
         changed && matches!(input, BuildInput::Regular(_) | BuildInput::Missing)
     }
 }
-

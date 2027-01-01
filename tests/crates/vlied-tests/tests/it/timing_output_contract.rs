@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlied::timings::*;
 use std::path::PathBuf;
 use std::time::Duration;
+use vlied::timings::*;
 
 fn capture_summary(timings: &[vlied_check::FileTiming], dest: &str) -> String {
     use std::io::Read as _;
     let (mut reader, writer) = std::io::pipe().unwrap();
     {
-        let scope = vlie_lsp_protocol::logging::Scope::for_command(writer, "check", PathBuf::from("."));
+        let scope =
+            vlie_lsp_protocol::logging::Scope::for_command(writer, "check", PathBuf::from("."));
         let _context = scope.context().enter();
         report_file_timings(timings, dest);
     }
@@ -50,8 +51,7 @@ fn timing_summary_orders_files_and_handles_zero_wall_time() {
     RANKED_FILES.with(|ranked| assert_eq!(ranked.get(), 0));
     let dir = tempfile::tempdir().unwrap();
     assert!(
-        capture_summary(&timings, dir.path().to_str().unwrap())
-            .contains("Could not write timings")
+        capture_summary(&timings, dir.path().to_str().unwrap()).contains("Could not write timings")
     );
 }
 

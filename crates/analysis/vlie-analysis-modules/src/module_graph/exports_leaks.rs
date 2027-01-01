@@ -152,7 +152,13 @@ pub struct LeakCheck<'a, 'db> {
 
 impl<'a, 'db> LeakCheck<'a, 'db> {
     /// Prepare a type leak check with the file's module, class path and import view.
-    pub fn new(db: &'db dyn Db, file: SourceFile, graph: &'a ModuleGraph, enabled: Vec<DiagnosticKind>, out: &'a mut Vec<Diagnostic>) -> Option<Self> {
+    pub fn new(
+        db: &'db dyn Db,
+        file: SourceFile,
+        graph: &'a ModuleGraph,
+        enabled: Vec<DiagnosticKind>,
+        out: &'a mut Vec<Diagnostic>,
+    ) -> Option<Self> {
         let (module, descriptor) = graph.owner(db, file)?;
         let descriptor = &graph.modules[module].descriptors[descriptor];
         let options = vlie_salsa::javac_options_of(db, file.file_id(db));
@@ -174,7 +180,6 @@ impl<'a, 'db> LeakCheck<'a, 'db> {
             out,
         })
     }
-
 
     /// A type a client can see: its annotations, type-parameter bounds,
     /// supertypes, record components and the members it declares.

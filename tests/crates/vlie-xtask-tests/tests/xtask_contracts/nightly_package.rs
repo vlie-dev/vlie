@@ -6,10 +6,13 @@ mod cases {
 
     use serde_json::Value;
 
-    use vlie_xtask::nightly::package::*;
     use std::fs;
+    use vlie_xtask::nightly::package::*;
     use vlie_xtask_core::workspace::workspace_root;
-    use vlie_xtask_release::release::{checksums::{self, SUMS}, platforms::Platform};
+    use vlie_xtask_release::release::{
+        checksums::{self, SUMS},
+        platforms::Platform,
+    };
 
     fn workflow(name: &str) -> Value {
         let root = workspace_root().unwrap();

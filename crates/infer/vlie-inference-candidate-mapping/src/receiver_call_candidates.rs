@@ -59,7 +59,12 @@ impl<'db> ReceiverMiss<'db> {
     ) -> Option<InferTy<'db>> {
         let result = match self {
             Self::WrongReceiver(Some(ReceiverRecovery::Extension(reached))) => {
-                let candidate = vlie_inference_candidate_preparation::extension_candidate::candidate(ctx, call.expr_id, reached)?;
+                let candidate =
+                    vlie_inference_candidate_preparation::extension_candidate::candidate(
+                        ctx,
+                        call.expr_id,
+                        reached,
+                    )?;
                 let result = candidate.result.read(ctx);
                 if let Some((owner, count)) = candidate.own_type_params() {
                     let witnesses = if call.type_args.len() == count {

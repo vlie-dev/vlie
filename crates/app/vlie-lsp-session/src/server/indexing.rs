@@ -4,9 +4,9 @@
 //! Indexing the workspace: the source scan, then the classpath, each read on
 //! a job off the main loop and installed on it (`REQ-8264`).
 
-use vlie_salsa::AvailabilityLevel;
 use vlie_lsp_delivery::window::{Progress, TelemetryEvent};
 use vlie_lsp_workspace_indexing::{Classpath, ClasspathResult, Scan, Scanned, report_step};
+use vlie_salsa::AvailabilityLevel;
 
 use super::ServerState;
 use crate::delivery;

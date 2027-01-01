@@ -224,11 +224,7 @@ pub(super) fn reconcile(
                                 after: None,
                             });
                             report.removed.push(old_path.clone());
-                        } else if remove_confined_file(
-                            dir,
-                            old_path,
-                            Some(disk_sha.as_str()),
-                        )? {
+                        } else if remove_confined_file(dir, old_path, Some(disk_sha.as_str()))? {
                             report.removed.push(old_path.clone());
                         }
                         working_manifest.files.remove(old_path);
@@ -285,7 +281,6 @@ pub(super) fn remove_installed(
     owners: Option<&[&str]>,
     mode: ApplyMode,
 ) -> Result<UninstallReport, SkillsError> {
-
     let write = mode == ApplyMode::Write;
     let Some(mut manifest) = read_manifest(dir)? else {
         return Ok(UninstallReport::default());

@@ -244,4 +244,3 @@ pub fn reports_failure(output: &[u8]) -> bool {
         .lines()
         .any(|line| line.starts_with("Failed to minimize corpus"))
 }
-

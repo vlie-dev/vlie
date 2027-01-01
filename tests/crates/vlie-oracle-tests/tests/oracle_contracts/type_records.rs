@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::oracle::type_records::*;
     use std::{fs, process::Command};
+    use vlie_oracle::oracle::type_records::*;
 
     #[test]
     fn reused_capture_requires_new_output() {

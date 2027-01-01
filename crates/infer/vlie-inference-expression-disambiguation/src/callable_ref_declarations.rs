@@ -55,7 +55,9 @@ pub fn local_function_candidate<'db>(
     let fn_ty = match resolved {
         ResolvedName::Local(b) => ctx.binding_types.get(b).cloned(),
         ResolvedName::Captured { .. } => {
-            vlie_inference_candidate_preparation::candidate_preparation::declared_value_callee_type(ctx, resolved)
+            vlie_inference_candidate_preparation::candidate_preparation::declared_value_callee_type(
+                ctx, resolved,
+            )
         }
         _ => None,
     };
@@ -295,7 +297,10 @@ pub fn collect_class_constructors_with_outer<'db>(
     ) {
         return None;
     }
-    let constructors = vlie_inference_candidate_preparation::candidate_preparation::kotlin_constructor_candidates(ctx, class, outer);
+    let constructors =
+        vlie_inference_candidate_preparation::candidate_preparation::kotlin_constructor_candidates(
+            ctx, class, outer,
+        );
     let non_instantiable = if modifiers.is_sealed() {
         Some(DiagnosticKind::KSealedClassInstantiated)
     } else if modifiers.contains(Modifiers::ABSTRACT) {

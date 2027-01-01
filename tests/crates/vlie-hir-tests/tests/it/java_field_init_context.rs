@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir_lower_java::{JavaFieldInitLowering, FieldInitBody, FieldInit};
+use vlie_hir_lower_java::{FieldInit, FieldInitBody, JavaFieldInitLowering};
 use vlie_hir_model::FunctionLoc;
 use vlie_item_tree::MemberItem;
 use vlie_salsa::TestDb;

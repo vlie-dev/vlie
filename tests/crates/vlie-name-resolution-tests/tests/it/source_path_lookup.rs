@@ -16,8 +16,7 @@ fn source_path_handles_empty_entry_and_default_package() {
     let (_, rel_root_id) = db.add_file_at("Top.java", "class Top {}", Language::Java);
     let (_, rel_pkg_id) =
         db.add_file_at("p/q/Rel.java", "package p.q; class Rel {}", Language::Java);
-    let (_, dir_root_id) =
-        db.add_file_at("/sp/Default.java", "class Default {}", Language::Java);
+    let (_, dir_root_id) = db.add_file_at("/sp/Default.java", "class Default {}", Language::Java);
     let (_, dir_pkg_id) = db.add_file_at(
         "/sp/a/b/Sub.java",
         "package a.b; class Sub {}",

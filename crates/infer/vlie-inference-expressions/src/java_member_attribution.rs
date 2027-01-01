@@ -62,9 +62,10 @@ pub fn check_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             && vlie_inference_type_attribution::application_diagnostics::met_by_form(ctx, arg)
             && !formal.has_error(ctx.db)
         {
-            let recorded = vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(
-                ctx.db, ctx.view, formal,
-            );
+            let recorded =
+                vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(
+                    ctx.db, ctx.view, formal,
+                );
             ctx.in_progress
                 .record_expr(arg, InferTy::Resolved(recorded));
         }
@@ -183,13 +184,12 @@ pub fn type_receiver_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>
     if candidates.is_empty() {
         return None;
     }
-    let made =
-        vlie_inference_candidate_preparation::candidate_preparation::select_through_receiver(
-            ctx,
-            call,
-            lookup.site,
-            &candidates,
-        );
+    let made = vlie_inference_candidate_preparation::candidate_preparation::select_through_receiver(
+        ctx,
+        call,
+        lookup.site,
+        &candidates,
+    );
     // A call no method applies to, which its diagnosis reports, is typed
     // through the method recovery takes among the same candidates, and one
     // no method of whose arity takes has no type.
@@ -287,8 +287,10 @@ pub fn type_selection_among<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     let (reached_by, lists): (Vec<usize>, Vec<Candidate<'db>>) = met.into_iter().unzip();
     let candidates: Vec<ResolvedName<'db>> = lists.iter().map(|c| c.name.clone()).collect();
-    let type_args =
-        vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, call.expr_id);
+    let type_args = vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(
+        ctx,
+        call.expr_id,
+    );
     let selection = vlie_inference_context::state::CallSelection::of_candidates(
         ctx,
         lists,

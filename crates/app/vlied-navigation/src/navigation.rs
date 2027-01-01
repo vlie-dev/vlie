@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie::cli::{KindFilter, NavigationOperation, SymbolScope};
-use vlie_ide_navigation_targets::target::{TargetError, canonical_target, resolve_target, target_path};
+use vlie_ide_navigation_targets::target::{
+    TargetError, canonical_target, resolve_target, target_path,
+};
 use vlie_parse_queries::LineIndex;
 use vlie_salsa::VlieDatabase;
 use {
@@ -252,7 +254,9 @@ impl<'a> Workspace<'a> {
         offset: rowan::TextSize,
         target: String,
     ) -> Option<Location> {
-        self.positions.borrow_mut().position(path, text, offset, target)
+        self.positions
+            .borrow_mut()
+            .position(path, text, offset, target)
     }
 
     fn failure(&self, error: TargetError<'a>) -> Answer {
@@ -468,12 +472,10 @@ impl LocationIndex {
         offset: rowan::TextSize,
         target: String,
     ) -> Option<Location> {
-        let index = self.indices
-            .entry(path.clone())
-            .or_insert_with(|| {
-                tracing::trace!(target: "vlied_navigation::location_index", "built line index");
-                LineIndex::new(text)
-            });
+        let index = self.indices.entry(path.clone()).or_insert_with(|| {
+            tracing::trace!(target: "vlied_navigation::location_index", "built line index");
+            LineIndex::new(text)
+        });
         let (line, column) = index.scalar_line_col(text, offset.into())?;
         Some(Location {
             path,

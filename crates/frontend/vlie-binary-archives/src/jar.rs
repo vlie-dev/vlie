@@ -124,10 +124,18 @@ fn open_archive_impl(
         (reader, Some(hash), directory)
     };
     #[cfg(feature = "test-utils")]
-    ARCHIVE_PARSE_HOOK.with_borrow_mut(|hook| { if let Some(hook) = hook { hook(); } });
+    ARCHIVE_PARSE_HOOK.with_borrow_mut(|hook| {
+        if let Some(hook) = hook {
+            hook();
+        }
+    });
     let parsed = ZipArchive::new(reader);
     #[cfg(feature = "test-utils")]
-    ARCHIVE_PARSE_HOOK.with_borrow_mut(|hook| { if let Some(hook) = hook { hook(); } });
+    ARCHIVE_PARSE_HOOK.with_borrow_mut(|hook| {
+        if let Some(hook) = hook {
+            hook();
+        }
+    });
     match parsed {
         Ok(archive) => {
             let stamp_changed = match settled {
@@ -439,7 +447,10 @@ impl Default for MetadataBudget {
 impl MetadataBudget {
     /// Use a smaller caller-selected entry and decompressed-byte allowance.
     pub fn new(entries: usize, bytes: u64) -> Self {
-        Self { entries: entries.min(16_384), bytes: bytes.min(256 << 20) }
+        Self {
+            entries: entries.min(16_384),
+            bytes: bytes.min(256 << 20),
+        }
     }
 
     pub fn read(&mut self, reader: impl Read) -> Result<Vec<u8>, JarReadError> {

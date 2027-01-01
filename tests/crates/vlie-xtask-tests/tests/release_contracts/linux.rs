@@ -4,8 +4,8 @@
 mod cases {
     use serde_json::Value;
 
-    use vlie_xtask_release::release::linux::*;
     use std::path::Path;
+    use vlie_xtask_release::release::linux::*;
 
     fn needed(library: &str) -> String {
         format!(" 0x0000000000000001 (NEEDED)             Shared library: [{library}]\n")

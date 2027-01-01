@@ -3,8 +3,8 @@
 
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, SyncSender};
-use vlie_vfs::{Vfs, ChangeKind, scanner::*};
 use vlie_vfs::channel::{DiskItem, disk_channel};
+use vlie_vfs::{ChangeKind, Vfs, scanner::*};
 
 fn idle_scanner(snap_tx: SyncSender<SnapshotRequest>) -> BackgroundScanner {
     let (disk_tx, _disk_rx) = disk_channel(8);
@@ -26,8 +26,8 @@ fn background_walk_logs_roots_and_discovered_count() {
     let snapshot = vfs.snapshot_for_scanner();
     let (disk_tx, _disk_rx) = disk_channel(8);
     let (snap_tx, _snap_rx) = mpsc::sync_channel(1);
-    let mut scanner = BackgroundScanner::new(move || paths.clone(), disk_tx, snap_tx)
-        .with_roots(roots.clone());
+    let mut scanner =
+        BackgroundScanner::new(move || paths.clone(), disk_tx, snap_tx).with_roots(roots.clone());
     let log = tempfile::NamedTempFile::new().unwrap();
     let subscriber = tracing_subscriber::fmt()
         .with_writer(log.reopen().unwrap())

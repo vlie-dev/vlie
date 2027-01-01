@@ -3,11 +3,11 @@
 
 //! A run's staged primitives, final transaction and intermediate source projection.
 
+use crate::run::{Run, refuse};
 use std::sync::Arc;
 use vlie_core::FileId;
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_salsa::VlieDatabase;
-use crate::run::{Run, refuse};
 
 /// One primitive's complete answer and the name used in overlap errors.
 #[derive(Clone, Debug)]
@@ -64,10 +64,7 @@ pub fn finish(run: &Run) -> starlark::Result<(RefactoringTransaction, bool)> {
 
 /// Project the currently staged edits onto a list of [`crate::snapshot::StagedChange`]s
 /// against the base snapshot without consuming them.
-pub(crate) fn preview_changes(
-    run: &Run,
-    db: &VlieDatabase,
-) -> starlark::Result<Projection> {
+pub(crate) fn preview_changes(run: &Run, db: &VlieDatabase) -> starlark::Result<Projection> {
     let (primitives, format, organize) = {
         let edits = run.edits.lock();
         (
@@ -155,4 +152,3 @@ pub(crate) fn transaction_changes(
     unchanged.dedup();
     Ok(Projection { changes, unchanged })
 }
-

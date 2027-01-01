@@ -1,8 +1,8 @@
 # Code actions and rename
 
-Vlie provides `quickfix`, `refactor.*`, and `source.*` code actions across Java
-and Kotlin from both the CLI and editors. Code actions respect the
-source language level of each file's compilation.
+Vlie provides `quickfix`, `refactor.*`, and `source.*` code actions
+across Java and Kotlin from both the CLI and editors. Code actions
+respect the source language level of each file's compilation.
 
 ## Safe workspace writes
 
@@ -99,8 +99,8 @@ In editors, Change signature is offered to clients that support the
   `on_demand_threshold` and `static_on_demand_threshold` without
   changing name resolution. Java code actions can also expand on-demand
   imports to single imports and qualify uses of a static import.
-- Kotlin scripts (`.kts`) support the add-import `quickfix` code action, organize
-  imports, and Fix all using Kotlin import ordering.
+- Kotlin scripts (`.kts`) support the add-import `quickfix` code action,
+  organize imports, and Fix all using Kotlin import ordering.
 - When an editor moves a Kotlin file across packages, Vlie updates
   imports and package-qualified references to top-level functions and
   properties.
@@ -115,10 +115,11 @@ vlie check --fix --include 'src/main/**' --exclude '**/generated/**'
 ```
 
 `vlie check --fix` applies each enabled, non-suppressed diagnostic's
-sole safe `quickfix` code action over in-memory overlays, skips generated-source
-roots and files with error-level syntax diagnostics, drops any pass that
-would introduce a new error-level diagnostic, and writes changed files
-atomically (`--dry-run` exits `1` when any fix would apply).
+sole safe `quickfix` code action over in-memory overlays, skips
+generated-source roots and files with error-level syntax diagnostics,
+drops any pass that would introduce a new error-level diagnostic, and
+writes changed files atomically (`--dry-run` exits `1` when any fix
+would apply).
 
 To preview or apply one specific fix by ID, use `vlie fix`:
 

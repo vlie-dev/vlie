@@ -155,4 +155,3 @@ fn variant(line: &str) -> Option<(&str, u32)> {
         .flatten()
         .map(|value| (name, value))
 }
-

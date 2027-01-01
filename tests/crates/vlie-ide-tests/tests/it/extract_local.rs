@@ -3,7 +3,9 @@
 
 use rowan::TextRange;
 use vlie_core::Language;
-use vlie_ide_edit::code_action_api::{CodeActionData, CodeActionProvider, compute_refactoring_with_options};
+use vlie_ide_edit::code_action_api::{
+    CodeActionData, CodeActionProvider, compute_refactoring_with_options,
+};
 use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 use vlie_ide_extract::refactor::ExtractLocal;
@@ -268,7 +270,8 @@ fn var_is_only_available_for_an_unwritable_type_at_a_supported_release() {
             "Java {release}, use_var={enabled}"
         );
         if expected {
-            let tx = compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+            let tx = compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default())
+                .unwrap();
             assert!(
                 vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits)
                     .contains("final var ")
@@ -436,7 +439,8 @@ fn extracts_from_kotlin_call_statements_and_script_statements() {
         let file = db.add_file_lang(source, language).0;
         db.seal_workspace();
         let actions = ExtractLocal.offer_range(db.db(), file, range(source, "12 + 30"));
-        let tx = compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+        let tx =
+            compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
         assert!(edited.contains("val int = 12 + 30"), "{edited}");
         assert!(edited.contains("consume(int)"), "{edited}");
@@ -505,7 +509,8 @@ fn extraction_preserves_kotlin_numeric_and_generic_contexts_and_imports() {
         db.seal_workspace();
         let actions = ExtractLocal.offer_range(db.db(), file, range(source, selected));
         assert!(!actions.is_empty(), "{source}");
-        let tx = compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+        let tx =
+            compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
         assert!(edited.starts_with("import p.Helper"), "{edited}");
         if language.is_kotlin() {
@@ -519,7 +524,8 @@ fn extraction_preserves_kotlin_numeric_and_generic_contexts_and_imports() {
     ] {
         let (db, file) = TestDb::single_kotlin(source);
         let actions = ExtractLocal.offer_range(db.db(), file, range(source, "12"));
-        let tx = compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+        let tx =
+            compute_code_action(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
         assert!(edited.contains(": Long = 12"), "{edited}");
     }
@@ -572,9 +578,14 @@ fn option_overrides_rename_and_validate_options() {
         let actions = ExtractLocal.offer_range(db.db(), file, range(text, "12 + 30"));
         let action = &actions[0].1;
 
-        let tx =
-            compute_code_action_with_options(db.db(), file, action, &FormatOptions::default(), &options)
-                .unwrap();
+        let tx = compute_code_action_with_options(
+            db.db(),
+            file,
+            action,
+            &FormatOptions::default(),
+            &options,
+        )
+        .unwrap();
         let edited = vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits);
         assert!(edited.contains(expected_decl), "{edited}");
         assert!(edited.contains("return sum"), "{edited}");

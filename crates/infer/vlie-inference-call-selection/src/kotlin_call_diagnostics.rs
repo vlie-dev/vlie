@@ -750,7 +750,9 @@ pub fn kt_arguments_are_judged<'db, Walk: vlie_inference_context::ExprWalk<'db>>
         matches!(
             &ctx.bwsm.body.exprs[*a],
             vlie_hir_queries::Expr::MethodRef { .. }
-        ) && !vlie_inference_expression_disambiguation::callable_ref_mod::is_judgeable::<Walk>(ctx, *a)
+        ) && !vlie_inference_expression_disambiguation::callable_ref_mod::is_judgeable::<Walk>(
+            ctx, *a,
+        )
     }) {
         return false;
     }

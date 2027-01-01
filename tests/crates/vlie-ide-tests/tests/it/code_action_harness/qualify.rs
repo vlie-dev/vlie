@@ -149,7 +149,8 @@ fn a_name_that_cannot_be_qualified_offers_nothing() {
         let names = ["Helper", "helper", "prop"];
         assert!(
             diagnostics.iter().any(|d| {
-                add_import().codes().contains(&d.kind) && d.args.iter().any(|a| names.contains(&&**a))
+                add_import().codes().contains(&d.kind)
+                    && d.args.iter().any(|a| names.contains(&&**a))
             }),
             "{user} has no unresolved name: {diagnostics:?}"
         );

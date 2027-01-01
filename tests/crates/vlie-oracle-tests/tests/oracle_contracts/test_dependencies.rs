@@ -4,9 +4,9 @@
 mod cases {
     use vlie_fixtures::parse_kotlin_testdata;
 
-    use vlie_oracle::oracle::test_dependencies::*;
     use std::path::{Path, PathBuf};
     use vlie_oracle::oracle::KotlinStdlib;
+    use vlie_oracle::oracle::test_dependencies::*;
     use vlie_sync_dispatch::sync::DependencyConfig;
 
     fn needs(raw: &str) -> bool {

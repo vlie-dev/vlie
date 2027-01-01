@@ -27,8 +27,7 @@ fn the_work_list_is_a_function_of_the_input() {
             "default int d() { return 2; } }"
         ),
     ]);
-    let plan =
-        Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
+    let plan = Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
     let order = |plan: &Plan| {
         (0..plan.steps())
             .map(|step| match plan.task(step) {
@@ -43,8 +42,7 @@ fn the_work_list_is_a_function_of_the_input() {
         ["force 2", "force 0", "force 2", "collect 1"],
         "costliest first, ties in enumeration order, body-less files last"
     );
-    let again =
-        Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
+    let again = Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
     assert_eq!(order(&again), order(&plan));
     assert!(plan.task(plan.steps()).is_none());
 }
@@ -68,9 +66,13 @@ fn recalled_cost_outranks_expression_count() {
             "return a + x; } }"
         ),
     ]);
-    let order = |plan: &Plan| plan.bodies().iter().map(|body| body.slot).collect::<Vec<_>>();
-    let plain =
-        Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
+    let order = |plan: &Plan| {
+        plan.bodies()
+            .iter()
+            .map(|body| body.slot)
+            .collect::<Vec<_>>()
+    };
+    let plain = Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
     assert_eq!(
         order(&plain)[0],
         0,
@@ -114,8 +116,7 @@ fn recalled_cost_outranks_expression_count() {
 fn a_repeated_file_is_one_slot() {
     let (db, units) = files(&["interface A { default void f() {} }", "interface B {}"]);
     let batch = [units[0], units[1], units[0]];
-    let plan =
-        Plan::estimate(db.db(), &batch, |unit| file_bodies(db.db(), unit), None).unwrap();
+    let plan = Plan::estimate(db.db(), &batch, |unit| file_bodies(db.db(), unit), None).unwrap();
     assert_eq!(plan.unit_count(), 3);
     assert_eq!(plan.slots().len(), 2);
     assert_eq!(plan.slots()[0].indices, [0, 2]);

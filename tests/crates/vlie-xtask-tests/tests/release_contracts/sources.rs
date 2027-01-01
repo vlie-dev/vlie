@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask_release::release::pgo_train::sources::*;
-    use std::{fs, path::Path, process::Command};
     use anyhow::Result;
+    use std::{fs, path::Path, process::Command};
     use vlie_xtask_core::universal_newlines;
+    use vlie_xtask_release::release::pgo_train::sources::*;
 
     #[test]
     fn words_skips_comments_imports_and_keywords_and_counts_utf16() {

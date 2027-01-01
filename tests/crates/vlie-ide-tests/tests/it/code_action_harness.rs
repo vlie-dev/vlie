@@ -15,14 +15,17 @@ use vlie_gold::GoldWriter;
 use vlie_parse_queries::ParseMode;
 use vlie_salsa::AvailabilityLevel;
 
-use vlie_ide_edit::diagnostic_correspondence::{Change, Edits, Finding, introduced};
+use super::diagnostic_correspondence::stands_at;
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_ide_code_actions::code_actions::*;
-use vlie_ide_edit::{formatting::FormatOptions, transaction::{TransactionError, apply}};
 use vlie_formatter::imports::ImportLayout;
-use super::diagnostic_correspondence::stands_at;
+use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::diagnostic_correspondence::{Change, Edits, Finding, introduced};
+use vlie_ide_edit::{
+    formatting::FormatOptions,
+    transaction::{TransactionError, apply},
+};
 
 mod fixtures;
 mod qualify;
@@ -31,9 +34,14 @@ fn providers() -> &'static [&'static dyn CodeActionProvider] {
     CodeActionRegistry::default().providers()
 }
 
-fn add_import_name() -> &'static str { "vlie_ide_code_actions::code_actions::builtin::AddImport" }
+fn add_import_name() -> &'static str {
+    "vlie_ide_code_actions::code_actions::builtin::AddImport"
+}
 fn add_import() -> &'static dyn CodeActionProvider {
-    *providers().iter().find(|provider| provider.type_name() == add_import_name()).expect("registered add-import provider")
+    *providers()
+        .iter()
+        .find(|provider| provider.type_name() == add_import_name())
+        .expect("registered add-import provider")
 }
 
 /// What makes a provider offer its actions on a fixture.
@@ -211,10 +219,11 @@ fn verify_action(
             options.insert(SmolStr::new(k), SmolStr::new(v));
         }
     }
-    let transaction = match registry.compute_code_action(db, primary, &data, &FormatOptions::default()) {
-        Ok(transaction) => transaction,
-        Err(error) => return vec![failed(Failure::Compute(error), old_texts[0].clone())],
-    };
+    let transaction =
+        match registry.compute_code_action(db, primary, &data, &FormatOptions::default()) {
+            Ok(transaction) => transaction,
+            Err(error) => return vec![failed(Failure::Compute(error), old_texts[0].clone())],
+        };
     // A provider that creates, deletes or moves files extends the harness
     // with that operation first, or its result goes unchecked.
     assert!(

@@ -50,7 +50,9 @@ pub struct JavaFieldInitLowering<'db> {
 
 impl<'db> JavaFieldInitLowering<'db> {
     /// The declaration tree this lowering context reads.
-    pub fn tree(&self) -> &'db vlie_item_tree::ItemTree { self.tree }
+    pub fn tree(&self) -> &'db vlie_item_tree::ItemTree {
+        self.tree
+    }
 
     /// Indexes the current CST once, or returns `None` for a non-Java file.
     pub fn new(db: &'db dyn vlie_salsa::Db, file: vlie_salsa::SourceFile) -> Option<Self> {

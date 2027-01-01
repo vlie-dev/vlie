@@ -117,7 +117,8 @@ pub fn receiver_function_params<'db>(
         || vlie_type_relations::SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
-            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
+            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx)
+                .clone(),
         )
         .is_assignable(receiver, *formal));
     accepts.then_some((&params[..], *ret))

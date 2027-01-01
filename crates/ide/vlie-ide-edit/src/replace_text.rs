@@ -12,7 +12,7 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind, TextReplacement, TypeName};
 use vlie_parse_queries::positioning::token_at_offset;
 
 use crate::cursor_scope::NamePlace;
-use crate::fixes::{CodeActionData, CodeActionProvider, CodeActionContext};
+use crate::fixes::{CodeActionContext, CodeActionData, CodeActionProvider};
 
 /// Rewrite the theme 54 library calls the analysis reports.
 pub struct ReplaceText;

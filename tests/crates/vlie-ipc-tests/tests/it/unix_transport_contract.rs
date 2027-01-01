@@ -8,8 +8,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use tokio::net::UnixStream;
-use vlie_ipc::{EndpointState, Error};
 use vlie_ipc::test_utils::*;
+use vlie_ipc::{EndpointState, Error};
 
 fn runtime_parent() -> TempDir {
     Builder::new()

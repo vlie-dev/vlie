@@ -4,9 +4,12 @@
 use vlie_salsa::TestDb;
 
 use smol_str::SmolStr;
-use vlie_type_model::Nullability;
+use vlie_declaration_index::decl_provider::{
+    kotlin_builtins::{builtin_descriptors, kotlin_builtin_type_id},
+    kotlin_builtins_members::kotlin_type_ref,
+};
 use vlie_item_tree::Modifiers;
-use vlie_declaration_index::decl_provider::{kotlin_builtins::{builtin_descriptors, kotlin_builtin_type_id}, kotlin_builtins_members::kotlin_type_ref};
+use vlie_type_model::Nullability;
 
 #[test]
 fn every_builtin_resolves_in_its_own_package_with_known_supertypes() {
@@ -22,7 +25,9 @@ fn every_builtin_resolves_in_its_own_package_with_known_supertypes() {
         assert_eq!(supertypes.superclass.is_none(), builtin.name == "Any");
         assert_eq!(supertypes.interfaces.len(), builtin.interface_count());
         for supertype in supertypes.interfaces.iter() {
-            let expected = vlie_declaration_index::type_decl(db, *supertype).type_params(db).len();
+            let expected = vlie_declaration_index::type_decl(db, *supertype)
+                .type_params(db)
+                .len();
             let given = decl.supertype_type_args(db, *supertype).len();
             assert_eq!(given, expected, "{}", builtin.name);
         }
@@ -83,5 +88,8 @@ fn any_standin_models_its_three_methods_and_open_abstract_modalities() {
             .contains(Modifiers::ABSTRACT)
     );
     let string = kotlin_builtin_type_id(db, "String").unwrap();
-    assert_eq!(vlie_declaration_index::type_decl(db, string).modifiers(db), Modifiers::EMPTY);
+    assert_eq!(
+        vlie_declaration_index::type_decl(db, string).modifiers(db),
+        Modifiers::EMPTY
+    );
 }

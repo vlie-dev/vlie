@@ -23,11 +23,18 @@ fn a_selection_leaves_out_what_trails_it() {
             .descendants_with_tokens()
             .filter_map(NodeOrToken::into_token)
             .filter(|token| !token.kind().is_trivia());
-        let Some(first) = tokens.next() else { continue; };
+        let Some(first) = tokens.next() else {
+            continue;
+        };
         let last = tokens.last().unwrap_or_else(|| first.clone());
         let expected = first.text_range().cover(last.text_range());
-        if node == root || expected.is_empty() { continue; }
+        if node == root || expected.is_empty() {
+            continue;
+        }
         let chain = selection_ranges(db.db(), &file, &[expected.start()]);
-        assert!(chain[0].contains(&expected) || expected == root.text_range(), "{node:?} {expected:?} {chain:?}");
+        assert!(
+            chain[0].contains(&expected) || expected == root.text_range(),
+            "{node:?} {expected:?} {chain:?}"
+        );
     }
 }

@@ -1,10 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir_model::lower::{parse_java_int_literal, parse_kotlin_int_literal_checked, parse_kotlin_unsigned_literal_checked};
+use vlie_hir_model::lower::{
+    parse_java_int_literal, parse_kotlin_int_literal_checked, parse_kotlin_unsigned_literal_checked,
+};
 
-fn parse_kotlin_int_literal(text: &str) -> i64 { parse_kotlin_int_literal_checked(text).0 }
-fn parse_kotlin_unsigned_literal(text: &str) -> u64 { parse_kotlin_unsigned_literal_checked(text).0 }
+fn parse_kotlin_int_literal(text: &str) -> i64 {
+    parse_kotlin_int_literal_checked(text).0
+}
+fn parse_kotlin_unsigned_literal(text: &str) -> u64 {
+    parse_kotlin_unsigned_literal_checked(text).0
+}
 
 #[test]
 fn java_non_decimal_int_literals_denote_their_bits() {

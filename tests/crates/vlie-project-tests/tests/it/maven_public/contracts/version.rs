@@ -4,7 +4,6 @@
 mod cases {
     use vlie_sync_maven::version::*;
 
-
     #[test]
     fn artifact_components_compare_as_numbers_of_any_length() {
         assert!(artifact_in_range("1.00012.0", "[1.12]"));

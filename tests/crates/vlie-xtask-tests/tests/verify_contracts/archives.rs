@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) mod cases {
-    use vlie_xtask_verify::verify::jobs::tested_crates;
     use crate::jobs::cases::{listing, workspace};
     use std::collections::{BTreeMap, BTreeSet};
     use vlie_xtask_verify::verify::archives::{check, include_config};
+    use vlie_xtask_verify::verify::jobs::tested_crates;
     use vlie_xtask_verify::verify::jobs::{CrateTests, TestList};
 
     /// What `nextest` puts in each archive for `package(=<crate>)`.

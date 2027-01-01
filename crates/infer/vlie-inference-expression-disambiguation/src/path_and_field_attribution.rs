@@ -23,15 +23,6 @@ use vlie_inference_candidate_preparation::value_member_lookup::unresolved_read;
 use vlie_inference_flow_attribution::smart_cast_application::apply_local_smartcast;
 use vlie_inference_flow_attribution::smart_cast_application::field_smartcast;
 use vlie_inference_flow_attribution::smart_cast_application::member_smartcast;
-use vlie_inference_type_lookup::body_scope_type_lookup::classify_classifier_value;
-use vlie_inference_type_lookup::body_scope_type_lookup::denotes_several_classifiers;
-use vlie_inference_type_lookup::body_scope_type_lookup::is_local_read;
-use vlie_inference_type_lookup::body_scope_type_lookup::is_read_candidate;
-use vlie_inference_type_lookup::body_scope_type_lookup::kotlin_classifier_value;
-use vlie_inference_type_lookup::body_scope_type_lookup::member_scope_is_static_context;
-use vlie_inference_type_lookup::body_scope_type_lookup::report_instance_field_through_type;
-use vlie_inference_type_lookup::body_scope_type_lookup::type_var_qualifier_bound;
-use vlie_inference_type_lookup::body_scope_type_lookup::value_candidate;
 use vlie_inference_member_attribution::member_access_and_type_resolution::check_member_visible;
 use vlie_inference_member_attribution::member_access_and_type_resolution::classify_qualifier;
 use vlie_inference_member_attribution::member_access_and_type_resolution::implicit_receiver_for_owner;
@@ -66,6 +57,15 @@ use vlie_inference_type_attribution::member_type_projection::path_scope;
 use vlie_inference_type_attribution::member_type_projection::qualifier_prefix_package;
 use vlie_inference_type_attribution::member_type_projection::qualifier_walk_reads_past;
 use vlie_inference_type_attribution::member_type_projection::sealed_object_leaves;
+use vlie_inference_type_lookup::body_scope_type_lookup::classify_classifier_value;
+use vlie_inference_type_lookup::body_scope_type_lookup::denotes_several_classifiers;
+use vlie_inference_type_lookup::body_scope_type_lookup::is_local_read;
+use vlie_inference_type_lookup::body_scope_type_lookup::is_read_candidate;
+use vlie_inference_type_lookup::body_scope_type_lookup::kotlin_classifier_value;
+use vlie_inference_type_lookup::body_scope_type_lookup::member_scope_is_static_context;
+use vlie_inference_type_lookup::body_scope_type_lookup::report_instance_field_through_type;
+use vlie_inference_type_lookup::body_scope_type_lookup::type_var_qualifier_bound;
+use vlie_inference_type_lookup::body_scope_type_lookup::value_candidate;
 
 /// Record a selected field or property on `expr_id`, run visibility and
 /// static-access checks, and apply smart-cast narrowing.
@@ -470,13 +470,15 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 ctx, None, file, property,
             ) {
                 Some(ty) => Some(resolve_type_ref_impl(ctx.db, ctx.fim(), ty)),
-                None => vlie_inference_type_lookup::property_type_inference::inferred_property_type(
-                    ctx,
-                    sf,
-                    &vlie_hir_queries::ItemLoc::top_level(item_index),
-                    0,
-                    property,
-                ),
+                None => {
+                    vlie_inference_type_lookup::property_type_inference::inferred_property_type(
+                        ctx,
+                        sf,
+                        &vlie_hir_queries::ItemLoc::top_level(item_index),
+                        0,
+                        property,
+                    )
+                }
             };
             ty.map(InferTy::Resolved).unwrap_or_else(|| ctx.error_ty())
         }

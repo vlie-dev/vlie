@@ -5,15 +5,15 @@ use std::fs;
 
 use vlie_salsa::VlieDatabase;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_core::{FileId, SnapshotIdentityNamespace, SnapshotIdentityError};
-use vlie_vfs::{Vfs, FileLanguage, SourceEncoding};
+use vlie_core::{FileId, SnapshotIdentityError, SnapshotIdentityNamespace};
+use vlie_vfs::{FileLanguage, SourceEncoding, Vfs};
+use vlie_workspace::interner::TenantId;
 use vlie_workspace::interner::{ContentInterner, InternerPartition};
 use vlie_workspace_git::{SiblingBase, attach::snapshot::*};
-use vlie_workspace::interner::TenantId;
 
 #[test]
 fn publish_rejects_unrepresentable_file_count_and_compacts_build_and_refresh() {

@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::Ordering};
-use vlied_engine::{workspace_session::*};
-use vlied_check::{Sources};
+use vlied_check::Sources;
+use vlied_engine::workspace_session::*;
 
 #[test]
 fn a_failed_cold_load_retires_the_previous_watch() {
@@ -229,7 +229,9 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
             .unwrap()
     };
     let extension_hash = |session: &WorkspaceSession| {
-        session.loaded().unwrap()
+        session
+            .loaded()
+            .unwrap()
             .db
             .active_extensions()
             .extensions

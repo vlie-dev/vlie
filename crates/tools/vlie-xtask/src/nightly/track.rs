@@ -151,4 +151,3 @@ fn create_label(github: &GitHub) -> Result<()> {
     ensure!(status.success(), "gh label create failed: {status}");
     Ok(())
 }
-

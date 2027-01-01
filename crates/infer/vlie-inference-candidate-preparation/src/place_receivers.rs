@@ -3,11 +3,11 @@
 
 //! Local-delegate identity and dispatch receiver queries for property reads.
 
+use vlie_inference_context::context::InferenceContext;
+use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
+use vlie_inference_type_lookup::body_scope_type_lookup::implicit_receiver_candidates;
 use vlie_salsa::TypeId;
 use vlie_type_model::Type;
-use vlie_inference_context::context::InferenceContext;
-use vlie_inference_type_lookup::body_scope_type_lookup::implicit_receiver_candidates;
-use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
 
 /// The `by` delegate of a local runs a new getter when it is read and a
 /// setter when it is assigned, so neither operation establishes identity.

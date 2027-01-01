@@ -17,14 +17,14 @@ use gen_lsp_types::{
     ShowMessageNotification, ShowMessageParams, ShowMessageRequest, ShowMessageRequestParams, Uri,
 };
 use serde::{Deserialize, Serialize};
-use vlie_vfs::Vfs;
 use vlie_lsp_build_state::sync::{Ended, refusal_message, trust_remedy};
+use vlie_vfs::Vfs;
 
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::window::{self, SyncAccepted};
-use vlie_lsp_delivery::window::{Progress, ProgressReady};
 use crate::workspace::SyncMode;
+use vlie_lsp_delivery::window::{Progress, ProgressReady};
 
 /// Notify the editor of the latest sync outcome for a workspace folder.
 pub struct SyncStatusNotification;
@@ -90,7 +90,10 @@ pub fn log_refusal(state: &ServerState, root: &Path) {
 /// now" holds when the folder is removed and added again.
 pub fn offer_first_syncs(state: &mut ServerState) {
     let offers = state.syncs.take_first_syncs(&state.roots);
-    tracing::trace!(offered = state.syncs.first_offer_count(), "first sync offers");
+    tracing::trace!(
+        offered = state.syncs.first_offer_count(),
+        "first sync offers"
+    );
     for root in offers {
         if state.settings.sync == SyncMode::Automatic && state.is_folder_trusted(&root) {
             let _ = state.client.emit(SyncAccepted(root));

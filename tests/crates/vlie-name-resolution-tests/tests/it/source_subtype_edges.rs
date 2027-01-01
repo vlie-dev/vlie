@@ -6,7 +6,10 @@ use vlie_salsa::{Language, TestDb};
 use std::sync::Arc;
 use vlie_item_tree::persist::PerFileIndex;
 use vlie_name_resolution::ConventionName;
-use vlie_source_index::subtype_edges::{SubtypeEdges, SubtypeEdgesIndex, NameKey, file_type_edges, file_links, spelled_names, conventions};
+use vlie_source_index::subtype_edges::{
+    NameKey, SubtypeEdges, SubtypeEdgesIndex, conventions, file_links, file_type_edges,
+    spelled_names,
+};
 
 fn edges(path: &str, text: &str, language: Language) -> Arc<SubtypeEdges> {
     let mut db = TestDb::new();
@@ -133,8 +136,8 @@ fn kotlin_links_hold_the_facade_and_conventions() {
 #[test]
 fn every_convention_has_a_token() {
     let tokens = [
-        "+", "-", "*", "/", "%", "+=", "-=", "*=", "/=", "%=", "++", "--", "!", "..", "..<",
-        "<", "in", "[", "(", "by",
+        "+", "-", "*", "/", "%", "+=", "-=", "*=", "/=", "%=", "++", "--", "!", "..", "..<", "<",
+        "in", "[", "(", "by",
     ];
     for convention in ConventionName::ALL {
         assert!(
@@ -242,15 +245,13 @@ fn files_with_one_text_store_the_edges_of_their_own_facade() {
     let (cold, files) = session();
     let expected = files.map(|file| SubtypeEdgesIndex::current(cold.db(), file));
     assert_ne!(expected[0], expected[1]);
-    let written =
-        vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+    let written = vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
     assert_eq!(written, 2);
 
     let (mut warm, files) = session();
     let loaded = vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
     assert_eq!(loaded, 2);
-    let read = files.map(|file| {
-        vlie_item_tree::persist::stored::<SubtypeEdgesIndex>(warm.db(), file).unwrap()
-    });
+    let read = files
+        .map(|file| vlie_item_tree::persist::stored::<SubtypeEdgesIndex>(warm.db(), file).unwrap());
     assert_eq!(read, expected);
 }

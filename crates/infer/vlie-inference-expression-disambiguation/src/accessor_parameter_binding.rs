@@ -10,10 +10,10 @@ use vlie_inference_context::context::InferenceContext;
 
 use crate::patterns::infer_pat;
 
+use vlie_inference_receiver_lookup::property_declarations::accessor_setter;
 /// The property whose value or accessor the body under inference is.
 use vlie_inference_type_lookup::property_type_inference::own_value_type;
 use vlie_inference_type_lookup::property_type_inference::signature_type;
-use vlie_inference_receiver_lookup::property_declarations::accessor_setter;
 
 /// Type the parameters an accessor has, `field` and a setter's value, as the
 /// property. Returns whether the body is one.

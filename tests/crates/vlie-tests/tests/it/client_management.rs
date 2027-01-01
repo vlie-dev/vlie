@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 use vlie::cli::{DaemonCommand, LogFormat, OutputFormat};
-use vlie::client::management::{ask, check_local_administration, manage, record_trace, render, write_sessions};
+use vlie::client::management::{
+    ask, check_local_administration, manage, record_trace, render, write_sessions,
+};
 use vlie::daemon::{self, Control, ControlReply};
 use vlie_ipc::{Channel, Message};
 

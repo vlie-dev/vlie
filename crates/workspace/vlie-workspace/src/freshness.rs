@@ -205,7 +205,8 @@ pub struct BootstrapSettings {
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConfigInput {
     pub path: PathBuf,
-    pub settings: Result<crate::ProjectSettings, Result<vlie_core::ContentHash, std::io::ErrorKind>>,
+    pub settings:
+        Result<crate::ProjectSettings, Result<vlie_core::ContentHash, std::io::ErrorKind>>,
 }
 
 impl BootstrapSettings {

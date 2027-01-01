@@ -3,8 +3,8 @@
 
 mod cases {
     use vlie_syntax::SyntaxNode;
-    use vlie_syntax_kind::SyntaxKind;
     use vlie_syntax_check_kotlin::is_value_required;
+    use vlie_syntax_kind::SyntaxKind;
 
     #[test]
     fn is_value_required_walks_nested_annotated_exprs_iteratively() {

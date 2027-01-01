@@ -12,8 +12,8 @@ use vlie_vfs::Vfs;
 
 use vlie_salsa::DiagnosticsConfig;
 use vlied_check::diagnostics::*;
-use vlied_check::{load};
-use vlied_output::{output};
+use vlied_check::load;
+use vlied_output::output;
 
 /// Shared collection loop for tests that drive [`Reporter::append`]
 /// and [`render_merged_files`] with a stub per-file diagnostic query.

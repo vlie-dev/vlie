@@ -9,7 +9,6 @@
 //! while providing the tracked Salsa queries (`function_body`, `body_sites`,
 //! `decl_name_ranges`, `bodies`, `flow`, `contracts`) that tie them together.
 
-
 use std::sync::Arc;
 
 pub mod bodies;
@@ -62,12 +61,11 @@ pub use local_anon_lookup::{
     method_type_param_owner, method_type_param_owner_in_view,
 };
 pub use lower::{
-    lower_annotation_values,
     FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,
     function_declaration_node, inner_field_item, inner_member_item, inner_method_info,
     inner_property_item, is_default_constructor, is_enum_constant, is_initializer,
-    is_static_inner_member, lower_detached_java_expression, lower_detached_kotlin_function,
-    lower_kotlin_default,
+    is_static_inner_member, lower_annotation_values, lower_detached_java_expression,
+    lower_detached_kotlin_function, lower_kotlin_default,
 };
 
 inventory::submit! {

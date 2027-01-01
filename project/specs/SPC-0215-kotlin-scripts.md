@@ -59,16 +59,16 @@ formats the declarations it recognizes.
 - **`Language::KotlinScript` handling across crates**:
   `Language::is_kotlin` covers source files and scripts. The Kotlin
   syntax checks, HIR lowering, inference, name resolution, semantic
-  checks and `quickfix` code actions apply to both. A script has no JVM file facade,
-  so `source_facade` answers `None` for it and its own properties
-  resolve to `ResolvedName::ScriptProperty` (`SPC-0600`). Service
-  queries infer executable top-level statements on demand using a
-  file-scope `FunctionLoc` with `BodyOwner::Script`. Declarations retain
-  their own bodies and resolve in script file scope. The executable
-  statement body is outside the diagnostic body enumeration, so editor
-  lookup and range refactorings can use inferred statement types without
-  reporting new diagnostic findings for missing script runtime
-  declarations.
+  checks and `quickfix` code actions apply to both. A script has no JVM
+  file facade, so `source_facade` answers `None` for it and its own
+  properties resolve to `ResolvedName::ScriptProperty` (`SPC-0600`).
+  Service queries infer executable top-level statements on demand using
+  a file-scope `FunctionLoc` with `BodyOwner::Script`. Declarations
+  retain their own bodies and resolve in script file scope. The
+  executable statement body is outside the diagnostic body enumeration,
+  so editor lookup and range refactorings can use inferred statement
+  types without reporting new diagnostic findings for missing script
+  runtime declarations.
 - **Notebook notifications**: `crates/app/vlie-lsp/src/notebooks.rs`
   registers no-op handlers for `notebookDocument/didOpen`, `didChange`,
   `didSave`, and `didClose`, and `vlie-lsp` does not advertise
@@ -81,8 +81,8 @@ formats the declarations it recognizes.
   any other rule, so a change to `build.gradle.kts` or
   `settings.gradle.kts` is a sync trigger, a prompt or an automatic sync
   as `vlie.sync` says (`SPC-0264`), and is never synced as a source
-  file. Any other `.kts` file is a source (`vlie_lsp_watch::is_source`). In
-  `crates/workspace/vlie-sync-gradle/src/model.rs`,
+  file. Any other `.kts` file is a source (`vlie_lsp_watch::is_source`).
+  In `crates/workspace/vlie-sync-gradle/src/model.rs`,
   `drop_kotlin_dsl_roots` explicitly drops
   `generated-sources/kotlin-dsl` accessor roots during Gradle sync to
   avoid false positives while Gradle's Kotlin DSL runtime classpath is

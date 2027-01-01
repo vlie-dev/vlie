@@ -41,6 +41,8 @@ pub fn with_fault<T>(
 
 pub(crate) fn at(point: Point, path: &Path) -> io::Result<()> {
     HOOK.with(|hook| {
-        hook.borrow_mut().as_mut().map_or(Ok(()), |fault| fault(point, path))
+        hook.borrow_mut()
+            .as_mut()
+            .map_or(Ok(()), |fault| fault(point, path))
     })
 }

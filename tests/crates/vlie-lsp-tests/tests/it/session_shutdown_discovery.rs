@@ -5,15 +5,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vlie_salsa::VlieDatabase;
 
+use crate::session_disk_membership::reconcile_now;
 use std::sync::Arc;
 use tokio::sync::oneshot;
-use vlie_lsp_session::server::ServerState;
 use vlie_lsp_execution::Lease;
-use vlie_lsp_session::executor::{runs, wanted_run};
 use vlie_lsp_scheduling::execution::Run;
-use vlie_lsp_scheduling::revisions::{Reruns, StartKind};
 use vlie_lsp_scheduling::retry::Rerun;
-use crate::session_disk_membership::reconcile_now;
+use vlie_lsp_scheduling::revisions::{Reruns, StartKind};
+use vlie_lsp_session::executor::{runs, wanted_run};
+use vlie_lsp_session::server::ServerState;
 
 /// REQ-9895: a flush must take its snapshot after a pending discovery
 /// places a newly saved source, even if shutdown arrives first.
@@ -85,4 +85,3 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
         matches!(run.await, Run::Done(files) if files == [root.join("A.java"), root.join("B.kt"), root.join("Z.java")])
     );
 }
-

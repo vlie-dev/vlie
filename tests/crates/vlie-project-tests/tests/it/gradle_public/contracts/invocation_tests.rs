@@ -79,7 +79,14 @@ fn installed_gradle_before_6_6_does_not_skip_configuration_cache_in_buildsrc() {
             default: String::new(),
             installed: Vec::new(),
         };
-        extract_on_binary(&root, &isolated_options(&root, &options), &jvms, &launcher, ExtractionScope::Root).unwrap();
+        extract_on_binary(
+            &root,
+            &isolated_options(&root, &options),
+            &jvms,
+            &launcher,
+            ExtractionScope::Root,
+        )
+        .unwrap();
         let log = std::fs::read_to_string(launcher.parent().unwrap().join("args.log")).unwrap();
         assert_eq!(
             log.lines()
@@ -557,7 +564,14 @@ fn the_verbose_log_hides_the_values_of_build_properties() {
     properties.insert("repoPassword".into(), "hunter2=x".into());
     properties.insert("ordinary".into(), "fixture-value".into());
     let args = [PathBuf::from("vlieProjectModel"), "-Pown=shown".into()];
-    let output = invoke_gradle(&gradle, &args, tmp.path(), "", &isolated_options(tmp.path(), &options)).unwrap();
+    let output = invoke_gradle(
+        &gradle,
+        &args,
+        tmp.path(),
+        "",
+        &isolated_options(tmp.path(), &options),
+    )
+    .unwrap();
     let given = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
     assert!(given.contains("-PrepoPassword=hunter2=x"), "{given}");
     let stdout = String::from_utf8_lossy(&output.stdout);

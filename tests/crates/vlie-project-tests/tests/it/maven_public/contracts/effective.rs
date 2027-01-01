@@ -3,7 +3,7 @@
 
 mod cases {
     use vlie_sync_maven::effective::*;
-    use vlie_sync_maven::tree::{extract_unresolvable_full_coordinates, FullCoordKey};
+    use vlie_sync_maven::tree::{FullCoordKey, extract_unresolvable_full_coordinates};
 
     #[test]
     fn artifact_ranges_compare_numeric_components_and_qualifiers() {

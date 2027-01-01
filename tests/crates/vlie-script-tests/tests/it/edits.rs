@@ -1329,8 +1329,8 @@ fn staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kot
     use vlie_runtime::evaluation::{EvalMode, Verify};
     use vlie_salsa::{TestDb, VlieDatabase};
     use vlie_script::{
-        Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayError, Script, Snapshot,
-        StagedChange, StagedSnapshot, TransactionHostError,
+        Analysis, Arguments, Attached, CodeActionMode, Invocation, Limits, OverlayError, Script,
+        Snapshot, StagedChange, StagedSnapshot, TransactionHostError,
     };
 
     struct CanonicalRootAnalysis {

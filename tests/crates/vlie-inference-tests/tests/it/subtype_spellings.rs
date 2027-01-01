@@ -3,7 +3,9 @@
 
 use vlie_salsa::{Language, TestDb};
 
-use vlie_type_hierarchy::subtypes::workspace::{workspace_spelled_subtypes, spellings_through_aliases};
+use vlie_type_hierarchy::subtypes::workspace::{
+    spellings_through_aliases, workspace_spelled_subtypes,
+};
 
 /// A Kotlin typealias of a name spells it too.
 #[test]

@@ -6,11 +6,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use std::time::Duration;
 use rustc_hash::FxHashSet;
-use vlie_store::*;
+use std::time::Duration;
 use vlie_store::reclaim::*;
-use vlie_store::test_utils::{META_TOUCH, META_CHECKOUT, META_REFERENCE, checkout_key, millis, now, time};
+use vlie_store::test_utils::{
+    META_CHECKOUT, META_REFERENCE, META_TOUCH, checkout_key, millis, now, time,
+};
+use vlie_store::*;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -66,7 +68,12 @@ impl Fixture {
     /// Set the time under the meta key `key`.
     fn set_time(&self, key: &[u8], at: u64) {
         self.store
-            .write(|w| Ok(self.store.test_meta().put(w.test_txn(), key, &at.to_le_bytes())?))
+            .write(|w| {
+                Ok(self
+                    .store
+                    .test_meta()
+                    .put(w.test_txn(), key, &at.to_le_bytes())?)
+            })
             .unwrap();
     }
 
@@ -692,9 +699,16 @@ fn gone_checkout_releases_many_references_in_bounded_batches() {
     use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
     use tracing_subscriber::prelude::*;
-    struct Reappear { path: PathBuf, committed: Arc<AtomicBool> }
+    struct Reappear {
+        path: PathBuf,
+        committed: Arc<AtomicBool>,
+    }
     impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Reappear {
-        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
             if event.metadata().target() == "vlie_store::reclaim_checkout"
                 && !self.committed.swap(true, Ordering::Relaxed)
             {
@@ -767,7 +781,10 @@ fn malformed_ref_value_in_gone_checkout_fails_instead_of_spinning() {
                 let mut key = [META_REFERENCE, &linked.id(), &[0u8; 16]].concat();
                 let last = key.len() - 1;
                 key[last] = i;
-                fixture.store.test_meta().put(w.test_txn(), &key, b"short")?;
+                fixture
+                    .store
+                    .test_meta()
+                    .put(w.test_txn(), &key, b"short")?;
             }
             Ok(())
         })

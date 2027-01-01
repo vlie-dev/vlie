@@ -54,7 +54,9 @@ pub use options::{
     OPT_RETURN_TYPE, OPT_THROWS,
 };
 
-use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider, OptionKind, RefactoringOption};
+use crate::fixes::{
+    CodeActionData, CodeActionKind, CodeActionProvider, OptionKind, RefactoringOption,
+};
 use crate::formatting::FormatOptions;
 use crate::navigation::{header_name, symbol_at, symbol_view};
 use crate::refactor::change_signature::{Refusal, edits::Edits};
@@ -256,7 +258,11 @@ impl FileEditsMap {
 }
 
 /// Declares the interactive options (keys, labels, defaults) for `target`.
-pub fn option_specs(db: &dyn Db, file: SourceFile, target: DefKind<'_>) -> Vec<SignatureOptionSpec> {
+pub fn option_specs(
+    db: &dyn Db,
+    file: SourceFile,
+    target: DefKind<'_>,
+) -> Vec<SignatureOptionSpec> {
     let view = symbol_view(db, file);
     let Ok(family) = override_family(db, view, target) else {
         return Vec::new();

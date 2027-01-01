@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_inference_bodies::{ImplicitReturn, body_may_cycle, fn_inferred_return_type, implicit_declaration_name, inference};
 use vlie_hir_queries::{FunctionLoc, file_functions};
+use vlie_inference_bodies::{
+    ImplicitReturn, body_may_cycle, fn_inferred_return_type, implicit_declaration_name, inference,
+};
 use vlie_salsa::Db;
 use vlie_salsa::TestDb;
 
@@ -24,8 +26,7 @@ fn a_body_no_inference_reaches_is_acyclic() {
 
 #[test]
 fn a_body_declaring_an_anonymous_class_may_cycle() {
-    let (mut db, sf) =
-        TestDb::single_java("class A { Object m() { return new Object() { }; } }");
+    let (mut db, sf) = TestDb::single_java("class A { Object m() { return new Object() { }; } }");
     db.seal_workspace();
     assert!(body_may_cycle(db.db(), func_loc(db.db(), sf)));
 }

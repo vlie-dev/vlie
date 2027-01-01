@@ -8,8 +8,8 @@ use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_formatter::FormatOptions;
-use vlie_ide_edit::transaction::apply;
 use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::transaction::apply;
 use vlie_salsa::AnalysisDraft;
 use vlie_salsa::{AvailabilityLevel, TestDb, VlieDatabase};
 
@@ -174,11 +174,23 @@ fn fixpoint_skips_initial_and_newly_partial_files() {
     );
     assert!(result.changed_files.is_empty());
     assert_eq!(
-        draft.as_deref().unwrap_or(db.db()).lookup_file(a_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
+        draft
+            .as_deref()
+            .unwrap_or(db.db())
+            .lookup_file(a_id)
+            .unwrap()
+            .content(draft.as_deref().unwrap_or(db.db()))
+            .as_ref(),
         orig_a
     );
     assert_eq!(
-        draft.as_deref().unwrap_or(db.db()).lookup_file(b_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
+        draft
+            .as_deref()
+            .unwrap_or(db.db())
+            .lookup_file(b_id)
+            .unwrap()
+            .content(draft.as_deref().unwrap_or(db.db()))
+            .as_ref(),
         orig_b
     );
 }
@@ -234,7 +246,9 @@ fn fixpoint_validates_multiple_views_independently() {
         "new error in view 1 must not be masked by pre-existing error in view 0"
     );
     assert_eq!(
-        draft.as_deref().unwrap_or(db.db())
+        draft
+            .as_deref()
+            .unwrap_or(db.db())
             .lookup_file(view0)
             .unwrap()
             .content(draft.as_deref().unwrap_or(db.db()))
@@ -242,7 +256,9 @@ fn fixpoint_validates_multiple_views_independently() {
         orig
     );
     assert_eq!(
-        draft.as_deref().unwrap_or(db.db())
+        draft
+            .as_deref()
+            .unwrap_or(db.db())
             .lookup_file(view1)
             .unwrap()
             .content(draft.as_deref().unwrap_or(db.db()))
@@ -320,11 +336,23 @@ fn fixpoint_revalidates_after_cross_file_rollback_and_refreshes_other_files() {
         "A must be re-validated and rolled back after B rolls back"
     );
     assert_eq!(
-        draft.as_deref().unwrap_or(db.db()).lookup_file(a_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
+        draft
+            .as_deref()
+            .unwrap_or(db.db())
+            .lookup_file(a_id)
+            .unwrap()
+            .content(draft.as_deref().unwrap_or(db.db()))
+            .as_ref(),
         orig_a
     );
     assert_eq!(
-        draft.as_deref().unwrap_or(db.db()).lookup_file(b_id).unwrap().content(draft.as_deref().unwrap_or(db.db())).as_ref(),
+        draft
+            .as_deref()
+            .unwrap_or(db.db())
+            .lookup_file(b_id)
+            .unwrap()
+            .content(draft.as_deref().unwrap_or(db.db()))
+            .as_ref(),
         orig_b
     );
 }

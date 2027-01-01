@@ -88,4 +88,3 @@ pub fn reactor_poms(root: &Path) -> Vec<PomModule> {
     }
     modules
 }
-

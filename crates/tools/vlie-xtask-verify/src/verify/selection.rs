@@ -124,7 +124,12 @@ pub fn fixtures(root: &Path) -> Result<Vec<Fixture>> {
     Ok(fixtures)
 }
 
-pub fn choose(fixtures: &[Fixture], scope: &ChangeScope, diff: &str, extra: &str) -> BTreeSet<String> {
+pub fn choose(
+    fixtures: &[Fixture],
+    scope: &ChangeScope,
+    diff: &str,
+    extra: &str,
+) -> BTreeSet<String> {
     let asked: BTreeSet<&str> = scope
         .files
         .iter()
@@ -273,4 +278,3 @@ pub fn reported(gold: &str) -> BTreeSet<String> {
         .map(str::to_owned)
         .collect()
 }
-

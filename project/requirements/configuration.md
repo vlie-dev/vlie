@@ -152,7 +152,8 @@ or `smart-casts`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -217,7 +218,8 @@ displayed at its resolved severity.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -241,15 +243,16 @@ MUST resolve each file's settings, per property, from the built-in
 defaults, the editor's request options, `.editorconfig`, `[format]`, and
 the file's language table, each layer overriding the previous one, with
 `.kts` scripts using `[format.kotlin]`. A project without the tables
-MUST keep the default layout. Text that code actions generate (`quickfix` code actions, add-import, organize imports, Fix All, and completion imports)
-MUST be laid out with the same resolved settings of the file it edits,
-and organize imports, add-import, Fix all, completion imports, and
-file-move import rewrites MUST order a file's imports by its resolved
-import-ordering keys, so that organizing a block after any of them
-changes no order. With no on-demand threshold set, organizing after any
-of them MUST change nothing; a configured threshold MAY collapse or
-expand imports when organize imports runs, and running it again MUST
-change nothing.
+MUST keep the default layout. Text that code actions generate
+(`quickfix` code actions, add-import, organize imports, Fix All, and
+completion imports) MUST be laid out with the same resolved settings of
+the file it edits, and organize imports, add-import, Fix all, completion
+imports, and file-move import rewrites MUST order a file's imports by
+its resolved import-ordering keys, so that organizing a block after any
+of them changes no order. With no on-demand threshold set, organizing
+after any of them MUST change nothing; a configured threshold MAY
+collapse or expand imports when organize imports runs, and running it
+again MUST change nothing.
 
 ## REQ-3314
 
@@ -257,7 +260,8 @@ change nothing.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -274,7 +278,8 @@ language server MUST log a warning and format that file as if
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 

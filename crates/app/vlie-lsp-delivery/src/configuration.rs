@@ -3,8 +3,8 @@
 
 //! Descriptorless configuration diagnostics and notice deduplication.
 
-use std::collections::BTreeMap;
 use rustc_hash::FxHashSet;
+use std::collections::BTreeMap;
 use vlie_salsa::VlieDatabase;
 
 /// Configuration diagnostics without a build descriptor to attach them to.
@@ -101,4 +101,3 @@ pub fn newly_active_configuration(
     *active_notices = active;
     new
 }
-

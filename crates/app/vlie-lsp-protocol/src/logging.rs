@@ -357,7 +357,10 @@ impl Visit for Fields {
 /// Observe whether a trace's session is registered, for lifecycle tests.
 #[cfg(feature = "test-utils")]
 pub fn session_is_attached(trace: &SharedTrace) -> bool {
-    SESSIONS.lock().iter().any(|session| session.trace.is(trace))
+    SESSIONS
+        .lock()
+        .iter()
+        .any(|session| session.trace.is(trace))
 }
 
 /// Observe whether the registry lock can be acquired during a fallback write.

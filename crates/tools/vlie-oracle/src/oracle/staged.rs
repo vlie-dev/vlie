@@ -66,4 +66,3 @@ fn components(path: &str) -> Vec<String> {
         })
         .collect()
 }
-

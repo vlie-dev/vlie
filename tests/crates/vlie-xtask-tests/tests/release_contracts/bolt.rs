@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask_release::pgo::bolt::*;
     use std::fs;
+    use vlie_xtask_release::pgo::bolt::*;
 
     #[test]
     fn every_profile_of_a_run_is_merged() {

@@ -14,16 +14,8 @@ fn node_predicates_cover_full_reserved_blocks() {
     // Every defined kind in a block is classified by its language.
     for raw in 0..=u16::MAX {
         if let Some(kind) = SyntaxKind::from_raw(raw) {
-            assert_eq!(
-                kind.is_java_node(),
-                java.contains(&raw),
-                "{kind:?}"
-            );
-            assert_eq!(
-                kind.is_kotlin_node(),
-                kotlin.contains(&raw),
-                "{kind:?}"
-            );
+            assert_eq!(kind.is_java_node(), java.contains(&raw), "{kind:?}");
+            assert_eq!(kind.is_kotlin_node(), kotlin.contains(&raw), "{kind:?}");
         }
     }
 }

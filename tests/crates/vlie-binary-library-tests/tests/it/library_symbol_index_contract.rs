@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use smol_str::SmolStr;
-use vlie_binary_declarations::{ClassStub, ClassKind, MemberKind, Visibility};
-use vlie_library_index::library_symbols::*;
 use fst::automaton::Subsequence;
+use smol_str::SmolStr;
 use vlie_binary_declarations::class_stub::{MemberStub, TypeRef};
+use vlie_binary_declarations::{ClassKind, ClassStub, MemberKind, Visibility};
+use vlie_library_index::library_symbols::*;
 
 fn names(index: &LibrarySymbolIndex, query: &str) -> Vec<String> {
     let mut found: Vec<String> = index

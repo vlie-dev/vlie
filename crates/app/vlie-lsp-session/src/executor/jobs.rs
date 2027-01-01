@@ -10,11 +10,11 @@ use vlie_salsa::VlieDatabase;
 
 use super::reruns::runs;
 use super::{Run, resumed, reused};
-use vlie_lsp_execution::{PROPAGATED, Snapshots, Work};
-use vlie_lsp_execution::disk::{admit_disk, run_job};
-use vlie_lsp_scheduling::execution::analysis_scheduler;
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_execution::disk::{admit_disk, run_job};
+use vlie_lsp_execution::{PROPAGATED, Snapshots, Work};
+use vlie_lsp_scheduling::execution::analysis_scheduler;
 use vlie_lsp_scheduling::revisions::Reruns;
 
 /// A background job's result, tagged with the job's kind and generation.

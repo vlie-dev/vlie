@@ -7,12 +7,12 @@ use std::num::NonZeroUsize;
 
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::VlieDatabase;
+use vlied_check::Session;
 use vlied_check::load::{Loaded, load};
 use vlied_check::waves::{
     RebuildCeiling, WaveInput, Waves, collect_with_timings_sweeping, collect_with_waves,
 };
-use vlied_output::{FileDiagnostic};
-use vlied_check::{Session};
+use vlied_output::FileDiagnostic;
 use vlied_tests::gate_project;
 
 /// A large shared index raises the next rebuild threshold independently

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_item_tree::queries::{adopt_shared_item_tree, item_tree};
 use std::sync::Arc;
 use vlie_core::ContentHash;
+use vlie_item_tree::queries::{adopt_shared_item_tree, item_tree};
 use vlie_salsa::{Language, SourceFile, VlieDatabase};
 
 /// REQ-3001: the tree locates a declaration by its `FileAstId` alone. A
@@ -12,7 +12,10 @@ use vlie_salsa::{Language, SourceFile, VlieDatabase};
 /// across a body edit (REQ-3003).
 #[test]
 fn item_tree_names_no_syntax_node_and_no_source_offset() {
-    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../crates/frontend/vlie-item-tree/src/item_tree.rs"));
+    let source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../crates/frontend/vlie-item-tree/src/item_tree.rs"
+    ));
     for forbidden in [
         "SyntaxNode",
         "SyntaxToken",

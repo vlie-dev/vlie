@@ -7,7 +7,6 @@
 use smol_str::SmolStr;
 
 use super::metadata_reconcile_fixtures::{enrich_constructors, enrich_members};
-use vlie_metadata_kotlin::kotlin_metadata::{DiscardedJvmMethod, jvm_accessor_names};
 use vlie_binary_declarations::class_stub::{
     ClassStub, MemberKind, MemberSignature, MemberStub, Modality, TypeRef, Visibility,
 };
@@ -16,6 +15,7 @@ use vlie_binary_declarations::kotlin_model::{
     KotlinMemberInfo, KotlinMemberKind, KotlinModality, KotlinModifiers, KotlinProperty,
     KotlinPropertyRole, KotlinType, KotlinValueParameter, KotlinVisibility,
 };
+use vlie_metadata_kotlin::kotlin_metadata::{DiscardedJvmMethod, jvm_accessor_names};
 
 fn method_stub(name: &str, desc: &str, params: Vec<TypeRef>) -> MemberStub {
     MemberStub {

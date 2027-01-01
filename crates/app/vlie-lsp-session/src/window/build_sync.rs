@@ -61,7 +61,12 @@ fn check_paths(state: &mut ServerState, check: u64, paths: Vec<PathBuf>, roots: 
         paths
             .into_iter()
             .filter_map(|reported| {
-                read_observation(&memberships, |root| trust.is_trusted(root), policy, reported)
+                read_observation(
+                    &memberships,
+                    |root| trust.is_trusted(root),
+                    policy,
+                    reported,
+                )
             })
             .collect::<Vec<_>>()
     };
@@ -102,19 +107,19 @@ pub fn replay(state: &mut ServerState) {
     let mut abandoned = Vec::new();
     for (check, connection) in state.workspace.build_prompts.replays() {
         if state
-                .workspace
-                .clients
-                .get(&connection)
-                .is_none_or(|client| {
-                    client
-                        .client
-                        .emit(Recheck {
-                            check,
-                            workspace: identity.clone(),
-                            watch_generation,
-                        })
-                        .is_err()
-                })
+            .workspace
+            .clients
+            .get(&connection)
+            .is_none_or(|client| {
+                client
+                    .client
+                    .emit(Recheck {
+                        check,
+                        workspace: identity.clone(),
+                        watch_generation,
+                    })
+                    .is_err()
+            })
         {
             abandoned.push(check);
         }

@@ -3,12 +3,12 @@
 
 //! Applying an off-writer discovery to live membership and usage indexes.
 
+use super::Membership;
 use std::path::PathBuf;
+use vlie_lsp_usage_collection::Collector;
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::Vfs;
 use vlie_workspace::{Discovery, SourceLayout};
-use vlie_lsp_usage_collection::Collector;
-use super::Membership;
 
 /// A discovery of the folders, made off the main loop under watch
 /// generation `generation`.
@@ -42,8 +42,12 @@ impl ReconciledDiscovery {
     /// Install the layout and retire or track files in the usage stores
     /// after the session has recorded the database write.
     pub fn finish(
-        mut self, membership: &mut Membership, db: &VlieDatabase, vfs: &Vfs,
-        layout: &mut SourceLayout, usages: &mut Collector,
+        mut self,
+        membership: &mut Membership,
+        db: &VlieDatabase,
+        vfs: &Vfs,
+        layout: &mut SourceLayout,
+        usages: &mut Collector,
     ) -> DiscoveredOutcome {
         *layout = self.discovery.into_layout();
         membership.arrived = std::mem::take(&mut self.summary.arrived);
@@ -62,8 +66,14 @@ impl ReconciledDiscovery {
 /// Place or retire members for a discovery of the current watch generation.
 /// Stale generations never take the pending arrivals.
 pub fn reconcile(
-    membership: &mut Membership, db: &mut VlieDatabase, vfs: &mut Vfs,
-    watch_generation: u64, Discovered { generation, discovery }: Discovered,
+    membership: &mut Membership,
+    db: &mut VlieDatabase,
+    vfs: &mut Vfs,
+    watch_generation: u64,
+    Discovered {
+        generation,
+        discovery,
+    }: Discovered,
 ) -> Option<ReconciledDiscovery> {
     if generation != watch_generation {
         return None;
@@ -72,11 +82,15 @@ pub fn reconcile(
     let arrived = std::mem::take(&mut membership.arrived);
     let copy_keepers_before = db.workspace().map(|w| w.copy_keepers(db).clone());
     let summary = vlie_workspace::reconcile_membership(db, vfs, &discovery, &arrived);
-    let copy_keepers_changed =
-        db.workspace().is_some_and(|w| {
-            copy_keepers_before.as_ref() != Some(w.copy_keepers(db))
-        });
+    let copy_keepers_changed = db
+        .workspace()
+        .is_some_and(|w| copy_keepers_before.as_ref() != Some(w.copy_keepers(db)));
     let notify_files_changed = summary.changed_membership() || !summary.rejected.is_empty();
     let changed = notify_files_changed || copy_keepers_changed;
-    Some(ReconciledDiscovery { summary, discovery, changed, notify_files_changed })
+    Some(ReconciledDiscovery {
+        summary,
+        discovery,
+        changed,
+        notify_files_changed,
+    })
 }

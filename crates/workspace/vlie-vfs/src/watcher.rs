@@ -55,14 +55,24 @@ pub struct NativeWatcher {
 
 impl NativeWatcher {
     /// The backend's event callback, for forwarding externally observed events.
-    pub fn forward_event(&self, event: notify::Result<notify::Event>) { (self.handler)(event); }
+    pub fn forward_event(&self, event: notify::Result<notify::Event>) {
+        (self.handler)(event);
+    }
 
     /// Current path and recursion-mode registrations.
-    pub fn registrations(&self) -> Vec<(PathBuf, RecursiveMode)> { self.watched.lock().iter().map(|r| (r.path.clone(), r.mode)).collect() }
+    pub fn registrations(&self) -> Vec<(PathBuf, RecursiveMode)> {
+        self.watched
+            .lock()
+            .iter()
+            .map(|r| (r.path.clone(), r.mode))
+            .collect()
+    }
 
     /// Select polling before registering any paths.
     pub fn use_polling(&mut self) -> notify::Result<()> {
-        if !self.watched.lock().is_empty() { return Err(notify::Error::generic("already registered watches")); }
+        if !self.watched.lock().is_empty() {
+            return Err(notify::Error::generic("already registered watches"));
+        }
         self.backend = polling_backend(&self.handler)?;
         self.polling = true;
         Ok(())

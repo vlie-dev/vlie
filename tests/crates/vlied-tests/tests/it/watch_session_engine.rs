@@ -11,17 +11,14 @@ use std::path::{Path, PathBuf};
 use vlie_core::FileId;
 use vlie_vfs::PipelineSenders;
 use vlied_check::{CheckScopeReport, WatchScope, load};
-use vlied_output::{FileDiagnostic};
+use vlied_output::FileDiagnostic;
 use vlied_watch::watch::{Batch, WatchSession};
 
 fn start(root: &Path) -> (WatchSession, PipelineSenders, Vec<FileId>) {
     start_scoped(root, None)
 }
 
-fn start_scoped(
-    root: &Path,
-    only: Option<&Path>,
-) -> (WatchSession, PipelineSenders, Vec<FileId>) {
+fn start_scoped(root: &Path, only: Option<&Path>) -> (WatchSession, PipelineSenders, Vec<FileId>) {
     let (loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
     let indexed = loaded.files_indexed.clone();
     let scope = only.map_or(WatchScope::All, |p| WatchScope::File(p.to_path_buf()));
@@ -1229,8 +1226,7 @@ fn body_edit_transfers_source_path_miss_in_both_directions() {
     let other_id = id_of(&session, &other);
     let has_j06010 = |diags: &[FileDiagnostic], name: &str| {
         diags.iter().any(|d| {
-            d.path.ends_with(name)
-                && d.diagnostic.kind == DiagnosticKind::SourceFileWithoutClass
+            d.path.ends_with(name) && d.diagnostic.kind == DiagnosticKind::SourceFileWithoutClass
         })
     };
 

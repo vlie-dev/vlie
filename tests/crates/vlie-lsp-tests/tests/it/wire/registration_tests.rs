@@ -66,11 +66,7 @@ fn parsed_open_files_unlock_hover_signature_help_and_semantic_tokens_once() {
 fn a_static_client_gets_every_capability_at_initialize() {
     let mut registrations = Registrations::default();
     let mut capabilities = ServerCapabilities::default();
-    registrations.initialize(
-        &offered_kinds(),
-        &filter(json!({})),
-        &mut capabilities,
-    );
+    registrations.initialize(&offered_kinds(), &filter(json!({})), &mut capabilities);
     let advertised = serde_json::to_value(&capabilities).unwrap();
     for feature in features() {
         assert!(
@@ -631,7 +627,9 @@ async fn review_initialize_position_encodings_and_optional_progress_token() {
 }
 
 fn offered_kinds() -> Vec<&'static str> {
-    CodeActionRegistry::default().offered_kinds().into_iter()
+    CodeActionRegistry::default()
+        .offered_kinds()
+        .into_iter()
         .map(vlie_ide_edit::code_action_api::CodeActionKind::as_str)
         .collect()
 }

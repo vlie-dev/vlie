@@ -268,4 +268,3 @@ pub fn release_notes(
     }
     Ok(text)
 }
-

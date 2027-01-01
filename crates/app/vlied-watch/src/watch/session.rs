@@ -79,11 +79,7 @@ pub struct WatchSession {
 
 impl WatchSession {
     /// Start a watch on a loaded workspace and provide its event senders.
-    pub fn new(
-        loaded: Loaded,
-        project_dir: &Path,
-        scope: WatchScope,
-    ) -> (Self, PipelineSenders) {
+    pub fn new(loaded: Loaded, project_dir: &Path, scope: WatchScope) -> (Self, PipelineSenders) {
         let Loaded {
             db,
             vfs,
@@ -151,7 +147,9 @@ impl WatchSession {
 
     /// The retained per-file diagnostic reports of the current selection.
     pub fn findings(&self) -> impl Iterator<Item = (FileId, &[FileDiagnostic])> + '_ {
-        self.findings.iter().map(|(&id, reported)| (id, reported.as_slice()))
+        self.findings
+            .iter()
+            .map(|(&id, reported)| (id, reported.as_slice()))
     }
 
     /// Initial files to analyze when the watch starts, together with any scope

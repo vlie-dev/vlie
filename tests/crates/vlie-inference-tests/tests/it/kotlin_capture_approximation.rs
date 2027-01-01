@@ -5,10 +5,10 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::TestDb;
 use vlie_type_model::{CaptureSite, InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_inference_constraints_kotlin::capture::{approximate_captures, contains_captured};
-use vlie_inference_constraints_kotlin::KotlinPolicy;
 use vlie_inference_constraints::bounds::{Bound, BoundSource};
 use vlie_inference_constraints::{CompletionMode, InferenceSession, KotlinCompletionMode};
+use vlie_inference_constraints_kotlin::KotlinPolicy;
+use vlie_inference_constraints_kotlin::capture::{approximate_captures, contains_captured};
 
 fn applied<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -299,9 +299,6 @@ fn definitely_non_null_captured_intersection_approximates_to_non_null_upper() {
     ] {
         let cap = captured(db, box_id, 0, upper, None, Nullability::NotNull, slot);
         let dnn = vlie_type_hierarchy::kotlin_nullability::definitely_non_null(db, view, cap);
-        assert_eq!(
-            approximate_captures(db, view, dnn, true),
-            expected
-        );
+        assert_eq!(approximate_captures(db, view, dnn, true), expected);
     }
 }

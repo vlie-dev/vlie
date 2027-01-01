@@ -5,9 +5,9 @@ use vlie::cli::OutputFormat;
 use vlie_core::ContentHash;
 use vlie_salsa::observe_draft_queries;
 use vlie_vfs::Vfs;
-use vlied_edit_commands::check_fix::{CheckFixError, CheckFixOptions};
 use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure};
-use vlied_engine::{WorkspaceSession};
+use vlied_edit_commands::check_fix::{CheckFixError, CheckFixOptions};
+use vlied_engine::WorkspaceSession;
 
 #[cfg(unix)]
 #[test]
@@ -118,7 +118,10 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
         )
     };
     let type_queries = |events: &[String]| {
-        events.iter().filter(|query| query.contains("type_diagnostics(")).count()
+        events
+            .iter()
+            .filter(|query| query.contains("type_diagnostics("))
+            .count()
     };
 
     // Dry-run finds a fix, emits a diff, and leaves workspace inputs intact.
@@ -166,7 +169,11 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
     assert_eq!(fixed.expect("write succeeds").fixed_count, 1);
     assert_eq!(drafts.len(), 1);
     assert_eq!(type_queries(&drafts[0]), 2);
-    assert!(!std::fs::read_to_string(&target_path).unwrap().contains("import p.Unused;"));
+    assert!(
+        !std::fs::read_to_string(&target_path)
+            .unwrap()
+            .contains("import p.Unused;")
+    );
 
     let (clean, drafts) = observe_draft_queries(|| run(&mut session, true, false));
     let clean = clean.expect("check succeeds after fixing");

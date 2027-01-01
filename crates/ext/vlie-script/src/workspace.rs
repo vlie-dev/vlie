@@ -29,8 +29,8 @@ use crate::key::{self, Key};
 use crate::paged::{Limit, Page, sorted_page};
 use crate::place::Place;
 use vlie_script_execution::run::{Run, Stop, refuse, stopped};
-use vlie_script_execution::snapshot::CodeActionMode;
 use vlie_script_execution::selection::{globs, matching_files};
+use vlie_script_execution::snapshot::CodeActionMode;
 
 /// The workspace a run reads.
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -166,9 +166,7 @@ pub fn workspace_methods(builder: &mut MethodsBuilder) {
             ids.filter(|&id| vlie_salsa::declaring_file(db, id) == id)
                 .filter_map(|id| db.lookup_file(id))
                 .find(|file| run.shown_path(file.path(db)) == path)
-                .filter(|&file| {
-                    run.admits(db, file)
-                })
+                .filter(|&file| run.admits(db, file))
                 .map(|file| FileValue::new(run, db, file))
         })?;
         Ok(found.map_or_else(Value::new_none, |file| eval.heap().alloc(file)))

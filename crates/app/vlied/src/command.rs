@@ -15,12 +15,11 @@ use vlie::handoff::Handoff;
 use vlie::terminal::ColorChoice;
 
 use crate::streams::{emit, report};
-use vlied::bench;
 use crate::{
-    EXIT_ON_PANIC, allocator, check_failure_exit, doctor, fix_cli, invocation, list_groups,
-    mcp, project_cli, query_cli, rename_cli, run_watch_command, script_cli, terminal_state,
-    timings,
+    EXIT_ON_PANIC, allocator, check_failure_exit, doctor, fix_cli, invocation, list_groups, mcp,
+    project_cli, query_cli, rename_cli, run_watch_command, script_cli, terminal_state, timings,
 };
+use vlied::bench;
 
 fn build_system(arg: BuildSystem) -> vlie_sync_dispatch::BuildSystemOverride {
     match arg {
@@ -346,7 +345,8 @@ pub fn run_command(
                 let result = vlied_check::cst_dump::dump_cst(file, &mut out);
                 // A flush failure (a closed pipe) is as fatal as a write one.
                 let result = result.and_then(|()| {
-                    std::io::Write::flush(&mut out).map_err(vlied_check::cst_dump::DumpCstError::Write)
+                    std::io::Write::flush(&mut out)
+                        .map_err(vlied_check::cst_dump::DumpCstError::Write)
                 });
                 return match result {
                     Ok(()) => 0,
@@ -445,13 +445,17 @@ pub fn run_command(
             {
                 return 0;
             }
-            let overlays =
-                match vlied_script_commands::read_overlays(&project_dir, directory, &overlay, std::io::stdin()) {
-                    Ok(overlays) => overlays,
-                    Err(error) => {
-                        return project_cli::report_failure(format_args!("overlay: {error}"));
-                    }
-                };
+            let overlays = match vlied_script_commands::read_overlays(
+                &project_dir,
+                directory,
+                &overlay,
+                std::io::stdin(),
+            ) {
+                Ok(overlays) => overlays,
+                Err(error) => {
+                    return project_cli::report_failure(format_args!("overlay: {error}"));
+                }
+            };
             let sync_outcome = match project_cli::ensure_model_current(
                 &project_dir,
                 no_sync || base.is_some() || agent_hook,
@@ -595,7 +599,10 @@ pub fn run_command(
                         }) {
                             Ok(outcome) => outcome,
                             Err(e) => {
-                                return check_failure_exit(&e, &mut vlie_lsp_protocol::logging::Stderr);
+                                return check_failure_exit(
+                                    &e,
+                                    &mut vlie_lsp_protocol::logging::Stderr,
+                                );
                             }
                         }
                     }
@@ -605,7 +612,10 @@ pub fn run_command(
                         }) {
                             Ok(outcome) => outcome,
                             Err(e) => {
-                                return check_failure_exit(&e, &mut vlie_lsp_protocol::logging::Stderr);
+                                return check_failure_exit(
+                                    &e,
+                                    &mut vlie_lsp_protocol::logging::Stderr,
+                                );
                             }
                         }
                     }
@@ -613,7 +623,9 @@ pub fn run_command(
                         report(format_args!("warning: {warning}"));
                     }) {
                         Ok(outcome) => outcome,
-                        Err(e) => return check_failure_exit(&e, &mut vlie_lsp_protocol::logging::Stderr),
+                        Err(e) => {
+                            return check_failure_exit(&e, &mut vlie_lsp_protocol::logging::Stderr);
+                        }
                     },
                 };
                 (outcome, None)
@@ -677,11 +689,13 @@ pub fn run_command(
                     }
                 }
             }
-            outcome.diagnostics.extend(vlied_output::stale_model_diagnostic(
-                &project_dir,
-                sync_outcome.stale_build_files(),
-                analysis_floor,
-            ));
+            outcome
+                .diagnostics
+                .extend(vlied_output::stale_model_diagnostic(
+                    &project_dir,
+                    sync_outcome.stale_build_files(),
+                    analysis_floor,
+                ));
             // A report about the text's workspace or compilation, such as a
             // stale model, is one about the text (REQ-3225).
             if text.is_some() {
@@ -969,11 +983,12 @@ pub fn run_command(
                 };
                 (Some(first.as_str()), range)
             };
-            let project_root = match vlied_edit_commands::refactor::resolve_workspace_root(range, root.as_deref())
-            {
-                Ok(dir) => dir,
-                Err(err) => return project_cli::report_failure(err),
-            };
+            let project_root =
+                match vlied_edit_commands::refactor::resolve_workspace_root(range, root.as_deref())
+                {
+                    Ok(dir) => dir,
+                    Err(err) => return project_cli::report_failure(err),
+                };
             if let Err(err) =
                 project_cli::ensure_model_current(&project_root, no_sync, sync_reporting, None)
             {
@@ -1034,7 +1049,10 @@ pub fn run_command(
                 stdin_filepath,
             };
             match vlied_format::run_fmt_with_buffers(&options, std::io::stdin().lock(), |paths| {
-                vlied_edit_commands::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)
+                vlied_edit_commands::editor_session::unsaved_buffers(
+                    &vlie::daemon::endpoint()?,
+                    paths,
+                )
             }) {
                 Ok(outcome) => {
                     for warning in &outcome.warnings {

@@ -3,9 +3,9 @@
 
 use std::fs;
 
-use vlie_xtask_release::release::passes::*;
 use serde_json::Value;
 use vlie_xtask_core::workspace::workspace_root;
+use vlie_xtask_release::release::passes::*;
 
 const COMBINATIONS: [Passes; 4] = [
     Passes {
@@ -87,7 +87,11 @@ fn only_a_run_by_hand_turns_a_pass_on() {
     assert_eq!(check["env"]["PGO"], "${{ inputs.pgo }}");
     assert_eq!(check["env"]["BOLT"], "${{ inputs.bolt }}");
     assert!(check["env"].get("MEASURE").is_none());
-    assert!(release["on"]["workflow_dispatch"]["inputs"].get("measure").is_none());
+    assert!(
+        release["on"]["workflow_dispatch"]["inputs"]
+            .get("measure")
+            .is_none()
+    );
     // The tools are those of the passes that the run gets.
     let tools = step("mise run release:check-tools");
     assert_eq!(tools["env"]["PGO"], "${{ steps.version.outputs.pgo }}");

@@ -3,10 +3,10 @@
 
 //! Validated transactions and code actions for imports.
 
-use smol_str::SmolStr;
-use vlie_salsa::{Db, SourceFile};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
+use smol_str::SmolStr;
+use vlie_salsa::{Db, SourceFile};
 
 pub mod expand;
 pub use vlie_ide_source_generation::imports::*;
@@ -28,4 +28,3 @@ pub fn import_transaction(
     }
     transaction.validate(db)
 }
-

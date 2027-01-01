@@ -7,7 +7,9 @@ pub(super) mod cases {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
     use vlie_xtask_core::workspace::workspace_root;
-    use vlie_xtask_verify::verify::{graph::WorkspaceGraph, scope::ChangeScope, jobs::*, selection};
+    use vlie_xtask_verify::verify::{
+        graph::WorkspaceGraph, jobs::*, scope::ChangeScope, selection,
+    };
 
     pub(crate) fn workspace() -> (PathBuf, WorkspaceGraph) {
         let root = workspace_root().expect("workspace root");
@@ -240,8 +242,10 @@ pub(super) mod cases {
     fn a_few_fixtures_get_one_job() {
         let (root, _) = workspace();
         let topics = subjects::gold_topics(&root).unwrap();
-        let left = subjects::topic_for(&topics, "tests/diagnostics/java/00-lexical/A.java").unwrap();
-        let right = subjects::topic_for(&topics, "tests/diagnostics/java/00-lexical/B.java").unwrap();
+        let left =
+            subjects::topic_for(&topics, "tests/diagnostics/java/00-lexical/A.java").unwrap();
+        let right =
+            subjects::topic_for(&topics, "tests/diagnostics/java/00-lexical/B.java").unwrap();
         assert_eq!(left, right);
     }
 }

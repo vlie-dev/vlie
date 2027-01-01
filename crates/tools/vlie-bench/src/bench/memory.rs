@@ -3,9 +3,9 @@
 
 //! The reference workspace's LSP and batch memory budgets (REQ-1476).
 
-use std::io::Write as _;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -58,7 +58,11 @@ pub(super) struct MemoryArgs {
 /// record before returning the status so CI keeps them on a budget failure.
 pub(super) fn run(args: &MemoryArgs) -> Result<()> {
     let binary = args.binary.canonicalize().context("locating vlie binary")?;
-    writeln!(std::io::stdout(), "## Memory budgets for the {FILES}-file reference workspace").expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "## Memory budgets for the {FILES}-file reference workspace"
+    )
+    .expect("failed printing to stdout");
     let conditions = Conditions::current(&probe::profile_of(&binary), Some(ANALYSIS_JOBS), true);
     let mut figures = Vec::new();
     let server = server(&binary, &mut figures);
@@ -66,7 +70,8 @@ pub(super) fn run(args: &MemoryArgs) -> Result<()> {
     for (mode, outcome) in [("Language server", &server), ("Batch check", &batch)] {
         if let Err(error) = outcome {
             writeln!(std::io::stdout()).expect("failed printing to stdout");
-            writeln!(std::io::stdout(), "**{mode} failed:** {error:#}").expect("failed printing to stdout");
+            writeln!(std::io::stdout(), "**{mode} failed:** {error:#}")
+                .expect("failed printing to stdout");
         }
     }
     let saved = record(&args.label, conditions, figures).save(&probe::workspace_root()?)?;
@@ -417,7 +422,12 @@ fn batch(binary: &Path, figures: &mut Vec<Figure>) -> Result<()> {
     Ok(())
 }
 
-pub fn budget(output: &mut impl std::fmt::Write, label: &str, bytes: u64, limit: u64) -> Result<bool> {
+pub fn budget(
+    output: &mut impl std::fmt::Write,
+    label: &str,
+    bytes: u64,
+    limit: u64,
+) -> Result<bool> {
     let pass = bytes > 0 && bytes < limit;
     let status = if pass { "PASS" } else { "FAIL" };
     writeln!(

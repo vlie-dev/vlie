@@ -141,7 +141,11 @@ pub fn resolve_jobs(flag: Option<usize>, config: Option<usize>) -> (Jobs, JobsSo
 }
 
 /// Resolve the job count from explicit flag, environment and configuration values.
-pub fn jobs_from(flag: Option<usize>, env: Option<&str>, config: Option<usize>) -> (Jobs, JobsSource) {
+pub fn jobs_from(
+    flag: Option<usize>,
+    env: Option<&str>,
+    config: Option<usize>,
+) -> (Jobs, JobsSource) {
     let env = env.and_then(|value| value.trim().parse::<usize>().ok());
     let (requested, source) = match (flag, env, config) {
         (Some(n), _, _) => (n, JobsSource::Flag),

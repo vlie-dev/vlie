@@ -58,7 +58,13 @@ pub(super) fn lower_library_alias<'db>(
     let mut budget = ExpansionBudget::new();
     let mut visited = vec![TypeAliasLoc::Library { facade, index }];
     let body = finish_lowering(lower_library_alias_body(
-        db, view, from, facade, index, &mut budget, &mut visited,
+        db,
+        view,
+        from,
+        facade,
+        index,
+        &mut budget,
+        &mut visited,
     ));
     Some(ExpandedAlias { type_params, body })
 }

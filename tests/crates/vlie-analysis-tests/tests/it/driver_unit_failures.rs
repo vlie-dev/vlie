@@ -3,12 +3,14 @@
 
 use vlie_salsa::TestDb;
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
+use vlie_analysis::driver::DriverError;
+use vlie_analysis::driver::unit::{
+    PANIC_SUMMARY, Unwound, catch_unit, internal_error, run_unit, run_unit_with,
+};
 use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{Db, SourceFile};
-use vlie_analysis::driver::unit::{Unwound, catch_unit, internal_error, PANIC_SUMMARY, run_unit, run_unit_with};
-use vlie_analysis::driver::DriverError;
 
 fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
     let mut db = TestDb::new();
@@ -219,9 +221,10 @@ fn multiple_stage_errors_survive_suppression_and_a_shared_source_error_position(
     .unwrap();
     assert!(report.partial);
     assert!(
-        report.diagnostics.iter().any(|d| {
-            d.kind == DiagnosticKind::JNotAStatement && d.reported_at() == 0.into()
-        })
+        report
+            .diagnostics
+            .iter()
+            .any(|d| { d.kind == DiagnosticKind::JNotAStatement && d.reported_at() == 0.into() })
     );
     assert!(
         !report

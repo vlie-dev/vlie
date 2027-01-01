@@ -1305,23 +1305,35 @@ fn a_missing_artifact_names_the_job_that_makes_it() {
 
 #[test]
 fn first_use_checks_report_only_functional_findings() {
-    if child_report() { return; }
+    if child_report() {
+        return;
+    }
     let events = json!({"checks_only": true, "installed": true, "trusted": true,
         "sync_accept_event": 1, "sync_start_event": 2, "first_syntax_event": 3,
         "sync_end_event": 4, "first_correct_semantic_event": 5,
         "first_correct_semantic_s": 900.0});
     let report = |trials: &Value| {
         let artifacts = Artifacts::new().with("first-use-checks", "first-use.json", trials);
-        artifacts.report(Pipeline::Ci, &json!({"binaries": "skipped"})).report
+        artifacts
+            .report(Pipeline::Ci, &json!({"binaries": "skipped"}))
+            .report
     };
     let mut trials = first_use(&json!({}));
     for trial in trials.as_array_mut().unwrap() {
-        trial.as_object_mut().unwrap().extend(events.as_object().unwrap().clone());
+        trial
+            .as_object_mut()
+            .unwrap()
+            .extend(events.as_object().unwrap().clone());
     }
     assert!(listed(&report(&trials)).is_empty());
     trials[1]["first_correct_semantic_event"] = json!(2);
-    assert_eq!(listed(&report(&trials)), [(Status::Fail,
-        "the cached first use of maven has missing or out-of-order first-use events".to_owned())]);
+    assert_eq!(
+        listed(&report(&trials)),
+        [(
+            Status::Fail,
+            "the cached first use of maven has missing or out-of-order first-use events".to_owned()
+        )]
+    );
 }
 
 /// `REQ-2043`: the first correct diagnostic takes at most 60 seconds with

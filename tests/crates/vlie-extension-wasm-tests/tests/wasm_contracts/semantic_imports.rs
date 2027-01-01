@@ -4,8 +4,8 @@
 mod cases {
     use std::cell::Cell;
 
-    use vlie_extension_wasm::imports::{CallState, with_cancellation, semantic, types};
     use semantic::Host;
+    use vlie_extension_wasm::imports::{CallState, semantic, types, with_cancellation};
 
     #[test]
     fn every_semantic_import_polls_cancellation_and_returns_none() {

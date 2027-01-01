@@ -4,7 +4,6 @@
 //! Kotlin CST-to-HIR lowering, class initialization parts, detached
 //! lowering, and syntax site recording.
 
-
 pub(crate) use vlie_hir_model::*;
 
 pub mod lower;

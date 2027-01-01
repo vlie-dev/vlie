@@ -9,8 +9,8 @@ use salsa::Database as _;
 use vlie_salsa::VlieDatabase;
 
 use super::ServerState;
-use vlie_lsp_execution::{Resuming, Snapshots};
 use crate::guard::Update;
+use vlie_lsp_execution::{Resuming, Snapshots};
 
 /// Ends the session's work with the session, because the process may go on to
 /// serve others: syncs and scans stop at their next check, and queries at
@@ -52,7 +52,11 @@ impl ServerState {
             crate::executor::run_on_snapshot::<ShutdownRequest, _, _, _>(
                 self,
                 |state| {
-                    let write = vlie_lsp_usage_collection::IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs);
+                    let write = vlie_lsp_usage_collection::IndexWrite::new(
+                        &state.workspace.usages,
+                        &state.roots,
+                        &state.workspace.vfs,
+                    );
                     Resuming(move |snapshots: &mut Snapshots| write.persist(snapshots))
                 },
                 vlie_lsp_scheduling::revisions::Reruns::AFTER_MEMBERSHIP,

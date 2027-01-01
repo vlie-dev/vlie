@@ -5,7 +5,9 @@
 
 use super::*;
 use vlie_ide_change_signature::refactor_signature::family::override_family;
-use vlie_ide_change_signature::refactor_signature::options::{AccessModifier, ParameterChange, SideEffectPolicy};
+use vlie_ide_change_signature::refactor_signature::options::{
+    AccessModifier, ParameterChange, SideEffectPolicy,
+};
 use vlie_ide_symbol_queries::navigation::symbol_view;
 
 mod edge_cases;
@@ -259,7 +261,8 @@ class Box {
         target: target.clone(),
         options: answers,
     };
-    let tx = compute_code_action(db, file, &data, &FormatOptions::default()).expect("computed edit");
+    let tx =
+        compute_code_action(db, file, &data, &FormatOptions::default()).expect("computed edit");
     let edited = apply(file.content(db), &tx.file_edits[0].edits);
     assert!(
         edited.contains("int run(int x, int bonus) { return x; }"),

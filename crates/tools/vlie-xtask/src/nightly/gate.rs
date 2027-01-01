@@ -50,4 +50,3 @@ pub fn passed_last(runs: &[Value], current: u64, commit: &str) -> bool {
         .find(|run| run["id"] != current && run["conclusion"] != "cancelled")
         .is_some_and(|run| run["conclusion"] == "success" && run["head_sha"] == commit)
 }
-

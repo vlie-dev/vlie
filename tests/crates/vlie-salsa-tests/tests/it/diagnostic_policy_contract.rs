@@ -8,8 +8,8 @@ use salsa::Setter as _;
 use vlie_core::{JavaVersion, KotlinVersion, TargetVersions};
 use vlie_diagnostics::DiagnosticKind;
 
-use vlie_salsa::*;
 use vlie_diagnostics::SourceOrigin;
+use vlie_salsa::*;
 
 #[test]
 fn check_enabled_at_respects_config_and_lint_predicate() {

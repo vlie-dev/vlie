@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_maven::compiler::*;
     use std::path::{Path, PathBuf};
-    use vlie_sync_core::config::SourceRootConfig;
-    use vlie_sync_maven::toolchain::{JarArtifact, LocalRepository};
     use vlie_sync_core::SyncOptions;
+    use vlie_sync_core::config::SourceRootConfig;
+    use vlie_sync_maven::compiler::*;
+    use vlie_sync_maven::toolchain::{JarArtifact, LocalRepository};
 
     fn parse_effective_pom_model(
         xml: &str,

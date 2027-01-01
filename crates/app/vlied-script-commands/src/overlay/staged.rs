@@ -12,7 +12,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Setter as _;
 use vlie_core::{ContentHash, FileId};
 use vlie_ide_invalidation::dependents::{ChangedFile, dependent_files};
-use vlie_salsa::{AnalysisDraft, Db as _, DiagnosticsConfig, VfsChange, VlieDatabase, apply_vfs_changes};
+use vlie_salsa::{
+    AnalysisDraft, Db as _, DiagnosticsConfig, VfsChange, VlieDatabase, apply_vfs_changes,
+};
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::{SourceLayout, TemporarySource, stage_temporary_sources};
 
@@ -264,7 +266,11 @@ pub fn build_staged_snapshot(
     cancellation: &Arc<crate::CallCancellation>,
 ) -> Result<StagedLoaded, CheckError> {
     with_staged_turn(
-        crate::script::gate::Gated { db: base_db, vfs: base_vfs, layout },
+        crate::script::gate::Gated {
+            db: base_db,
+            vfs: base_vfs,
+            layout,
+        },
         project_root,
         changes,
         cancellation,
@@ -376,7 +382,9 @@ pub fn with_staged_turn<T>(
         let mut created = created.lock();
         let (sources, records, written) = temporary_sources(db, vfs, changes, &created);
         let mut draft = AnalysisDraft::from_workspace(db);
-        draft.database_mut().set_call(Some(Arc::clone(cancellation)));
+        draft
+            .database_mut()
+            .set_call(Some(Arc::clone(cancellation)));
         let (vfs, _) = stage_temporary_sources(&mut draft, vfs, layout, &sources)
             .map_err(|error| CheckError::from(invalid(&error.to_string())))?;
         for source in &sources {
@@ -389,15 +397,39 @@ pub fn with_staged_turn<T>(
         }
         drop(created);
         let db = draft.database();
-        let config = db.diagnostics_config().ok_or_else(|| invalid("diagnostics configuration is unavailable"))?;
-        let touched: FxHashSet<FileId> = written.iter().filter_map(|path| vfs.lookup(path))
-            .map(|id| vfs.file_of(id)).collect();
-        let files_indexed = db.workspace().map(|workspace| workspace.files(db).to_vec()).unwrap_or_default();
-        let mut checked: Vec<FileId> = select_dependent_scope(db, &vfs, project_root, &files_indexed, config, &records, &touched)
-            .into_iter().map(|id| vfs.file_of(id)).collect();
+        let config = db
+            .diagnostics_config()
+            .ok_or_else(|| invalid("diagnostics configuration is unavailable"))?;
+        let touched: FxHashSet<FileId> = written
+            .iter()
+            .filter_map(|path| vfs.lookup(path))
+            .map(|id| vfs.file_of(id))
+            .collect();
+        let files_indexed = db
+            .workspace()
+            .map(|workspace| workspace.files(db).to_vec())
+            .unwrap_or_default();
+        let mut checked: Vec<FileId> = select_dependent_scope(
+            db,
+            &vfs,
+            project_root,
+            &files_indexed,
+            config,
+            &records,
+            &touched,
+        )
+        .into_iter()
+        .map(|id| vfs.file_of(id))
+        .collect();
         checked.sort_unstable();
         checked.dedup();
-        Ok(lend(StagedLoaded { db: draft, vfs: Arc::new(vfs), config, checked, sources }))
+        Ok(lend(StagedLoaded {
+            db: draft,
+            vfs: Arc::new(vfs),
+            config,
+            checked,
+            sources,
+        }))
     })
 }
 
@@ -421,8 +453,16 @@ pub fn check_staged_overlays(
     cancellation: &Arc<crate::CallCancellation>,
 ) -> Result<vlie_script::OverlayDiagnostics, CheckError> {
     check_staged_overlays_cached(
-        crate::script::gate::Gated { db: staged_db, vfs: staged_vfs, layout },
-        settings, overlays, paths_filter, cancellation, &mut None,
+        crate::script::gate::Gated {
+            db: staged_db,
+            vfs: staged_vfs,
+            layout,
+        },
+        settings,
+        overlays,
+        paths_filter,
+        cancellation,
+        &mut None,
     )
 }
 
@@ -437,29 +477,43 @@ pub(crate) fn check_staged_overlays_cached(
     if overlays.is_empty() {
         return Err(invalid("overlay checks require proposed files in a workspace").into());
     }
-    let crate::script::gate::Gated { db: staged_db, vfs: staged_vfs, layout } = staged;
+    let crate::script::gate::Gated {
+        db: staged_db,
+        vfs: staged_vfs,
+        layout,
+    } = staged;
     let project_root = &settings.project_root;
     let buffers = validate(project_root, overlays)?;
     run_cancellable(cancellation, || {
-        let changed_files: Vec<_> = buffers.iter().map(|(path, text)| ChangedFile {
-            path: vlie_core::logical_path(path),
-            before: staged_vfs.lookup(path)
-                .and_then(|id| staged_db.lookup_file(id))
-                .map(|sf| Arc::clone(sf.content(staged_db))),
-            after: Some(Arc::clone(text)),
-        }).collect();
+        let changed_files: Vec<_> = buffers
+            .iter()
+            .map(|(path, text)| ChangedFile {
+                path: vlie_core::logical_path(path),
+                before: staged_vfs
+                    .lookup(path)
+                    .and_then(|id| staged_db.lookup_file(id))
+                    .map(|sf| Arc::clone(sf.content(staged_db))),
+                after: Some(Arc::clone(text)),
+            })
+            .collect();
         let same_texts = buffers.iter().all(|(path, text)| {
             staged_vfs.lookup(path).is_some_and(|id| {
                 let views = staged_vfs.ids_of(id);
-                !views.is_empty() && views.iter().all(|&id| {
-                    staged_db.lookup_file(id).is_some_and(|source| source.content(staged_db) == text)
-                })
+                !views.is_empty()
+                    && views.iter().all(|&id| {
+                        staged_db
+                            .lookup_file(id)
+                            .is_some_and(|source| source.content(staged_db) == text)
+                    })
             })
         });
         let (db, vfs) = if same_texts {
             (staged_db, staged_vfs)
         } else {
-            if layer.as_ref().is_none_or(|cached| cached.buffers != buffers) {
+            if layer
+                .as_ref()
+                .is_none_or(|cached| cached.buffers != buffers)
+            {
                 let mut draft = AnalysisDraft::from_workspace(staged_db);
                 let db = draft.database_mut();
                 db.set_call(Some(Arc::clone(cancellation)));
@@ -468,13 +522,22 @@ pub(crate) fn check_staged_overlays_cached(
                 for (path, text) in &buffers {
                     apply_text_to_db(db, &mut vfs, layout, &mut members, path, text)?;
                 }
-                *layer = Some(OverlayLayer { buffers: buffers.clone(), draft, vfs });
+                *layer = Some(OverlayLayer {
+                    buffers: buffers.clone(),
+                    draft,
+                    vfs,
+                });
             }
-            let cached = layer.as_ref().ok_or_else(|| invalid("missing overlay state"))?;
+            let cached = layer
+                .as_ref()
+                .ok_or_else(|| invalid("missing overlay state"))?;
             (cached.draft.database(), &cached.vfs)
         };
-        let touched = buffers.iter().filter_map(|(path, _)| vfs.lookup(path))
-            .map(|id| vfs.file_of(id)).collect();
+        let touched = buffers
+            .iter()
+            .filter_map(|(path, _)| vfs.lookup(path))
+            .map(|id| vfs.file_of(id))
+            .collect();
         let config = db
             .diagnostics_config()
             .ok_or_else(|| invalid("diagnostics configuration is unavailable"))?;
@@ -537,7 +600,9 @@ pub(crate) fn check_staged_overlays_cached(
             .map(|(path, _)| {
                 (
                     output::path_to_json_string(&crate::relativize(path, project_root)),
-                    vlie_lsp_protocol::text_source::TextSource::Overlay.name().to_owned(),
+                    vlie_lsp_protocol::text_source::TextSource::Overlay
+                        .name()
+                        .to_owned(),
                 )
             })
             .collect();

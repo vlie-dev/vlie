@@ -13,14 +13,14 @@ use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::Applicability;
 use vlie_inference_context::state::Candidate;
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback;
 use vlie_type_relations::SubtypeChecker;
 
+use vlie_inference_candidate_mapping::extension_overload_mapping::takes_value;
 /// The function a source file declares as `name`, with that file.
 use vlie_inference_candidate_preparation::extension_candidate::candidate;
-use vlie_inference_candidate_mapping::extension_overload_mapping::takes_value;
 
 /// The first extension level with a function that accepts the supplied arguments,
 /// or, if recovery is allowed, the nearest level with a compatible receiver.
@@ -216,7 +216,8 @@ pub fn takes_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         } => SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
-            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
+            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx)
+                .clone(),
         )
         .is_subtype(receiver, *formal),
         _ => false,

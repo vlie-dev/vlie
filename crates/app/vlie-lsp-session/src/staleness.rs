@@ -29,7 +29,10 @@ pub fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
         return;
     }
     let generation = state.workspace.staleness.start(&roots);
-    tracing::trace!(checks = state.workspace.staleness.started(), "model freshness checks");
+    tracing::trace!(
+        checks = state.workspace.staleness.started(),
+        "model freshness checks"
+    );
     #[cfg(feature = "test-utils")]
     let running = state.workspace.staleness_running.clone();
     let checking = roots.clone();
@@ -73,7 +76,10 @@ fn check_refused(state: &mut ServerState, refused: Refused) {
     }
     let mut roots = refused.roots;
     roots.retain(|root| {
-        state.workspace.staleness.is_current(root, refused.generation)
+        state
+            .workspace
+            .staleness
+            .is_current(root, refused.generation)
             && state.roots.contains(root)
     });
     refresh(state, roots);
@@ -82,7 +88,10 @@ fn check_refused(state: &mut ServerState, refused: Refused) {
 /// Check the folders that any of `paths`, written, created or removed, is a
 /// build input of. A file can be an input of several folders.
 pub fn changed<'a>(state: &mut ServerState, paths: impl IntoIterator<Item = &'a Path>) {
-    let roots = state.workspace.staleness.affected_roots(&state.roots, paths);
+    let roots = state
+        .workspace
+        .staleness
+        .affected_roots(&state.roots, paths);
     refresh(state, roots);
 }
 

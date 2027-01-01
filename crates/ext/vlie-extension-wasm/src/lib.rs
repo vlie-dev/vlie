@@ -354,4 +354,3 @@ pub fn engine() -> wasmtime::Result<Engine> {
         .wasm_backtrace_max_frames(None);
     Engine::new(&config)
 }
-

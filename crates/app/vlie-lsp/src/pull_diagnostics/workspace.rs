@@ -25,8 +25,8 @@ use crate::partial::PartialSender;
 use crate::server::ServerState;
 use crate::uri;
 
-use vlie_lsp_delivery::{Analyzed, PARTIAL_CHUNK, Target, log_internal_errors};
 use crate::delivery::batch;
+use vlie_lsp_delivery::{Analyzed, PARTIAL_CHUNK, Target, log_internal_errors};
 
 /// The workspace report for one file, or `None` when the file has no
 /// diagnostics and the client holds no earlier result for it.
@@ -182,40 +182,41 @@ pub(super) fn workspace_pull(
             let render_batch = batch.with_targets(Vec::new());
             let mut next_emit = 0usize;
             let mut ready_uncached: BTreeMap<usize, FileReport> = BTreeMap::new();
-            let drain_ordered = |db: &VlieDatabase,
-                                 next_emit: &mut usize,
-                                 cached_slots: &mut [Option<Vec<CachedReport>>],
-                                 ready_uncached: &mut BTreeMap<usize, FileReport>,
-                                 descriptors: &mut Option<vlie_lsp_delivery::descriptors::Descriptors>,
-                                 pulled: &mut Pulled<'_>| {
-                while *next_emit < ordered.len() {
-                    let idx = *next_emit;
-                    if let Some(entries) = cached_slots[idx].take() {
-                        db.unwind_if_revision_cancelled();
-                        let target = &ordered[idx];
-                        let unit_reports: Vec<vlie_analysis::UnitReport> = target
-                            .views
-                            .iter()
-                            .zip(entries)
-                            .filter_map(|(&id, entry)| {
-                                Some(entry.to_unit_report(db.lookup_file(id)?))
-                            })
-                            .collect();
-                        let mut report = render_batch.render(db, &unit_reports);
-                        descriptors
-                            .get_or_insert_with(|| render_batch.descriptors(db))
-                            .merge_into_file(db, target.file, &target.uri, &mut report);
-                        pulled.emit(target.uri.clone(), target.version, report);
-                        *next_emit += 1;
-                    } else if let Some(report) = ready_uncached.remove(&idx) {
-                        let target = &ordered[idx];
-                        pulled.emit(target.uri.clone(), target.version, report);
-                        *next_emit += 1;
-                    } else {
-                        break;
+            let drain_ordered =
+                |db: &VlieDatabase,
+                 next_emit: &mut usize,
+                 cached_slots: &mut [Option<Vec<CachedReport>>],
+                 ready_uncached: &mut BTreeMap<usize, FileReport>,
+                 descriptors: &mut Option<vlie_lsp_delivery::descriptors::Descriptors>,
+                 pulled: &mut Pulled<'_>| {
+                    while *next_emit < ordered.len() {
+                        let idx = *next_emit;
+                        if let Some(entries) = cached_slots[idx].take() {
+                            db.unwind_if_revision_cancelled();
+                            let target = &ordered[idx];
+                            let unit_reports: Vec<vlie_analysis::UnitReport> = target
+                                .views
+                                .iter()
+                                .zip(entries)
+                                .filter_map(|(&id, entry)| {
+                                    Some(entry.to_unit_report(db.lookup_file(id)?))
+                                })
+                                .collect();
+                            let mut report = render_batch.render(db, &unit_reports);
+                            descriptors
+                                .get_or_insert_with(|| render_batch.descriptors(db))
+                                .merge_into_file(db, target.file, &target.uri, &mut report);
+                            pulled.emit(target.uri.clone(), target.version, report);
+                            *next_emit += 1;
+                        } else if let Some(report) = ready_uncached.remove(&idx) {
+                            let target = &ordered[idx];
+                            pulled.emit(target.uri.clone(), target.version, report);
+                            *next_emit += 1;
+                        } else {
+                            break;
+                        }
                     }
-                }
-            };
+                };
 
             drain_ordered(
                 &first,
@@ -328,7 +329,6 @@ impl<'a> Pulled<'a> {
     pub fn pending_len(&self) -> usize {
         self.items.len()
     }
-
 
     /// Begin a workspace pull with the client's previous result IDs.
     pub fn new(

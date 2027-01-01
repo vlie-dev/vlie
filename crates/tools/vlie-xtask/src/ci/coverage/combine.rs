@@ -5,8 +5,8 @@
 //! made, or that lacks a figure, is an error: a missing figure must not look
 //! like a good one.
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -236,7 +236,9 @@ pub fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
         );
         let owned = match &part.measured {
             Measured::Unit { krate, .. } => crate_of(plan, path).is_some_and(|owner| {
-                owner == krate || is_product(plan, path) && plan.crates[krate].test_dependencies.contains(owner)
+                owner == krate
+                    || is_product(plan, path)
+                        && plan.crates[krate].test_dependencies.contains(owner)
             }),
             Measured::Gold { .. } => is_product(plan, path),
         };
@@ -247,10 +249,17 @@ pub fn check_part(plan: &Plan, part: &Part, counted: &Counted) -> Result<()> {
         Measured::Unit { krate, tests, .. } => {
             let info = plan.crates.get(krate).context("an unknown crate")?;
             ensure!(
-                total.is_measured() || part.files.is_empty() && *tests == 0 || !counted.has_code(&info.prefix()),
+                total.is_measured()
+                    || part.files.is_empty() && *tests == 0
+                    || !counted.has_code(&info.prefix()),
                 "{krate} has code and no figure"
             );
-            ensure!(part.test_ids.as_ref().is_none_or(|ids| ids.len() as u64 == *tests), "{krate} has a different number of test identities than executed tests");
+            ensure!(
+                part.test_ids
+                    .as_ref()
+                    .is_none_or(|ids| ids.len() as u64 == *tests),
+                "{krate} has a different number of test identities than executed tests"
+            );
         }
         Measured::Gold { fixtures } => ensure!(
             *fixtures > 0
@@ -320,9 +329,14 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
                 seconds,
                 integration,
             } => {
-                let all = test_sets.entry(krate.clone()).or_insert_with(|| Some(BTreeSet::new()));
+                let all = test_sets
+                    .entry(krate.clone())
+                    .or_insert_with(|| Some(BTreeSet::new()));
                 if let (Some(all_ids), Some(part_ids)) = (all.as_mut(), part.test_ids.as_ref()) {
-                    ensure!(all_ids.is_disjoint(part_ids), "a unit test of {krate} was executed twice");
+                    ensure!(
+                        all_ids.is_disjoint(part_ids),
+                        "a unit test of {krate} was executed twice"
+                    );
                     all_ids.extend(part_ids.iter().cloned());
                 } else {
                     *all = None;
@@ -353,12 +367,18 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
 
     // Coverage supplied by a companion crate belongs to the actual product
     // crate. A selected package may also own tests but no production code.
-    let owners: BTreeSet<&str> = merged.unit.keys().filter_map(|path| crate_of(plan, path)).collect();
+    let owners: BTreeSet<&str> = merged
+        .unit
+        .keys()
+        .filter_map(|path| crate_of(plan, path))
+        .collect();
     for owner in owners {
         unit_crates.entry(owner).or_default();
     }
     for (name, info) in &plan.crates {
-        let exercised = test_sets.keys().any(|supplier| plan.crates[supplier].test_dependencies.contains(name));
+        let exercised = test_sets
+            .keys()
+            .any(|supplier| plan.crates[supplier].test_dependencies.contains(name));
         if !info.test_crate && (plan.mode == Mode::Full || exercised) {
             unit_crates.entry(name).or_default();
         }
@@ -370,14 +390,24 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
     let mut comparable = divide(plan, &unit_only).crates;
     let mut comparison_crates = BTreeMap::new();
     for &owner in unit_crates.keys() {
-        let tests = test_sets.iter().filter(|(supplier, _)| {
-            supplier.as_str() == owner || plan.crates[supplier.as_str()].test_dependencies.contains(owner)
-        }).map(|(supplier, tests)| (supplier.clone(), tests.clone())).collect();
-        comparison_crates.insert(owner.to_owned(), CrateEvidence {
-            dir: plan.crates[owner].dir.clone(),
-            tests,
-            report: comparable.remove(owner).unwrap_or_default(),
-        });
+        let tests = test_sets
+            .iter()
+            .filter(|(supplier, _)| {
+                supplier.as_str() == owner
+                    || plan.crates[supplier.as_str()]
+                        .test_dependencies
+                        .contains(owner)
+            })
+            .map(|(supplier, tests)| (supplier.clone(), tests.clone()))
+            .collect();
+        comparison_crates.insert(
+            owner.to_owned(),
+            CrateEvidence {
+                dir: plan.crates[owner].dir.clone(),
+                tests,
+                report: comparable.remove(owner).unwrap_or_default(),
+            },
+        );
     }
 
     // Both reports are about the same product: the code that either kind of
@@ -430,21 +460,46 @@ pub fn merge(plan: &Plan, parts: &[Part], counted: &Counted) -> Result<(Report, 
 fn gold_inputs(plan: &Plan, parts: &[&Part]) -> BTreeMap<String, BTreeSet<String>> {
     let mut inputs: BTreeMap<String, Option<BTreeSet<String>>> = BTreeMap::new();
     for part in parts {
-        let Some(job) = plan.jobs.iter().find(|job| job.name == part.job) else { continue };
-        let Work::Gold { suite, language, .. } = &job.work else { continue };
-        let Measured::Gold { fixtures } = &part.measured else { continue };
-        let ids: BTreeSet<_> = job.gold_fixtures.iter().map(|fixture| format!("{}:{language}:{fixture}", suite.name())).collect();
+        let Some(job) = plan.jobs.iter().find(|job| job.name == part.job) else {
+            continue;
+        };
+        let Work::Gold {
+            suite, language, ..
+        } = &job.work
+        else {
+            continue;
+        };
+        let Measured::Gold { fixtures } = &part.measured else {
+            continue;
+        };
+        let ids: BTreeSet<_> = job
+            .gold_fixtures
+            .iter()
+            .map(|fixture| format!("{}:{language}:{fixture}", suite.name()))
+            .collect();
         let known = ids.len() as u64 == *fixtures && !ids.is_empty();
-        for division in ["all".to_owned(), format!("kind:{}", suite.name()), format!("language:{language}")] {
-            let set = inputs.entry(division).or_insert_with(|| Some(BTreeSet::new()));
-            if let Some(set_ids) = set.as_mut().filter(|set_ids| known && set_ids.is_disjoint(&ids)) {
+        for division in [
+            "all".to_owned(),
+            format!("kind:{}", suite.name()),
+            format!("language:{language}"),
+        ] {
+            let set = inputs
+                .entry(division)
+                .or_insert_with(|| Some(BTreeSet::new()));
+            if let Some(set_ids) = set
+                .as_mut()
+                .filter(|set_ids| known && set_ids.is_disjoint(&ids))
+            {
                 set_ids.extend(ids.iter().cloned());
             } else {
                 *set = None;
             }
         }
     }
-    inputs.into_iter().filter_map(|(name, ids)| ids.map(|ids| (name, ids))).collect()
+    inputs
+        .into_iter()
+        .filter_map(|(name, ids)| ids.map(|ids| (name, ids)))
+        .collect()
 }
 
 /// The gold report of `all` that the parts cover. A share of the parts is
@@ -550,7 +605,11 @@ pub fn run(args: &CombineArgs) -> Result<()> {
     // Reports to compare with that can't be read are no reason to have none.
     let baseline = args.baseline.as_deref().and_then(|folder| {
         read_report(folder).unwrap_or_else(|error| {
-            writeln!(std::io::stdout(), "::warning::the reports to compare with: {error:#}").expect("writing task output");
+            writeln!(
+                std::io::stdout(),
+                "::warning::the reports to compare with: {error:#}"
+            )
+            .expect("writing task output");
             None
         })
     });
@@ -580,4 +639,3 @@ pub fn run(args: &CombineArgs) -> Result<()> {
     super::comparison::publish(&super::comparison::compare(&report, before))?;
     actions::summary(&summary)
 }
-

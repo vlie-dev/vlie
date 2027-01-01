@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_item_tree::decl_syntax::{KotlinBody, kotlin_body, kt_expression_body_range};
 use vlie_core::Language;
-use vlie_parse_queries::{AstNode, SyntaxNode};
+use vlie_item_tree::decl_syntax::{KotlinBody, kotlin_body, kt_expression_body_range};
 use vlie_item_tree::declaration_nodes;
 use vlie_parse_queries::ParseMode;
+use vlie_parse_queries::{AstNode, SyntaxNode};
 
 fn root(text: &str, language: Language, mode: ParseMode) -> SyntaxNode {
     match language {

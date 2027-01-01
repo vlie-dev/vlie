@@ -101,4 +101,3 @@ pub fn dynamic_dependency<'a>(headers: &'a str, dynamic: &'a str) -> Option<&'a 
         .or_else(|| dynamic.lines().find(|line| names(line, "NEEDED")))
         .map(str::trim)
 }
-

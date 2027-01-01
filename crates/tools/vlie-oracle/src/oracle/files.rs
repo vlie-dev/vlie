@@ -10,10 +10,10 @@
 //! (REQ-9746): kotlinc compiles a module's Kotlin files beside its Java
 //! files, and javac its Java files against the classes kotlinc wrote.
 
-use std::io::Write as _;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -763,4 +763,3 @@ fn run_vlie(
     }
     Ok(found)
 }
-

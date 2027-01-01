@@ -30,7 +30,11 @@ pub fn plan(paths: &[PathBuf], out: &Path) -> Result<Vec<Subject>> {
     let mut mixed = BTreeSet::new();
     visit_tests(paths, |name, bundle| {
         if skip_reason(&bundle, KotlinSuite::All).is_none() {
-            let names = if bundle.is_mixed() { &mut mixed } else { &mut kotlin };
+            let names = if bundle.is_mixed() {
+                &mut mixed
+            } else {
+                &mut kotlin
+            };
             ensure!(names.insert(name), "duplicate compiler test identity");
         }
         Ok(())
@@ -61,7 +65,13 @@ pub fn plan(paths: &[PathBuf], out: &Path) -> Result<Vec<Subject>> {
                 format!("{label}: {first_folder} ({first_file} to {last_file})")
             };
             fs::write(out.join(&only), serde_json::to_vec(group)?)?;
-            result.push(Subject { suite, shard: "1/1", tag, name, only });
+            result.push(Subject {
+                suite,
+                shard: "1/1",
+                tag,
+                name,
+                only,
+            });
         }
     }
     fs::write(out.join("include.json"), serde_json::to_vec(&result)?)?;
@@ -80,7 +90,10 @@ pub fn read_selection(path: &Path) -> Result<BTreeSet<String>> {
     ensure!(!names.is_empty(), "empty compiler test selection");
     let mut selected = BTreeSet::new();
     for name in names {
-        ensure!(!name.is_empty() && selected.insert(name), "empty or duplicate compiler test identity");
+        ensure!(
+            !name.is_empty() && selected.insert(name),
+            "empty or duplicate compiler test identity"
+        );
     }
     Ok(selected)
 }

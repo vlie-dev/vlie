@@ -9,16 +9,17 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use crate::kotlin_receiver_completion::type_receiver_call;
+use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::state::ImplicitIt;
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback;
 use vlie_inference_type_attribution::invocation_types::Pass;
 
 use vlie_inference_candidate_mapping::property_invoke_candidates::member_invokes;
 use vlie_inference_candidate_mapping::property_invoke_candidates::takes_callback_shapes;
+use vlie_inference_expression_disambiguation::function_value_applicability::holds_so_far;
 use vlie_inference_functional::function_value_checks::report_nullable_function;
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
@@ -27,7 +28,6 @@ use vlie_inference_functional::function_value_checks::report_nullable_function;
 use vlie_inference_member_attribution::function_receiver_calls::function_invocations;
 use vlie_inference_member_attribution::function_receiver_calls::receiver_function_params;
 use vlie_inference_receiver_lookup::callable_type::unwrap_callable_type;
-use vlie_inference_expression_disambiguation::function_value_applicability::holds_so_far;
 use vlie_inference_type_attribution::function_value_shapes::extension_function_of;
 use vlie_inference_type_attribution::function_value_shapes::function_value_params;
 
@@ -457,12 +457,13 @@ pub fn invoked_by_scoped_extension<'db, Walk: vlie_inference_context::ExprWalk<'
         value,
         ArityFallback::Refused,
     );
-    let given = vlie_inference_expression_disambiguation::member_extension_candidates::member_extensions(
-        ctx,
-        call.expr_id,
-        invoke.method_name,
-        &|name| names.contains(name),
-    );
+    let given =
+        vlie_inference_expression_disambiguation::member_extension_candidates::member_extensions(
+            ctx,
+            call.expr_id,
+            invoke.method_name,
+            &|name| names.contains(name),
+        );
     names.iter().any(|name| {
         let scoped = given.contains(name)
             || match name.name {

@@ -396,20 +396,31 @@ pub mod rename_cli;
 pub mod script_cli;
 pub mod timings;
 
-use vlie::BUILD_ID;
-use vlied_output::{doctor, list_groups, project_cli, streams};
 use command::run_command;
 use process::{EXIT_ON_PANIC, check_failure_exit, run_watch_command, terminal_state};
+use vlie::BUILD_ID;
+use vlied_output::{doctor, list_groups, project_cli, streams};
 
-pub mod mcp;
 pub mod bench;
+pub mod mcp;
 
-pub use vlie_salsa::{CallCancellation};
-pub use vlied_check::{ChangedMode, CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckScopeReport, CheckTimings, FileTiming, Measure, Session, SharingContext, SourceStats, Surroundings, TextInput, WatchScope, cst_dump, open_store, read_source, worker_editor_buffers, worker_text_sources};
-pub use vlied_engine::{EditorRun, QueryError, QueryResult, RunSource, WorkspaceSession, run_check, run_check_for_output, run_check_scoped, run_script_with_editor};
-pub use vlied_edit_commands::{check_fix};
-pub use vlied_navigation::{navigation};
-pub use vlied_script_commands::{read_overlays, script};
-pub use vlied_output::{FileDiagnostic, RelatedLocation, STDIN_NAME, agent, init, output, relativize, stale_model_diagnostic, version};
-pub use vlied_watch::{WatchError, WatchOptions, run_check_watch};
+pub use vlie_salsa::CallCancellation;
+pub use vlied_check::{
+    ChangedMode, CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope,
+    CheckScopeReport, CheckTimings, FileTiming, Measure, Session, SharingContext, SourceStats,
+    Surroundings, TextInput, WatchScope, cst_dump, open_store, read_source, worker_editor_buffers,
+    worker_text_sources,
+};
+pub use vlied_edit_commands::check_fix;
 pub use vlied_edit_commands::{editor_session, fix, refactor, transaction};
+pub use vlied_engine::{
+    EditorRun, QueryError, QueryResult, RunSource, WorkspaceSession, run_check,
+    run_check_for_output, run_check_scoped, run_script_with_editor,
+};
+pub use vlied_navigation::navigation;
+pub use vlied_output::{
+    FileDiagnostic, RelatedLocation, STDIN_NAME, agent, init, output, relativize,
+    stale_model_diagnostic, version,
+};
+pub use vlied_script_commands::{read_overlays, script};
+pub use vlied_watch::{WatchError, WatchOptions, run_check_watch};

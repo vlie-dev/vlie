@@ -11,8 +11,8 @@ use std::time::Instant;
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::evaluation::EvalMode;
 use vlie_salsa::VlieDatabase;
-use vlie_script::{DiagnosticsDelta, Limits, RunOutput, Script, ScriptError, SemanticGate};
 use vlie_script::StagedTrial;
+use vlie_script::{DiagnosticsDelta, Limits, RunOutput, Script, ScriptError, SemanticGate};
 use vlie_vfs::Vfs;
 
 use super::{CheckSettings, transaction};
@@ -52,11 +52,7 @@ impl CheckSettings {
         (started, limits): (Instant, Limits),
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<Admitted, ScriptError> {
-        let Gated {
-            db,
-            vfs,
-            layout,
-        } = workspace;
+        let Gated { db, vfs, layout } = workspace;
         let tx = SemanticGate {
             root: &self.project_root,
             vfs,
@@ -84,11 +80,7 @@ impl CheckSettings {
         (started, limits): (Instant, Limits),
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<DiagnosticsDelta, ScriptError> {
-        let Gated {
-            db,
-            vfs,
-            layout,
-        } = workspace;
+        let Gated { db, vfs, layout } = workspace;
         SemanticGate {
             root: &self.project_root,
             vfs,

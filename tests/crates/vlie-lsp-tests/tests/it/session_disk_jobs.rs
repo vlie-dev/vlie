@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::ops::ControlFlow;
-use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::router::Router;
 use vlie_lsp_execution::disk::run_job;
-use vlie_lsp_session::executor::jobs::{DiskKind, DiskOrigin, on_disk, on_job, spawn_disk_job};
 use vlie_lsp_scheduling::execution::Run;
+use vlie_lsp_session::executor::jobs::{DiskKind, DiskOrigin, on_disk, on_job, spawn_disk_job};
+use vlie_lsp_session::router::Router;
+use vlie_lsp_session::server::ServerState;
 
 /// REQ-1305: a live disk request pins no database revision and
 /// allows a real editor change to land before its worker is released.
@@ -38,35 +38,34 @@ async fn delayed_disk_request_does_not_hold_a_snapshot_or_delay_an_edit() {
     let (release, blocked) = std::sync::mpsc::channel::<()>();
     let pending = parking_lot::Mutex::new(Some((entered, blocked)));
     let scheduler = vlie_runtime::scheduler::Scheduler::new(1, 1).unwrap();
-    let mut wire =
-        vlie_lsp_tests::wire::Wire::serve_with_scheduler(scheduler, move |router| {
-            router
-                .request::<Disk, _>(move |state, _| {
-                    let (entered, blocked) = pending.lock().take().unwrap();
-                    on_disk(
-                        state,
-                        &state.roots,
-                        move || {
-                            entered.send(()).unwrap();
-                            blocked.recv().unwrap();
-                        },
-                        |_, ()| Ok(json!("finished")),
-                    )
-                })
-                .request::<Inspect, _>(move |state, _| {
-                    let file = state.workspace.vfs.lookup(&path).unwrap();
-                    let text = state
-                        .workspace
-                        .db
-                        .lookup_file(file)
-                        .unwrap()
-                        .content(&state.workspace.db);
-                    std::future::ready(Ok(json!({
-                        "snapshots": state.workspace.db.outstanding_snapshots(),
-                        "text": text.as_ref(),
-                    })))
-                });
-        });
+    let mut wire = vlie_lsp_tests::wire::Wire::serve_with_scheduler(scheduler, move |router| {
+        router
+            .request::<Disk, _>(move |state, _| {
+                let (entered, blocked) = pending.lock().take().unwrap();
+                on_disk(
+                    state,
+                    &state.roots,
+                    move || {
+                        entered.send(()).unwrap();
+                        blocked.recv().unwrap();
+                    },
+                    |_, ()| Ok(json!("finished")),
+                )
+            })
+            .request::<Inspect, _>(move |state, _| {
+                let file = state.workspace.vfs.lookup(&path).unwrap();
+                let text = state
+                    .workspace
+                    .db
+                    .lookup_file(file)
+                    .unwrap()
+                    .content(&state.workspace.db);
+                std::future::ready(Ok(json!({
+                    "snapshots": state.workspace.db.outstanding_snapshots(),
+                    "text": text.as_ref(),
+                })))
+            });
+    });
     wire.initialize_ready(json!({
         "rootUri": vlie_lsp_session::uri::from_path(folder.path()).0,
         "capabilities": {},
@@ -74,9 +73,13 @@ async fn delayed_disk_request_does_not_hold_a_snapshot_or_delay_an_edit() {
         "trace": "messages"
     }))
     .await;
-    wire.notify("textDocument/didOpen", json!({
-        "textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": "class A {}"}
-    })).await;
+    wire.notify(
+        "textDocument/didOpen",
+        json!({
+            "textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": "class A {}"}
+        }),
+    )
+    .await;
     wire.wait_for_usage_collection().await;
     wire.send_request(1, "test/disk", Value::Null).await;
     tokio::time::timeout(std::time::Duration::from_secs(10), wait)
@@ -190,8 +193,7 @@ fn disk_delivery_rejects_an_obsolete_origin() {
     state.roots.push(root.clone());
     state.client_trust = vlie_sync_dispatch::TrustPolicy::ClientTrusted;
     let request = DiskOrigin::new(&state, std::slice::from_ref(&root), DiskKind::Request);
-    let notification =
-        DiskOrigin::new(&state, std::slice::from_ref(&root), DiskKind::Notification);
+    let notification = DiskOrigin::new(&state, std::slice::from_ref(&root), DiskKind::Notification);
     assert!(request.is_current(&state));
     assert!(notification.is_current(&state));
     state.connection_id += 1;
@@ -264,37 +266,35 @@ async fn disk_request_cancellation_suppresses_delivery() {
         let delivered = Arc::new(AtomicUsize::new(0));
         let effects = delivered.clone();
         let scheduler = vlie_runtime::scheduler::Scheduler::new(1, 1).unwrap();
-        let mut wire =
-            vlie_lsp_tests::wire::Wire::serve_with_scheduler(scheduler, move |router| {
-                router.state_mut().set_trust_config_dir(Some(config_path));
-                router
-                    .request::<Disk, _>(move |state, _| {
-                        let (entered, blocked) = pending.lock().take().unwrap();
-                        let effects = effects.clone();
-                        on_disk(
-                            state,
-                            &state.roots,
-                            move || {
-                                entered.send(()).unwrap();
-                                blocked.recv().unwrap();
-                            },
-                            move |_, ()| {
-                                effects.fetch_add(1, Ordering::SeqCst);
-                                Ok(Value::Null)
-                            },
-                        )
-                    })
-                    .request::<Revoke, _>(|state, revoke| {
-                        if revoke == Value::Bool(true) {
-                            state.client_trust =
-                                vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
-                        }
-                        std::future::ready(Ok(Value::Null))
-                    })
-                    .request::<Fence, _>(|state, _| {
-                        on_disk(state, &[], || (), |_, ()| Ok(Value::Null))
-                    });
-            });
+        let mut wire = vlie_lsp_tests::wire::Wire::serve_with_scheduler(scheduler, move |router| {
+            router.state_mut().set_trust_config_dir(Some(config_path));
+            router
+                .request::<Disk, _>(move |state, _| {
+                    let (entered, blocked) = pending.lock().take().unwrap();
+                    let effects = effects.clone();
+                    on_disk(
+                        state,
+                        &state.roots,
+                        move || {
+                            entered.send(()).unwrap();
+                            blocked.recv().unwrap();
+                        },
+                        move |_, ()| {
+                            effects.fetch_add(1, Ordering::SeqCst);
+                            Ok(Value::Null)
+                        },
+                    )
+                })
+                .request::<Revoke, _>(|state, revoke| {
+                    if revoke == Value::Bool(true) {
+                        state.client_trust = vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
+                    }
+                    std::future::ready(Ok(Value::Null))
+                })
+                .request::<Fence, _>(|state, _| {
+                    on_disk(state, &[], || (), |_, ()| Ok(Value::Null))
+                });
+        });
         wire.initialize_ready(json!({
             "rootUri": root.0,
             "capabilities": {},
@@ -357,9 +357,8 @@ fn a_panicking_job_is_caught_with_its_message() {
     assert!(matches!(run_job(|| 7), Run::Done(7)));
     let panicked = run_job(|| -> u8 { panic!("a broken job") });
     assert!(matches!(panicked, Run::Panicked(ref m) if m.contains("a broken job")));
-    let cancelled = run_job(|| -> u8 {
-        std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite))
-    });
+    let cancelled =
+        run_job(|| -> u8 { std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite)) });
     assert!(matches!(cancelled, Run::Cancelled));
 }
 

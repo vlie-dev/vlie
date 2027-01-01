@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask::ci::test_crates::*;
     use std::path::{Path, PathBuf};
+    use vlie_xtask::ci::test_crates::*;
 
     #[test]
     fn a_job_runs_its_part_of_the_archive_or_all_of_it() {
@@ -15,7 +15,12 @@ mod cases {
                 partition: partition.to_owned(),
             };
             let command = command(Path::new("/repo"), &args, "vlie-cfg-queries");
-            assert!(command.get_envs().any(|(name, value)| name == "VLIE_TEST_EXACT_ARCHIVE" && value == Some(std::ffi::OsStr::new("1"))));
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(name, value)| name == "VLIE_TEST_EXACT_ARCHIVE"
+                        && value == Some(std::ffi::OsStr::new("1")))
+            );
             let arguments: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
             arguments.join(" ")
         };

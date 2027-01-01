@@ -34,11 +34,11 @@ mod server_notices;
 mod slots_api;
 mod stub_checks;
 mod support;
+mod sweep_api;
 mod test_jobs_workflow;
 mod verification_scope;
 mod workflow_rules;
 mod workspace_api;
-mod sweep_api;
 mod worktree_api;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner

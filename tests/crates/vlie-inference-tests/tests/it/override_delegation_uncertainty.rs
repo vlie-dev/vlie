@@ -4,9 +4,9 @@
 use vlie_declaration_index::resolve_type_id_in_view;
 use vlie_salsa::TestDb;
 
-use vlie_type_overrides::override_table::{override_table, resolved_supertype_members};
 use vlie_declaration_index::ClassViewKey;
 use vlie_type_model::{Nullability, Type, TypeKind};
+use vlie_type_overrides::override_table::{override_table, resolved_supertype_members};
 
 #[test]
 fn uncertain_delegated_conflict_propagates_to_slot_and_subclass() {
@@ -53,7 +53,15 @@ fn uncertain_delegated_conflict_propagates_to_slot_and_subclass() {
         "uncertain delegated member must mark the matching slot uncertain on C"
     );
 
-    let c_type = Type::new(db, TypeKind::Applied { base: c_id, args: Box::default(), outer: None }, Nullability::NotNull);
+    let c_type = Type::new(
+        db,
+        TypeKind::Applied {
+            base: c_id,
+            args: Box::default(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
     let c_super = resolved_supertype_members(db, view, c_type);
     assert!(
         !c_super.uncertain_members().is_empty(),

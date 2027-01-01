@@ -874,7 +874,6 @@ fn exponential_alias_chain_expands_in_bounded_nodes_and_time() {
     use std::fmt::Write;
     use std::hash::{Hash, Hasher};
 
-
     let mut src = String::from("package exp\nclass Pair<A, B>\n");
     // 1. Symmetric doubling chain: A30 has 2^30 Int leaves in a naive tree.
     src.push_str("typealias A0 = Int\n");
@@ -958,7 +957,6 @@ fn exponential_alias_chain_expands_in_bounded_nodes_and_time() {
     let c64_loc = type_alias_named(db.db(), file, &named(&[], "C64", vec![])).expect("C64");
     let c64 = expanded_alias_decl(db.db(), file, c64_loc).expect("C64 expanded");
     assert_eq!(fqn_string(&c64.body.to_type_ref(db.db())), "kotlin.Int");
-
 }
 
 /// Recursive aliases — direct, mutual, in a type argument, through an import,

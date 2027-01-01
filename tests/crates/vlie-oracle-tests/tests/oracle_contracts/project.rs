@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        fs,
+        path::{Path, PathBuf},
+    };
     use vlie_oracle::oracle::project::*;
-    use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf}};
+    use vlie_oracle::oracle::{KeyMap, Level, javac::FullPathJavac, parse::ToolDiagnostic, report};
     use vlie_sync_dispatch::ProjectConfig;
-    use vlie_oracle::oracle::{KeyMap, Level, parse::ToolDiagnostic, report, javac::FullPathJavac};
 
     const JAVAC_25: Levels = Levels { min: 8, max: 25 };
 
@@ -489,9 +493,13 @@ mod cases {
         let dir = tempfile::tempdir().unwrap();
         let classes = dir.path().join("classes");
         fs::create_dir(&classes).unwrap();
-        fs::write(classes.join("module-info.class"), include_bytes!(
-            "../../../vlie-binary-library-tests/tests/fixtures/modules/api/module-info.class"
-        )).unwrap();
+        fs::write(
+            classes.join("module-info.class"),
+            include_bytes!(
+                "../../../vlie-binary-library-tests/tests/fixtures/modules/api/module-info.class"
+            ),
+        )
+        .unwrap();
         let descriptor = dir.path().join("module-info.java");
         fs::write(&descriptor, "module api {}\n").unwrap();
         let run = Run {
@@ -509,18 +517,33 @@ mod cases {
                 "api=/build/classes",
                 "--patch-module=java.base=/b/stub.jar",
                 "--patch-module=api=/x",
-            ].map(str::to_owned).to_vec(),
+            ]
+            .map(str::to_owned)
+            .to_vec(),
             module: ":api".into(),
             jdk: None,
             werror: false,
         };
-        let args = javac_args(&run, Setting::Default, &Platform::Own, &dir.path().join("args"));
-        let patches: Vec<_> = args.iter().enumerate().filter(|(_, arg)| arg.starts_with("--patch-module")).collect();
+        let args = javac_args(
+            &run,
+            Setting::Default,
+            &Platform::Own,
+            &dir.path().join("args"),
+        );
+        let patches: Vec<_> = args
+            .iter()
+            .enumerate()
+            .filter(|(_, arg)| arg.starts_with("--patch-module"))
+            .collect();
         assert_eq!(patches.len(), 2);
         assert_eq!(patches[0].1, "--patch-module=java.base=/b/stub.jar");
         assert_eq!(patches[1].1, "--patch-module");
         assert_eq!(args[patches[1].0 + 1], format!("api={}", classes.display()));
-        assert!(!args.iter().any(|arg| arg == "api=/build/classes" || arg == "--patch-module=api=/x"));
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg == "api=/build/classes" || arg == "--patch-module=api=/x")
+        );
     }
 
     /// A JDK home whose `release` file says `version`.

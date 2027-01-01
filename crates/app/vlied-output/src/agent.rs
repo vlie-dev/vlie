@@ -167,7 +167,10 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
                 (
                     partial_ast(&start),
                     enclosing_scope(start).unwrap_or(serde_json::Value::Null),
-                    parsed.recovery.span(range).unwrap_or(serde_json::Value::Null),
+                    parsed
+                        .recovery
+                        .span(range)
+                        .unwrap_or(serde_json::Value::Null),
                 )
             }
             _ => (
@@ -380,5 +383,3 @@ fn recovery_span(ranges: &[TextRange], range: TextRange) -> Option<serde_json::V
         "range": [u32::from(recovery.start()), u32::from(recovery.end())]
     }))
 }
-
-

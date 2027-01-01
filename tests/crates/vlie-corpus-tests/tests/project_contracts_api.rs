@@ -6,11 +6,16 @@
 use vlie_test_support as _;
 
 mod driver {
-    use vlie_real_project_corpus::check_corpus::{engine_jobs, select, order_projects, job_count, InFlight, progress_line, prepare, prepare_with_clock, record_preparation, exit_status, ProjectReport, ReportContext, Detail, RenderedRun, render_reports, render_delta, report_coverage, detached_args, baseline, check::unmeasured_report};
     use anyhow::{Result, bail};
     use std::ffi::OsString;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use vlie_real_project_corpus::check_corpus::{
+        Detail, InFlight, ProjectReport, RenderedRun, ReportContext, baseline,
+        check::unmeasured_report, detached_args, engine_jobs, exit_status, job_count,
+        order_projects, prepare, prepare_with_clock, progress_line, record_preparation,
+        render_delta, render_reports, report_coverage, select,
+    };
     use vlie_real_project_corpus::projects;
 
     /// REQ-7022: concurrent projects times workers never exceeds the cores.
@@ -150,11 +155,13 @@ mod driver {
         a.distinct_codes = 1;
         a.parse_failure_files = 1;
         a.unresolved_per_kloc = 2.5;
-        a.exclusions.push(vlie_real_project_corpus::check_corpus::artifact::ExclusionReport {
-            prefix: "gen".into(),
-            reason: "generated".into(),
-            count: 4,
-        });
+        a.exclusions.push(
+            vlie_real_project_corpus::check_corpus::artifact::ExclusionReport {
+                prefix: "gen".into(),
+                reason: "generated".into(),
+                count: 4,
+            },
+        );
         let env = super::environment::env("test", "jdk");
         let reports = || {
             vec![(
@@ -332,9 +339,12 @@ mod driver {
         let checkout = tempfile::tempdir().unwrap();
         let start = std::time::Instant::now();
         let mut times = [0, 20, 20, 30].into_iter();
-        let prepared = prepare_with_clock(&[project], false, |_| {
-            Ok(checkout.path().to_path_buf())
-        }, || start + std::time::Duration::from_millis(times.next().unwrap()));
+        let prepared = prepare_with_clock(
+            &[project],
+            false,
+            |_| Ok(checkout.path().to_path_buf()),
+            || start + std::time::Duration::from_millis(times.next().unwrap()),
+        );
         assert!(times.next().is_none());
         let mut run = super::artifact::run("a", &[(project.name, 0), ("another", 0)]);
         record_preparation(&mut run.projects, &prepared.times);
@@ -452,8 +462,10 @@ mod driver {
 }
 
 mod artifact {
-    use vlie_real_project_corpus::check_corpus::artifact::{RunArtifact, ProjectArtifact, SyncStatus, ARTIFACT_DIR, current_commit, observed_codes};
     use std::collections::BTreeMap;
+    use vlie_real_project_corpus::check_corpus::artifact::{
+        ARTIFACT_DIR, ProjectArtifact, RunArtifact, SyncStatus, current_commit, observed_codes,
+    };
 
     #[test]
     fn current_commit_uses_the_workspace_repository() {
@@ -693,9 +705,16 @@ mod artifact {
 }
 
 mod baseline {
-    use vlie_real_project_corpus::check_corpus::{DiagnosticRecord, baseline::{Baseline, BaselineEntry, ExcludedPath, baseline_path, load_existing_baseline, compare, is_under}, workspace_root};
-    use std::path::{Path, PathBuf};
     use anyhow::Result;
+    use std::path::{Path, PathBuf};
+    use vlie_real_project_corpus::check_corpus::{
+        DiagnosticRecord,
+        baseline::{
+            Baseline, BaselineEntry, ExcludedPath, baseline_path, compare, is_under,
+            load_existing_baseline,
+        },
+        workspace_root,
+    };
     use vlie_real_project_corpus::projects;
 
     /// REQ-8870: the committed baseline lives under the workspace root.
@@ -952,8 +971,14 @@ mod baseline {
 
 mod cache {
     use super::environment::env;
-    use vlie_real_project_corpus::check_corpus::{cache::{self, CachedRun, binaries_digest, path, load, store}, artifact::SeverityCounts, environment::Environment, download::REVISION_FILE, sync::stamp_path};
     use std::path::{Path, PathBuf};
+    use vlie_real_project_corpus::check_corpus::{
+        artifact::SeverityCounts,
+        cache::{self, CachedRun, binaries_digest, load, path, store},
+        download::REVISION_FILE,
+        environment::Environment,
+        sync::stamp_path,
+    };
 
     fn inputs() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -962,11 +987,7 @@ mod cache {
         std::fs::write(engine_beside(&binary), "engine").unwrap();
         let baseline = dir.path().join("baseline.json");
         std::fs::write(&baseline, "{}").unwrap();
-        std::fs::write(
-            dir.path().join(REVISION_FILE),
-            "a\n",
-        )
-        .unwrap();
+        std::fs::write(dir.path().join(REVISION_FILE), "a\n").unwrap();
         (dir, binary, baseline)
     }
 
@@ -1106,15 +1127,24 @@ mod cache {
 }
 
 mod check {
+    use anyhow::Result;
+    use std::path::{Path, PathBuf};
+    use vlie_real_project_corpus::check_corpus::baseline::{
+        Baseline, BaselineEntry, write_baseline,
+    };
     use vlie_real_project_corpus::check_corpus::check::run::{
         check_arguments, parse_peak_rss, parse_terminating_signal, relativize, split_time_report,
     };
-    use vlie_real_project_corpus::check_corpus::{CheckCorpusArgs, ProjectReport, artifact, baseline, cache, check::{vlie_build, IncompleteBuilds, Preparation, check_one, staleness, check_project, run::{run_vlie_check, crash_excerpt}}};
-    use std::path::{Path, PathBuf};
-    use anyhow::Result;
-    use vlie_real_project_corpus::projects;
-    use vlie_real_project_corpus::check_corpus::baseline::{Baseline, BaselineEntry, write_baseline};
     use vlie_real_project_corpus::check_corpus::environment::Environment;
+    use vlie_real_project_corpus::check_corpus::{
+        CheckCorpusArgs, ProjectReport, artifact, baseline, cache,
+        check::{
+            IncompleteBuilds, Preparation, check_one, check_project,
+            run::{crash_excerpt, run_vlie_check},
+            staleness, vlie_build,
+        },
+    };
+    use vlie_real_project_corpus::projects;
 
     /// The implicit build uses the workspace for both Cargo and its output.
     #[test]
@@ -1223,7 +1253,11 @@ mod check {
 
     /// The command's arguments for a check of one project.
     #[cfg(unix)]
-    fn arguments(update_baseline: bool, verify_determinism: bool, no_cache: bool) -> CheckCorpusArgs {
+    fn arguments(
+        update_baseline: bool,
+        verify_determinism: bool,
+        no_cache: bool,
+    ) -> CheckCorpusArgs {
         CheckCorpusArgs {
             update_baseline,
             project: None,
@@ -1799,7 +1833,8 @@ mod check {
         assert_eq!(artifact["added_diagnostics"][0]["column"], 5);
         assert_eq!(artifact["added_diagnostics"][1]["message"], "third");
         assert_eq!(artifact["added_diagnostics"][1]["column"], 9);
-        let round_trip: artifact::ProjectArtifact = serde_json::from_value(artifact.clone()).unwrap();
+        let round_trip: artifact::ProjectArtifact =
+            serde_json::from_value(artifact.clone()).unwrap();
         assert_eq!(round_trip.added_diagnostics.len(), 2);
         assert_eq!(
             round_trip.added_diagnostics[0].message.as_deref(),
@@ -1954,7 +1989,9 @@ mod check {
         .unwrap();
         std::fs::write(root.path().join("vlied"), "engine").unwrap();
         std::fs::write(
-            project.path().join(vlie_real_project_corpus::check_corpus::download::REVISION_FILE),
+            project
+                .path()
+                .join(vlie_real_project_corpus::check_corpus::download::REVISION_FILE),
             "a\n",
         )
         .unwrap();
@@ -2129,10 +2166,13 @@ mod check {
 }
 
 mod download {
-    use vlie_real_project_corpus::check_corpus::download::{REVISION_FILE, Snapshot, cache_dir, snapshot, ensure_downloaded, ensure_snapshot, sparse_patterns, head};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use vlie_real_project_corpus::check_corpus::download::{
+        REVISION_FILE, Snapshot, cache_dir, ensure_downloaded, ensure_snapshot, head, snapshot,
+        sparse_patterns,
+    };
     use vlie_real_project_corpus::projects::{self, Model};
 
     #[test]
@@ -2498,11 +2538,14 @@ mod download {
 }
 
 mod environment {
-    use vlie_real_project_corpus::check_corpus::environment::{VERSION, Environment, Provenance, machine_id, persisted_machine_id, state_directory, toolchain};
     use std::ffi::OsString;
-    use std::path::PathBuf;
     #[cfg(unix)]
     use std::path::Path;
+    use std::path::PathBuf;
+    use vlie_real_project_corpus::check_corpus::environment::{
+        Environment, Provenance, VERSION, machine_id, persisted_machine_id, state_directory,
+        toolchain,
+    };
 
     pub(crate) fn env(machine: &str, toolchain: &str) -> Environment {
         Environment {
@@ -2820,8 +2863,8 @@ mod environment {
 }
 
 mod openjdk {
-    use vlie_real_project_corpus::check_corpus::openjdk::{Os, units, model, ensure_model};
     use std::path::{Path, PathBuf};
+    use vlie_real_project_corpus::check_corpus::openjdk::{Os, ensure_model, model, units};
 
     fn write(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -3090,7 +3133,6 @@ mod openjdk {
 mod jdk {
     use vlie_real_project_corpus::check_corpus::openjdk::jdk::installed_jdk;
 
-
     /// The JDK a tree compiles on is an installed one of its own feature
     /// version, read from the `release` file every JDK carries.
     #[test]
@@ -3132,8 +3174,9 @@ mod jdk {
 mod settings {
     use std::path::Path;
 
-    use vlie_real_project_corpus::check_corpus::openjdk::{Os, model, units, settings::read_build_settings};
-
+    use vlie_real_project_corpus::check_corpus::openjdk::{
+        Os, model, settings::read_build_settings, units,
+    };
 
     fn write(path: &Path) {
         write_text(path, "class A {}");
@@ -3145,7 +3188,12 @@ mod settings {
     }
 
     /// The model of the tree at `tree` with its make files read for `os`.
-    fn modeled(tree: &Path, feature: u8, os: Os, image: &[&str]) -> vlie_sync_dispatch::ProjectConfig {
+    fn modeled(
+        tree: &Path,
+        feature: u8,
+        os: Os,
+        image: &[&str],
+    ) -> vlie_sync_dispatch::ProjectConfig {
         let image: Vec<String> = image.iter().map(|m| (*m).to_string()).collect();
         let mut units = units(tree, feature, os, &image);
         read_build_settings(&mut units, tree, feature, os).unwrap();
@@ -3408,8 +3456,11 @@ mod settings {
 }
 
 mod stats {
-    use vlie_real_project_corpus::check_corpus::{DiagnosticRecord, stats::{Stats, code_deltas}};
     use std::collections::BTreeMap;
+    use vlie_real_project_corpus::check_corpus::{
+        DiagnosticRecord,
+        stats::{Stats, code_deltas},
+    };
 
     fn diag(file: &str, code: &str) -> DiagnosticRecord {
         DiagnosticRecord {
@@ -3491,10 +3542,13 @@ mod stats {
 }
 
 mod sync {
-    use vlie_real_project_corpus::check_corpus::sync::{ensure_synced, sync_options, project_stamp, model_status, sync_and_stamp, stamp_path, synced_by, missing_archives, SYNC_FINGERPRINT};
     use std::path::Path;
-    use vlie_real_project_corpus::projects::Project;
+    use vlie_real_project_corpus::check_corpus::sync::{
+        SYNC_FINGERPRINT, ensure_synced, missing_archives, model_status, project_stamp, stamp_path,
+        sync_and_stamp, sync_options, synced_by,
+    };
     use vlie_real_project_corpus::projects;
+    use vlie_real_project_corpus::projects::Project;
 
     /// REQ-8698: loading a model with a failed Maven module must not
     /// produce the same console summary as a fully resolved build.

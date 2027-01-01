@@ -18,9 +18,7 @@ pub use staged::{
     CreatedFiles, StagedLoaded, build_staged_snapshot, check_staged_overlays, with_staged_turn,
 };
 
-use crate::{
-    CheckError, CheckOutcome, CheckRequest, CheckScope, LoadedCheckContext,
-};
+use crate::{CheckError, CheckOutcome, CheckRequest, CheckScope, LoadedCheckContext};
 
 pub const MAX_TEXT: usize = 8 * 1024 * 1024;
 const MAX_CALL: usize = 32 * 1024 * 1024;
@@ -107,7 +105,10 @@ fn validate_target(root: &Path, path: &Path) -> io::Result<PathBuf> {
     Ok(target)
 }
 
-pub fn validate(root: &Path, buffers: &[(PathBuf, Arc<str>)]) -> io::Result<Vec<(PathBuf, Arc<str>)>> {
+pub fn validate(
+    root: &Path,
+    buffers: &[(PathBuf, Arc<str>)],
+) -> io::Result<Vec<(PathBuf, Arc<str>)>> {
     let root = root.canonicalize()?;
     let mut total = 0;
     let mut paths = FxHashMap::default();
@@ -234,8 +235,7 @@ pub fn check_overlays_with_filter(
                 .iter()
                 .copied()
                 .filter(|id| {
-                    let rel =
-                        crate::relativize(loaded.vfs.file_path(*id), &loaded.project_root);
+                    let rel = crate::relativize(loaded.vfs.file_path(*id), &loaded.project_root);
                     matches_path(&crate::output::path_to_json_string(&rel))
                 })
                 .collect(),

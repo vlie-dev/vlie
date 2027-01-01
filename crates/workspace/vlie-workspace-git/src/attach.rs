@@ -63,24 +63,52 @@ pub(super) enum SnapshotValidationError {
 
 impl SiblingBase {
     /// File metadata stored in publication order.
-    pub fn files(&self) -> &[SiblingFile] { &self.files }
+    pub fn files(&self) -> &[SiblingFile] {
+        &self.files
+    }
 
     /// Relative paths parallel to the stored file records.
-    pub fn relative_paths(&self) -> &[PathBuf] { &self.relative_paths }
+    pub fn relative_paths(&self) -> &[PathBuf] {
+        &self.relative_paths
+    }
 
     /// Whether a compact scan template is available for fast rebase.
-    pub fn has_scan_template(&self) -> bool { self.scan_template.is_some() }
+    pub fn has_scan_template(&self) -> bool {
+        self.scan_template.is_some()
+    }
 
     /// Replace the snapshot's file and path tables to simulate invalid persisted input.
     #[cfg(feature = "test-utils")]
     pub fn test_with_tables(&self, relative_paths: Vec<PathBuf>, files: Vec<SiblingFile>) -> Self {
-        Self { root: self.root.clone(), model_fingerprint: self.model_fingerprint, relative_paths: Arc::from(relative_paths), files, hashes: self.hashes.clone(), copy_keepers_rel: self.copy_keepers_rel.clone(), generated_roots_rel: self.generated_roots_rel.clone(), scan_template: self.scan_template.clone() }
+        Self {
+            root: self.root.clone(),
+            model_fingerprint: self.model_fingerprint,
+            relative_paths: Arc::from(relative_paths),
+            files,
+            hashes: self.hashes.clone(),
+            copy_keepers_rel: self.copy_keepers_rel.clone(),
+            generated_roots_rel: self.generated_roots_rel.clone(),
+            scan_template: self.scan_template.clone(),
+        }
     }
 
     /// Synthetic snapshot for publication-limit testing.
     #[cfg(feature = "test-utils")]
-    pub fn test_snapshot(root: PathBuf, relative_paths: Vec<PathBuf>, files: Vec<SiblingFile>) -> Self {
-        Self { root, model_fingerprint: 0, relative_paths: Arc::from(relative_paths), files, hashes: FxHashSet::default(), copy_keepers_rel: FxHashSet::default(), generated_roots_rel: Vec::new(), scan_template: None }
+    pub fn test_snapshot(
+        root: PathBuf,
+        relative_paths: Vec<PathBuf>,
+        files: Vec<SiblingFile>,
+    ) -> Self {
+        Self {
+            root,
+            model_fingerprint: 0,
+            relative_paths: Arc::from(relative_paths),
+            files,
+            hashes: FxHashSet::default(),
+            copy_keepers_rel: FxHashSet::default(),
+            generated_roots_rel: Vec::new(),
+            scan_template: None,
+        }
     }
 
     /// Canonical root of the worktree that produced this base snapshot.

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::Path;
 use std::sync::Arc;
 use vlie_core::{ContentHash, Language};
 use vlie_project_model::RepoGroupId;
 use vlie_workspace::interner::*;
-use std::path::Path;
 
 fn group(name: &str) -> RepoGroupId {
     vlie_project_model::repo_group_id(Path::new(name))

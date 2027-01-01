@@ -257,19 +257,22 @@ pub fn prepare_delegate_constraint<'db, Walk: vlie_inference_context::ExprWalk<'
         None => None,
         Some(recv_expr) => Some(probe_delegate_receiver_ty(ctx, recv_expr)?),
     };
-    let candidates = match vlie_inference_call_completion::invocation_and_lambda_attribution::call_candidates::<Walk>(
-        ctx,
-        call_expr,
-        receiver_ty.as_ref(),
-        method_name.as_str(),
-        args,
-        &[],
-    ) {
-        vlie_inference_context::state::CallCandidates::Functions(list)
-        | vlie_inference_context::state::CallCandidates::Extensions(list) => list,
-        vlie_inference_context::state::CallCandidates::SamConstructor(_)
-        | vlie_inference_context::state::CallCandidates::Inaccessible(_) => return None,
-    };
+    let candidates =
+        match vlie_inference_call_completion::invocation_and_lambda_attribution::call_candidates::<
+            Walk,
+        >(
+            ctx,
+            call_expr,
+            receiver_ty.as_ref(),
+            method_name.as_str(),
+            args,
+            &[],
+        ) {
+            vlie_inference_context::state::CallCandidates::Functions(list)
+            | vlie_inference_context::state::CallCandidates::Extensions(list) => list,
+            vlie_inference_context::state::CallCandidates::SamConstructor(_)
+            | vlie_inference_context::state::CallCandidates::Inaccessible(_) => return None,
+        };
     if candidates.is_empty() {
         return None;
     }

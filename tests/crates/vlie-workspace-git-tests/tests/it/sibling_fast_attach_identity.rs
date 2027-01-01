@@ -10,9 +10,9 @@ use vlie_salsa::VlieDatabase;
 use vlie_vfs::{FileLanguage, Vfs};
 
 use super::sibling_snapshot_recovery::{clone_base_with, setup_worktrees};
+use vlie_workspace::interner::{ContentInterner, InternerPartition, TenantId};
 use vlie_workspace_git::prepare_sibling_attach;
 use vlie_workspace_git::{apply_prepared_attach, bootstrap_workspace_interned};
-use vlie_workspace::interner::{ContentInterner, InternerPartition, TenantId};
 
 #[test]
 fn valid_sparse_sibling_snapshot_uses_fast_attach_and_preserves_identities() {
@@ -112,8 +112,7 @@ fn fast_attach_compacts_published_snapshot_when_target_ids_exceed_bound() {
     let mut vfs_b = Vfs::new();
     let other_root = tmp.path().join("other");
     fs::create_dir_all(&other_root).unwrap();
-    let occupied =
-        SnapshotIdentityNamespace::validate(1200, (0..1200).map(FileId::new)).unwrap();
+    let occupied = SnapshotIdentityNamespace::validate(1200, (0..1200).map(FileId::new)).unwrap();
     vfs_b.reserve_snapshot_namespace(&occupied);
     for i in 0..2 {
         let p = other_root.join(format!("Occupied{i}.java"));

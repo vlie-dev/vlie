@@ -20,11 +20,11 @@ use gen_lsp_types::{
     SemanticTokensRequest,
 };
 
-use vlie_lsp_editor_state::document::Document;
 use crate::executor::on_document;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
+use vlie_lsp_editor_state::document::Document;
 
 pub use vlie_lsp_protocol::semantic_cache::{SemanticCache, options};
 

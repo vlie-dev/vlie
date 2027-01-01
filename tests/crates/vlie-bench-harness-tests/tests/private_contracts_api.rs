@@ -6,8 +6,8 @@
 use vlie_test_support as _;
 
 mod facts_cache {
+    use vlie_bench_harness::facts::cache::{java_sources, key};
     use vlie_sync_dispatch::ProjectConfig;
-    use vlie_bench_harness::facts::cache::{key, java_sources};
 
     fn project() -> (tempfile::TempDir, ProjectConfig) {
         let dir = tempfile::tempdir().unwrap();
@@ -124,18 +124,16 @@ mod facts_cache {
 }
 
 mod facts_file {
-    use vlie_bench_harness::facts::schema::{Pos, Span};
     use std::path::Path;
     #[cfg(unix)]
     use std::path::PathBuf;
     use vlie_bench_harness::facts::Facts;
     #[cfg(unix)]
     use vlie_bench_harness::facts::derive_into;
+    use vlie_bench_harness::facts::schema::{Pos, Span};
 
     /// One fact of every kind, as the oracle writes them.
-    const SAMPLE: &str = include_str!(
-        "fixtures/facts-sample.jsonl"
-    );
+    const SAMPLE: &str = include_str!("fixtures/facts-sample.jsonl");
 
     #[test]
     fn a_facts_file_round_trips_through_its_json_lines() {
@@ -161,8 +159,7 @@ mod facts_file {
     /// a shell script, so the tests that use it run on Unix.
     #[cfg(unix)]
     fn stub_jdk() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/stub-jdk")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stub-jdk")
     }
 
     /// A synced project without sources, whose stub oracle writes `output`.
@@ -272,8 +269,7 @@ mod facts_oracle {
     use vlie_bench_harness::facts::{Facts, derive_into};
 
     fn fixture() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/facts-project")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/facts-project")
     }
 
     /// The home of a JDK 21 or newer: `JAVA_HOME`, else the one `java` on `PATH`
@@ -513,7 +509,11 @@ mod facts_oracle {
             .find(|s| s.file == file("App.java") && s.position == Pos(13, 30))
             .unwrap();
         assert_eq!(site.expected, Expected::Label("area".into()));
-        let select = facts.selects().iter().find(|s| s.pos == Pos(13, 30)).unwrap();
+        let select = facts
+            .selects()
+            .iter()
+            .find(|s| s.pos == Pos(13, 30))
+            .unwrap();
         assert!(select.members.contains(&"scaled".to_string()));
         assert!(
             !select.members.contains(&"radius".to_string()),
@@ -938,7 +938,11 @@ mod install {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use vlie_bench_harness::install::{JDK_PIN, JdkPin, JdkPlatform, NOTICE_BYTES, cache_size, ensure_in, ensure_jdk_in, fetch, fetch_within, jdk_pin, jdk_release, platform_key, prune_in, root, sha256_file, size, size_notice};
+    use vlie_bench_harness::install::{
+        JDK_PIN, JdkPin, JdkPlatform, NOTICE_BYTES, cache_size, ensure_in, ensure_jdk_in, fetch,
+        fetch_within, jdk_pin, jdk_release, platform_key, prune_in, root, sha256_file, size,
+        size_notice,
+    };
     use vlie_bench_harness::servers::{Description, validate_download};
 
     /// A description of a server shipped as the archive at `archive`, a
@@ -1196,7 +1200,10 @@ mod framing {
     use serde_json::json;
 
     use std::time::Instant;
-    use vlie_bench_harness::lsp_client::{WaitError, framing::{Frame, Framer, frame_header}};
+    use vlie_bench_harness::lsp_client::{
+        WaitError,
+        framing::{Frame, Framer, frame_header},
+    };
     use vlie_bench_harness_tests::lsp::frame;
 
     fn fed(framer: &mut Framer, chunk: &[u8], at: Instant) -> Vec<Frame> {
@@ -1329,11 +1336,11 @@ mod outbox {
 
 #[cfg(unix)]
 mod process {
+    use serde_json::{Value, json};
     use std::io::{BufReader, Write};
     use std::net::{TcpListener, TcpStream};
     use std::process::Command;
     use std::time::Duration;
-    use serde_json::{Value, json};
     use vlie_bench_harness::lsp_client::Client;
     use vlie_bench_harness_tests::lsp::{frame, read_frame};
 
@@ -1352,10 +1359,27 @@ mod process {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let mut command = Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact", std::thread::current().name().unwrap(), "--nocapture"]).env(CHILD, address.to_string());
-        let client = Client::spawn_socket(command, None, listener, Duration::from_secs(2), Box::new(|_| Value::Null)).unwrap();
+        command
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env(CHILD, address.to_string());
+        let client = Client::spawn_socket(
+            command,
+            None,
+            listener,
+            Duration::from_secs(2),
+            Box::new(|_| Value::Null),
+        )
+        .unwrap();
         let error = client.finish_checked(Duration::from_secs(2)).unwrap_err();
-        assert!(error.to_string().contains("LSP server exited with exit status: 7"));
+        assert!(
+            error
+                .to_string()
+                .contains("LSP server exited with exit status: 7")
+        );
     }
 }
 
@@ -1427,7 +1451,7 @@ mod record {
 
 mod sampler {
     use std::time::{Duration, Instant};
-    use vlie_bench_harness::sampler::{Sampler, Reader};
+    use vlie_bench_harness::sampler::{Reader, Sampler};
 
     #[test]
     fn the_sampler_reads_its_own_process_tree() {
@@ -1537,7 +1561,11 @@ mod sampler {
             .unwrap();
         let mut reader = Reader::new(std::process::id()).unwrap();
         let used = |reader: &Reader| -> u64 {
-            reader.cpu_times().filter(|((pid, _), _)| pid.as_u32() == child.id()).map(|(_, ms)| ms).sum()
+            reader
+                .cpu_times()
+                .filter(|((pid, _), _)| pid.as_u32() == child.id())
+                .map(|(_, ms)| ms)
+                .sum()
         };
         while used(&reader) < 200 {
             reader.read().unwrap();

@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rustc_hash::FxHashMap;
+use std::path::Path;
 use vlie_sync_maven::build::runs_processor_in_reactor;
 use vlie_sync_maven::build::{BuildPhase, build_phase_line};
 use vlie_sync_maven::toolchain::JarArtifact;
-use std::path::Path;
-use rustc_hash::FxHashMap;
-use vlie_sync_maven::{compiler::JavaLevel, pom::{ReactorIndex, parse_reactor}, runner::run_line};
+use vlie_sync_maven::{
+    compiler::JavaLevel,
+    pom::{ReactorIndex, parse_reactor},
+    runner::run_line,
+};
 
 #[cfg(unix)]
 use super::super::fixture::archive;

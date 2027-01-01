@@ -9,12 +9,17 @@ use rustc_hash::FxHashSet;
 use salsa::Setter;
 use vlie_salsa::{CompletionStats, TestDb, UsageCounts};
 
-use vlie_ide_completion::completion::{completion, library_types::Wanted, ranking::{GATHERED, name_score}, types::types};
-use vlie_ide_tests::test_jar::classpath_of;
 use super::completion_public::{end_of, labels};
-use vlie_salsa::SourceFile;
 use smol_str::SmolStr;
+use vlie_ide_completion::completion::{
+    completion,
+    library_types::Wanted,
+    ranking::{GATHERED, name_score},
+    types::types,
+};
 use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_ide_tests::test_jar::classpath_of;
+use vlie_salsa::SourceFile;
 
 /// More types than the ranking gathers, then the `late` ones, which follow
 /// them by name, so only a bonus of their own keeps one.

@@ -342,8 +342,9 @@ pub fn declared_function_type<'db>(
         return None;
     };
     let at = ctx.expr_position(lambda);
-    let resolve =
-        |tr| vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
+    let resolve = |tr| {
+        vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at)
+    };
     let ret = match return_type {
         Some(tr) => resolve(tr),
         None if is_block_body(ctx, lambda) => ctx.unit_type(),

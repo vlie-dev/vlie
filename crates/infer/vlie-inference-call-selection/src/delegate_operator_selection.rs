@@ -203,9 +203,11 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // that none applies, and a lone one is no function of the delegate.
     let mut none_applicable = !members.is_empty();
     let mut extensions: Vec<Extension<'db>> = Vec::new();
-    for name in vlie_inference_expression_disambiguation::qualified_call_candidates::extensions_in_scope(
-        ctx, at, name, receiver,
-    ) {
+    for name in
+        vlie_inference_expression_disambiguation::qualified_call_candidates::extensions_in_scope(
+            ctx, at, name, receiver,
+        )
+    {
         if let ResolvedName::Local(binding) = name.name {
             if let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding)
                 && let TypeKind::Function {
@@ -249,10 +251,9 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             continue;
         };
         if extension.takes_arity(arity + 1) {
-            let operator =
-                vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(
-                    ctx, &name,
-                );
+            let operator = vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(
+                ctx, &name,
+            );
             extensions.push(Extension {
                 formal,
                 result,
@@ -304,10 +305,8 @@ pub fn member_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .iter()
         .filter_map(|candidate| operator_member::<Walk>(ctx, &candidate.name))
         .collect();
-    let unmarked = !vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(
-        ctx,
-        &first.name,
-    );
+    let unmarked =
+        !vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(ctx, &first.name);
     let pairs = if let [candidate] = selected.as_slice()
         && !unmarked
         && candidate.accessible

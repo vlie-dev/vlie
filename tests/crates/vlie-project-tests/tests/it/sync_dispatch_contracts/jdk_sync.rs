@@ -12,8 +12,8 @@ use std::process::Command;
 use vlie_test_support::lacks;
 
 use vlie_sync_core::capture::{CapturedModel, load_captured};
-use vlie_sync_core::options::{BuildTool, SyncOptions};
 use vlie_sync_core::jdk;
+use vlie_sync_core::options::{BuildTool, SyncOptions};
 use vlie_sync_dispatch::sync;
 
 /// The root the child process syncs; unset in an ordinary test run.
@@ -25,8 +25,8 @@ fn child_sync() {
     let Some(root) = std::env::var_os(CHILD_ROOT).map(PathBuf::from) else {
         return;
     };
-    let mut options =
-        SyncOptions::new(root.clone()).with_trust_policy(vlie_sync_dispatch::TrustPolicy::ClientTrusted);
+    let mut options = SyncOptions::new(root.clone())
+        .with_trust_policy(vlie_sync_dispatch::TrustPolicy::ClientTrusted);
     options.build = true;
     // A nested build needs a grant of its own.
     let nested = root.join("nested");
@@ -46,7 +46,11 @@ fn sync_behind(shims: &Path, root: &Path) -> CapturedModel {
     )
     .expect("fixture");
     let output = Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", "sync_dispatch_contracts::jdk_sync::child_sync", "--nocapture"])
+        .args([
+            "--exact",
+            "sync_dispatch_contracts::jdk_sync::child_sync",
+            "--nocapture",
+        ])
         .env(CHILD_ROOT, root)
         .env("PATH", path)
         .env_remove("JAVA_HOME")

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc, LiteralKind};
+use vlie_name_resolution::constant::{
+    STRING_CONCAT_PART_STEPS, STRING_CONCAT_UNITS_COPIED, kotlin_constant_value_in,
+};
 use vlie_name_resolution::file_import_map;
-use vlie_name_resolution::constant::{kotlin_constant_value_in, STRING_CONCAT_PART_STEPS, STRING_CONCAT_UNITS_COPIED};
-use vlie_type_model::constant::{Constant, MAX_KEPT_UNITS};
 use vlie_salsa::TestDb;
+use vlie_type_model::constant::{Constant, MAX_KEPT_UNITS};
 
 /// The built-in types a declared type or a call names, which the test
 /// database has no library for.

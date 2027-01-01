@@ -7,14 +7,14 @@ use gen_lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
 use parking_lot::Mutex;
 use vlie_core::FileId;
 
-use vlie_lsp_session::idle::test_utils::{Logs, log_queries};
-use vlie_lsp_tests::state::full_parses;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use vlie_lsp_session::idle::test_utils::{Logs, log_queries};
+use vlie_lsp_tests::state::full_parses;
 
 use vlie_core::MemoBudget;
-use vlie_lsp_protocol::uri;
 use vlie_lsp_memory::{Action, Idle, is_activity};
+use vlie_lsp_protocol::uri;
 use vlie_lsp_session::idle::{activity, busy, edited, flush, rebuild, tick};
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_tests::state::closed_state;
@@ -139,8 +139,13 @@ async fn the_flush_restores_the_diet_tree_cap() {
     state.roots = vec![root.path().to_path_buf()];
     assert!(state.reload_project_configs(|_| true));
     assert_eq!(state.workspace.idle.memory_limit(), 0);
-    assert_eq!(state.workspace.idle.memo_budget(),
-        MemoBudget::Restore { threads: std::thread::available_parallelism().map_or(1, usize::from), scale: 3 });
+    assert_eq!(
+        state.workspace.idle.memo_budget(),
+        MemoBudget::Restore {
+            threads: std::thread::available_parallelism().map_or(1, usize::from),
+            scale: 3
+        }
+    );
     flush(&mut state);
     let diet = |logs: &Logs| {
         let mut guard = logs.lock();
@@ -371,9 +376,12 @@ async fn the_ticker_parks_until_the_client_acts() {
     assert!(state.workspace.idle.wake_handle().is_parked());
     activity(&mut state, "textDocument/hover");
     assert!(!state.workspace.idle.wake_handle().is_parked());
-    tokio::time::timeout(Duration::from_secs(1), state.workspace.idle.wake_handle().wait())
-        .await
-        .expect("the activity didn't wake the ticker");
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        state.workspace.idle.wake_handle().wait(),
+    )
+    .await
+    .expect("the activity didn't wake the ticker");
 }
 
 /// ADR-0871: a cancellation, progress and trace messages and a

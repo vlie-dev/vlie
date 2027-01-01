@@ -3,7 +3,6 @@
 
 //! Build system sync dispatcher combining Gradle, Maven, and Bazel backends.
 
-
 use std::collections::BTreeMap;
 use std::path::Path;
 

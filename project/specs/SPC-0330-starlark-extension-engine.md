@@ -93,9 +93,9 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Owning crates        | `crates/ext/vlie-extension-abi` (versioned data model, host contract), `crates/ext/vlie-extension-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host and bindings), `crates/ext/vlie-script-api` (binding declarations and documentation), `crates/ext/vlie-script-execution` (run state, limits, staged editing and validation), `crates/frontend/vlie-extension-declarations/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-extension-declarations/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-extensions/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-extensions/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-extensions/src/scripts.rs` (script discovery), `crates/app/vlied-script-commands/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-compilation/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-session/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
@@ -625,22 +625,22 @@ the script result. A failed, cancelled, or outdated evaluation never
 hands a batch to the writer. A request for another transform pass
 requires the transform runner.
 
-| Call                                                       | Effect                                                                                                                             |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `tx.replace(path, start, end, text)`                       | Replace a half-open UTF-8 byte range in the snapshot.                                                                              |
-| `tx.replace_lines(path, start, end, text)`                 | Replace the lines from the one-based start up to but excluding the end.                                                            |
-| `tx.insert(path, offset, text)`                            | Insert at a UTF-8 byte offset.                                                                                                     |
-| `tx.delete(path, start, end)`                              | Delete a half-open byte range.                                                                                                     |
-| `tx.create_file(path, text)`                               | Create a Java or Kotlin source file.                                                                                               |
-| `tx.delete_file(path)`                                     | Delete an existing workspace source file.                                                                                          |
-| `tx.rename_file(path, new_name, update_references = True)` | Rename a source file in its directory, with the same extension. The file-move service updates references by default.               |
-| `tx.rename_symbol(target, new_name)`                       | Resolve a unique declaration target and use the rename service.                                                                    |
-| `tx.change_signature(target, **options)`                   | Change a Java method or constructor with its override family and every Java and Kotlin call.                                       |
-| `tx.add_parameter(target, index, parameter)`               | Insert a defaulted parameter in a Kotlin function and update the Java calls that need its value.                                   |
-| `tx.apply_code_action(code_action_id)`                                     | Resolve the identifier against the current offered `quickfix` code actions. An identifier with no match or multiple distinct edits is refused. |
-| `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                              |
-| `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                             |
-| `tx.check(paths = [], *, limit = 1000)`                    | Check diagnostics on the staged state in an isolated overlay snapshot (`Page[Diagnostic]`, with fixes included).                   |
+| Call                                                       | Effect                                                                                                                                         |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tx.replace(path, start, end, text)`                       | Replace a half-open UTF-8 byte range in the snapshot.                                                                                          |
+| `tx.replace_lines(path, start, end, text)`                 | Replace the lines from the one-based start up to but excluding the end.                                                                        |
+| `tx.insert(path, offset, text)`                            | Insert at a UTF-8 byte offset.                                                                                                                 |
+| `tx.delete(path, start, end)`                              | Delete a half-open byte range.                                                                                                                 |
+| `tx.create_file(path, text)`                               | Create a Java or Kotlin source file.                                                                                                           |
+| `tx.delete_file(path)`                                     | Delete an existing workspace source file.                                                                                                      |
+| `tx.rename_file(path, new_name, update_references = True)` | Rename a source file in its directory, with the same extension. The file-move service updates references by default.                           |
+| `tx.rename_symbol(target, new_name)`                       | Resolve a unique declaration target and use the rename service.                                                                                |
+| `tx.change_signature(target, **options)`                   | Change a Java method or constructor with its override family and every Java and Kotlin call.                                                   |
+| `tx.add_parameter(target, index, parameter)`               | Insert a defaulted parameter in a Kotlin function and update the Java calls that need its value.                                               |
+| `tx.apply_code_action(code_action_id)`                     | Resolve the identifier against the current offered `quickfix` code actions. An identifier with no match or multiple distinct edits is refused. |
+| `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                                          |
+| `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                                         |
+| `tx.check(paths = [], *, limit = 1000)`                    | Check diagnostics on the staged state in an isolated overlay snapshot (`Page[Diagnostic]`, with fixes included).                               |
 
 `tx.change_signature` and `tx.add_parameter` run the refactorings that
 `SPC-0370` describes (`change_signature_with_answers` and
@@ -663,29 +663,30 @@ Every path resolves within the canonical workspace root, including
 symbolic links and existing ancestors of create targets. The host
 converts slash-separated logical paths back to native paths for
 filesystem resolution, staging, and writing, including Windows verbatim
-paths. The host retains only owned transaction data. `quickfix` code actions offered
-through several compilation views of a shared source are compared and
-staged using the VFS identity of the physical file, including views from
-independent compilations. When any analyzed view of that source is
-partial or capped, the host neither offers its `quickfix` code actions in script
-diagnostics nor resolves them for `tx.apply_code_action`. Staged overlay
-diagnostics use the same reporting mechanism and effective format
-settings. The host merges primitive edits on the original snapshot, then
-organizes imports and formats selected files on their staged text. Both
-postprocessing calls select existing source files from the snapshot.
-Files created in the same transaction require a later evaluation after
-creation. The merge checks ranges, overlap, staleness and targets, and
-by default checks for additional syntax errors (`parse_ok`).
-`verify = none` omits this final syntax check. `verify = no_new_errors`
-also runs the semantic gate (`SPC-0350`) on the merged staged set before
-`dry_run` returns or `commit` writes, returning
-`diagnostics_delta: {fixed, introduced}` with each introduced error in
-the CLI's JSON shape and rolling back with status `rolled_back` and zero
-writes when any new error-level diagnostic appears. Staging evaluations
-use the selected verification, also for `ctx.edits` that an inline
-script returns. A packaged transform's edits pass it and then the
-semantic gate described above, which `verify` doesn't turn off. Origin
-admission and path confinement apply to all staging modes.
+paths. The host retains only owned transaction data. `quickfix` code
+actions offered through several compilation views of a shared source are
+compared and staged using the VFS identity of the physical file,
+including views from independent compilations. When any analyzed view of
+that source is partial or capped, the host neither offers its `quickfix`
+code actions in script diagnostics nor resolves them for
+`tx.apply_code_action`. Staged overlay diagnostics use the same
+reporting mechanism and effective format settings. The host merges
+primitive edits on the original snapshot, then organizes imports and
+formats selected files on their staged text. Both postprocessing calls
+select existing source files from the snapshot. Files created in the
+same transaction require a later evaluation after creation. The merge
+checks ranges, overlap, staleness and targets, and by default checks for
+additional syntax errors (`parse_ok`). `verify = none` omits this final
+syntax check. `verify = no_new_errors` also runs the semantic gate
+(`SPC-0350`) on the merged staged set before `dry_run` returns or
+`commit` writes, returning `diagnostics_delta: {fixed, introduced}` with
+each introduced error in the CLI's JSON shape and rolling back with
+status `rolled_back` and zero writes when any new error-level diagnostic
+appears. Staging evaluations use the selected verification, also for
+`ctx.edits` that an inline script returns. A packaged transform's edits
+pass it and then the semantic gate described above, which `verify`
+doesn't turn off. Origin admission and path confinement apply to all
+staging modes.
 
 After any `tx` staging call in `dry_run` or `commit` mode, subsequent
 host reads (`workspace`/`ws`, `file`, `declaration`, `rename_preview`)
@@ -744,8 +745,8 @@ its `commit` writes what `vlie run --apply` writes. The result value is
 #### Script API and stability
 
 `vlie_extension_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host
-calls apart from the extension API. Each binding and value type of `vlie_script` has a declaration in
-`vlie-script-api` with its names,
+calls apart from the extension API. Each binding and value type of
+`vlie_script` has a declaration in `vlie-script-api` with its names,
 parameter, field and return types, descriptions, errors, limits,
 stability and an example. The host takes a call's stability from that
 declaration (`REQ-0795`), and `api`, the hints of errors, the MCP
@@ -765,13 +766,13 @@ binding, run every example and check the reference file.
 A packaged script that makes an experimental call its range doesn't
 admit fails at that call, and the message names `script_api`.
 
-| Object      | Calls                                                                                                                                                                                                 |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Object      | Calls                                                                                                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `change_signature`, `add_parameter`, `apply_code_action`, `format`, `organize_imports`, `check` |
-| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                                                     |
-| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `code_actions`                                                                                       |
-| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                                                              |
-| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                                                         |
+| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                                                             |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `code_actions`                                                                                        |
+| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                                                                      |
+| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                                                                 |
 
 `ws` is a second name of `workspace`. `workspace.diagnostics` accepts an
 optional `overlays` list of `{"path": str, "text": str}` dicts or
@@ -785,12 +786,12 @@ their dependents in the working set; when `paths` is given, it checks
 workspace files matching those globs while keeping compilation-level
 diagnostics scoped to working-set modules (plus workspace-level
 configuration advisories `J33061`–`J33062`, `REQ-9907`). Overlay
-diagnostics carry their own validated code actions so `file.code_actions` returns them
-without re-analyzing disk, and diagnostic equality compares
-`(file, code, message, range)` regardless of `codeActions`. Overlays are
-refused when combined with `base` or in a packaged transform with
-`applies_to` preconditions, and any invalid overlay stops the run with
-`ScriptError::InvalidOverlay`.
+diagnostics carry their own validated code actions so
+`file.code_actions` returns them without re-analyzing disk, and
+diagnostic equality compares `(file, code, message, range)` regardless
+of `codeActions`. Overlays are refused when combined with `base` or in a
+packaged transform with `applies_to` preconditions, and any invalid
+overlay stops the run with `ScriptError::InvalidOverlay`.
 
 #### Exploring the API
 
@@ -881,9 +882,10 @@ other surfaces: the IDE owner crates for navigation, references,
 hierarchies, hover, completion, symbols, and rename, and the caller's
 `Analysis` for diagnostics and fixes, which `vlied` implements with the
 code behind `vlie check` (`REQ-0782`). A diagnostic is the object
-`SPC-0760` defines, without its `codeActions`; `file.code_actions(diagnostic)`
-returns those. A diagnostic is told from others by its `file`, `code`,
-`message`, and `range`, and `file.code_actions` refuses one of another file.
+`SPC-0760` defines, without its `codeActions`;
+`file.code_actions(diagnostic)` returns those. A diagnostic is told from
+others by its `file`, `code`, `message`, and `range`, and
+`file.code_actions` refuses one of another file.
 
 A call that can match many items takes `limit` (default 1,000) and
 returns `items`, `total`, and `truncated` (`REQ-0786`).

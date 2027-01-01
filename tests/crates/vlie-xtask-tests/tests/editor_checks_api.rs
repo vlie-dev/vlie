@@ -7,7 +7,9 @@ mod cases {
     use anyhow::bail;
     use std::process::{Command, ExitCode};
     use std::time::{Duration, Instant};
-    use vlie_xtask_editor_checks::editor_test::{Cases, ClientTestArgs, Outcome, missing, run_within, run_within_clock};
+    use vlie_xtask_editor_checks::editor_test::{
+        Cases, ClientTestArgs, Outcome, missing, run_within, run_within_clock,
+    };
 
     #[test]
     fn a_missing_tool_skips_unless_it_is_required() {
@@ -27,18 +29,31 @@ mod cases {
         let directory = tempfile::tempdir().unwrap();
         let pid = directory.path().join("pid");
         let mut sleeper = Command::new("sh");
-        sleeper.args(["-c", "echo $$ > \"$1.part\"; mv \"$1.part\" \"$1\"; exec sleep 30", "sh"]).arg(&pid);
+        sleeper
+            .args([
+                "-c",
+                "echo $$ > \"$1.part\"; mv \"$1.part\" \"$1\"; exec sleep 30",
+                "sh",
+            ])
+            .arg(&pid);
         let started = Instant::now();
         let limit = Duration::from_millis(100);
         let mut first = true;
         let error = run_within_clock(&mut sleeper, limit, true, || {
-            if std::mem::take(&mut first) || !pid.exists() { started } else { started + limit }
+            if std::mem::take(&mut first) || !pid.exists() {
+                started
+            } else {
+                started + limit
+            }
         })
-            .err()
-            .expect("a process past its limit fails");
+        .err()
+        .expect("a process past its limit fails");
         assert!(error.to_string().contains("didn't finish in 0 seconds"));
         let pid = std::fs::read_to_string(pid).unwrap();
-        let alive = Command::new("kill").args(["-0", pid.trim()]).output().unwrap();
+        let alive = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .output()
+            .unwrap();
         assert!(!alive.status.success(), "process {pid} still runs");
     }
 
@@ -321,9 +336,15 @@ mod neovim {
     use regex::Regex;
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
-    use vlie_xtask_editor_checks::editor_test::{Outcome, neovim::{Tools, run_spec, check_grammar_pins, check_version, check_semantic_legend, check_settings, lua_table}};
     #[cfg(unix)]
     use vlie_xtask_editor_checks::editor_test::neovim::run_e2e_project;
+    use vlie_xtask_editor_checks::editor_test::{
+        Outcome,
+        neovim::{
+            Tools, check_grammar_pins, check_semantic_legend, check_settings, check_version,
+            lua_table, run_spec,
+        },
+    };
 
     fn repository_root() -> PathBuf {
         vlie_xtask_core::workspace::find_workspace_root(Path::new(env!("CARGO_MANIFEST_DIR")))
@@ -475,7 +496,8 @@ mod neovim {
         });
         assert!(check_grammar_pins(moved.path()).is_err());
         let version = edited("editors/neovim/lua/vlie/version.lua", |text| {
-            Regex::new(r"return '[^']+'").unwrap()
+            Regex::new(r"return '[^']+'")
+                .unwrap()
                 .replace(text, "return '0.0.0-other'")
                 .into_owned()
         });
@@ -499,7 +521,8 @@ mod neovim {
     #[test]
     fn a_legend_entry_without_a_link_fails() {
         let unlinked = edited("editors/neovim/lua/vlie/highlights.lua", |text| {
-            Regex::new(r"\['@lsp\.(type|mod)\.[A-Za-z]+'\]").unwrap()
+            Regex::new(r"\['@lsp\.(type|mod)\.[A-Za-z]+'\]")
+                .unwrap()
                 .replace_all(text, "['@lsp.gone']")
                 .into_owned()
         });

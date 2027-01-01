@@ -16,11 +16,11 @@
 //! run at a time in a workspace, whichever session or process starts it
 //! (REQ-0773).
 
-use vlie_lsp_execution::{Resuming, Snapshots};
-use vlie_lsp_usage_collection::{Collection, IndexWrite, UsageCollected};
 use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_execution::{Resuming, Snapshots};
+use vlie_lsp_usage_collection::{Collection, IndexWrite, UsageCollected};
 
 impl ServerState {
     /// Whether usage collection has installed its first counts and has no
@@ -67,7 +67,10 @@ pub fn deliver(state: &mut ServerState, collected: UsageCollected) -> bool {
         collect(state);
         return false;
     }
-    let installation = state.workspace.usages.prepare_installation(&state.workspace.db, collected);
+    let installation = state
+        .workspace
+        .usages
+        .prepare_installation(&state.workspace.db, collected);
     if !installation.changed() {
         return true;
     }

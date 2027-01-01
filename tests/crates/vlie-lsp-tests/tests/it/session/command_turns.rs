@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use salsa::Durability;
-use vlie_lsp_session::guard::Update;
 use vlie_lsp_editor_state::overlays;
-use vlie_lsp_session::session::{Isolation, TextSource};
 use vlie_lsp_scheduling::session_error::SessionError;
+use vlie_lsp_session::guard::Update;
+use vlie_lsp_session::session::{Isolation, TextSource};
 use vlie_salsa::{VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 
@@ -115,11 +115,24 @@ async fn a_saved_buffer_does_not_hide_another_editors_unsaved_text() {
             .unwrap();
     }
     assert_eq!(state.workspace.vfs.content(file), second);
-    assert_eq!(state.workspace.db.lookup_file(file).unwrap().content(&state.workspace.db), &second);
+    assert_eq!(
+        state
+            .workspace
+            .db
+            .lookup_file(file)
+            .unwrap()
+            .content(&state.workspace.db),
+        &second
+    );
     assert_eq!(state.snapshot_version(), revision);
-    let selected = state.command_snapshot(TextSource::Overlay, None, Isolation::Shared).unwrap();
+    let selected = state
+        .command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+        .unwrap();
     assert!(selected.private.is_some());
-    assert_eq!(selected.db.lookup_file(file).unwrap().content(&selected.db), &first);
+    assert_eq!(
+        selected.db.lookup_file(file).unwrap().content(&selected.db),
+        &first
+    );
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 }
 
@@ -209,7 +222,9 @@ async fn command_snapshot_with_disk_or_floor_isolates_db_across_restore_write() 
     let expected = vlie_parse_queries::queries::full_cst(&state.workspace.db, source);
     vlie_lsp_tests::state::full_parses(&logs);
     let revision = state.snapshot_version();
-    let owner_floor = state.workspace.db.diagnostics_configs()[0].1.min_severity(&state.workspace.db);
+    let owner_floor = state.workspace.db.diagnostics_configs()[0]
+        .1
+        .min_severity(&state.workspace.db);
 
     let snapshot = state
         .command_snapshot(
@@ -219,9 +234,22 @@ async fn command_snapshot_with_disk_or_floor_isolates_db_across_restore_write() 
         )
         .expect("disk and severity selection creates a private revision");
     assert_eq!(state.snapshot_version(), revision);
-    assert_eq!(state.workspace.db.diagnostics_configs()[0].1.min_severity(&state.workspace.db), owner_floor);
-    assert_eq!(snapshot.db.diagnostics_configs()[0].1.min_severity(&snapshot.db), Some(vlie_diagnostics::Severity::Error));
-    assert_eq!(vlie_parse_queries::queries::full_cst(&state.workspace.db, source), expected);
+    assert_eq!(
+        state.workspace.db.diagnostics_configs()[0]
+            .1
+            .min_severity(&state.workspace.db),
+        owner_floor
+    );
+    assert_eq!(
+        snapshot.db.diagnostics_configs()[0]
+            .1
+            .min_severity(&snapshot.db),
+        Some(vlie_diagnostics::Severity::Error)
+    );
+    assert_eq!(
+        vlie_parse_queries::queries::full_cst(&state.workspace.db, source),
+        expected
+    );
     assert_eq!(vlie_lsp_tests::state::full_parses(&logs), 0);
     assert_eq!(
         state.workspace.db.outstanding_snapshots(),
@@ -238,10 +266,26 @@ async fn command_snapshot_with_disk_or_floor_isolates_db_across_restore_write() 
         saved
     );
     let editor_snapshot = state.workspace.db.clone();
-    state.with_workspace(TextSource::Disk, Some(vlie_diagnostics::Severity::Warning), |view| {
-        assert_eq!(view.db.lookup_file(file).unwrap().content(view.db).as_ref(), saved);
-    }).unwrap();
-    assert_eq!(editor_snapshot.lookup_file(file).unwrap().content(&editor_snapshot).as_ref(), buffer);
+    state
+        .with_workspace(
+            TextSource::Disk,
+            Some(vlie_diagnostics::Severity::Warning),
+            |view| {
+                assert_eq!(
+                    view.db.lookup_file(file).unwrap().content(view.db).as_ref(),
+                    saved
+                );
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        editor_snapshot
+            .lookup_file(file)
+            .unwrap()
+            .content(&editor_snapshot)
+            .as_ref(),
+        buffer
+    );
     drop(editor_snapshot);
 
     // Subsequent main-loop write succeeds even while `snapshot` is held on the same thread.

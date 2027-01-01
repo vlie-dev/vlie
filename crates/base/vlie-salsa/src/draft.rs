@@ -88,7 +88,10 @@ mod observations {
         }
         let _restore = Restore(DRAFT_LOGS.replace(Some(Vec::new())));
         let result = work();
-        let queries = DRAFT_LOGS.take().unwrap_or_default().into_iter()
+        let queries = DRAFT_LOGS
+            .take()
+            .unwrap_or_default()
+            .into_iter()
             .map(|log| log.lock().take().unwrap_or_default())
             .collect();
         (result, queries)

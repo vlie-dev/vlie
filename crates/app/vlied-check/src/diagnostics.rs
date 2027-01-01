@@ -132,7 +132,9 @@ impl Reporter<'_> {
         for report in reports {
             completed.record_report(self.db, report);
             let reporter = Self {
-                actions: self.actions.filter(|_| !incomplete.contains(&self.vfs.file_of(report.unit.file_id(self.db)))),
+                actions: self.actions.filter(|_| {
+                    !incomplete.contains(&self.vfs.file_of(report.unit.file_id(self.db)))
+                }),
                 ..*self
             };
             reporter.append(report, &mut found);
@@ -176,10 +178,18 @@ impl Reporter<'_> {
         }
         let shown = &mut out[start..];
         if let Some(resolve) = self.actions
-            && !report.partial && !report.capped && !shown.is_empty()
+            && !report.partial
+            && !report.capped
+            && !shown.is_empty()
         {
             let diagnostics: Vec<_> = shown.iter().map(|(_, d)| &d.diagnostic).collect();
-            let fixes = resolve(self.db, sf, self.vfs.file_path(file_id), self.formats, &diagnostics);
+            let fixes = resolve(
+                self.db,
+                sf,
+                self.vfs.file_path(file_id),
+                self.formats,
+                &diagnostics,
+            );
             for ((_, diagnostic), fixes) in shown.iter_mut().zip(fixes) {
                 diagnostic.fixes = fixes;
             }

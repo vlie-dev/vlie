@@ -6,9 +6,9 @@ use vlie_core::ContentHash;
 use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_vfs::Vfs;
-use vlied_edit_commands::{check_fix::*};
-use vlied_engine::{WorkspaceSession};
-use vlied_check::{Measure, CheckScope, CheckReporting, CheckRequest, Sources, Waves};
+use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure, Sources, Waves};
+use vlied_edit_commands::check_fix::*;
+use vlied_engine::WorkspaceSession;
 
 #[test]
 fn capped_views_are_incomplete_for_the_fixpoint() {

@@ -12,10 +12,10 @@ use gen_lsp_types::{
 };
 use serde_json::{Value, json};
 
+use super::Watch;
 use std::path::PathBuf;
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_protocol::window_log as window;
-use super::Watch;
 
 use crate::{baseline_watchers, extension_config_watchers, input_watchers, watchers};
 
@@ -197,7 +197,9 @@ fn drive_registration(watch: &mut Watch, roots: &[PathBuf]) {
     let client = coverage.client.clone();
     let registration = match request {
         WatchRequest::Register(_) => {
-            let patterns: Vec<_> = client_patterns(watch, roots, coverage).into_values().collect();
+            let patterns: Vec<_> = client_patterns(watch, roots, coverage)
+                .into_values()
+                .collect();
             Some(Registration {
                 id: WATCHERS.to_owned(),
                 method: "workspace/didChangeWatchedFiles".to_owned(),
@@ -249,7 +251,8 @@ pub fn registration_finished(watch: &mut Watch, roots: &[PathBuf], reply: WatchR
     let Some(coverage) = watch.coverage.as_mut() else {
         return false;
     };
-    if coverage.owner != reply.owner || coverage.phase != RegistrationPhase::Pending(reply.request) {
+    if coverage.owner != reply.owner || coverage.phase != RegistrationPhase::Pending(reply.request)
+    {
         return false;
     }
     coverage.phase = RegistrationPhase::Idle;

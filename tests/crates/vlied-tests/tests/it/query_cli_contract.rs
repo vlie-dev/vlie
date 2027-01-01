@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie::cli::{OutputFormat, QueryWorkspace};
-use vlied_navigation::navigation::{Query, Row};
 use vlied::query_cli::*;
 use vlied_navigation::navigation::{Declaration, Location};
+use vlied_navigation::navigation::{Query, Row};
 
 #[test]
 fn text_formats_rows_including_indented_and_untargeted_declarations() {

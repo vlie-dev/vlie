@@ -7,7 +7,6 @@
 //! configuration locally, and runs every other engine command,
 //! or any the caller keeps from the daemon, as its sibling `vlied --oneshot`.
 
-
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
 

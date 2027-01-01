@@ -14,10 +14,18 @@ fn unknown_call_sibling_lambdas_suppress_outer_receiver_linearly() {
     vlie_analysis_hir_kotlin::hir::outer_receivers::RECEIVER_BUILDS.set(0);
     let (mut db, file) = TestDb::single_kotlin(&body);
     db.seal_workspace();
-    let count = vlie_analysis_hir_context::run_hir_checks(db.db(), file, vlie_analysis_hir_kotlin::hir::body_checks(), vlie_analysis_hir_kotlin::hir::file_checks())
-        .iter()
-        .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
-        .count();
+    let count = vlie_analysis_hir_context::run_hir_checks(
+        db.db(),
+        file,
+        vlie_analysis_hir_kotlin::hir::body_checks(),
+        vlie_analysis_hir_kotlin::hir::file_checks(),
+    )
+    .iter()
+    .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
+    .count();
     assert_eq!(count, 2);
-    assert_eq!(vlie_analysis_hir_kotlin::hir::outer_receivers::RECEIVER_BUILDS.get(), 1);
+    assert_eq!(
+        vlie_analysis_hir_kotlin::hir::outer_receivers::RECEIVER_BUILDS.get(),
+        1
+    );
 }

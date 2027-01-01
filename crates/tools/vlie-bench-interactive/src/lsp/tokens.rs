@@ -79,16 +79,17 @@ pub fn nearest(sources: &[(usize, PathBuf)]) -> Option<&Path> {
 
 /// Time `rounds` rounds of full, delta and range requests on `file`, which
 /// is opened unless it is `open` already.
-pub fn sample(
+pub fn sample(client: &mut Client, file: &Path, open: &str, rounds: usize) -> Result<Samples> {
+    sample_mode(client, file, open, rounds, false)
+}
+
+pub(super) fn sample_mode(
     client: &mut Client,
     file: &Path,
     open: &str,
     rounds: usize,
+    checks_only: bool,
 ) -> Result<Samples> {
-    sample_mode(client, file, open, rounds, false)
-}
-
-pub(super) fn sample_mode(client: &mut Client, file: &Path, open: &str, rounds: usize, checks_only: bool) -> Result<Samples> {
     let text = std::fs::read_to_string(file)?;
     let uri = file_uri(file);
     if uri != open {
@@ -112,7 +113,14 @@ pub(super) fn sample_mode(client: &mut Client, file: &Path, open: &str, rounds: 
         document.edit()?;
         let (took, id) = document.full()?;
         samples.push((FULL_COLD, took));
-        samples.push((COMPUTE_COLD, if checks_only { 0.0 } else { computation(document.client, &document.uri, &id)? }));
+        samples.push((
+            COMPUTE_COLD,
+            if checks_only {
+                0.0
+            } else {
+                computation(document.client, &document.uri, &id)?
+            },
+        ));
         let (took, mut id) = document.full()?;
         samples.push((FULL_WARM, took));
 
@@ -175,7 +183,11 @@ impl Document<'_> {
     fn request(&mut self, method: &str, mut params: Value) -> Result<(Duration, Value)> {
         params["textDocument"] = json!({"uri": self.uri});
         let response = self.client.request(method, params, REQUEST_TIMEOUT)?;
-        let took = if self.checks_only { Duration::ZERO } else { response.to_last_byte() };
+        let took = if self.checks_only {
+            Duration::ZERO
+        } else {
+            response.to_last_byte()
+        };
         match response.result {
             Ok(answer) => Ok((took, answer)),
             Err(error) => bail!("{method} answered with an error: {error}"),
@@ -191,7 +203,6 @@ impl Document<'_> {
         }
         Ok((took.as_secs_f64(), self.result_id(&answer)?))
     }
-
 
     fn delta(&mut self, previous: &str) -> Result<(f64, String)> {
         let (took, answer) = self.request(

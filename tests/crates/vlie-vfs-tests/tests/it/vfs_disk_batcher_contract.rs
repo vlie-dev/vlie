@@ -5,8 +5,8 @@ use std::sync::mpsc;
 
 use std::path::PathBuf;
 use std::time::Duration;
-use vlie_vfs::{ChangeKind, RawFileEvent, Debouncer, spawn_disk_batcher};
 use vlie_vfs::disk_channel;
+use vlie_vfs::{ChangeKind, Debouncer, RawFileEvent, spawn_disk_batcher};
 
 fn event(name: &str, kind: ChangeKind) -> RawFileEvent {
     RawFileEvent {

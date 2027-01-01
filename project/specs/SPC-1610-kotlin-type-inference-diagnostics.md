@@ -453,8 +453,8 @@ value position contributes constraints through the regular solver
 
 - Emission: `walk/pcla.rs` (`report_stub_receiver`), on the receiver's
   source range, with one diagnostic per range.
-- `quickfix` code action: no evident repair. The enclosing constraints and the
-  intended receiver type determine the type argument or prior
+- `quickfix` code action: no evident repair. The enclosing constraints
+  and the intended receiver type determine the type argument or prior
   constraint.
 
 ### Conditions

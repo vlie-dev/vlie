@@ -180,7 +180,11 @@ pub fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 
 /// Every method and constructor of every class of the file, nested ones
 /// included, and every top-level Kotlin function, in document order.
-pub fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Vec<FunctionSpec> {
+pub fn collect_function_specs(
+    db: &dyn Db,
+    sf: SourceFile,
+    language: Language,
+) -> Vec<FunctionSpec> {
     let mut specs = Vec::new();
     for (index, item) in vlie_item_tree::queries::item_tree(db, sf)
         .items

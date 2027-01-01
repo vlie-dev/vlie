@@ -7,17 +7,15 @@ use std::future::Future;
 use std::sync::Arc;
 
 use async_lsp::ResponseError;
-use vlie_lsp_execution::{Snapshots, Work};
-use vlie_lsp_execution::response::answer;
 use gen_lsp_types::{Request, Uri};
+use vlie_lsp_execution::response::answer;
+use vlie_lsp_execution::{Snapshots, Work};
 use vlie_salsa::VlieDatabase;
 
-use super::{
-    CancelHandle, Reruns, Ticket, reruns, resumed, reused,
-};
+use super::{CancelHandle, Reruns, Ticket, reruns, resumed, reused};
 use crate::cancellation::{cancellation_error, server_cancellable, superseded};
-use vlie_lsp_editor_state::document::{Document, Located};
 use crate::server::ServerState;
+use vlie_lsp_editor_state::document::{Document, Located};
 use vlie_lsp_protocol::text::Text;
 
 /// Run request `R`'s `work` on a snapshot of `state`'s revision, again on a

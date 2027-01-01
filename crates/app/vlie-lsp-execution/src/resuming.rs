@@ -42,7 +42,12 @@ pub struct Resume {
 impl Resume {
     /// Asks the originating connection for a run of revision `started` that goes on
     /// as `reruns` allow.
-    pub fn new(client: Client, workspace: Arc<()>, reruns: Reruns, started: SnapshotVersion) -> Self {
+    pub fn new(
+        client: Client,
+        workspace: Arc<()>,
+        reruns: Reruns,
+        started: SnapshotVersion,
+    ) -> Self {
         Self {
             client,
             workspace,

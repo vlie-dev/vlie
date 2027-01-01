@@ -22,9 +22,9 @@ mod cli_public;
 mod daemon;
 mod daemon_e2e;
 mod daemon_public;
+mod doctor_cli;
 mod editor_bridge;
 mod editor_replay;
-mod doctor_cli;
 mod engine;
 mod engine_fixture;
 mod environment_public;
@@ -105,14 +105,14 @@ pub(crate) fn without_daemon(path: impl AsRef<std::ffi::OsStr>) -> std::process:
     command
 }
 
+mod daemon_log_paths;
+mod daemon_os_text;
+mod daemon_path_map;
 mod engine_installation;
 mod hook_events;
-mod daemon_os_text;
-mod daemon_log_paths;
-mod daemon_path_map;
 
-mod client_forwarding;
 mod client_connect;
-mod client_relay;
-mod client_management;
+mod client_forwarding;
 mod client_log_reader;
+mod client_management;
+mod client_relay;

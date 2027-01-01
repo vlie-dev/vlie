@@ -40,10 +40,7 @@ fn shared_editor_writers_are_selected_once_in_registration_order() {
             .zip(&writers)
             .all(|(a, b)| Arc::ptr_eq(a, b))
     );
-    assert_eq!(
-        editors.writer_lookups(),
-        endpoints.len()
-    );
+    assert_eq!(editors.writer_lookups(), endpoints.len());
 }
 
 struct Registration {
@@ -56,10 +53,9 @@ struct Registration {
 /// A registered worker whose end of the connection the test drives.
 async fn registration() -> Registration {
     let token = Token::new("token").unwrap();
-    let listener =
-        Listener::bind_at(&"tcp://127.0.0.1:0".parse().unwrap(), Some(token.clone()))
-            .await
-            .unwrap();
+    let listener = Listener::bind_at(&"tcp://127.0.0.1:0".parse().unwrap(), Some(token.clone()))
+        .await
+        .unwrap();
     let address = format!("tcp://127.0.0.1:{}", listener.port().unwrap())
         .parse()
         .unwrap();
@@ -94,9 +90,7 @@ fn ask(editors: &Arc<Editors>, path: &str) -> JoinHandle<Answer> {
 
 async fn query(worker: &mut Channel) -> OverlayQuery {
     match worker.receive().await.unwrap() {
-        Some(Message::Progress { payload, .. }) => {
-            vlie::daemon::from_payload(&payload).unwrap()
-        }
+        Some(Message::Progress { payload, .. }) => vlie::daemon::from_payload(&payload).unwrap(),
         other => panic!("no query: {other:?}"),
     }
 }

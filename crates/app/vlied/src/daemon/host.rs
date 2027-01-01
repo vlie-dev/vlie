@@ -20,8 +20,8 @@ use vlie_lsp_session::session::FoldersRefused;
 use vlie_runtime::scheduler::Lane;
 use vlie_workspace::{ContentInterner, InternerPartition, RepoGroupId, TenantId};
 use vlie_workspace_git::SiblingBase;
-use vlied_check::{SharingContext};
-use vlied::{WorkspaceSession};
+use vlied::WorkspaceSession;
+use vlied_check::SharingContext;
 
 use super::root_watch::{Registration, RootWatcher};
 
@@ -50,8 +50,7 @@ const PATH_VARIABLES: &[&str] = &[
 ];
 
 /// The filesystem identity that keys a daemon workspace session.
-#[derive(PartialEq, Eq, Hash)]
-#[derive(Clone)]
+#[derive(PartialEq, Eq, Hash, Clone)]
 pub struct CanonicalRoot(PathBuf);
 
 pub type WorkspaceRegistry = FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>;
@@ -210,14 +209,26 @@ impl DaemonHost {
 
     /// Resolve a fixture's attachment while its lookup simulates a registry race.
     #[cfg(feature = "test-utils")]
-    pub fn test_attachment_slots<'a>(&'a self, added: &[PathBuf], group: impl Fn(&Path) -> RepoGroupId) -> (parking_lot::MutexGuard<'a, WorkspaceRegistry>, Vec<Arc<WorkspaceSlot>>) {
+    pub fn test_attachment_slots<'a>(
+        &'a self,
+        added: &[PathBuf],
+        group: impl Fn(&Path) -> RepoGroupId,
+    ) -> (
+        parking_lot::MutexGuard<'a, WorkspaceRegistry>,
+        Vec<Arc<WorkspaceSlot>>,
+    ) {
         lock_attachment_slots(&self.workspaces, &self.interner, added, group)
     }
 
     /// Construct a replacement for a fixture's previously registered slot.
     #[cfg(feature = "test-utils")]
     pub fn test_replacement(&self, slot: &WorkspaceSlot) -> Arc<WorkspaceSlot> {
-        WorkspaceSlot::new(slot.root.clone(), slot.repo_group, &self.workspaces, &self.interner)
+        WorkspaceSlot::new(
+            slot.root.clone(),
+            slot.repo_group,
+            &self.workspaces,
+            &self.interner,
+        )
     }
 
     /// Register the fixture's replacement slot with the actual watcher.
@@ -229,7 +240,12 @@ impl DaemonHost {
     /// Deliver a fixture's filesystem removal event for a particular slot.
     #[cfg(feature = "test-utils")]
     pub fn test_teardown(&self, slot: &WorkspaceSlot) -> bool {
-        teardown_removed_root(&self.workspaces, &self.interner, &slot.root, &slot.watch_registration)
+        teardown_removed_root(
+            &self.workspaces,
+            &self.interner,
+            &slot.root,
+            &slot.watch_registration,
+        )
     }
 
     /// Run reclamation with a fixture-controlled root existence query.
@@ -410,109 +426,113 @@ impl DaemonHost {
         let lsp = self.lsp.clone();
         let tracked = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let tracked_cb = Arc::clone(&tracked);
-        let endpoint = vlie_lsp_session::session::SessionEndpoint::new(move |editor, added, removed| {
-            let (slots, actor, pruned_groups) = {
-                // Held until every slot lists the editor and the editor has
-                // its writer, so no other attachment sees half of one.
-                let (map, slots) = lock_attachment_slots(
-                    &workspaces,
-                    &interner,
-                    added,
-                    vlie_workspace::repo_group_id,
-                );
-                let actor = writer_of(editor, &slots).map_err(|()| FoldersRefused {
-                    folders: added.to_vec(),
-                })?;
-                let mut pruned_groups = Vec::new();
-                for root in removed {
-                    if let Some(slot) = map.get(&CanonicalRoot(root.clone())) {
-                        let empty = {
-                            let mut editors = slot.editors.lock();
-                            editors.retain(|endpoint| !endpoint.ptr_eq(&Arc::downgrade(editor)));
-                            editors.iter().all(|endpoint| endpoint.strong_count() == 0)
+        let endpoint =
+            vlie_lsp_session::session::SessionEndpoint::new(move |editor, added, removed| {
+                let (slots, actor, pruned_groups) = {
+                    // Held until every slot lists the editor and the editor has
+                    // its writer, so no other attachment sees half of one.
+                    let (map, slots) = lock_attachment_slots(
+                        &workspaces,
+                        &interner,
+                        added,
+                        vlie_workspace::repo_group_id,
+                    );
+                    let actor = writer_of(editor, &slots).map_err(|()| FoldersRefused {
+                        folders: added.to_vec(),
+                    })?;
+                    let mut pruned_groups = Vec::new();
+                    for root in removed {
+                        if let Some(slot) = map.get(&CanonicalRoot(root.clone())) {
+                            let empty = {
+                                let mut editors = slot.editors.lock();
+                                editors
+                                    .retain(|endpoint| !endpoint.ptr_eq(&Arc::downgrade(editor)));
+                                editors.iter().all(|endpoint| endpoint.strong_count() == 0)
+                            };
+                            if empty {
+                                *slot.editor_base.lock() = None;
+                                *slot.editor_metrics.lock() = EditorMetrics::default();
+                                pruned_groups.push(slot.repo_group);
+                            }
+                        }
+                    }
+                    let actor = actor.or_else(|| {
+                        let lookup_workspaces = Arc::clone(&workspaces);
+                        let publish_workspaces = Arc::clone(&workspaces);
+                        let sharing = vlie_lsp_workspace_indexing::WorkspaceSharing {
+                            interner: Arc::clone(&interner),
+                            tenant: TenantId::LOCAL,
+                            find_sibling: Arc::new(move |partition, target_root| {
+                                find_warm_sibling(&lookup_workspaces, partition, target_root)
+                            }),
+                            publish_sibling: Arc::new(move |root, published| {
+                                let key = CanonicalRoot(root.to_path_buf());
+                                let slot = publish_workspaces.lock().get(&key).cloned();
+                                if let Some(slot) = slot {
+                                    match published {
+                                        Some((base, delta_files)) => {
+                                            let files = Some(base.file_count());
+                                            *slot.editor_base.lock() = Some(base);
+                                            let mut metrics = slot.editor_metrics.lock();
+                                            metrics.files = files;
+                                            if delta_files.is_some()
+                                                || metrics.delta_files.is_none()
+                                            {
+                                                metrics.delta_files = delta_files;
+                                            }
+                                        }
+                                        None => {
+                                            *slot.editor_base.lock() = None;
+                                            *slot.editor_metrics.lock() = EditorMetrics::default();
+                                        }
+                                    }
+                                }
+                            }),
                         };
-                        if empty {
-                            *slot.editor_base.lock() = None;
-                            *slot.editor_metrics.lock() = EditorMetrics::default();
-                            pruned_groups.push(slot.repo_group);
+                        vlie_lsp_session::session::WorkspaceActor::hosted_with_sharing(
+                            Self::track_link(&lsp),
+                            sharing,
+                        )
+                        .inspect_err(|error| {
+                            tracing::warn!(%error, "could not start workspace writer");
+                        })
+                        .ok()
+                    });
+                    if let Some(actor) = &actor {
+                        editor.set_actor(actor.clone());
+                        for slot in &slots {
+                            slot.editors.lock().push(Arc::downgrade(editor));
+                        }
+                    }
+                    (slots, actor, pruned_groups)
+                };
+                for repo_group in pruned_groups {
+                    interner.prune(InternerPartition::new(TenantId::LOCAL, repo_group));
+                }
+                if actor.is_some() {
+                    for slot in slots {
+                        slot.watch(&root_watcher, &workspaces);
+                        // Attachment must never wait on a command that is itself
+                        // waiting for an editor turn. Only release the idle command
+                        // session and command metrics; the editor actor's own base
+                        // and metrics stay intact when a second editor attaches.
+                        if let Some(mut session) = slot.session.try_lock() {
+                            *session = slot.fresh_session();
+                            *slot.metrics.lock() = SessionMetrics::default();
                         }
                     }
                 }
-                let actor = actor.or_else(|| {
-                    let lookup_workspaces = Arc::clone(&workspaces);
-                    let publish_workspaces = Arc::clone(&workspaces);
-                    let sharing = vlie_lsp_workspace_indexing::WorkspaceSharing {
-                        interner: Arc::clone(&interner),
-                        tenant: TenantId::LOCAL,
-                        find_sibling: Arc::new(move |partition, target_root| {
-                            find_warm_sibling(&lookup_workspaces, partition, target_root)
-                        }),
-                        publish_sibling: Arc::new(move |root, published| {
-                            let key = CanonicalRoot(root.to_path_buf());
-                            let slot = publish_workspaces.lock().get(&key).cloned();
-                            if let Some(slot) = slot {
-                                match published {
-                                    Some((base, delta_files)) => {
-                                        let files = Some(base.file_count());
-                                        *slot.editor_base.lock() = Some(base);
-                                        let mut metrics = slot.editor_metrics.lock();
-                                        metrics.files = files;
-                                        if delta_files.is_some() || metrics.delta_files.is_none() {
-                                            metrics.delta_files = delta_files;
-                                        }
-                                    }
-                                    None => {
-                                        *slot.editor_base.lock() = None;
-                                        *slot.editor_metrics.lock() = EditorMetrics::default();
-                                    }
-                                }
-                            }
-                        }),
-                    };
-                    vlie_lsp_session::session::WorkspaceActor::hosted_with_sharing(
-                        Self::track_link(&lsp),
-                        sharing,
-                    )
-                    .inspect_err(|error| {
-                        tracing::warn!(%error, "could not start workspace writer");
-                    })
-                    .ok()
-                });
-                if let Some(actor) = &actor {
-                    editor.set_actor(actor.clone());
-                    for slot in &slots {
-                        slot.editors.lock().push(Arc::downgrade(editor));
+                {
+                    let mut current = tracked_cb.lock();
+                    current.retain(|root| !removed.contains(root));
+                    for root in added {
+                        if !current.contains(root) {
+                            current.push(root.clone());
+                        }
                     }
                 }
-                (slots, actor, pruned_groups)
-            };
-            for repo_group in pruned_groups {
-                interner.prune(InternerPartition::new(TenantId::LOCAL, repo_group));
-            }
-            if actor.is_some() {
-                for slot in slots {
-                    slot.watch(&root_watcher, &workspaces);
-                    // Attachment must never wait on a command that is itself
-                    // waiting for an editor turn. Only release the idle command
-                    // session and command metrics; the editor actor's own base
-                    // and metrics stay intact when a second editor attaches.
-                    if let Some(mut session) = slot.session.try_lock() {
-                        *session = slot.fresh_session();
-                        *slot.metrics.lock() = SessionMetrics::default();
-                    }
-                }
-            }
-            {
-                let mut current = tracked_cb.lock();
-                current.retain(|root| !removed.contains(root));
-                for root in added {
-                    if !current.contains(root) {
-                        current.push(root.clone());
-                    }
-                }
-            }
-            Ok(())
-        });
+                Ok(())
+            });
         self.editors.serve(&endpoint);
         (endpoint, tracked)
     }

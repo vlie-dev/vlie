@@ -152,19 +152,29 @@ pub struct Plan {
 
 impl Plan {
     /// Number of caller units, including repeated files.
-    pub fn unit_count(&self) -> usize { self.len }
+    pub fn unit_count(&self) -> usize {
+        self.len
+    }
 
     /// Distinct file slots in caller order.
-    pub fn slots(&self) -> &[Slot] { &self.slots }
+    pub fn slots(&self) -> &[Slot] {
+        &self.slots
+    }
 
     /// Function bodies in scheduled order.
-    pub fn bodies(&self) -> &[Body] { &self.bodies }
+    pub fn bodies(&self) -> &[Body] {
+        &self.bodies
+    }
 
     /// The body count assigned to each slot.
-    pub fn body_counts(&self) -> &[usize] { &self.counts }
+    pub fn body_counts(&self) -> &[usize] {
+        &self.counts
+    }
 
     /// Whether costing panicked for each slot.
-    pub fn costing_panicked(&self) -> &[bool] { &self.panicked }
+    pub fn costing_panicked(&self) -> &[bool] {
+        &self.panicked
+    }
 
     /// Enumerate and cost every distinct file's bodies with `bodies_of`, and
     /// order them by what `ledger` recalls of them.

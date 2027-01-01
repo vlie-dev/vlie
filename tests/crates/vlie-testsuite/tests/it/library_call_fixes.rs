@@ -17,8 +17,8 @@ use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
 use vlie_salsa::{DiagnosticsConfig, SourceFile, TestDb};
 use {
-    vlie_ide_edit::code_action_api::CodeActionKind,
     vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
+    vlie_ide_edit::code_action_api::CodeActionKind,
 };
 
 const STUBS: &[(&str, &str)] = &[
@@ -294,7 +294,8 @@ fn fix_all_keeps_the_unused_import_that_the_rewrite_needs() {
         let [action] = actions.as_slice() else {
             panic!("one Fix all: {actions:?}");
         };
-        let tx = compute_code_action(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+        let tx =
+            compute_code_action(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
         let text = apply(&source, &tx.file_edits[0].edits);
         let call =
             "\n    @Override\n    public int hashCode() {\n        return Objects.hash(a, b);";

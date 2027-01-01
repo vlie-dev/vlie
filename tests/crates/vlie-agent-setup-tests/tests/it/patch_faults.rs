@@ -3,9 +3,11 @@
 
 use serde_json::{Value, json};
 use vlie_agent_setup::faults::{Point, with_fault};
+use vlie_agent_setup::patch::{
+    ApplyMode, Format, PatchError, PatchOp, apply_file, backup_path, commit,
+};
 #[cfg(unix)]
 use vlie_agent_setup::patch::{backup_target, resolve_dangling_symlink};
-use vlie_agent_setup::patch::{ApplyMode, Format, PatchError, PatchOp, apply_file, backup_path, commit};
 
 fn sample_entry() -> Value {
     json!({
@@ -32,13 +34,24 @@ fn interrupted_write_competing_backup_and_concurrent_conflict_keep_original_inta
     let entry = sample_entry();
 
     // Interrupted write leaves original intact, creates no .bak, leaves no temp files.
-    let apply = || apply_file(&target, Format::Jsonc, PatchOp::Upsert {
-        key_path: "context_servers.vlie", entry: &entry,
-    }, ApplyMode::Write);
+    let apply = || {
+        apply_file(
+            &target,
+            Format::Jsonc,
+            PatchOp::Upsert {
+                key_path: "context_servers.vlie",
+                entry: &entry,
+            },
+            ApplyMode::Write,
+        )
+    };
     let interrupted = with_fault(
         |point, _| {
             assert!(point == Point::BeforePublish);
-            Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "simulated interruption"))
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "simulated interruption",
+            ))
         },
         apply,
     );
@@ -90,13 +103,16 @@ fn delete_existing_file_rejects_concurrent_replacement_and_keeps_new_bytes() {
     let target = dir.path().join("cfg.json");
     std::fs::write(&target, "v1\n").unwrap();
 
-    let err = with_fault(|point, path| {
-        assert!(point == Point::BeforeRemove);
-        let replacement = path.with_extension("replacement.tmp");
-        std::fs::write(&replacement, "concurrent\n")?;
-        std::fs::rename(&replacement, path)?;
-        Ok(())
-    }, || commit(&target, Some("v1\n"), None, false))
+    let err = with_fault(
+        |point, path| {
+            assert!(point == Point::BeforeRemove);
+            let replacement = path.with_extension("replacement.tmp");
+            std::fs::write(&replacement, "concurrent\n")?;
+            std::fs::rename(&replacement, path)?;
+            Ok(())
+        },
+        || commit(&target, Some("v1\n"), None, false),
+    )
     .unwrap_err();
     assert!(matches!(err, PatchError::Conflict { .. }));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "concurrent\n");
@@ -112,10 +128,7 @@ fn dangling_symlink_cycle_returns_io_error() {
     std::os::unix::fs::symlink(&a, &b).unwrap();
 
     // Verify both public resolution and the direct MAX_SYMLINK_DEPTH guard.
-    assert!(matches!(
-        backup_target(&a),
-        Err(PatchError::Io { .. })
-    ));
+    assert!(matches!(backup_target(&a), Err(PatchError::Io { .. })));
     let err = resolve_dangling_symlink(&a).unwrap_err();
     assert!(matches!(
         err,

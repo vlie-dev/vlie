@@ -79,7 +79,6 @@ impl ProgressWindow {
     }
 }
 
-
 /// Monotonic time for the reader's admission windows.
 pub(crate) fn admission_now() -> Instant {
     #[cfg(feature = "test-utils")]
@@ -102,7 +101,10 @@ thread_local! {
 /// Run the actual reader with deterministic monotonic time for admissions.
 /// The test clock is scoped to the reader thread and restored on unwind.
 #[cfg(feature = "test-utils")]
-pub fn with_admission_clock<T>(clock: impl Fn() -> Instant + 'static, read: impl FnOnce() -> T) -> T {
+pub fn with_admission_clock<T>(
+    clock: impl Fn() -> Instant + 'static,
+    read: impl FnOnce() -> T,
+) -> T {
     struct Restore(Option<AdmissionClock>);
     impl Drop for Restore {
         fn drop(&mut self) {

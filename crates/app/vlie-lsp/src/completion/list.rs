@@ -143,9 +143,10 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                         Some(fqn) => {
                             match vlie_ide_edit::import_transaction(db, file, fqn, &options) {
                                 Ok(transaction) => match transaction.file_edits.first() {
-                                    Some(edit) => {
-                                        Some(vlie_lsp_session::edits::text_edits(&mut convert, edit)?)
-                                    }
+                                    Some(edit) => Some(vlie_lsp_session::edits::text_edits(
+                                        &mut convert,
+                                        edit,
+                                    )?),
                                     None => None,
                                 },
                                 Err(_) => continue,
@@ -233,7 +234,9 @@ pub(super) fn register(router: &mut Router<ServerState>) {
 /// Hold one completion run until its superseding or Salsa cancellation.
 #[cfg(feature = "test-utils")]
 pub(super) fn hold_first_run(
-    entered: &parking_lot::Mutex<Option<tokio::sync::oneshot::Sender<vlie_lsp_scheduling::superseding::CancelHandle>>>,
+    entered: &parking_lot::Mutex<
+        Option<tokio::sync::oneshot::Sender<vlie_lsp_scheduling::superseding::CancelHandle>>,
+    >,
     db: &vlie_salsa::VlieDatabase,
     cancel: &vlie_lsp_scheduling::superseding::CancelHandle,
 ) {
@@ -249,4 +252,3 @@ pub(super) fn hold_first_run(
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
-

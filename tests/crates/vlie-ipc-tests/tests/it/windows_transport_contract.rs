@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use interprocess::os::windows::security_descriptor::AsSecurityDescriptorExt as _;
+use vlie_ipc::test_utils::*;
 use widestring::U16CStr;
 use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
-use vlie_ipc::test_utils::*;
 
 #[test]
 fn pipe_dacl_has_only_the_owner_ace() {

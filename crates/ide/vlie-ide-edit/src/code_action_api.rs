@@ -206,7 +206,10 @@ impl CodeActionKind {
     pub fn is_refactoring(self) -> bool {
         matches!(
             self,
-            CodeActionKind::Extract | CodeActionKind::Inline | CodeActionKind::Rewrite | CodeActionKind::Move
+            CodeActionKind::Extract
+                | CodeActionKind::Inline
+                | CodeActionKind::Rewrite
+                | CodeActionKind::Move
         )
     }
 }
@@ -371,9 +374,8 @@ impl CodeActionData {
     /// The answers the fix carries, for a fix that can take options.
     pub fn answers(&self) -> Option<&Answers> {
         match self {
-            CodeActionData::Refactoring { options, .. } | CodeActionData::ChangeSignature { options, .. } => {
-                Some(options)
-            }
+            CodeActionData::Refactoring { options, .. }
+            | CodeActionData::ChangeSignature { options, .. } => Some(options),
             _ => None,
         }
     }
@@ -382,7 +384,8 @@ impl CodeActionData {
     /// option.
     pub fn set_answers(&mut self, answers: Answers) {
         match self {
-            CodeActionData::Refactoring { options, .. } | CodeActionData::ChangeSignature { options, .. } => {
+            CodeActionData::Refactoring { options, .. }
+            | CodeActionData::ChangeSignature { options, .. } => {
                 *options = answers;
             }
             _ => {}
@@ -545,7 +548,12 @@ pub trait CodeActionProvider: Sync {
     }
 
     /// The caller-supplied option keys accepted for this action on the CLI.
-    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &CodeActionData) -> Vec<SmolStr> {
+    fn cli_option_keys(
+        &self,
+        db: &VlieDatabase,
+        file: SourceFile,
+        data: &CodeActionData,
+    ) -> Vec<SmolStr> {
         self.options(db, file, data)
             .into_iter()
             .map(|option| option.key)

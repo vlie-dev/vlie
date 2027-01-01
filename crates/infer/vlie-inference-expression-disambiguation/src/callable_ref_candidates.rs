@@ -538,15 +538,14 @@ fn collect_qualified_members<'db>(
     {
         let java_supers =
             vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, java_recv);
-        members =
-            vlie_inference_candidate_preparation::kotlin_receiver_members::receiver_members(
-                ctx,
-                *java_base,
-                java_args,
-                Some(java_recv),
-                &java_supers,
-                method_name,
-            );
+        members = vlie_inference_candidate_preparation::kotlin_receiver_members::receiver_members(
+            ctx,
+            *java_base,
+            java_args,
+            Some(java_recv),
+            &java_supers,
+            method_name,
+        );
     }
     for member in members {
         let is_static = crate::callable_ref_mod::member_of(ctx, &member.candidate.name)
@@ -672,9 +671,7 @@ fn collect_qualified_extensions<'db, Walk: vlie_inference_context::ExprWalk<'db>
         ));
     }
     if let Some(prop) =
-        vlie_inference_candidate_preparation::extension_property_lookup::on_receiver_for_use::<
-            Walk,
-        >(
+        vlie_inference_candidate_preparation::extension_property_lookup::on_receiver_for_use::<Walk>(
             ctx,
             expr_id,
             name,

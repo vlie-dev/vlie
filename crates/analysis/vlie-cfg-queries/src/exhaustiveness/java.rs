@@ -29,12 +29,16 @@ pub struct CoverageBudget {
 }
 
 impl Default for CoverageBudget {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CoverageBudget {
     /// Whether the matrix traversal has exhausted its work allowance.
-    pub fn exhausted(&self) -> bool { self.remaining.is_none() }
+    pub fn exhausted(&self) -> bool {
+        self.remaining.is_none()
+    }
 
     /// Start with the maximum supported switch coverage budget.
     pub fn new() -> Self {

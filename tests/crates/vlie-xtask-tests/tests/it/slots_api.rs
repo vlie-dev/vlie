@@ -266,10 +266,16 @@ fn waiter_claims_any_slot_that_frees_up_first() {
     let second = budget.acquire_build_slot().unwrap();
     let third = budget.acquire_build_slot().unwrap();
     let freed = (hashed + 1) % 3;
-    assert!(budget.try_acquire_build_slot().unwrap().is_none(), "all slots are busy");
+    assert!(
+        budget.try_acquire_build_slot().unwrap().is_none(),
+        "all slots are busy"
+    );
     // The second acquisition visits the slot after the hashed one.
     drop(second);
-    let guard = budget.try_acquire_build_slot().unwrap().expect("waiter must claim the freed non-hashed slot");
+    let guard = budget
+        .try_acquire_build_slot()
+        .unwrap()
+        .expect("waiter must claim the freed non-hashed slot");
     drop(first);
     drop(third);
     assert_eq!(locked_slots(dir.path()), [freed]);

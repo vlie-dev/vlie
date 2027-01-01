@@ -139,4 +139,3 @@ fn reply(request: &Path, answer: &Answer) -> std::io::Result<()> {
     std::fs::rename(&part, request.with_extension("answer"))?;
     std::fs::remove_file(request)
 }
-

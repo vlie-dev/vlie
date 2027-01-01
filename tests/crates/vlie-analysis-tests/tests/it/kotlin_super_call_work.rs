@@ -21,7 +21,9 @@ fn super_defaults_bucket_each_candidate_once() {
     let diagnostics = vlie_analysis_semantic_context::semantic::run_semantic_checks(
         db.db(),
         file,
-        &[Box::new(vlie_analysis_inheritance_kotlin::semantic::inheritance::KotlinSuperCallErrorCheck)],
+        &[Box::new(
+            vlie_analysis_inheritance_kotlin::semantic::inheritance::KotlinSuperCallErrorCheck,
+        )],
     );
     assert_eq!(
         diagnostics

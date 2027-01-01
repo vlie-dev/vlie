@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
+use vlie_analysis_modules::module_graph::sites::dotted_name;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
-use vlie_analysis_modules::module_graph::sites::dotted_name;
 
 /// A chain `a.a. ... .a` of `depth` field accesses over one name, built
 /// without the parser, whose own nesting budget would stop far sooner.

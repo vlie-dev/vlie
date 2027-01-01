@@ -157,4 +157,3 @@ fn is_type_argument_token(kind: SyntaxKind) -> bool {
             | SyntaxKind::COMMA
     ) || is_primitive(kind)
 }
-

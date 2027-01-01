@@ -6,10 +6,13 @@ use gen_lsp_types::WorkspaceEditMetadata;
 use rowan::TextRange;
 use serde_json::json;
 use vlie_diagnostics::Diagnostic;
-use vlie_ide_edit::formatting::FormatOptions;
-use vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionData, CodeActionKind};
 use vlie_ide_code_actions::code_actions::CodeActionRegistry;
-use vlie_lsp::actions::{Delivery, apply, current_action, edit_metadata, needs_complete_report, permitted_actions, wanted};
+use vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionData, CodeActionKind};
+use vlie_ide_edit::formatting::FormatOptions;
+use vlie_lsp::actions::{
+    Delivery, apply, current_action, edit_metadata, needs_complete_report, permitted_actions,
+    wanted,
+};
 use vlie_lsp::diagnostics::FileReport;
 use vlie_lsp::resolve::{ResolveData, ResolveItem};
 

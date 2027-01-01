@@ -3,8 +3,8 @@
 
 //! Send the negotiated registrations at each session availability level.
 
-use gen_lsp_types::{RegistrationParams, RegistrationRequest};
 use crate::server::ServerState;
+use gen_lsp_types::{RegistrationParams, RegistrationRequest};
 
 /// Register with the client every feature whose level the server reached.
 pub fn level_reached(state: &mut ServerState) {

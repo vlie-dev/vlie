@@ -45,7 +45,7 @@ pub(crate) mod hierarchy {
 
 /// Internal refactor bridge for paths inside `refactor_signature`.
 pub(crate) mod refactor {
-    pub use vlie_ide_source_generation::types;
     pub use vlie_ide_parameter_edits::change_signature;
     pub use vlie_ide_parameter_edits::helpers as extract;
+    pub use vlie_ide_source_generation::types;
 }

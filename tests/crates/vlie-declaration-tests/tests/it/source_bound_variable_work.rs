@@ -14,7 +14,6 @@ use vlie_salsa::TestDb;
 use vlie_declaration_index::decl_provider::kotlin_api;
 use vlie_declaration_index::decl_provider::{SinceKotlinVersion, source_property_api_availability};
 
-
 #[test]
 fn kotlin_api_availability_reads_header_once_for_many_annotations() {
     let header_executions = Arc::new(AtomicUsize::new(0));
@@ -142,7 +141,11 @@ fn source_type_param_bound_vars_is_linear_and_cached() {
 
 /// Looks up the `TypeDecl` for the top-level class named `name` in
 /// `package` via the workspace type index.
-fn decl_for_in(db: &dyn vlie_salsa::Db, package: &str, name: &str) -> Arc<vlie_declaration_index::TypeDecl> {
+fn decl_for_in(
+    db: &dyn vlie_salsa::Db,
+    package: &str,
+    name: &str,
+) -> Arc<vlie_declaration_index::TypeDecl> {
     let index = vlie_declaration_index::workspace_type_index(db);
     let hits = index.types_in_package(package);
     let (_, type_id) = hits

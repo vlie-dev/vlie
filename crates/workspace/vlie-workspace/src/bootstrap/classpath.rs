@@ -46,19 +46,29 @@ pub struct ClasspathScan(
 
 impl ClasspathScan {
     /// Scan result for an empty classpath.
-    pub fn empty() -> Self { Self(Vec::new(), Vec::new(), None) }
+    pub fn empty() -> Self {
+        Self(Vec::new(), Vec::new(), None)
+    }
 
     /// The archives in classpath order.
-    pub fn jars(&self) -> &[JarEntry] { &self.0 }
+    pub fn jars(&self) -> &[JarEntry] {
+        &self.0
+    }
 
     /// The warnings captured while scanning.
-    pub fn warnings(&self) -> &[ClasspathWarning] { &self.1 }
+    pub fn warnings(&self) -> &[ClasspathWarning] {
+        &self.1
+    }
 
     /// Consume the scan to inspect its warnings.
-    pub fn into_warnings(self) -> Vec<ClasspathWarning> { self.1 }
+    pub fn into_warnings(self) -> Vec<ClasspathWarning> {
+        self.1
+    }
 
     /// Consume the scan to inspect its archives.
-    pub fn into_jars(self) -> Vec<JarEntry> { self.0 }
+    pub fn into_jars(self) -> Vec<JarEntry> {
+        self.0
+    }
 
     /// The scan of `jars`, with the library caches brought in line with
     /// them: the shared cache records the content each path holds and drops

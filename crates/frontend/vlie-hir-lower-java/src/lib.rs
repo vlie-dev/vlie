@@ -4,7 +4,6 @@
 //! Java CST-to-HIR lowering, field initialization, detached expression
 //! lowering, and syntax site recording.
 
-
 pub(crate) use vlie_hir_model::*;
 
 pub mod lower;

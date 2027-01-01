@@ -17,9 +17,9 @@ use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
 use vlie_item_tree::item_tree::{Nullability, TypeRef, Visibility};
 
+use vlie_declaration_index::TypeDecl;
 use vlie_declaration_index::decl_provider::kotlin_types;
 use vlie_declaration_types::SupertypeTypeArg;
-use vlie_declaration_index::TypeDecl;
 use vlie_declaration_types::kotlin_metadata_type_ref;
 
 #[test]

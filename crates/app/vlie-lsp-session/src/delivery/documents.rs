@@ -73,8 +73,13 @@ pub fn did_save(state: &mut ServerState, file: FileId) {
     crate::refresh::document_changed(state, file);
 }
 
-
 /// The save transition's dependent files on the writer's current revision.
 pub fn republished_on_save(state: &mut ServerState, file: FileId) -> FxHashSet<FileId> {
-    vlie_lsp_delivery::declarations::republished_on_save(&mut state.delivery, &state.workspace.db, &state.workspace.vfs, &state.open, file)
+    vlie_lsp_delivery::declarations::republished_on_save(
+        &mut state.delivery,
+        &state.workspace.db,
+        &state.workspace.vfs,
+        &state.open,
+        file,
+    )
 }

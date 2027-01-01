@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_ipc::*;
 use vlie_ipc::wire::{Handshake, Hello, framed, receive, send};
+use vlie_ipc::*;
 
 use std::pin::pin;
 
@@ -144,10 +144,7 @@ async fn a_closed_listener_leaves_the_endpoint_unserved() {
     listener.close().unwrap();
 
     let hello = Hello::new(endpoint.0.build_id(), SUPPORTED_VERSIONS, "");
-    let queued = Channel::connect(queued, &hello)
-        .await
-        .err()
-        .unwrap();
+    let queued = Channel::connect(queued, &hello).await.err().unwrap();
     assert!(queued.is_unserved(), "{queued}");
     assert_eq!(endpoint.0.probe().await.unwrap(), EndpointState::Absent);
     let absent = endpoint.0.connect().await.err().unwrap();

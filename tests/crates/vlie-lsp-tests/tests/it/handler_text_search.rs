@@ -5,9 +5,8 @@ use vlie_lsp::text_search::{ScopeParam, TextSearchParams};
 
 #[test]
 fn a_scope_parses_from_its_wire_spelling() {
-    let parse = |value: serde_json::Value| -> TextSearchParams {
-        serde_json::from_value(value).unwrap()
-    };
+    let parse =
+        |value: serde_json::Value| -> TextSearchParams { serde_json::from_value(value).unwrap() };
     let plain = parse(serde_json::json!({"pattern": "a"}));
     assert_eq!(plain.scope, ScopeParam::Workspace);
     assert_eq!(plain.limit, None);

@@ -12,7 +12,6 @@ use vlie_project_model::{discover_git_dirs, is_workspace_trusted};
 
 use crate::delta::is_build_delta_path;
 
-
 /// Why a Git scope cannot safely select files.
 #[derive(Debug, thiserror::Error)]
 pub enum GitFallback {

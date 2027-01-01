@@ -4,8 +4,8 @@
 //! What a process that serves many sessions reads from, and asks of, one of
 //! them (`SPC-0755`).
 
-use std::path::PathBuf;
 use parking_lot::Mutex;
+use std::path::PathBuf;
 use vlie_lsp_protocol::bridge::Client;
 
 /// The link between a session and its host. The session publishes what the
@@ -94,4 +94,3 @@ impl HostLink {
 
 /// The loopback event of a host that asks the session for memory.
 pub struct Relieve;
-

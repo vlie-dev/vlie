@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::{Path, PathBuf};
-use vlie_vfs::{SourceEncoding, reader::{SourceEncodings, read_limited}};
+use vlie_vfs::{
+    SourceEncoding,
+    reader::{SourceEncodings, read_limited},
+};
 
 #[test]
 fn review_source_reads_are_bounded_by_actual_bytes() {

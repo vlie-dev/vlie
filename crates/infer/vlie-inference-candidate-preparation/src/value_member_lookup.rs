@@ -14,9 +14,6 @@ use vlie_inference_context::context::InferenceContext;
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_declaration_types::FieldScope;
-use vlie_inference_type_lookup::body_scope_type_lookup::is_kotlin_property;
-use vlie_inference_type_lookup::body_scope_type_lookup::resolve_member_type_ref;
-use vlie_inference_type_lookup::body_scope_type_lookup::value_candidate;
 use vlie_inference_member_attribution::member_access_and_type_resolution::capture_receiver;
 use vlie_inference_member_attribution::member_access_and_type_resolution::field_type_through_receiver;
 use vlie_inference_member_attribution::member_access_and_type_resolution::inherited_field_accessible;
@@ -36,6 +33,9 @@ use vlie_inference_type_attribution::member_type_projection::path_scope;
 use vlie_inference_type_attribution::member_type_projection::receiver_args_for;
 use vlie_inference_type_attribution::member_type_projection::resolve_body_class_signature_type;
 use vlie_inference_type_attribution::member_type_projection::substitute_class_type_params;
+use vlie_inference_type_lookup::body_scope_type_lookup::is_kotlin_property;
+use vlie_inference_type_lookup::body_scope_type_lookup::resolve_member_type_ref;
+use vlie_inference_type_lookup::body_scope_type_lookup::value_candidate;
 
 /// The best field named `field_name` over `class`'s direct supertypes: the
 /// first accessible hit, else the first inaccessible one.

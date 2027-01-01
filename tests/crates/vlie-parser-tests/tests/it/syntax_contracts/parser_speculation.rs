@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_syntax::parser::ParseMode;
-    use vlie_syntax::parser::event::Event;
-    use vlie_syntax::parser::token_source::TokenSource;
-    use vlie_syntax::parser::core::Parser;
     use vlie_diagnostics::DiagnosticKind;
     use vlie_lexing::lexer;
+    use vlie_syntax::parser::ParseMode;
+    use vlie_syntax::parser::core::Parser;
+    use vlie_syntax::parser::event::Event;
+    use vlie_syntax::parser::token_source::TokenSource;
 
     fn try_declaration<'t>(
         parser: &mut Parser<'t>,
@@ -60,7 +60,8 @@ mod cases {
 
         let mut reads = 0;
         for _ in 0..4 {
-            let found = try_declaration(&mut p, 
+            let found = try_declaration(
+                &mut p,
                 |_| {
                     reads += 1;
                     false

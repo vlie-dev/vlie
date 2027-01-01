@@ -3,8 +3,8 @@
 
 use proptest::prelude::*;
 
-use std::ffi::{OsStr, OsString};
 use serde::{Deserialize, Serialize};
+use std::ffi::{OsStr, OsString};
 use vlie::daemon::os_text::{Text, list, one, pairs};
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

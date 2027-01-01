@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates         | `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/analysis/vlie-analysis-symbols/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-source-index/src/word_filter.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-usage-collection/src/lib.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs` |
-| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references`                                      |
+| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references`                                                                                 |
 
 ## Scope
 
@@ -512,12 +512,12 @@ facts-derived positions and answer validation in SPC-0830. The
 exact-answer reference scenario also checks package-private and common
 public results. Manual benchmarks measure the Java private-symbol target
 at p95, the package-private and common public symbol targets at p95 for
-repeated searches on generated Java, Kotlin, and mixed workspaces, and the
-first complete common-public answer after indexing the fixed 2,000-source
-mixed workspace. They also record the open, index, and edit latencies.
-The stable `vlie_service::references` logging target reports candidate,
-archive, resolution and result-delivery times, and counts of candidate
-probes, archived, cached, and freshly resolved file searches.
+repeated searches on generated Java, Kotlin, and mixed workspaces, and
+the first complete common-public answer after indexing the fixed
+2,000-source mixed workspace. They also record the open, index, and edit
+latencies. The stable `vlie_service::references` logging target reports
+candidate, archive, resolution and result-delivery times, and counts of
+candidate probes, archived, cached, and freshly resolved file searches.
 
 | Scope                                                         | Target                       |
 | ------------------------------------------------------------- | ---------------------------- |

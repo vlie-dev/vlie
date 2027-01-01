@@ -8,10 +8,10 @@ use vlie_type_model::Type;
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_candidate_preparation::delegate_extension_probe::extension_result;
 use vlie_inference_candidate_mapping::operator_extension_lookup::{
     is_operator, operator_extension,
 };
+use vlie_inference_candidate_preparation::delegate_extension_probe::extension_result;
 
 /// Whether an operator extension `name` without parameters in scope at `at`
 /// takes `receiver`, a value that can be null.

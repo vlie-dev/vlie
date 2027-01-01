@@ -6,7 +6,10 @@ use vlie_sync_core::config::{
 };
 
 use std::path::Path;
-use vlie_sync_core::{ProjectConfig, nested::{merge_build, referenced_unpackaged_modules}};
+use vlie_sync_core::{
+    ProjectConfig,
+    nested::{merge_build, referenced_unpackaged_modules},
+};
 
 /// Wire the nested Maven build whose modules in `outer` have the ids under
 /// `rel`, which in these models no outer module has.

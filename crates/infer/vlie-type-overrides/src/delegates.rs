@@ -61,7 +61,11 @@ fn argument_type<'db>(
 
 /// The public instance methods of `ty`'s class and its supertypes, `Object`'s
 /// left out, each with its parameters' erasures read with `ty`'s arguments.
-pub fn delegated_type_methods<'db>(db: &'db dyn Db, from: FileId, ty: Type<'db>) -> Vec<DelegatedMethod<'db>> {
+pub fn delegated_type_methods<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    ty: Type<'db>,
+) -> Vec<DelegatedMethod<'db>> {
     let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
         return Vec::new();
     };

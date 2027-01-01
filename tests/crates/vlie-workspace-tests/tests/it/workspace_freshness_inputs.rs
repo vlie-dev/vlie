@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::PathBuf;
-use vlie_workspace::freshness::*;
 use std::io::ErrorKind;
+use std::path::PathBuf;
 use vlie_core::ContentHash;
+use vlie_workspace::freshness::*;
 
 #[test]
 fn a_changed_class_directory_service_descriptor_invalidates_bootstrap() {
@@ -14,12 +14,11 @@ fn a_changed_class_directory_service_descriptor_invalidates_bootstrap() {
     std::fs::create_dir_all(&services).unwrap();
     let descriptor = services.join("p.Svc");
     std::fs::write(&descriptor, "p.One\n").unwrap();
-    let stamps =
-        [ArchiveAccess::Ordinary, ArchiveAccess::Authorized].map(|access| ArchiveStamp {
-            path: root.to_owned(),
-            hash: ArchiveStamp::hash(root, access),
-            access,
-        });
+    let stamps = [ArchiveAccess::Ordinary, ArchiveAccess::Authorized].map(|access| ArchiveStamp {
+        path: root.to_owned(),
+        hash: ArchiveStamp::hash(root, access),
+        access,
+    });
     assert!(stamps[0].hash.is_some() && stamps[0].hash == stamps[1].hash);
     assert!(stamps.iter().all(ArchiveStamp::is_current));
     std::fs::write(&descriptor, "p.Two\n").unwrap();

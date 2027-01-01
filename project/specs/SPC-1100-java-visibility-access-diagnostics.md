@@ -40,10 +40,10 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                                                                                                          |
-| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                                                                                                                |
+| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                                                                                                             |
+| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                                                                                                                   |
 | Emitting crates               | `vlie-inference-member-attribution` (`call.rs`, `overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-diagnostics` (`deprecation.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`), `vlie-analysis-annotations-java` (`class_file_access.rs`, `auxiliary.rs`), `vlie-name-resolution` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
@@ -359,9 +359,9 @@ qualified name gives it its own way to resolve a prefix. The report is
 at the `.` that selects the class's name:
 
 - `file_import_map`
-  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`) checks
-  every Java import form: single-type, single-static, on-demand and
-  static on-demand. A static import from such a class also reports
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`)
+  checks every Java import form: single-type, single-static, on-demand
+  and static on-demand. A static import from such a class also reports
   `J03006`.
 - `ClassFileAccessCheck`
   (`crates/analysis/vlie-analysis-types-java/src/class_file_access.rs`)
@@ -382,11 +382,11 @@ ref: `compiler.err.cant.access`). Message:
 ### J04006 InaccessibleType
 
 Four sites report `J04006`: `inaccessible_import`
-(`crates/frontend/vlie-declaration-resolution/src/import_map.rs`, at each kind
-of import), `resolve_name_as_type_id` (bare single-segment name via
-`vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier` (each
-non-leading segment of a dotted qualifier chain, spanning `.` and the
-segment), and `InaccessibleTypeUseCheck`
+(`crates/frontend/vlie-declaration-resolution/src/import_map.rs`, at
+each kind of import), `resolve_name_as_type_id` (bare single-segment
+name via `vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier`
+(each non-leading segment of a dotted qualifier chain, spanning `.` and
+the segment), and `InaccessibleTypeUseCheck`
 (`crates/analysis/vlie-analysis-types-java/src/class_file_access.rs`,
 for a type written `p.C` that names a non-public top-level source or
 bytecode class of another package, and for a type written as the simple
@@ -702,7 +702,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                                                                                                                                       | `quickfix` code action                                                    |
+| Code     | Recovery                                                                                                                                                                                       | `quickfix` code action                                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `J04001` | resolve to the found symbol without poisoning; keep the binding for hover and navigation                                                                                                       | widen visibility, add an accessor, or move the reference     |
 | `J04002` | resolve to the symbol and continue treating the type as known                                                                                                                                  | add `exports` to `module-info.java`                          |

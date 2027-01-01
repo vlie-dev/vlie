@@ -13,7 +13,11 @@ use crate::server::ServerState;
 /// Bring source files in line with disk using the same admission and decoding
 /// rules as the native watcher (REQ-1085, REQ-1089, REQ-1090).
 pub fn sync_sources(state: &mut ServerState, events: &[RawFileEvent]) {
-    let mut validated = vlie_lsp_disk_changes::replay::validate_replay(&state.workspace.db, &mut state.workspace.vfs, events);
+    let mut validated = vlie_lsp_disk_changes::replay::validate_replay(
+        &state.workspace.db,
+        &mut state.workspace.vfs,
+        events,
+    );
     crate::disk_sync::record_unread(state, &mut validated);
     let changes = validated.changes;
     for change in &changes {

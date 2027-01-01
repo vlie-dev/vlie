@@ -358,8 +358,19 @@ pub fn extension_receiver<'db>(
         signature.name,
         ResolvedName::Local(_) | ResolvedName::Captured { .. }
     ) && let Some(InferTy::Resolved(ty)) = match call {
-        Some(call) => vlie_inference_candidate_preparation::candidate_preparation::value_callee_type(ctx, call, &signature.name),
-        None => vlie_inference_candidate_preparation::candidate_preparation::declared_value_callee_type(ctx, &signature.name),
+        Some(call) => {
+            vlie_inference_candidate_preparation::candidate_preparation::value_callee_type(
+                ctx,
+                call,
+                &signature.name,
+            )
+        }
+        None => {
+            vlie_inference_candidate_preparation::candidate_preparation::declared_value_callee_type(
+                ctx,
+                &signature.name,
+            )
+        }
     } && let TypeKind::Function { receiver, .. } = ty.kind(ctx.db)
     {
         (*receiver)?

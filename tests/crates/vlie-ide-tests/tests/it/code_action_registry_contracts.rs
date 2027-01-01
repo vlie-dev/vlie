@@ -10,19 +10,40 @@ use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 use vlie_formatter::imports::ImportLayout;
 
 use vlie_ide_code_actions::code_actions::*;
-use vlie_ide_edit::{formatting::FormatOptions, transaction::{RefactoringTransaction, TransactionError, apply}};
+use vlie_ide_edit::{
+    formatting::FormatOptions,
+    transaction::{RefactoringTransaction, TransactionError, apply},
+};
 
 fn builtin(name: &str) -> &'static dyn CodeActionProvider {
-    *CodeActionRegistry::default().providers().iter().find(|provider| provider.type_name().rsplit("::").next() == Some(name)).expect("registered provider")
+    *CodeActionRegistry::default()
+        .providers()
+        .iter()
+        .find(|provider| provider.type_name().rsplit("::").next() == Some(name))
+        .expect("registered provider")
 }
 
 fn import_candidates(db: &VlieDatabase, file: SourceFile, name: &str) -> Vec<SmolStr> {
-    let kind = if file.language(db).is_kotlin() { DiagnosticKind::KUnresolvedTypeRef } else { DiagnosticKind::UnresolvedTypeRef };
-    let diagnostic = Diagnostic::with_args(kind, TextRange::at(TextSize::from(0), TextSize::from(1)), [SmolStr::new(name)]);
-    builtin("AddImport").offer(&mut CodeActionContext::new(db, file), &diagnostic).into_iter().filter_map(|(_, data)| match data {
-        CodeActionData::AddImport { fqn } | CodeActionData::QualifyName { fqn, .. } => Some(fqn),
-        _ => None,
-    }).collect()
+    let kind = if file.language(db).is_kotlin() {
+        DiagnosticKind::KUnresolvedTypeRef
+    } else {
+        DiagnosticKind::UnresolvedTypeRef
+    };
+    let diagnostic = Diagnostic::with_args(
+        kind,
+        TextRange::at(TextSize::from(0), TextSize::from(1)),
+        [SmolStr::new(name)],
+    );
+    builtin("AddImport")
+        .offer(&mut CodeActionContext::new(db, file), &diagnostic)
+        .into_iter()
+        .filter_map(|(_, data)| match data {
+            CodeActionData::AddImport { fqn } | CodeActionData::QualifyName { fqn, .. } => {
+                Some(fqn)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 // A registry of fixture providers is composed through the same public interface as a session.
@@ -34,10 +55,34 @@ struct SourceContext<'a> {
     shown: &'a [Diagnostic],
     layout: &'a dyn Fn() -> ImportLayout,
 }
-fn actions_of(registry: CodeActionRegistry, db: &VlieDatabase, file: SourceFile, range: Option<TextRange>, diagnostics: &[Diagnostic], source: &SourceContext<'_>, wanted: &dyn Fn(CodeActionKind) -> bool) -> Vec<CodeAction> {
-    registry.code_actions(db, file, &Listing { range, diagnostics, shown: source.shown, layout: source.layout, wanted })
+fn actions_of(
+    registry: CodeActionRegistry,
+    db: &VlieDatabase,
+    file: SourceFile,
+    range: Option<TextRange>,
+    diagnostics: &[Diagnostic],
+    source: &SourceContext<'_>,
+    wanted: &dyn Fn(CodeActionKind) -> bool,
+) -> Vec<CodeAction> {
+    registry.code_actions(
+        db,
+        file,
+        &Listing {
+            range,
+            diagnostics,
+            shown: source.shown,
+            layout: source.layout,
+            wanted,
+        },
+    )
 }
-fn compute_with(registry: CodeActionRegistry, db: &VlieDatabase, file: SourceFile, data: &CodeActionData, options: &FormatOptions) -> Result<RefactoringTransaction, TransactionError> {
+fn compute_with(
+    registry: CodeActionRegistry,
+    db: &VlieDatabase,
+    file: SourceFile,
+    data: &CodeActionData,
+    options: &FormatOptions,
+) -> Result<RefactoringTransaction, TransactionError> {
     registry.compute_code_action(db, file, data, options)
 }
 
@@ -255,7 +300,11 @@ impl CodeActionProvider for Panicking {
         &[Language::Java]
     }
 
-    fn offer(&self, _: &mut CodeActionContext<'_>, _: &Diagnostic) -> Vec<(String, CodeActionData)> {
+    fn offer(
+        &self,
+        _: &mut CodeActionContext<'_>,
+        _: &Diagnostic,
+    ) -> Vec<(String, CodeActionData)> {
         panic!("a broken provider")
     }
 
@@ -287,7 +336,12 @@ impl CodeActionProvider for Refactoring {
         &[Language::Java, Language::Kotlin]
     }
 
-    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, CodeActionData)> {
+    fn offer_range(
+        &self,
+        _: &VlieDatabase,
+        _: SourceFile,
+        _: TextRange,
+    ) -> Vec<(String, CodeActionData)> {
         vec![(
             "Extract".to_owned(),
             CodeActionData::OrganizeImports {
@@ -328,7 +382,10 @@ fn a_refactoring_offers_for_the_requested_range() {
                 .map(|a| (a.title, a.kind))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(offered(at), [("Extract".to_owned(), CodeActionKind::Extract)]);
+        assert_eq!(
+            offered(at),
+            [("Extract".to_owned(), CodeActionKind::Extract)]
+        );
         assert!(offered(None).is_empty());
         assert!(CodeActionKind::Extract.is_refactoring());
         assert!(!CodeActionKind::FixAll.is_refactoring());
@@ -372,7 +429,11 @@ impl CodeActionProvider for InsertMember {
         &[Language::Java]
     }
 
-    fn offer(&self, _: &mut CodeActionContext<'_>, _: &Diagnostic) -> Vec<(String, CodeActionData)> {
+    fn offer(
+        &self,
+        _: &mut CodeActionContext<'_>,
+        _: &Diagnostic,
+    ) -> Vec<(String, CodeActionData)> {
         Vec::new()
     }
 
@@ -386,9 +447,19 @@ impl CodeActionProvider for InsertMember {
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let at = TextRange::empty(TextSize::of("class A {\n"));
         let member = "void run() {\nint x = 1;\n}\n".to_owned();
-        let (range, text) = vlie_ide_edit::formatting::normalize_generated_edit(file.content(db), at, member, file.language(db), options);
+        let (range, text) = vlie_ide_edit::formatting::normalize_generated_edit(
+            file.content(db),
+            at,
+            member,
+            file.language(db),
+            options,
+        );
         let mut transaction = RefactoringTransaction::new("Insert");
-        Some(transaction.edit(db, file.file_id(db), range, text).map(|_| transaction))
+        Some(
+            transaction
+                .edit(db, file.file_id(db), range, text)
+                .map(|_| transaction),
+        )
     }
 }
 
@@ -451,7 +522,12 @@ impl CodeActionProvider for LevelBounded {
         Some(self.1)
     }
 
-    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, CodeActionData)> {
+    fn offer_range(
+        &self,
+        _: &VlieDatabase,
+        _: SourceFile,
+        _: TextRange,
+    ) -> Vec<(String, CodeActionData)> {
         vec![(
             "Rewrite".into(),
             CodeActionData::OrganizeImports {
@@ -652,10 +728,7 @@ fn language_level_bounds_gate_shared_code_action_engine() {
         );
         if release == 14 {
             let tx = result.unwrap();
-            assert_eq!(
-                apply(text, &tx.file_edits[0].edits),
-                "class A {}"
-            );
+            assert_eq!(apply(text, &tx.file_edits[0].edits), "class A {}");
         } else {
             assert!(matches!(result, Err(TransactionError::StaleContent(file)) if file == id));
         }
@@ -679,7 +752,15 @@ fn each_registered_code_action_has_one_owner() {
             import: None,
         },
     ] {
-        assert_eq!(CodeActionRegistry::default().providers().iter().filter(|provider| provider.handles_diagnostic_code_action(&data)).count(), 1, "{data:?}");
+        assert_eq!(
+            CodeActionRegistry::default()
+                .providers()
+                .iter()
+                .filter(|provider| provider.handles_diagnostic_code_action(&data))
+                .count(),
+            1,
+            "{data:?}"
+        );
     }
 }
 
@@ -762,10 +843,7 @@ fn fix_all_refuses_a_cached_member_below_its_minimum_level() {
         );
         if release == 14 {
             let tx = result.unwrap();
-            assert_eq!(
-                apply(text, &tx.file_edits[0].edits),
-                "class A {}"
-            );
+            assert_eq!(apply(text, &tx.file_edits[0].edits), "class A {}");
         } else {
             assert!(matches!(result, Err(TransactionError::StaleContent(file)) if file == id));
         }

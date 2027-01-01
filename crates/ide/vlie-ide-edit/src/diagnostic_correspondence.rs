@@ -20,13 +20,18 @@ pub mod edit_reads {
     thread_local! {
         static STEPS: Cell<usize> = const { Cell::new(0) };
     }
-    pub(super) fn step() { STEPS.set(STEPS.get() + 1); }
+    pub(super) fn step() {
+        STEPS.set(STEPS.get() + 1);
+    }
     /// Clear the current thread's comparison count.
-    pub fn reset() { STEPS.set(0); }
+    pub fn reset() {
+        STEPS.set(0);
+    }
     /// Read the current thread's comparison count.
-    pub fn count() -> usize { STEPS.get() }
+    pub fn count() -> usize {
+        STEPS.get()
+    }
 }
-
 
 /// One diagnostic of one file.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -254,11 +259,7 @@ fn matched(
 /// - outside replaced text, the one at the range the edits move it to;
 /// - inside replaced text, one in what the same edit wrote, on the same
 ///   lines at the same column, as a reordered import line keeps its error.
-pub fn introduced(
-    changes: &[Change<'_>],
-    before: &[Finding],
-    after: &[Finding],
-) -> Vec<Finding> {
+pub fn introduced(changes: &[Change<'_>], before: &[Finding], after: &[Finding]) -> Vec<Finding> {
     let (_, known) = matched(changes, before, after, lines);
     after
         .iter()
@@ -276,17 +277,20 @@ pub fn introduced(
 /// appears inside what that edit wrote (such as a deferred inner overlapping
 /// diagnostic on the same line as an outer rewrite) also counts as surviving
 /// so it is not double-counted when a later pass resolves it.
-pub fn resolved_count(
-    changes: &[Change<'_>],
-    before: &[Finding],
-    after: &[Finding],
-) -> usize {
-    surviving_findings(changes, before, after).into_iter().filter(|survived| !survived).count()
+pub fn resolved_count(changes: &[Change<'_>], before: &[Finding], after: &[Finding]) -> usize {
+    surviving_findings(changes, before, after)
+        .into_iter()
+        .filter(|survived| !survived)
+        .count()
 }
 
 /// Which original findings survive the edits, without comparing their line text.
 /// Each later finding can account for only one original finding.
-pub fn surviving_findings(changes: &[Change<'_>], before: &[Finding], after: &[Finding]) -> Vec<bool> {
+pub fn surviving_findings(
+    changes: &[Change<'_>],
+    before: &[Finding],
+    after: &[Finding],
+) -> Vec<bool> {
     matched(changes, before, after, |_, _| None).0
 }
 
@@ -300,4 +304,3 @@ fn lines(text: &str, range: TextRange) -> Option<(&str, usize)> {
         .map_or(text.len(), |at| end + at);
     Some((text.get(from..to)?, start - from))
 }
-

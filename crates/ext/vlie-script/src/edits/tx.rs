@@ -471,7 +471,9 @@ pub fn tx_methods(builder: &mut MethodsBuilder) {
         let globs = if paths.items.is_empty() {
             None
         } else {
-            Some(vlie_script_execution::selection::globs(paths.items.iter().copied())?)
+            Some(vlie_script_execution::selection::globs(
+                paths.items.iter().copied(),
+            )?)
         };
         run.enter("tx.check", eval)?;
         let found = run.check_staged(globs.as_ref())?;

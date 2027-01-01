@@ -3,8 +3,8 @@
 
 //! Public corpus command dispatch and detached completion status.
 
-use vlie_real_project_corpus::check_corpus;
 use crate::corpus;
+use vlie_real_project_corpus::check_corpus;
 
 use std::process::ExitCode;
 

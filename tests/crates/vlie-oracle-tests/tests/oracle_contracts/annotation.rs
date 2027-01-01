@@ -4,10 +4,13 @@
 //! Tests of the annotation jar a Kotlin compiler test is staged with
 //! (REQ-9707, REQ-9723).
 
-use vlie_oracle::oracle::kotlin_testdata::*;
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 use vlie_fixtures::parse_kotlin_testdata;
 use vlie_oracle::oracle::KotlinStdlib;
+use vlie_oracle::oracle::kotlin_testdata::*;
 
 fn fake_stdlib(dir: &Path) -> KotlinStdlib {
     KotlinStdlib {

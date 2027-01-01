@@ -4,10 +4,14 @@
 mod cases {
     use std::sync::atomic::AtomicU32;
 
-    use vlie_xtask_release::pgo::prepare::*;
-    use std::{process::{Command, Stdio}, sync::atomic::Ordering, time::Duration};
     use anyhow::bail;
+    use std::{
+        process::{Command, Stdio},
+        sync::atomic::Ordering,
+        time::Duration,
+    };
     use vlie_xtask_release::pgo::family::list;
+    use vlie_xtask_release::pgo::prepare::*;
 
     #[test]
     fn a_project_gets_three_attempts_and_every_failure_is_named() {

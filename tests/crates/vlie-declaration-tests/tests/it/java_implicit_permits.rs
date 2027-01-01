@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::sync::Arc;
-use vlie_item_tree::{Item, Name};
 use vlie_item_tree::collector::fill_implicit_permits;
+use vlie_item_tree::{Item, Name};
 use vlie_salsa::TestDb;
 
 fn permit_names(class: &vlie_item_tree::ClassItem) -> Vec<String> {
@@ -33,8 +33,7 @@ fn permit_names(class: &vlie_item_tree::ClassItem) -> Vec<String> {
 #[test]
 fn fill_implicit_permits_handles_sealed_and_enum_and_skips_plain_classes() {
     let mut db = TestDb::new();
-    let (plain_sf, _) =
-        db.add_java("class Base {} class Child extends Base {} enum Plain { A }");
+    let (plain_sf, _) = db.add_java("class Base {} class Child extends Base {} enum Plain { A }");
     let (sealed_sf, _) = db.add_java(
         "sealed interface Shape {} \
          final class Circle implements Shape {} \

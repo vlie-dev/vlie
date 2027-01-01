@@ -25,7 +25,10 @@ const REVIEWED: &[(&str, &str)] = &[
     ("annotations.rs", "Annotation"),
     ("invocation_attribution.rs", "0 arguments"),
     ("invocation_attribution.rs", "1 argument"),
-    ("call_site.rs", "the bounds of this invocation didn't settle"),
+    (
+        "call_site.rs",
+        "the bounds of this invocation didn't settle",
+    ),
     ("call_site.rs", "type inference"),
     ("invocation_attribution.rs", "{} {was_were}"),
     ("call_entry.rs", "{owner_label}.{method_name}"),
@@ -52,12 +55,21 @@ const REVIEWED: &[(&str, &str)] = &[
     ("member_access.rs", "the unnamed module"),
     ("modules.rs", "static"),
     ("candidate_diagnostics.rs", "'::{referenced}'"),
-    ("candidate_diagnostics.rs", "a lambda neither void- nor value-compatible"),
-    ("invocation_checks.rs", "a lambda taking {arity} parameter(s)"),
+    (
+        "candidate_diagnostics.rs",
+        "a lambda neither void- nor value-compatible",
+    ),
+    (
+        "invocation_checks.rs",
+        "a lambda taking {arity} parameter(s)",
+    ),
     ("overload_inputs.rs", "{elem_name}[]"),
     ("post.rs", "String"),
     ("resolution.rs", "var"),
-    ("member_access_and_type_resolution.rs", "{owner_label}.{field_name}"),
+    (
+        "member_access_and_type_resolution.rs",
+        "{owner_label}.{field_name}",
+    ),
     ("serial.rs", "' or '"),
 ];
 

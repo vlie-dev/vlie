@@ -14,11 +14,11 @@
 //! at javac's default lints and at `-Xlint:all` with every Vlie lint on
 //! (REQ-9792).
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -227,12 +227,7 @@ impl Levels {
 /// The javac runs that compile `config`'s modules, in an order where every
 /// run comes after the runs whose classes it reads, each at a level within
 /// `levels`.
-pub fn plan(
-    config: &ProjectConfig,
-    project: &Path,
-    classes: &Path,
-    levels: Levels,
-) -> Vec<Run> {
+pub fn plan(config: &ProjectConfig, project: &Path, classes: &Path, levels: Levels) -> Vec<Run> {
     let graph = Graph::new(config, project);
     let out_dir = |module: &str, compilation: &str| {
         classes
@@ -1172,7 +1167,10 @@ fn module_line_file(module: &str) -> String {
 /// reports from the same capture (ADR-0592, REQ-7073). A diagnostic of a file the
 /// comparison doesn't read is left out; one of a compilation as a whole is
 /// its build module's line.
-pub fn captured_processor_diagnostics(project: &Path, files: &BTreeSet<String>) -> Vec<ToolDiagnostic> {
+pub fn captured_processor_diagnostics(
+    project: &Path,
+    files: &BTreeSet<String>,
+) -> Vec<ToolDiagnostic> {
     let Some(model) = vlie_sync_dispatch::sync::capture::load_captured(project) else {
         return Vec::new();
     };
@@ -1414,13 +1412,7 @@ struct Tools<'a> {
 /// A Vlie run without a verdict ends the comparison, because it covers the
 /// whole project, and so does a project none of whose javac runs gives one,
 /// once its reports are written.
-pub fn run(
-    projects: &[PathBuf],
-    jdk: &Path,
-    version: &str,
-    vlie: &Path,
-    out: &Path,
-) -> Result<()> {
+pub fn run(projects: &[PathBuf], jdk: &Path, version: &str, vlie: &Path, out: &Path) -> Result<()> {
     let tools = Tools {
         jdk,
         javac: crate::jdk::javac(jdk),
@@ -1489,7 +1481,11 @@ fn print_failed_builds(name: &str, builds: &[FailedBuild]) {
         let path = &failed.path;
         if failed.unresolved_only {
             for line in failed.error.lines() {
-                writeln!(std::io::stderr(), "{name}: the build in {path} left dependencies unresolved: {line}").expect("writing oracle output");
+                writeln!(
+                    std::io::stderr(),
+                    "{name}: the build in {path} left dependencies unresolved: {line}"
+                )
+                .expect("writing oracle output");
             }
         } else {
             let error = failed.error.lines().next().unwrap_or("");
@@ -1748,7 +1744,9 @@ fn print_project(result: &ProjectReport, files: usize, runs: usize) {
 
 /// The errors of the builds that failed and of those that only left
 /// dependencies unresolved, each by the build's path.
-pub fn split_builds(builds: &[FailedBuild]) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+pub fn split_builds(
+    builds: &[FailedBuild],
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
     let of = |unresolved_only: bool| {
         builds
             .iter()
@@ -1758,4 +1756,3 @@ pub fn split_builds(builds: &[FailedBuild]) -> (BTreeMap<String, String>, BTreeM
     };
     (of(false), of(true))
 }
-

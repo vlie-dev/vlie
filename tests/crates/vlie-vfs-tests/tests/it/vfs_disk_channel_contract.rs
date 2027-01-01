@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use std::sync::{Arc, mpsc};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{TryRecvError, RecvTimeoutError};
+use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
-use vlie_vfs::{RawFileEvent, OverlayEdit, channel::*};
 use vlie_vfs::ChangeKind;
+use vlie_vfs::{OverlayEdit, RawFileEvent, channel::*};
 
 fn event(name: &str) -> RawFileEvent {
     RawFileEvent {
@@ -106,5 +106,4 @@ fn overlay_burst_coalesces_wakes_without_dropping_disk_events_or_overrunning_tim
     sender.join().unwrap();
 
     assert_eq!(err, RecvTimeoutError::Timeout);
-
 }

@@ -7,8 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vlie_lsp_session::session::{CommandSnapshot, Isolation, SessionEndpoint};
 use vlie_lsp_scheduling::session_error::SessionError;
+use vlie_lsp_session::session::{CommandSnapshot, Isolation, SessionEndpoint};
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -165,7 +165,7 @@ impl WorkspaceSession {
                         // The writer cannot sweep until this worker releases its snapshot.
                         drop(std::mem::replace(db, VlieDatabase::new()));
                         let mut next = next_wave(editor, &project_dir, &stop, revision)?;
-                                        next.set_call(Some(stop.clone()));
+                        next.set_call(Some(stop.clone()));
                         *db = next;
                         db.diagnostics_config()
                             .map(|_| ())

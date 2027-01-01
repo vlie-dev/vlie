@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::VecDeque;
 use gen_lsp_types::Uri;
+use std::collections::VecDeque;
 use vlie_core::FileId;
-use vlie_lsp_session::uri;
-use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::diagnostics::FileReport;
 use vlie_lsp_delivery::push::{ComputedReport, take_batch};
 use vlie_lsp_session::delivery::push::{prune_excluded, publish_computed};
+use vlie_lsp_session::diagnostics::FileReport;
+use vlie_lsp_session::server::ServerState;
+use vlie_lsp_session::uri;
 
 #[tokio::test]
 async fn partial_diagnostic_delivery_marks_published_items() {
@@ -87,17 +87,28 @@ async fn stale_open_and_reopened_closed_reports_cannot_clear_current_diagnostics
     }));
     let mut state = ServerState::new(client);
     let path = std::path::Path::new("/User.java");
-    let file = state.workspace.vfs.intern_file(path, vlie_vfs::FileLanguage::Java);
+    let file = state
+        .workspace
+        .vfs
+        .intern_file(path, vlie_vfs::FileLanguage::Java);
     let uri = uri::from_path(path);
     state.open.insert(
         path.to_owned(),
         vlie_lsp_session::server::OpenDocument { file, version: 3 },
     );
     let held = vlie_lsp_tests::report(1);
-    publish_computed(&mut state, vec![ComputedReport {
-        file, uri: uri.clone(), version: Some(3), report: held,
-    }]);
-    let first = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    publish_computed(
+        &mut state,
+        vec![ComputedReport {
+            file,
+            uri: uri.clone(),
+            version: Some(3),
+            report: held,
+        }],
+    );
+    let first = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
     assert_eq!(first["params"]["version"], 3);
     assert_ne!(first["params"]["diagnostics"], serde_json::json!([]));
     for version in [Some(2), None, Some(3)] {
@@ -111,11 +122,16 @@ async fn stale_open_and_reopened_closed_reports_cannot_clear_current_diagnostics
             }],
         );
         assert_eq!(
-            state.delivery.retained_paths().any(|retained| retained == path),
+            state
+                .delivery
+                .retained_paths()
+                .any(|retained| retained == path),
             version != Some(3)
         );
     }
-    let cleared = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    let cleared = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
     assert_eq!(cleared["params"]["version"], 3);
     assert_eq!(cleared["params"]["diagnostics"], serde_json::json!([]));
 }
@@ -125,13 +141,24 @@ async fn a_cleared_closed_report_is_forgotten() {
     let (client, mut wire) = vlie_lsp_tests::wire::Wire::capture();
     let mut state = ServerState::new(client);
     let path = std::path::Path::new("/w/User.java");
-    let file = state.workspace.vfs.intern_file(path, vlie_vfs::FileLanguage::Java);
+    let file = state
+        .workspace
+        .vfs
+        .intern_file(path, vlie_vfs::FileLanguage::Java);
     let uri = uri::from_path(path);
     let held = vlie_lsp_tests::report(1);
-    publish_computed(&mut state, vec![ComputedReport {
-        file, uri: uri.clone(), version: None, report: held.clone(),
-    }]);
-    let first = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    publish_computed(
+        &mut state,
+        vec![ComputedReport {
+            file,
+            uri: uri.clone(),
+            version: None,
+            report: held.clone(),
+        }],
+    );
+    let first = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
     assert_ne!(first["params"]["diagnostics"], serde_json::json!([]));
     publish_computed(
         &mut state,
@@ -142,16 +169,29 @@ async fn a_cleared_closed_report_is_forgotten() {
             report: FileReport::empty(),
         }],
     );
-    let cleared = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    let cleared = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
     assert_eq!(cleared["params"]["diagnostics"], serde_json::json!([]));
     assert_eq!(state.delivery.retained_paths().count(), 0);
     // A report identical to the one cleared must be published again. If its
     // old result ID were still retained, deduplication would suppress it.
-    publish_computed(&mut state, vec![ComputedReport {
-        file, uri, version: None, report: held,
-    }]);
-    let restored = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
-    assert_eq!(restored["params"]["diagnostics"], first["params"]["diagnostics"]);
+    publish_computed(
+        &mut state,
+        vec![ComputedReport {
+            file,
+            uri,
+            version: None,
+            report: held,
+        }],
+    );
+    let restored = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
+    assert_eq!(
+        restored["params"]["diagnostics"],
+        first["params"]["diagnostics"]
+    );
 }
 
 /// REQ-9907: a working set that changes under a connection, as another
@@ -169,13 +209,24 @@ async fn a_closed_file_outside_the_working_set_is_pruned() {
     let (client, mut wire) = vlie_lsp_tests::wire::Wire::capture();
     let mut state = ServerState::new(client);
     let path = std::path::Path::new("/w/User.java");
-    let file = state.workspace.vfs.intern_file(path, vlie_vfs::FileLanguage::Java);
+    let file = state
+        .workspace
+        .vfs
+        .intern_file(path, vlie_vfs::FileLanguage::Java);
     let uri = uri::from_path(path);
     let held = vlie_lsp_tests::report(1);
-    publish_computed(&mut state, vec![ComputedReport {
-        file, uri: uri.clone(), version: None, report: held.clone(),
-    }]);
-    let first = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    publish_computed(
+        &mut state,
+        vec![ComputedReport {
+            file,
+            uri: uri.clone(),
+            version: None,
+            report: held.clone(),
+        }],
+    );
+    let first = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
     state.workspace.working_sets.push(
         "/w".into(),
         vlie_workspace::WorkingSet::from_config(&config),
@@ -186,18 +237,41 @@ async fn a_closed_file_outside_the_working_set_is_pruned() {
     // report can neither publish nor replace the prior result ID.
     let mut stale = vlie_lsp_tests::report(2);
     stale.result_id = "stale".into();
-    publish_computed(&mut state, vec![ComputedReport {
-        file, uri: uri.clone(), version: None, report: stale,
-    }]);
-    assert!(state.delivery.retained_paths().any(|retained| retained == path));
+    publish_computed(
+        &mut state,
+        vec![ComputedReport {
+            file,
+            uri: uri.clone(),
+            version: None,
+            report: stale,
+        }],
+    );
+    assert!(
+        state
+            .delivery
+            .retained_paths()
+            .any(|retained| retained == path)
+    );
     state.workspace.working_sets.clear();
     // The old result still deduplicates after the rejected computation.
-    publish_computed(&mut state, vec![ComputedReport {
-        file, uri: uri.clone(), version: None, report: held.clone(),
-    }]);
+    publish_computed(
+        &mut state,
+        vec![ComputedReport {
+            file,
+            uri: uri.clone(),
+            version: None,
+            report: held.clone(),
+        }],
+    );
     vlie_lsp_protocol::window_log::log_info(&state.client, "reports checked");
-    wire.until(|message| message["params"]["message"] == "reports checked").await;
-    assert!(!wire.seen().iter().any(|message| message["method"] == "textDocument/publishDiagnostics"));
+    wire.until(|message| message["params"]["message"] == "reports checked")
+        .await;
+    assert!(
+        !wire
+            .seen()
+            .iter()
+            .any(|message| message["method"] == "textDocument/publishDiagnostics")
+    );
 
     state.workspace.working_sets.push(
         "/w".into(),
@@ -206,15 +280,28 @@ async fn a_closed_file_outside_the_working_set_is_pruned() {
         vlie_workspace::SourceLayout::default(),
     );
     prune_excluded(&mut state);
-    let cleared = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    let cleared = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
     assert_eq!(cleared["params"]["diagnostics"], serde_json::json!([]));
     assert_eq!(state.delivery.retained_paths().count(), 0);
     state.workspace.working_sets.clear();
-    publish_computed(&mut state, vec![ComputedReport {
-        file, uri, version: None, report: held,
-    }]);
-    let restored = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
-    assert_eq!(restored["params"]["diagnostics"], first["params"]["diagnostics"]);
+    publish_computed(
+        &mut state,
+        vec![ComputedReport {
+            file,
+            uri,
+            version: None,
+            report: held,
+        }],
+    );
+    let restored = wire
+        .until(|message| message["method"] == "textDocument/publishDiagnostics")
+        .await;
+    assert_eq!(
+        restored["params"]["diagnostics"],
+        first["params"]["diagnostics"]
+    );
 }
 
 #[test]

@@ -346,9 +346,13 @@ fn a_daemon_transform_passes_the_gate_and_reports_a_conflict() {
             attached: Attached::Nothing,
             cancelled: &cancelled,
         };
-        let result = session.run_script(
-            &session_root, &[], call, &mut |_| {}, &mut |_| write(root.path(), changed, text),
-        ).unwrap().result.unwrap();
+        let result = session
+            .run_script(&session_root, &[], call, &mut |_| {}, &mut |_| {
+                write(root.path(), changed, text)
+            })
+            .unwrap()
+            .result
+            .unwrap();
         assert_eq!(result.transaction_report.unwrap().status, "conflict");
     }
     assert_eq!(read("D.java"), "class D {}\n");

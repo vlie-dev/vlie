@@ -3,12 +3,12 @@
 
 //! Staged directory reports and waits for file-operation completion.
 
-use std::path::{Path, PathBuf};
+use super::Membership;
 use async_lsp::{ErrorCode, ResponseError};
 use rustc_hash::FxHashSet;
+use std::path::{Path, PathBuf};
 use tokio::sync::watch;
 use vlie_vfs::{CoalescedEvents, DiskStage, DiskStagePlan, RawFileEvent, Vfs};
-use super::Membership;
 
 type OperationOutcome = Option<Result<(), String>>;
 
@@ -110,19 +110,33 @@ pub struct Rescanned {
 
 impl Membership {
     /// Extend the pending directory report and capture the off-writer reads.
-    pub fn prepare_rescan(&mut self, vfs: &Vfs, reports: impl IntoIterator<Item = RawFileEvent>) -> DiskStagePlan {
-        for report in reports { self.rescans.events.push(report); }
+    pub fn prepare_rescan(
+        &mut self,
+        vfs: &Vfs,
+        reports: impl IntoIterator<Item = RawFileEvent>,
+    ) -> DiskStagePlan {
+        for report in reports {
+            self.rescans.events.push(report);
+        }
         self.rescans.settled.clear();
         vfs.prepare_disk_stage(self.rescans.events.events())
     }
 
     /// Accept the latest stage, preserving paths settled by newer reports.
-    pub fn accept_rescan(&mut self, current: u64, rescan: Rescanned) -> Option<Result<DiskStage, String>> {
-        if rescan.generation != current || !self.rescans.in_flight() { return None; }
+    pub fn accept_rescan(
+        &mut self,
+        current: u64,
+        rescan: Rescanned,
+    ) -> Option<Result<DiskStage, String>> {
+        if rescan.generation != current || !self.rescans.in_flight() {
+            return None;
+        }
         self.rescans.events.clear();
         let settled = std::mem::take(&mut self.rescans.settled);
         Some(rescan.stage.map(|mut stage| {
-            for path in settled { stage.leave(&path); }
+            for path in settled {
+                stage.leave(&path);
+            }
             stage
         }))
     }

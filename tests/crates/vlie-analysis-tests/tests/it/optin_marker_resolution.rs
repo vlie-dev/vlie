@@ -17,7 +17,12 @@ fn marker_level_is_shared_across_calls_and_follows_edits() {
     db.seal_workspace();
     let check = |db: &vlie_salsa::TestDb, expected| {
         LEVEL_READS.with(|count| count.set(0));
-        let diagnostics = vlie_analysis_hir_context::run_hir_checks(db.db(), uses, vlie_analysis_hir_kotlin::hir::body_checks(), vlie_analysis_hir_kotlin::hir::file_checks());
+        let diagnostics = vlie_analysis_hir_context::run_hir_checks(
+            db.db(),
+            uses,
+            vlie_analysis_hir_kotlin::hir::body_checks(),
+            vlie_analysis_hir_kotlin::hir::file_checks(),
+        );
         assert_eq!(
             diagnostics
                 .iter()

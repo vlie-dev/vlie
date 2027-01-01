@@ -103,7 +103,11 @@ pub(super) struct ScanContext<'a> {
 
 impl SourceLayout {
     /// Record a candidate fingerprint captured during a discovery walk.
-    pub fn record_candidate(&mut self, path: PathBuf, fingerprint: crate::layout::SourceFingerprint) {
+    pub fn record_candidate(
+        &mut self,
+        path: PathBuf,
+        fingerprint: crate::layout::SourceFingerprint,
+    ) {
         self.candidates.insert(path, fingerprint);
     }
 

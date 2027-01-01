@@ -22,19 +22,21 @@ pub mod enclosing;
 mod facts;
 mod lookup;
 
-pub use enclosing::{CaptureSite, CapturedLocal, capture_scope, capture_site, captured_local, class_layers};
-pub use facts::{ResolutionFacts, SwitchFacts, WrittenFacts};
-pub use vlie_declaration_resolution::resolve::{
-    enclosing_type_ids, file_imports, is_kotlin_callable_available, is_kotlin_callable_available_at,
-    is_kotlin_member_available, java_file_scope, kotlin_scopes, member_closure, member_shape,
-    resolve_callable_type_name, shared, visibility, package_callable_class, package_class,
-    is_inherited, is_inherited_by, members_over_type_closure, members_over_type_closure_any,
-    is_visible, without_functions, visible_by_origin,
-};
-use member_closure::members_over_type_closure_impl;
 use enclosing::members_of_enclosing;
+pub use enclosing::{
+    CaptureSite, CapturedLocal, capture_scope, capture_site, captured_local, class_layers,
+};
+pub use facts::{ResolutionFacts, SwitchFacts, WrittenFacts};
 use file_imports::{ImportLookup, resolve_name_via_import_map};
+use member_closure::members_over_type_closure_impl;
 use visibility::{import_target_to_resolved, is_resolved_name_visible, type_is_visible};
+pub use vlie_declaration_resolution::resolve::{
+    enclosing_type_ids, file_imports, is_inherited, is_inherited_by, is_kotlin_callable_available,
+    is_kotlin_callable_available_at, is_kotlin_member_available, is_visible, java_file_scope,
+    kotlin_scopes, member_closure, member_shape, members_over_type_closure,
+    members_over_type_closure_any, package_callable_class, package_class,
+    resolve_callable_type_name, shared, visibility, visible_by_origin, without_functions,
+};
 
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) {
     lookup::set_memo_capacity(db, budget);

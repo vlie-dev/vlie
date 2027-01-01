@@ -594,4 +594,3 @@ pub fn inline_values_cover(answer: &Value, text: &str, names: &[String]) -> Subs
         count: entries.len(),
     }
 }
-

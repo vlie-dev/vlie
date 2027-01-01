@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use gen_lsp_types::DidOpenTextDocumentParams;
 use salsa::Durability;
+use std::sync::Arc;
 use vlie_lsp_session::uri;
 
 /// If the diagnostic cache is empty when a `didChange` starts, a concurrent

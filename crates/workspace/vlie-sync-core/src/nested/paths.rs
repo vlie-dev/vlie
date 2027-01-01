@@ -354,4 +354,3 @@ pub fn compilations_of(model: &ProjectConfig) -> FxHashMap<String, FxHashSet<Str
         .map(|module| (module.id.clone(), names(module)))
         .collect()
 }
-

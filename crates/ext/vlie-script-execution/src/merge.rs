@@ -302,4 +302,3 @@ pub fn match_line_endings(text: &str, crlf: bool) -> String {
     }
     out
 }
-

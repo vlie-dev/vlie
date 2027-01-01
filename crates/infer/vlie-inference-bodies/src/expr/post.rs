@@ -187,9 +187,8 @@ pub fn post_expr<'db>(
             // variable's type (JLS 15.26), so `var v = x = 1;` declares an
             // `int`; a Kotlin assignment is a statement with no value.
             let java = vlie_inference_context::utils::is_java(ctx);
-            if vlie_inference_candidate_mapping::assignment_plugin_receiver_fit::takes(
-                ctx, target,
-            ) {
+            if vlie_inference_candidate_mapping::assignment_plugin_receiver_fit::takes(ctx, target)
+            {
                 vlie_inference_expressions::assignment_plugin_attribution::infer_call::<
                     crate::worklist_walk::WorklistWalk,
                 >(ctx, expr_id, target, value);
@@ -198,11 +197,7 @@ pub fn post_expr<'db>(
                 return;
             }
             maybe_emit_assign_platform_coercion(ctx, target, value);
-            vlie_inference_candidate_mapping::setter_access::check(
-                ctx,
-                target,
-                Write::Assign,
-            );
+            vlie_inference_candidate_mapping::setter_access::check(ctx, target, Write::Assign);
             // `x = e` converts `e` to the variable's type (JLS 15.26.1).
             if java {
                 let target_ty = ctx.expr_ty(target);
@@ -255,7 +250,9 @@ pub fn post_expr<'db>(
                 ctx.record_assignment_value(expr_id, Some(written));
                 let actual = match ctx.table.shallow_resolve(stored.clone()) {
                     InferTy::IntLiteral => {
-                        vlie_inference_expression_disambiguation::integer_literal::given_type(ctx, value)
+                        vlie_inference_expression_disambiguation::integer_literal::given_type(
+                            ctx, value,
+                        )
                     }
                     actual => actual,
                 };
@@ -321,9 +318,7 @@ pub fn post_expr<'db>(
                         Some(_) => Write::Update,
                         None => Write::Undecided,
                     };
-                    vlie_inference_candidate_mapping::setter_access::check(
-                        ctx, target, write,
-                    );
+                    vlie_inference_candidate_mapping::setter_access::check(ctx, target, write);
                     ctx.record_assignment_value(expr_id, stored.clone());
                     let _ = vlie_inference_expressions::statement_attribution::narrow_to_assigned::<
                         crate::worklist_walk::WorklistWalk,
@@ -370,11 +365,7 @@ pub fn post_expr<'db>(
                     &[&ty],
                 );
             }
-            vlie_inference_candidate_mapping::setter_access::check(
-                ctx,
-                target,
-                Write::Update,
-            );
+            vlie_inference_candidate_mapping::setter_access::check(ctx, target, Write::Update);
             let ty = if vlie_inference_context::utils::is_java(ctx) {
                 clear_narrowings_for_target::<crate::worklist_walk::WorklistWalk>(ctx, target);
                 ty
@@ -419,9 +410,8 @@ pub fn post_expr<'db>(
                 ctx.refinements
                     .finish_loop(expr_id, &ctx.inline_loop_lambdas);
             }
-            let ty = if vlie_inference_flow_attribution::loop_control_facts::can_exit(
-                ctx, expr_id,
-            ) {
+            let ty = if vlie_inference_flow_attribution::loop_control_facts::can_exit(ctx, expr_id)
+            {
                 ctx.unit_type()
             } else {
                 Type::new_never(ctx.db, Nullability::NotNull)
@@ -601,7 +591,11 @@ pub fn post_expr<'db>(
             if !is_abstract {
                 let arg_tys: Vec<InferTy<'_>> = args
                     .iter()
-                    .map(|a| vlie_inference_expression_disambiguation::integer_literal::given_type(ctx, *a))
+                    .map(|a| {
+                        vlie_inference_expression_disambiguation::integer_literal::given_type(
+                            ctx, *a,
+                        )
+                    })
                     .collect();
                 // A diamond creation of a generic class invokes a generic
                 // method over the class's type parameters (JLS 15.9.3):
@@ -760,7 +754,11 @@ pub fn post_expr<'db>(
                 >(ctx, expr_id, extended, args);
                 let arg_tys: Vec<InferTy<'_>> = args
                     .iter()
-                    .map(|a| vlie_inference_expression_disambiguation::integer_literal::given_type(ctx, *a))
+                    .map(|a| {
+                        vlie_inference_expression_disambiguation::integer_literal::given_type(
+                            ctx, *a,
+                        )
+                    })
                     .collect();
                 vlie_inference_expressions::invocation_attribution::diagnose_constructor_call::<
                     crate::worklist_walk::WorklistWalk,
@@ -928,9 +926,7 @@ pub fn post_expr<'db>(
         } => {
             // `x ?: y` takes `x` as it is, nullable.
             vlie_inference_call_selection::unstable_smartcast::take_declared(ctx, *lhs_e);
-            vlie_inference_call_selection::unstable_smartcast::take_declared(
-                ctx, *fallback,
-            );
+            vlie_inference_call_selection::unstable_smartcast::take_declared(ctx, *fallback);
             vlie_inference_call_selection::unstable_smartcast::settle_in_nullable_value(
                 ctx, *lhs_e,
             );
@@ -1008,9 +1004,7 @@ pub fn post_expr<'db>(
         } => {
             vlie_inference_call_selection::unstable_smartcast::take_declared(ctx, *body);
             for catch in catches.iter() {
-                vlie_inference_call_selection::unstable_smartcast::take_declared(
-                    ctx, catch.body,
-                );
+                vlie_inference_call_selection::unstable_smartcast::take_declared(ctx, catch.body);
             }
             let mut ty = ctx.expr_ty(*body);
             let finally_diverges = finally.is_some_and(|f| {
@@ -1138,10 +1132,9 @@ pub fn post_expr<'db>(
             // A Kotlin cast `x as T` that completes proves `x` a `T` for the
             // code that follows it, as `x!!` proves it non-null.
             if !*safe && !vlie_inference_context::utils::is_java(ctx) && !ty.has_error(ctx.db) {
-                for (target, fact) in
-                    vlie_inference_flow_attribution::refinements_facts::type_facts::<
-                        crate::worklist_walk::WorklistWalk,
-                    >(ctx, *operand, ty)
+                for (target, fact) in vlie_inference_flow_attribution::refinements_facts::type_facts::<
+                    crate::worklist_walk::WorklistWalk,
+                >(ctx, *operand, ty)
                 {
                     ctx.refinements.narrow_target(&target, fact);
                 }
@@ -1650,7 +1643,9 @@ pub(super) fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'d
             ctx.in_progress.record_expr(expr_id, ty);
         }
         Expr::ClassRef(ClassRefTarget::Type(type_ref)) => {
-            vlie_inference_member_attribution::class_ref::infer_class_ref_type(ctx, expr_id, type_ref);
+            vlie_inference_member_attribution::class_ref::infer_class_ref_type(
+                ctx, expr_id, type_ref,
+            );
         }
         Expr::Continue { .. } => {
             vlie_inference_flow_attribution::loop_control_facts::record_jump(
@@ -1803,12 +1798,14 @@ fn check_anonymous_diamond<'db>(
         return None;
     }
     let inferred =
-        if vlie_inference_candidate_preparation::candidate_preparation::diamond_applicability_fails(ctx, expr_id, base, args) {
+        if vlie_inference_candidate_preparation::candidate_preparation::diamond_applicability_fails(
+            ctx, expr_id, base, args,
+        ) {
             Some(AnonymousDiamond::Rejected)
         } else {
-            vlie_inference_expressions::invocation_attribution::infer_anonymous_diamond::<crate::worklist_walk::WorklistWalk>(
-                ctx, expr_id, extended, args,
-            )
+            vlie_inference_expressions::invocation_attribution::infer_anonymous_diamond::<
+                crate::worklist_walk::WorklistWalk,
+            >(ctx, expr_id, extended, args)
         };
     match inferred {
         // A type argument that mentions a type that didn't resolve leaves the

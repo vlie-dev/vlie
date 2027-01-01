@@ -4,7 +4,6 @@
 mod cases {
     use vlie_xtask::nightly::parts::*;
 
-
     #[test]
     fn every_result_but_success_is_a_failure() {
         let needs = r#"{"a": {"result": "success"}, "b": {"result": "failure"},

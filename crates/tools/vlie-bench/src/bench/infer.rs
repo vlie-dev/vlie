@@ -42,8 +42,8 @@
 //! 0.001`). The budget is a target: figures are reported against it and
 //! nothing gates on them.
 
-use std::io::Write as _;
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -61,7 +61,8 @@ use vlie_bench_interactive::lsp::percentile;
 pub const BUDGET: f64 = 0.001;
 
 /// The body percentiles each run reports.
-pub const PERCENTILES: [(&str, f64); 4] = [("p50", 0.50), ("p95", 0.95), ("p99", 0.99), ("max", 1.0)];
+pub const PERCENTILES: [(&str, f64); 4] =
+    [("p50", 0.50), ("p95", 0.95), ("p99", 0.99), ("max", 1.0)];
 
 #[derive(Args)]
 pub struct InferArgs {
@@ -87,10 +88,12 @@ pub(crate) fn run(args: &InferArgs) -> Result<()> {
     let root = probe::workspace_root()?;
     let profile = probe::own_profile();
     if profile != "dist" {
-        writeln!(std::io::stderr(), 
+        writeln!(
+            std::io::stderr(),
             "warning: measuring the `{profile}` build; for a quotable figure run \
              `cargo xtask bench infer` from a `--profile dist` build"
-        ).expect("failed printing to stderr");
+        )
+        .expect("failed printing to stderr");
     }
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(&profile, args.jobs, false);
@@ -103,13 +106,20 @@ pub(crate) fn run(args: &InferArgs) -> Result<()> {
 }
 
 /// Measure every selected project and assemble its [`Record`].
-pub fn build_record(selected: &[Selected], args: &InferArgs, conditions: Conditions) -> Result<Record> {
+pub fn build_record(
+    selected: &[Selected],
+    args: &InferArgs,
+    conditions: Conditions,
+) -> Result<Record> {
     let mut projects = Vec::new();
     for project in selected {
-        writeln!(std::io::stderr(), 
+        writeln!(
+            std::io::stderr(),
             "timing type inference on {} ({} runs)...",
-            project.name, args.runs
-        ).expect("failed printing to stderr");
+            project.name,
+            args.runs
+        )
+        .expect("failed printing to stderr");
         projects.push(ProjectRecord {
             language: project.language,
             invalid_reason: None,
@@ -170,7 +180,11 @@ fn measure_database(
 
     let mut run_samples = Vec::with_capacity(runs);
     for _ in 0..runs {
-        run_samples.push(time_bodies(db, &bodies).map(|sample| sample.seconds).collect::<Vec<_>>());
+        run_samples.push(
+            time_bodies(db, &bodies)
+                .map(|sample| sample.seconds)
+                .collect::<Vec<_>>(),
+        );
     }
 
     let mut figures = vec![Figure::new(
@@ -266,7 +280,12 @@ where
         let started = Instant::now();
         let uncached = std::hint::black_box(vlie_inference_bodies::inference_uncached(db, func));
         let seconds = started.elapsed().as_secs_f64();
-        BodySample { func, memoized, uncached, seconds }
+        BodySample {
+            func,
+            memoized,
+            uncached,
+            seconds,
+        }
     })
 }
 

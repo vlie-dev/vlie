@@ -5,8 +5,8 @@ use vlie::cli::OutputFormat;
 
 use vlied_check::load::*;
 use vlied_check::{CheckError, Measure, Session, WatchScope};
+use vlied_engine::run_check_scoped;
 use vlied_watch::{WatchError, WatchOptions, run_check_watch};
-use vlied_engine::{run_check_scoped};
 
 fn project_missing_an_archive() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::TempDir::new().unwrap();

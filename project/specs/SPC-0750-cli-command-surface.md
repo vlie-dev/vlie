@@ -112,10 +112,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `build.rs`), `vlie-agent-setup` (`src/lib.rs`, `src/atomic_output.rs`, `src/cli.rs`, `src/agents.rs`, `src/command.rs`, `src/patch.rs`, `src/skills.rs`, `build.rs`),  `vlied` (`src/{main,command,lib,fix_cli,query_cli,script_cli,rename_cli,invocation,process,timings,allocator,bench,mcp}.rs`, `src/daemon/`), `vlied-check` (`src/{check,diagnostics,load,waves,worker_client,cst_dump,scope,session}.rs`), `vlied-engine` (`src/{check,check_fix_session,navigation,overlay,workspace_session}.rs`), `vlied-edit-commands` (`src/{check_fix,fix,refactor,transaction,editor_session}.rs`), `vlied-script-commands` (`src/{script,overlay}.rs`), `vlied-watch` (`src/watch.rs`), `vlied-navigation` (`src/navigation.rs`, `src/navigation/inspection.rs`), `vlied-format` (`src/{lib,options,organize}.rs`), `vlied-output` (`src/{output,project_cli,init,doctor,agent,streams}.rs`, `src/init_template.toml`), `vlied-transport` (`src/streams.rs`), `vlied-logging` (`src/logging.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-runtime` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`), `vlie-workspace-writes` (`write.rs`), `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `build.rs`), `vlie-agent-setup` (`src/lib.rs`, `src/atomic_output.rs`, `src/cli.rs`, `src/agents.rs`, `src/command.rs`, `src/patch.rs`, `src/skills.rs`, `build.rs`), `vlied` (`src/{main,command,lib,fix_cli,query_cli,script_cli,rename_cli,invocation,process,timings,allocator,bench,mcp}.rs`, `src/daemon/`), `vlied-check` (`src/{check,diagnostics,load,waves,worker_client,cst_dump,scope,session}.rs`), `vlied-engine` (`src/{check,check_fix_session,navigation,overlay,workspace_session}.rs`), `vlied-edit-commands` (`src/{check_fix,fix,refactor,transaction,editor_session}.rs`), `vlied-script-commands` (`src/{script,overlay}.rs`), `vlied-watch` (`src/watch.rs`), `vlied-navigation` (`src/navigation.rs`, `src/navigation/inspection.rs`), `vlied-format` (`src/{lib,options,organize}.rs`), `vlied-output` (`src/{output,project_cli,init,doctor,agent,streams}.rs`, `src/init_template.toml`), `vlied-transport` (`src/streams.rs`), `vlied-logging` (`src/logging.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-runtime` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`), `vlie-workspace-writes` (`write.rs`), `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -595,7 +595,7 @@ with exit `2`.
 | `--strict`                  |       | off        | Verify CST and HIR structural invariants, reporting violations on stderr with exit `2`.                                                                                                                                                                                                                                                                                                                                                                          |
 | `--dump-cst`                |       | off        | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, `--baseline`, `--limit`, and `--fail-on`.                                                                                                                                                                                                                                                                |
 | `--list-groups`             |       | off        | List every diagnostic group and theme with its codes, their state under `.vlie.toml` and the deciding setting, checking no source (`SPC-0250`). Takes `--project`, `--config` and `--format text`, `compact` or `json`; scope, report and `--fix` options are refused (exit `2`). Runs without a daemon.                                                                                                                                                         |
-| `--fix`                     |       | off        | Apply each enabled, non-suppressed diagnostic's sole safe `quickfix` code action to a fixpoint over in-memory overlays and write changed files atomically through `vlie-workspace` (`REQ-8881`, `REQ-8882`, `REQ-8883`). Conflicts with `--watch`, `--stdin`, `--dump-cst`, `--base`, and `--overlay`.                                                                                                                                                                        |
+| `--fix`                     |       | off        | Apply each enabled, non-suppressed diagnostic's sole safe `quickfix` code action to a fixpoint over in-memory overlays and write changed files atomically through `vlie-workspace` (`REQ-8881`, `REQ-8882`, `REQ-8883`). Conflicts with `--watch`, `--stdin`, `--dump-cst`, `--base`, and `--overlay`.                                                                                                                                                           |
 | `--dry-run`                 |       | off        | Requires `--fix`. Print proposed edits as a unified diff on stdout (or `--output`) without writing files, and exit `1` when any fix would apply or any remaining diagnostic reaches `--fail-on`.                                                                                                                                                                                                                                                                 |
 | `--include <GLOB>`          |       | all        | Requires `--fix`. Repeatable workspace-relative glob (`/`-normalized, literal separators) restricting which files `--fix` modifies.                                                                                                                                                                                                                                                                                                                              |
 | `--exclude <GLOB>`          |       | none       | Requires `--fix`. Repeatable workspace-relative glob (`/`-normalized, literal separators) excluding matching files from `--fix`.                                                                                                                                                                                                                                                                                                                                 |
@@ -671,12 +671,13 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   (module, compilation, language level), or else as the first source
   file of its language in the default build, and its errors count.
   Nothing about it is written to the workspace index.
-- **Report:** Every diagnostic, related location in the text, and `quickfix` code action edit names the file `<stdin>` (`REQ-3225`). `--format`,
-  `--min-severity`, `--fail-on`, and the exit codes are those of a file
-  check (`REQ-3226`). Only the text's diagnostics are reported, with the
-  compilation diagnostics of its module, those that name no module, and
-  a missing platform library or incomplete classpath anywhere in the
-  workspace.
+- **Report:** Every diagnostic, related location in the text, and
+  `quickfix` code action edit names the file `<stdin>` (`REQ-3225`).
+  `--format`, `--min-severity`, `--fail-on`, and the exit codes are
+  those of a file check (`REQ-3226`). Only the text's diagnostics are
+  reported, with the compilation diagnostics of its module, those that
+  name no module, and a missing platform library or incomplete classpath
+  anywhere in the workspace.
 
 `--dump-cst` invariants:
 
@@ -699,14 +700,14 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
 `--fix` invariants:
 
 - **Fixpoint loop (`REQ-8881`, `REQ-8882`, `SPC-0370`):** Delegates to
-  `vlie_ide_code_actions::code_actions::run_fixpoint`, which collects each
-  enabled, non-suppressed diagnostic's sole safe `quickfix` code action in source
-  order, reads the warm CLI workspace diagnostics for the first pass,
-  coalesces imports and defers overlapping site edits, then sets the
-  changed files as in-memory overlays in a private `AnalysisDraft`. It
-  re-analyzes and repeats in that draft until a pass changes nothing
-  (capped at 8 passes). A check without a proposed change uses the warm
-  workspace for reporting and creates no draft.
+  `vlie_ide_code_actions::code_actions::run_fixpoint`, which collects
+  each enabled, non-suppressed diagnostic's sole safe `quickfix` code
+  action in source order, reads the warm CLI workspace diagnostics for
+  the first pass, coalesces imports and defers overlapping site edits,
+  then sets the changed files as in-memory overlays in a private
+  `AnalysisDraft`. It re-analyzes and repeats in that draft until a pass
+  changes nothing (capped at 8 passes). A check without a proposed
+  change uses the warm workspace for reporting and creates no draft.
   Compilation views are grouped by their native file paths, so literal
   backslashes in Unix filenames remain distinct from directory
   separators. A pass that would introduce a new error-level diagnostic
@@ -1150,7 +1151,8 @@ would edit a generated, library or decompiled file is refused by
 printed.
 
 - **Targets**: `<path>:<line>:<column>` (1-indexed line and UTF-16
-  column, matching `vlie check` text output) selects a `quickfix` code action at that location (never a diagnostic-free range refactoring);
+  column, matching `vlie check` text output) selects a `quickfix` code
+  action at that location (never a diagnostic-free range refactoring);
   `<path>` selects a file-level action (`organize-imports` or
   `fix-all`). All compilation views of the target file are analyzed; any
   partial or capped view rejects fixing with exit `2`, and divergent
@@ -1710,12 +1712,12 @@ given, it checks the workspace files matching those globs while keeping
 compilation-level diagnostics. Overlay diagnostics and provenance
 records label each proposed path `overlay` and every other divergent
 editor path under the root `disk` (`REQ-0767`, `SPC-0760`), matching
-`vlie check --overlay`. Staged overlay diagnostics resolve `quickfix` code actions
-with the script call's format configuration and suppress fixes for a
-physical file if any analyzed compilation view is partial or capped. The
-MCP host indexes these records by relative path, taking the explicit
-overlay record before the default editor provenance. Each path occurs
-once in the sorted records and supplies the provenance of its
+`vlie check --overlay`. Staged overlay diagnostics resolve `quickfix`
+code actions with the script call's format configuration and suppress
+fixes for a physical file if any analyzed compilation view is partial or
+capped. The MCP host indexes these records by relative path, taking the
+explicit overlay record before the default editor provenance. Each path
+occurs once in the sorted records and supplies the provenance of its
 diagnostics. Overlays cannot be combined with `base` or used in a
 packaged transform with `applies_to` preconditions. An invalid overlay —
 malformed item, path outside the workspace root, unsupported extension,
@@ -1875,16 +1877,16 @@ Tool output uses text blocks. A script's result is never cut: one that
 doesn't fit `max_output_bytes` is an error that names the option. Each
 diagnostic of a script's result also appears in
 `structuredContent.diagnostics` as the object `vlie check --format json`
-prints, with its `codeActions` (`SPC-0760`, `REQ-0746`). The byte limit counts
-the complete UTF-8 JSON serialization of the tool result, including
-text, structured content, and truncation metadata. Whole-result and
-provenance sizing counts the string's escaped UTF-8 bytes without
-constructing a text block. The item prefix is sized by reference,
-including on a transaction rebudgeting pass, and only the retained
-blocks and diagnostic objects are materialized. Minimum transaction
-sizing constructs the required metadata without copying the diff,
-introduced diagnostics, or script value. Vlie keeps items in order and
-preserves each diagnostic's text and structured representations
+prints, with its `codeActions` (`SPC-0760`, `REQ-0746`). The byte limit
+counts the complete UTF-8 JSON serialization of the tool result,
+including text, structured content, and truncation metadata.
+Whole-result and provenance sizing counts the string's escaped UTF-8
+bytes without constructing a text block. The item prefix is sized by
+reference, including on a transaction rebudgeting pass, and only the
+retained blocks and diagnostic objects are materialized. Minimum
+transaction sizing constructs the required metadata without copying the
+diff, introduced diagnostics, or script value. Vlie keeps items in order
+and preserves each diagnostic's text and structured representations
 together. If the omission summary would displace a whole script value,
 the result is an error. When a value is too large, the error still
 carries the provenance block if it fits. A fitting provenance-only
@@ -2101,11 +2103,11 @@ and return in one `vlie_eval` script. It describes `read_only` for
 exploration, `dry_run` with `no_new_errors` for reviewing the diff and
 diagnostics delta, and `commit` with the same verification for atomic
 writes in a trusted workspace. The reference recipes show Java and
-Kotlin renames, an offered `quickfix` code action, and `tx.check` and workspace reads
-on the staged text. They also explain Java signature changes and Kotlin
-parameter additions. The skill describes recovery from conflicts,
-rollbacks, truncated results and script errors. Its body is at most 120
-lines. `vlie agent setup` installs it, or users copy the
+Kotlin renames, an offered `quickfix` code action, and `tx.check` and
+workspace reads on the staged text. They also explain Java signature
+changes and Kotlin parameter additions. The skill describes recovery
+from conflicts, rollbacks, truncated results and script errors. Its body
+is at most 120 lines. `vlie agent setup` installs it, or users copy the
 `skills/vlie-mcp` directory into their agent's skills directory.
 
 The running binary embeds its own skill documents. The global script

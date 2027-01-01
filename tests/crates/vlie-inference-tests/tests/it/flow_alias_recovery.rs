@@ -16,7 +16,6 @@ fn mutual_prefix_links_terminate_cleanly_in_representative_and_places_for() {
     aliases.seed_raw_link(a.clone(), b_x, 0);
     aliases.seed_raw_link(b.clone(), a_y, 1);
 
-
     // Expanding `a -> b.x -> a.y.x -> ...` must hit the cycle/step guard and return cleanly.
     assert_eq!(aliases.representative(&a), a);
     assert_eq!(aliases.representative(&b), b);
@@ -32,7 +31,11 @@ fn mutual_prefix_links_terminate_cleanly_in_representative_and_places_for() {
         let target = NarrowTarget::qualified(root.clone(), ["p".into()]);
         wide.seed_raw_link(alias, target, i as usize);
     }
-    wide.seed_raw_link(NarrowTarget::qualified(root.clone(), ["q".into()]), root.clone(), 0);
+    wide.seed_raw_link(
+        NarrowTarget::qualified(root.clone(), ["q".into()]),
+        root.clone(),
+        0,
+    );
 
     let expanded: Vec<_> = wide.places_for(&root).collect();
     assert!(expanded.len() <= 64);

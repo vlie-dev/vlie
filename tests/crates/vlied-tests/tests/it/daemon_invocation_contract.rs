@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::ffi::OsString;
-use vlied::invocation::options;
 use vlie::cli::LogFormat;
+use vlied::invocation::options;
 
 #[test]
 fn foreground_options_are_order_independent_and_reject_duplicates() {

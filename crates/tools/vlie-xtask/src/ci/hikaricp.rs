@@ -58,7 +58,11 @@ pub(crate) fn run(args: &PrepareHikaricpArgs) -> Result<()> {
         if status.success() && root.join(PREPARED).is_file() {
             return Ok(());
         }
-        writeln!(std::io::stdout(), "::warning::attempt {attempt} of {ATTEMPTS} to prepare the project failed").expect("writing task output");
+        writeln!(
+            std::io::stdout(),
+            "::warning::attempt {attempt} of {ATTEMPTS} to prepare the project failed"
+        )
+        .expect("writing task output");
         if attempt < ATTEMPTS {
             std::thread::sleep(Duration::from_secs(u64::from(attempt) * 15));
         }
@@ -77,4 +81,3 @@ pub fn command(corpus: &Path, attempt: u32, settings: &Path) -> Command {
     }
     command
 }
-

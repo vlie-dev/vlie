@@ -4,8 +4,8 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask::ci::coverage::export::*;
     use std::path::Path;
+    use vlie_xtask::ci::coverage::export::*;
 
     #[test]
     fn instantiations_are_one_function_and_other_files_are_left_out() {

@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use vlie_diagnostics::{
-    DiagnosticKind, RuleParamSpec, RuleParamType, RuleParamValue, Severity,
-};
+use vlie_diagnostics::{DiagnosticKind, RuleParamSpec, RuleParamType, RuleParamValue, Severity};
 
-use vlie_project_model::config::{ConfigError, InvalidSetting, RuleSetting, parse, parse_with_schema};
+use vlie_project_model::config::{
+    ConfigError, InvalidSetting, RuleSetting, parse, parse_with_schema,
+};
 
 fn parse_str(content: &str) -> Result<vlie_project_model::config::Config, ConfigError> {
     parse(content, Path::new(".vlie.toml"))

@@ -102,9 +102,9 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
-`vlie fmt` MUST offer a `--check` mode and a `--diff` mode. A source rewrite
-MUST use the atomic workspace writer with the expected content hash and
-recovery, and refuse a file with unsaved editor changes.
+`vlie fmt` MUST offer a `--check` mode and a `--diff` mode. A source
+rewrite MUST use the atomic workspace writer with the expected content
+hash and recovery, and refuse a file with unsaved editor changes.
 
 ## REQ-8203
 

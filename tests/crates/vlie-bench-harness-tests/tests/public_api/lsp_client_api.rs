@@ -7,8 +7,8 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vlie_bench_harness_tests::lsp::{connected, frame, read_frame};
 use vlie_bench_harness::lsp_client::{Client, WaitError};
+use vlie_bench_harness_tests::lsp::{connected, frame, read_frame};
 
 fn connected_streams() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback test listener");
@@ -68,7 +68,10 @@ fn the_first_byte_stamp_follows_the_servers_write() {
         assert!(response.sent <= server_wrote);
         assert!(server_wrote <= response.first);
         assert!(response.first <= response.last);
-        assert_eq!(response.latency(), response.first.duration_since(response.sent));
+        assert_eq!(
+            response.latency(),
+            response.first.duration_since(response.sent)
+        );
     }
     server_thread.join().unwrap();
 }
@@ -310,15 +313,24 @@ fn a_large_answer_is_not_parsed_before_the_next_read() {
         chunks: chunks.into_iter(),
         calls,
     };
-    let messages = vlie_bench_harness::lsp_client::framing::messages_with_decoder(reader, move |bytes| {
-        // Decoding holds this thread until the reader has returned for EOF.
-        // A combined reader/decoder thread would deadlock at this barrier.
-        for _ in 0..reads {
-            called.recv_timeout(Duration::from_secs(60)).expect("the reader did not continue while decoding");
-        }
-        serde_json::from_slice(bytes)
-    });
-    let answer = messages.recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
+    let messages =
+        vlie_bench_harness::lsp_client::framing::messages_with_decoder(reader, move |bytes| {
+            // Decoding holds this thread until the reader has returned for EOF.
+            // A combined reader/decoder thread would deadlock at this barrier.
+            for _ in 0..reads {
+                called
+                    .recv_timeout(Duration::from_secs(60))
+                    .expect("the reader did not continue while decoding");
+            }
+            serde_json::from_slice(bytes)
+        });
+    let answer = messages
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap()
+        .unwrap();
     assert_eq!(answer.value["id"], 1);
-    assert_eq!(answer.value["result"].as_array().unwrap().len(), numbers.len());
+    assert_eq!(
+        answer.value["result"].as_array().unwrap().len(),
+        numbers.len()
+    );
 }

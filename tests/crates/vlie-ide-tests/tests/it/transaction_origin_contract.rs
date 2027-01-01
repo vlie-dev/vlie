@@ -4,8 +4,8 @@
 use vlie_core::Language;
 use vlie_salsa::TestDb;
 
-use std::path::Path;
 use rowan::TextSize;
+use std::path::Path;
 use vlie_ide_edit::transaction::*;
 use vlie_ide_symbol_queries::archive::LibraryDocument;
 

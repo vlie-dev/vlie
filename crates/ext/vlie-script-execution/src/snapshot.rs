@@ -105,24 +105,38 @@ impl StagedTrial {
             }
         }
 
-        let installed: rustc_hash::FxHashMap<_, _> =
-            self.sources.iter().map(|source| (key(source), source)).collect();
+        let installed: rustc_hash::FxHashMap<_, _> = self
+            .sources
+            .iter()
+            .map(|source| (key(source), source))
+            .collect();
         if installed.len() != self.sources.len() || installed.len() != sources.len() {
             return false;
         }
         let mut matched = rustc_hash::FxHashSet::default();
         sources.iter().all(|source| {
             let key = key(source);
-            matched.insert(key) && match (installed.get(&key).copied(), source) {
-                (Some(TemporarySource::Edit { path: a, text: x, .. }),
-                    TemporarySource::Edit { path: b, text: y, .. }) => a == b && x == y,
-                (Some(TemporarySource::Delete(_)), TemporarySource::Delete(_)) => true,
-                (Some(TemporarySource::Create { text: x, file: a, .. }),
-                    TemporarySource::Create { text: y, file: b, .. }) => {
-                    x == y && (b.is_none() || a == b)
+            matched.insert(key)
+                && match (installed.get(&key).copied(), source) {
+                    (
+                        Some(TemporarySource::Edit {
+                            path: a, text: x, ..
+                        }),
+                        TemporarySource::Edit {
+                            path: b, text: y, ..
+                        },
+                    ) => a == b && x == y,
+                    (Some(TemporarySource::Delete(_)), TemporarySource::Delete(_)) => true,
+                    (
+                        Some(TemporarySource::Create {
+                            text: x, file: a, ..
+                        }),
+                        TemporarySource::Create {
+                            text: y, file: b, ..
+                        },
+                    ) => x == y && (b.is_none() || a == b),
+                    _ => false,
                 }
-                _ => false,
-            }
         })
     }
 }

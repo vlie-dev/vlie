@@ -6,7 +6,10 @@ mod cases {
     use vlie_diagnostics::DiagnosticKind;
     use vlie_syntax_kind::SyntaxKind;
 
-    use vlie_lexing::lexer::{Token, kotlin::{Mode, lex_with}};
+    use vlie_lexing::lexer::{
+        Token,
+        kotlin::{Mode, lex_with},
+    };
 
     #[test]
     fn stalled_string_opener_keeps_its_diagnostic_and_clears_the_prefix() {

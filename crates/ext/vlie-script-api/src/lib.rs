@@ -19,8 +19,8 @@
 //! | Paged script listings preserve bounds and handle past-end entries. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/api_paging.rs::script_list_paging_handles_past_end_and_oversized_single_entry` |
 //! | Reference wrapping keeps code spans whole. | a pure data structure or algorithm | REQ-6231 | `tests/crates/vlie-script-tests/tests/it/ext_contracts/reference_wrap.rs::a_wrapped_line_keeps_each_code_span_whole` |
 
-pub mod descriptors;
 pub mod describe;
+pub mod descriptors;
 mod hint;
 mod packaged;
 pub mod rank;
@@ -273,4 +273,3 @@ pub fn stability(name: &str) -> Option<Stability> {
 
 /// The area of the calls that have no object.
 pub const GLOBAL_AREA: &str = "global";
-

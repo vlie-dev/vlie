@@ -461,4 +461,3 @@ fn lex_block_comment(cursor: &mut JavaCursor<'_>) -> bool {
         cursor.advance();
     }
 }
-

@@ -13,14 +13,14 @@ use vlie_inference_candidate_mapping::kotlin_call_priority::has_low_priority;
 use vlie_inference_context::state::Candidate;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
+use vlie_inference_candidate_mapping::bare_candidate_mapping::candidates_for_bare;
+use vlie_inference_candidate_mapping::bare_candidate_mapping::map_candidate_for_shape;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::Callees;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::Names;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::choose_receiver;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::declarations;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::fits_receiver;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::in_scope;
-use vlie_inference_candidate_mapping::bare_candidate_mapping::candidates_for_bare;
-use vlie_inference_candidate_mapping::bare_candidate_mapping::map_candidate_for_shape;
 use vlie_inference_flow_attribution::smart_cast_application::unmapped_value_can_invoke;
 /// Declarations of one name in one layer.
 use vlie_inference_member_attribution::bare_call_receiver_scope::receivers_before;

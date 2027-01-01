@@ -92,9 +92,9 @@ pub mod wire;
 /// Raw handshake and native socket operations used to exercise transport invariants.
 #[cfg(feature = "test-utils")]
 pub mod test_utils {
-    pub use crate::sys::{LocalAddress, LocalListener, Address};
+    pub use crate::sys::{Address, LocalAddress, LocalListener};
     #[cfg(unix)]
-    pub use crate::sys::{listen_at_path, connect_to_path};
+    pub use crate::sys::{connect_to_path, listen_at_path};
     #[cfg(windows)]
     pub use crate::sys::{local_app_data, user_descriptor};
 }

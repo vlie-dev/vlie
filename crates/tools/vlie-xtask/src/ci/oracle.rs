@@ -52,7 +52,11 @@ pub struct Shard {
 /// Sets the output `include`.
 pub(crate) fn run(args: &OracleMatrixArgs) -> Result<()> {
     let subjects = args.subjects.as_deref().map(fs::read).transpose()?;
-    let subjects: Vec<Shard> = subjects.as_deref().map(serde_json::from_slice).transpose()?.unwrap_or_default();
+    let subjects: Vec<Shard> = subjects
+        .as_deref()
+        .map(serde_json::from_slice)
+        .transpose()?
+        .unwrap_or_default();
     let selected = matrix(args.suite, &args.subpath, &subjects)?;
     actions::output("include", &serde_json::to_string(&selected)?)
 }
@@ -65,17 +69,44 @@ pub fn matrix(selected: Suite, subpath: &str, subjects: &[Shard]) -> Result<Vec<
             continue;
         }
         if suite == Suite::Javac || !subpath.is_empty() {
-            let name = if suite == Suite::Javac { label.to_owned() } else { format!("{label}: {subpath}") };
-            result.push(Shard { suite: key.to_owned(), shard: "1/1".to_owned(), tag: format!("{key}-1-of-1"), name, only: String::new() });
+            let name = if suite == Suite::Javac {
+                label.to_owned()
+            } else {
+                format!("{label}: {subpath}")
+            };
+            result.push(Shard {
+                suite: key.to_owned(),
+                shard: "1/1".to_owned(),
+                tag: format!("{key}-1-of-1"),
+                name,
+                only: String::new(),
+            });
         } else {
             let entries: Vec<_> = subjects.iter().filter(|entry| entry.suite == key).collect();
-            ensure!(!entries.is_empty(), "the full {key} matrix requires a pinned --subjects plan");
+            ensure!(
+                !entries.is_empty(),
+                "the full {key} matrix requires a pinned --subjects plan"
+            );
             let count = entries.len();
             for index in 1..=count {
                 let tag = format!("{key}-{index}-of-{count}");
-                let entry = entries.iter().find(|entry| entry.tag == tag).with_context(|| format!("missing compiler subject {tag}"))?;
-                ensure!(entry.shard == "1/1" && entry.only == format!("{tag}.json") && !entry.name.is_empty(), "invalid compiler subject {tag}");
-                result.push(Shard { suite: entry.suite.clone(), shard: entry.shard.clone(), tag: entry.tag.clone(), name: entry.name.clone(), only: entry.only.clone() });
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.tag == tag)
+                    .with_context(|| format!("missing compiler subject {tag}"))?;
+                ensure!(
+                    entry.shard == "1/1"
+                        && entry.only == format!("{tag}.json")
+                        && !entry.name.is_empty(),
+                    "invalid compiler subject {tag}"
+                );
+                result.push(Shard {
+                    suite: entry.suite.clone(),
+                    shard: entry.shard.clone(),
+                    tag: entry.tag.clone(),
+                    name: entry.name.clone(),
+                    only: entry.only.clone(),
+                });
             }
         }
     }

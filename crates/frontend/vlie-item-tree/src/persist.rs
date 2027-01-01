@@ -52,7 +52,8 @@ pub use checkout::{CheckoutStore, StoreEntry, relative_path_below};
 use checkout::{canonical, entry_key, reading};
 pub use handles::{Presence, attach, detach, load, present_masks, probe, probe_paths};
 pub use workspace::{
-    workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in, directory_for_model,
+    directory_for_model, workspace_store_dir, workspace_store_dir_for_toolchain,
+    workspace_store_dir_in,
 };
 
 /// One index computed from one file and stored under its content hash, with

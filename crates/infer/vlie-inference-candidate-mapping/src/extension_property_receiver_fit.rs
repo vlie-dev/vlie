@@ -40,8 +40,8 @@ pub fn takes_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     name: &str,
     receiver: Type<'db>,
 ) -> bool {
-    use vlie_inference_candidate_preparation::value_member_lookup::select_field;
     use vlie_declaration_types::FieldScope;
+    use vlie_inference_candidate_preparation::value_member_lookup::select_field;
     let member = receiver.nullability(ctx.db) == Nullability::NotNull
         && vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, receiver)
             .into_iter()

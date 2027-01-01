@@ -82,7 +82,11 @@ pub fn write_text_fix_lines(
     }
     if fix_ids.len() > MAX_TEXT_FIX_LINES {
         let extra = fix_ids.len() - MAX_TEXT_FIX_LINES;
-        let noun = if extra == 1 { "code action" } else { "code actions" };
+        let noun = if extra == 1 {
+            "code action"
+        } else {
+            "code actions"
+        };
         let _ = writeln!(out, " ({extra} more {noun}: --format json lists them)");
     }
 }

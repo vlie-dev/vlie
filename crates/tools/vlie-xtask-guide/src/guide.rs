@@ -114,7 +114,12 @@ pub fn run(args: GuideTestArgs) -> Result<()> {
 
 /// Builds each of `projects`, then runs every verified page of the guide under
 /// `root` in each of them, with `binary` as `vlie`.
-pub fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)], required: bool) -> Result<()> {
+pub fn run_guide(
+    root: &Path,
+    binary: &Path,
+    projects: &[(&str, &str)],
+    required: bool,
+) -> Result<()> {
     let pages = verified_pages(&root.join("guide/src"))?;
     ensure!(!pages.is_empty(), "no guide page has a verified block");
 

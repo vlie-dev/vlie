@@ -525,4 +525,3 @@ fn lock_carries(text: &str, v: &Version) -> Result<bool> {
         package.get("version").and_then(toml::Value::as_str) == Some(version.as_str())
     }))
 }
-

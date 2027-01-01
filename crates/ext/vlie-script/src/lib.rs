@@ -69,18 +69,19 @@ mod syntax;
 mod top_level;
 pub mod workspace;
 
-pub use vlie_script_api::{reference, resource_text};
 pub use arguments::Arguments;
-pub use vlie_script_execution::semantic::SemanticGate;
-pub use vlie_script_execution::run;
-pub use vlie_script_execution::ScriptError;
-pub use vlie_script_execution::{Limits, MAX_RESULT_CHARS};
 pub use script::{
-    Attached, Invocation, RunOutput, RunResult, Script, TransactionReport, run,
-    run_passes, run_without_workspace, try_run,
+    Attached, Invocation, RunOutput, RunResult, Script, TransactionReport, run, run_passes,
+    run_without_workspace, try_run,
 };
+pub use vlie_script_api::{reference, resource_text};
+pub use vlie_script_execution::ScriptError;
+pub use vlie_script_execution::run;
+pub use vlie_script_execution::semantic::SemanticGate;
 pub use vlie_script_execution::snapshot::{
-    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
-    Snapshot, StagedChange, StagedInputs, StagedSnapshot, StagedTrial, StagedTurns, TransactionHostError, packaged_scripts,
+    Analysis, CodeActionMode, OverlayDiagnostics, OverlayError, PackagedScriptInfo,
+    PackagedScripts, Snapshot, StagedChange, StagedInputs, StagedSnapshot, StagedTrial,
+    StagedTurns, TransactionHostError, packaged_scripts,
 };
 pub use vlie_script_execution::{DiagnosticsDelta, cancellable};
+pub use vlie_script_execution::{Limits, MAX_RESULT_CHARS};

@@ -515,4 +515,3 @@ fn needs_test(condition: &Meta) -> bool {
         Meta::NameValue(_) => false,
     }
 }
-

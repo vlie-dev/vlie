@@ -1,10 +1,16 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs;
 use std::path::Path;
 use vlie_project_model::model::ProjectConfig;
-use vlie_sync_inputs::{build_inputs::resolved, hashes::{build_files_and_inputs, is_build_input, names::{self, module_files, is_named_input}}};
-use std::fs;
+use vlie_sync_inputs::{
+    build_inputs::resolved,
+    hashes::{
+        build_files_and_inputs, is_build_input,
+        names::{self, is_named_input, module_files},
+    },
+};
 
 fn write(root: &Path, rel: &str, content: &str) {
     let path = root.join(rel);

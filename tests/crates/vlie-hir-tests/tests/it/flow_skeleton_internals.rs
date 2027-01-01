@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::sync::Arc;
+use vlie_hir_queries::flow::{
+    ANON_MATCH_STEPS, BUILDS, FlowContext, FlowEdgeKind, FlowPoint, FlowSkeleton,
+    anonymous_classes_in_body, flow_plan, flow_skeleton,
+};
 use vlie_hir_queries::{Body, BodyWithSourceMap, Expr, HirNode, InnerClass};
-use vlie_hir_queries::flow::{FlowContext, FlowEdgeKind, FlowPoint, FlowSkeleton, flow_plan, flow_skeleton, anonymous_classes_in_body, BUILDS, ANON_MATCH_STEPS};
 
 #[test]
 fn type_only_edit_reuses_the_flow_skeleton() {
@@ -249,14 +252,20 @@ fn unmatched_anonymous_class_sweep_is_sub_quadratic() {
         });
         bwsm.source_map.expr_map_back.insert(
             expr_id,
-            Some(vlie_hir_queries::CstPtr::new(expr_range, SyntaxKind::NEW_EXPR)),
+            Some(vlie_hir_queries::CstPtr::new(
+                expr_range,
+                SyntaxKind::NEW_EXPR,
+            )),
         );
         anons.push(vlie_hir_queries::AnonymousClassInfo {
             base_type: TypeRef::named([], Name::new("Object")),
             other_supertypes: Box::new([]),
             diamond: false,
             qualified: false,
-            declaration_site: Some(vlie_hir_queries::CstPtr::new(decl_range, SyntaxKind::NEW_EXPR)),
+            declaration_site: Some(vlie_hir_queries::CstPtr::new(
+                decl_range,
+                SyntaxKind::NEW_EXPR,
+            )),
             methods: Box::new([]),
             bodies: vlie_hir_queries::InnerBodies::default(),
         });

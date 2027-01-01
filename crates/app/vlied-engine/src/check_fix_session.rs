@@ -15,9 +15,16 @@ use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{FileReplacement, WriteBatch, WriteOptions};
 
-use crate::{CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded, PrefetchPolicy, RebuildCeiling, Sources, Waves, WorkspaceSession, analyze_beside_prefetch, check_snapshot, checks_since, collect_with_timings_sweeping, installed_diagnostics_config, relativize, workspace_session};
+use crate::{
+    CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded,
+    PrefetchPolicy, RebuildCeiling, Sources, Waves, WorkspaceSession, analyze_beside_prefetch,
+    check_snapshot, checks_since, collect_with_timings_sweeping, installed_diagnostics_config,
+    relativize, workspace_session,
+};
 
-use vlied_edit_commands::check_fix::{CheckFixError, CheckFixOptions, CheckFixOutcome, analyzed_fixpoint_view, compile_globs};
+use vlied_edit_commands::check_fix::{
+    CheckFixError, CheckFixOptions, CheckFixOutcome, analyzed_fixpoint_view, compile_globs,
+};
 
 impl WorkspaceSession {
     /// Run `vlie check --fix` against this workspace session (`REQ-8881`,
@@ -197,40 +204,46 @@ impl WorkspaceSession {
         // A trial edit owns its Salsa storage. A check with no edits reads
         // and reports from the warm workspace instead.
         let (fix_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
-                let analysis_started = std::time::Instant::now();
-                let mut draft = None;
-                let fixpoint = run_fixpoint(
-                    db,
-                    &mut draft,
-                    &fix_targets,
-                    &FixpointOptions::default(),
-                    analyzed_fixpoint_view,
-                );
+            let analysis_started = std::time::Instant::now();
+            let mut draft = None;
+            let fixpoint = run_fixpoint(
+                db,
+                &mut draft,
+                &fix_targets,
+                &FixpointOptions::default(),
+                analyzed_fixpoint_view,
+            );
 
-                let waves = Waves {
-                    formats: formats.clone(),
-                    actions: if options.dry_run { None } else { vlied_edit_commands::diagnostic_actions::for_format(format) },
-                    size: Waves::CHECK_SIZE,
-                    store: store.as_ref(),
-                    costs: costs.as_ref(),
-                    files: files_indexed,
-                    memo_budget,
-                    diet_trees,
-                    ceiling: RebuildCeiling::CHECK,
-                    text: None,
-                    working_set,
-                };
-                let report_db = draft.as_mut().map_or(&mut *db, |draft| draft.database_mut());
-                let validated = if strict {
-                    crate::strict::validate_files(report_db, vfs, project_root, &analyzed)
+            let waves = Waves {
+                formats: formats.clone(),
+                actions: if options.dry_run {
+                    None
                 } else {
-                    Ok(())
-                };
-                let collected = validated.and_then(|()| {
-                    collect_with_timings_sweeping(report_db, vfs, project_root, &analyzed, jobs, &waves)
-                        .map_err(CheckError::from)
-                });
-                (fixpoint, collected, analysis_started.elapsed())
+                    vlied_edit_commands::diagnostic_actions::for_format(format)
+                },
+                size: Waves::CHECK_SIZE,
+                store: store.as_ref(),
+                costs: costs.as_ref(),
+                files: files_indexed,
+                memo_budget,
+                diet_trees,
+                ceiling: RebuildCeiling::CHECK,
+                text: None,
+                working_set,
+            };
+            let report_db = draft
+                .as_mut()
+                .map_or(&mut *db, |draft| draft.database_mut());
+            let validated = if strict {
+                crate::strict::validate_files(report_db, vfs, project_root, &analyzed)
+            } else {
+                Ok(())
+            };
+            let collected = validated.and_then(|()| {
+                collect_with_timings_sweeping(report_db, vfs, project_root, &analyzed, jobs, &waves)
+                    .map_err(CheckError::from)
+            });
+            (fixpoint, collected, analysis_started.elapsed())
         });
 
         let (fixpoint, collected, analyzing) = fix_run;
@@ -245,7 +258,7 @@ impl WorkspaceSession {
         let (diagnostics, file_timings) = match collected {
             Ok(result) => result,
             Err(err) => {
-                    return Err(err.into());
+                return Err(err.into());
             }
         };
 
@@ -289,13 +302,20 @@ impl WorkspaceSession {
             crate::transaction::write_batch(project_root, &batch, &write_opts)
                 .map_err(CheckFixError::Write)?;
             // Publish only the source text committed by the disk writer.
-            let changes: Vec<_> = fixpoint.changed_files.iter().flat_map(|fixed| {
-                vfs.ids_of(fixed.file).into_iter().map(|id| {
-                    vlie_salsa::VfsChange::modify(id, fixed.final_text.clone(), salsa::Durability::LOW)
+            let changes: Vec<_> = fixpoint
+                .changed_files
+                .iter()
+                .flat_map(|fixed| {
+                    vfs.ids_of(fixed.file).into_iter().map(|id| {
+                        vlie_salsa::VfsChange::modify(
+                            id,
+                            fixed.final_text.clone(),
+                            salsa::Durability::LOW,
+                        )
+                    })
                 })
-            }).collect();
+                .collect();
             vlie_salsa::apply_vfs_changes(db, &changes);
-
         }
 
         let analysis = selecting + analyzing;

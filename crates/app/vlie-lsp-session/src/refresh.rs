@@ -10,10 +10,10 @@
 //! collecting a burst of causes, such as typing that changes a declaration
 //! with each keystroke, into one request each.
 
-use std::ops::ControlFlow;
-use vlie_core::FileId;
 use crate::router::Router;
 use crate::server::ServerState;
+use std::ops::ControlFlow;
+use vlie_core::FileId;
 use vlie_lsp_delivery::refresh::{self, Cause, Feature, RefreshDue, RefreshView, Requested};
 
 /// Record a cause of refresh at the writer.
@@ -23,31 +23,53 @@ pub fn request(state: &mut ServerState, cause: Cause) {
 
 /// Establish an opened document's declaration baseline.
 pub fn document_opened(state: &mut ServerState, file: FileId) {
-    let view = RefreshView { db: &state.workspace.db, open: &state.open, client: &state.client, mode: state.delivery.mode() };
+    let view = RefreshView {
+        db: &state.workspace.db,
+        open: &state.open,
+        client: &state.client,
+        mode: state.delivery.mode(),
+    };
     refresh::document_opened(&mut state.refresh, &view, file);
 }
 
 /// Queue declaration comparisons after an edit.
 pub fn document_changed(state: &mut ServerState, file: FileId) {
-    let view = RefreshView { db: &state.workspace.db, open: &state.open, client: &state.client, mode: state.delivery.mode() };
+    let view = RefreshView {
+        db: &state.workspace.db,
+        open: &state.open,
+        client: &state.client,
+        mode: state.delivery.mode(),
+    };
     refresh::document_changed(&mut state.refresh, &view, file);
 }
 
 /// Retain a pending declaration change when its document closes.
 pub fn document_closed(state: &mut ServerState, file: FileId) {
-    let view = RefreshView { db: &state.workspace.db, open: &state.open, client: &state.client, mode: state.delivery.mode() };
+    let view = RefreshView {
+        db: &state.workspace.db,
+        open: &state.open,
+        client: &state.client,
+        mode: state.delivery.mode(),
+    };
     refresh::document_closed(&mut state.refresh, &view, file);
 }
 
 /// Finish the collection window on the current revision.
 pub fn take_due(state: &mut ServerState) -> Vec<Feature> {
-    let view = RefreshView { db: &state.workspace.db, open: &state.open, client: &state.client, mode: state.delivery.mode() };
+    let view = RefreshView {
+        db: &state.workspace.db,
+        open: &state.open,
+        client: &state.client,
+        mode: state.delivery.mode(),
+    };
     refresh::take_due(&mut state.refresh, &view)
 }
 
 fn send(state: &mut ServerState) {
     for feature in take_due(state) {
-        if !feature.supported(&state.client, state.delivery.mode()) { continue; }
+        if !feature.supported(&state.client, state.delivery.mode()) {
+            continue;
+        }
         if feature == Feature::LibraryContent {
             refresh_library_content(state);
         } else {

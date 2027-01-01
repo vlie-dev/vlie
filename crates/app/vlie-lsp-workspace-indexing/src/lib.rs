@@ -206,7 +206,12 @@ impl FileProgress {
 }
 
 /// Percentage completed across folders, with saturated file counts.
-pub fn file_progress_percentage(total: usize, read: usize, folder_index: usize, folder_count: usize) -> u32 {
+pub fn file_progress_percentage(
+    total: usize,
+    read: usize,
+    folder_index: usize,
+    folder_count: usize,
+) -> u32 {
     let within_folder = if total == 0 {
         100
     } else {
@@ -249,8 +254,7 @@ pub fn scan_sources(
             }
             let canonical = folder.canonicalize().unwrap_or_else(|_| folder.clone());
             let group = vlie_workspace::repo_group_id(&canonical);
-            let partition =
-                vlie_workspace::InternerPartition::new(sharing.tenant, group);
+            let partition = vlie_workspace::InternerPartition::new(sharing.tenant, group);
             let base = (sharing.find_sibling)(partition, &canonical);
             let files = std::cell::RefCell::new(None::<FileProgress>);
             let prepared = vlie_workspace_git::prepare_sibling_attach_with_progress(
@@ -329,8 +333,7 @@ pub fn scan_sources(
             store.hold(&held);
             let uncached = scan.uncached_entries();
             let entries = uncached.as_deref().unwrap_or(&held);
-            let presence =
-                vlie_item_tree::persist::probe_paths(&store, entries, &indexes);
+            let presence = vlie_item_tree::persist::probe_paths(&store, entries, &indexes);
             Some((store, presence))
         })
         .collect();
@@ -356,24 +359,19 @@ pub fn attach_folder(
     match (scan, sharing) {
         (FolderScan::Interned(prepared), Some(sharing)) => {
             let canonical = prepared.root.clone();
-            let attached = vlie_workspace_git::apply_prepared_attach(
-                db,
-                vfs,
-                prepared,
-                &sharing.interner,
-            );
+            let attached =
+                vlie_workspace_git::apply_prepared_attach(db, vfs, prepared, &sharing.interner);
             retentions.push(attached.retention);
-            published_roots
-                .push(PublishedRoot {
-                    root: canonical.clone(),
-                    model_fingerprint: attached.bootstrap.model_fingerprint,
-                    generated_roots_rel: attached
-                        .sibling_base
-                        .as_ref()
-                        .map(|base| base.generated_roots_rel().to_vec())
-                        .unwrap_or_default(),
-                    delta_files: attached.delta_files,
-                });
+            published_roots.push(PublishedRoot {
+                root: canonical.clone(),
+                model_fingerprint: attached.bootstrap.model_fingerprint,
+                generated_roots_rel: attached
+                    .sibling_base
+                    .as_ref()
+                    .map(|base| base.generated_roots_rel().to_vec())
+                    .unwrap_or_default(),
+                delta_files: attached.delta_files,
+            });
             (sharing.publish_sibling)(
                 &canonical,
                 attached
@@ -384,19 +382,9 @@ pub fn attach_folder(
         }
         (FolderScan::Interned(prepared), None) => {
             let temp = vlie_workspace::ContentInterner::new();
-            vlie_workspace_git::apply_prepared_attach(
-                db,
-                vfs,
-                prepared,
-                &temp,
-            )
-            .bootstrap
+            vlie_workspace_git::apply_prepared_attach(db, vfs, prepared, &temp).bootstrap
         }
-        (FolderScan::Plain(scan), _) => vlie_workspace::apply_workspace_scan(
-            db,
-            vfs,
-            *scan,
-        ),
+        (FolderScan::Plain(scan), _) => vlie_workspace::apply_workspace_scan(db, vfs, *scan),
     }
 }
 

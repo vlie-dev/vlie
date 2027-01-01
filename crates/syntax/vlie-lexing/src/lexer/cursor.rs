@@ -71,4 +71,3 @@ impl<'a> Cursor<'a> {
         self.chars.as_str()
     }
 }
-

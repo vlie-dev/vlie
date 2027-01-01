@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
     use vlie_oracle::oracle::files::*;
-    use std::{fs, path::{Path, PathBuf}};
     use vlie_sync_dispatch::sync::PROJECT_CONFIG_VERSION;
 
     fn staged_roots(paths: &[PathBuf], work: &Path) -> Vec<(String, PathBuf)> {

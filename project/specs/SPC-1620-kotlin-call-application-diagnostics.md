@@ -29,8 +29,8 @@ states:
   fixtures under `tests/diagnostics/kotlin/11-call-application/`.
 - **Emitting crates:**
 - `vlie-inference-member-attribution` (`call.rs`),
-  `vlie-inference-call-completion`
-  (`kotlin_call_diagnostics.rs`): `K11001`–`K11009`, `K11011`.
+  `vlie-inference-call-completion` (`kotlin_call_diagnostics.rs`):
+  `K11001`–`K11009`, `K11011`.
 - `vlie-cfg-queries` (`kotlin_flow.rs`): `K11010`.
 
 ## Scope
@@ -117,11 +117,11 @@ severity `Warning` (`REQ-9200`, configurable and gated by
 `vlie_salsa::check_enabled`, `REQ-3915`). Every descriptor in this theme
 carries `Counterpart::Kotlinc` in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. None of
-`K11001`–`K11011` offers a `quickfix` code action, because choosing a different
-overload, supplying or removing an argument, correcting a parameter
-label, removing a spread, moving a trailing lambda inside parentheses,
-or restructuring `inline`/`tailrec` recursion has no single evident
-edit.
+`K11001`–`K11011` offers a `quickfix` code action, because choosing a
+different overload, supplying or removing an argument, correcting a
+parameter label, removing a spread, moving a trailing lambda inside
+parentheses, or restructuring `inline`/`tailrec` recursion has no single
+evident edit.
 
 | Code     | Descriptor                           | Level   | Counterpart                                                                      | Stage         | Status  |
 | -------- | ------------------------------------ | ------- | -------------------------------------------------------------------------------- | ------------- | ------- |

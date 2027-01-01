@@ -14,8 +14,8 @@ use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::{Candidate, Site};
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
-use vlie_inference_candidate_preparation::extension_candidate::candidate;
 use vlie_inference_candidate_mapping::extension_overload_mapping::extensions_accepting;
+use vlie_inference_candidate_preparation::extension_candidate::candidate;
 use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
 use vlie_inference_receiver_lookup::extension_declarations::top_level_property_type;
 
@@ -87,7 +87,9 @@ pub fn callable_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     return false;
                 };
                 let Some(probed) =
-                    vlie_inference_candidate_preparation::delegate_extension_probe::extension_probe(ctx, &ext, recv_ty)
+                    vlie_inference_candidate_preparation::delegate_extension_probe::extension_probe(
+                        ctx, &ext, recv_ty,
+                    )
                 else {
                     return false;
                 };

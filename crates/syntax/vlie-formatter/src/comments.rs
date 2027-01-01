@@ -122,17 +122,29 @@ impl Comments {
 
     /// Comments placed before this node.
     pub fn leading_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
-        self.leading_node.get(node).into_iter().flatten().map(|&id| &self.all[id])
+        self.leading_node
+            .get(node)
+            .into_iter()
+            .flatten()
+            .map(|&id| &self.all[id])
     }
 
     /// Comments placed after this node.
     pub fn trailing_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
-        self.trailing_node.get(node).into_iter().flatten().map(|&id| &self.all[id])
+        self.trailing_node
+            .get(node)
+            .into_iter()
+            .flatten()
+            .map(|&id| &self.all[id])
     }
 
     /// Comments placed inside an otherwise empty node.
     pub fn dangling_comments(&self, node: &SyntaxNode) -> impl Iterator<Item = &SourceComment> {
-        self.dangling_node.get(node).into_iter().flatten().map(|&id| &self.all[id])
+        self.dangling_node
+            .get(node)
+            .into_iter()
+            .flatten()
+            .map(|&id| &self.all[id])
     }
 
     /// Scans `root` once and attaches every comment outside verbatim subtrees.
@@ -835,4 +847,3 @@ pub(crate) fn newlines_between(
     }
     lines
 }
-

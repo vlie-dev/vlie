@@ -1594,7 +1594,9 @@ fn directory_snapshot(
 
 impl<'a> ClassReader<'a> {
     /// Whether all observed bytes agree with the requested content identity.
-    pub fn is_current(&self) -> bool { self.current }
+    pub fn is_current(&self) -> bool {
+        self.current
+    }
 
     /// Open a classpath entry lazily under the expected identity.
     pub fn new(path: &'a Path, expected: [u8; 16]) -> Self {

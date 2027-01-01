@@ -10,15 +10,18 @@
 //! editor opened since with its editor text and a path a later report
 //! settled as that report read it.
 
-use vlie_lsp_disk_changes::rescan::Rescanned;
-use vlie_vfs::{FileDurability, RawFileEvent};
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_disk_changes::rescan::Rescanned;
+use vlie_vfs::{FileDurability, RawFileEvent};
 
 /// Walk and read every report that still waits. A new stage supersedes
 /// the previous one and rereads the disk after the intervening reports.
 pub(super) fn later(state: &mut ServerState, reports: impl IntoIterator<Item = RawFileEvent>) {
-    let plan = state.workspace.membership.prepare_rescan(&state.workspace.vfs, reports);
+    let plan = state
+        .workspace
+        .membership
+        .prepare_rescan(&state.workspace.vfs, reports);
     let generation = state.workspace.watch.generation();
     crate::executor::spawn_disk_job(
         state,
@@ -40,11 +43,18 @@ pub(super) fn later(state: &mut ServerState, reports: impl IntoIterator<Item = R
 /// and a path a later report settled keeps what that report read.
 pub fn rescanned(state: &mut ServerState, rescan: Rescanned) {
     let generation = state.workspace.watch.generation();
-    let Some(stage) = state.workspace.membership.accept_rescan(generation, rescan) else { return; };
+    let Some(stage) = state.workspace.membership.accept_rescan(generation, rescan) else {
+        return;
+    };
     let stage = match stage {
         Ok(stage) => stage,
         Err(message) => {
-            super::finish_operations(state, Err(format!("could not finish the file-operation rescan: {message}; restart the workspace and retry")));
+            super::finish_operations(
+                state,
+                Err(format!(
+                    "could not finish the file-operation rescan: {message}; restart the workspace and retry"
+                )),
+            );
             return;
         }
     };

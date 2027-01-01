@@ -10,15 +10,15 @@
 //! | A directory move applies its removal and discovery together. | incremental recomputation | REQ-8800 | `tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs::a_directory_file_operation_applies_both_halves_together` |
 
 use std::path::Path;
+use vlie_lsp_protocol::bridge::Client;
+use vlie_lsp_usage_collection::Collector;
 use vlie_salsa::{FileId, VlieDatabase};
 use vlie_vfs::{ChangeKind, DiskValidation, RawFileEvent, ValidatedChange, Vfs};
 use vlie_workspace::{ChangeSummary, SourceLayout};
-use vlie_lsp_protocol::bridge::Client;
-use vlie_lsp_usage_collection::Collector;
 
 pub mod membership;
-pub mod rescan;
 pub mod replay;
+pub mod rescan;
 pub use rescan::OperationWait;
 
 /// Immediate source reports, or a staged batch that must remain together
@@ -65,13 +65,18 @@ impl Membership {
     /// Classify a report into events validated on the writer and a staged
     /// directory walk. File operations requiring a walk retain the entire batch.
     pub fn plan_events(&mut self, events: Vec<RawFileEvent>) -> EventPlan {
-        let is_directory = |event: &RawFileEvent| event.kind == ChangeKind::Created && event.path.is_dir();
-        if self.rescans.required() && (self.rescans.in_flight() || events.iter().any(is_directory)) {
+        let is_directory =
+            |event: &RawFileEvent| event.kind == ChangeKind::Created && event.path.is_dir();
+        if self.rescans.required() && (self.rescans.in_flight() || events.iter().any(is_directory))
+        {
             return EventPlan::Stage(events);
         }
         let (rescans, immediate): (Vec<_>, Vec<_>) = events.into_iter().partition(is_directory);
         self.settle(immediate.iter().map(|event| event.path.as_path()));
-        EventPlan::Immediate { events: immediate, rescans }
+        EventPlan::Immediate {
+            events: immediate,
+            rescans,
+        }
     }
 
     /// Leave paths already settled by a newer writer-side report unchanged.
@@ -158,7 +163,12 @@ pub fn is_build_file(path: &Path) -> bool {
 
 /// Apply validated source changes, place arrivals provisionally and update
 /// the retained usage indexes, within an admitted writer batch.
-pub fn apply_validated(db: &mut VlieDatabase, vfs: &mut Vfs, usages: &mut Collector, changes: Vec<ValidatedChange>) -> ChangeSummary {
+pub fn apply_validated(
+    db: &mut VlieDatabase,
+    vfs: &mut Vfs,
+    usages: &mut Collector,
+    changes: Vec<ValidatedChange>,
+) -> ChangeSummary {
     let summary = vlie_workspace::apply_disk_changes(db, vfs, changes);
     if summary.needs_reconcile() {
         for file in vlie_workspace::place_arrivals(db, vfs, &summary.arrived) {

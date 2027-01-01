@@ -298,7 +298,9 @@ fn java_stub(
 /// The names Java code gives `params`: the declared ones, and one of its own
 /// for a name Java can't write, such as a Kotlin parameter's `default`.
 fn java_names(params: &[Param]) -> Vec<SmolStr> {
-    let java = |name: &str| vlie_ide_symbol_queries::identifier::is_identifier(name, vlie_core::Language::Java);
+    let java = |name: &str| {
+        vlie_ide_symbol_queries::identifier::is_identifier(name, vlie_core::Language::Java)
+    };
     let mut names: Vec<SmolStr> = params.iter().map(|p| p.name.clone()).collect();
     for at in 0..names.len() {
         if java(&names[at]) {

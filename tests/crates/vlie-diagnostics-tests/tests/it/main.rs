@@ -7,9 +7,9 @@ use vlie_test_support as _;
 
 mod baseline;
 mod category;
+mod compiler_key_fragment;
+mod diagnostic_descriptor_macros;
 mod groups;
 mod keymap;
 mod model;
 mod path_lints;
-mod compiler_key_fragment;
-mod diagnostic_descriptor_macros;

@@ -12,8 +12,8 @@ use vlie_core::FileId;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
-    Analysis, Attached, CodeActionMode, Invocation, Limits, MAX_RESULT_CHARS, OverlayError, RunOutput,
-    Script, ScriptError, Snapshot, StagedChange, StagedSnapshot, StagedTurns,
+    Analysis, Attached, CodeActionMode, Invocation, Limits, MAX_RESULT_CHARS, OverlayError,
+    RunOutput, Script, ScriptError, Snapshot, StagedChange, StagedSnapshot, StagedTurns,
 };
 
 use crate::support::{
@@ -731,8 +731,8 @@ fn each_read_of_staged_state_takes_one_turn() {
         // Finding the class, then reading its supertypes in one turn.
         ("ws.find('A').items[0].supertypes()", 2),
     ] {
-        let ((output, taken), drafts) = vlie_salsa::observe_draft_queries(||
-            in_turns(&format!("{staged}{read}"), 1_000_000));
+        let ((output, taken), drafts) =
+            vlie_salsa::observe_draft_queries(|| in_turns(&format!("{staged}{read}"), 1_000_000));
         assert!(output.result.is_ok(), "{read}: {:?}", output.result);
         assert_eq!(taken, turns, "{read}");
         assert_eq!(drafts.len(), 1, "{read}");

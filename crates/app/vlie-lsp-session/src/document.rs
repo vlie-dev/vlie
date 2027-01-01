@@ -27,9 +27,9 @@ use crate::delivery;
 use crate::guard::Update;
 use crate::server::{OpenDocument, ServerState};
 use crate::uri;
-use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 use vlie_lsp_editor_state::document::Located;
 use vlie_lsp_editor_state::document_text::{self, file_language, language_of, same_text};
+use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 
 /// Locate an editor request against the session's current file table.
 pub fn locate(state: &ServerState, uri: &gen_lsp_types::Uri) -> Located {
@@ -115,9 +115,19 @@ impl ServerState {
     /// [`Self::set_text`] for a `didChange` edit: uses [`Update::DocumentEdit`]
     /// so retained diagnostic reports for untouched files survive a body-only
     /// edit, and reports whether any view actually changed.
-    pub fn set_edited_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) -> bool {
+    pub fn set_edited_text(
+        &mut self,
+        file: FileId,
+        text: &Arc<str>,
+        durability: Durability,
+    ) -> bool {
         let changes = document_text::text_changes(
-            &self.workspace.db, &self.workspace.vfs, file, text, None, durability,
+            &self.workspace.db,
+            &self.workspace.vfs,
+            file,
+            text,
+            None,
+            durability,
         );
         if changes.is_empty() {
             return false;
@@ -129,20 +139,27 @@ impl ServerState {
 
     /// Capture diagnostic surfaces before the edit.
     pub fn capture_surfaces_for_edit(
-        &self, views: &[FileId],
+        &self,
+        views: &[FileId],
     ) -> Option<Vec<(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)>> {
         vlie_lsp_delivery::document_edit::capture_surfaces_for_edit(
-            &self.workspace.db, &self.workspace.diagnostics, views,
+            &self.workspace.db,
+            &self.workspace.diagnostics,
+            views,
         )
     }
 
     /// Invalidate diagnostic reports in accordance with the edit's surfaces.
     pub fn finish_diagnostic_cache_edit(
-        &self, views: &[FileId],
+        &self,
+        views: &[FileId],
         before: Option<&[(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)]>,
     ) {
         vlie_lsp_delivery::document_edit::finish_diagnostic_cache_edit(
-            &self.workspace.db, &self.workspace.diagnostics, views, before,
+            &self.workspace.db,
+            &self.workspace.diagnostics,
+            views,
+            before,
         );
     }
 
@@ -157,7 +174,12 @@ impl ServerState {
         durability: Durability,
     ) {
         let changes = document_text::text_changes(
-            &self.workspace.db, &self.workspace.vfs, file, text, undecodable, durability,
+            &self.workspace.db,
+            &self.workspace.vfs,
+            file,
+            text,
+            undecodable,
+            durability,
         );
         if changes.is_empty() {
             return;
@@ -533,4 +555,3 @@ impl ServerState {
         crate::usages::collect(self);
     }
 }
-

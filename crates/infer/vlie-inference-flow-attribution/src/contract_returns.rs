@@ -425,7 +425,10 @@ fn implicit_receiver_target<'db>(
     source: &ContractSource<'db>,
 ) -> Option<(NarrowTarget<'db>, Type<'db>)> {
     let resolved = contract_source_name(ctx, expr_id, source);
-    let recv_ty = vlie_inference_candidate_preparation::bare_call_receiver_selection::implicit_receiver_of(ctx, expr_id, &resolved)
+    let recv_ty =
+        vlie_inference_candidate_preparation::bare_call_receiver_selection::implicit_receiver_of(
+            ctx, expr_id, &resolved,
+        )
         .or_else(|| {
             ctx.in_progress
                 .dispatch_receiver_types
@@ -465,7 +468,8 @@ fn substitute_class_and_check_leaks<'db>(
         }
     }
     if ty.has_type_param(ctx.db) {
-        let rigid = vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx);
+        let rigid =
+            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx);
         if std::iter::successors(Some(class), |owner| {
             vlie_declaration_index::enclosing_class_type_id_in(ctx.db, ctx.view, *owner)
         })

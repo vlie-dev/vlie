@@ -283,4 +283,3 @@ pub fn format_of(image: &str) -> &'static str {
         "deb"
     }
 }
-

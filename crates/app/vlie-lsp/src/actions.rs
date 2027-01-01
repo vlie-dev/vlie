@@ -31,20 +31,20 @@ use vlie_diagnostics::Diagnostic;
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use {
-    vlie_ide_edit::code_action_api::CodeAction as OfferedAction,
-    vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionKind, CodeActionData},
     vlie_ide_code_actions::code_actions::{CodeActionRegistry, Listing},
+    vlie_ide_edit::code_action_api::CodeAction as OfferedAction,
+    vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionData, CodeActionKind},
 };
 
 use crate::bridge::Client;
 use crate::diagnostics::FileReport;
-use vlie_lsp_session::edits::EditContext;
 use crate::executor::{available, on_document};
 use crate::formatting::FormatRequest;
 use crate::refactor_options::REFACTOR_WITH_OPTIONS;
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_session::edits::EditContext;
 
 pub use vlie_lsp_protocol::registration_features::EXPLAIN_KIND;
 
@@ -356,7 +356,12 @@ pub fn current_action(
     report: impl FnOnce() -> FileReport,
     layout: &dyn Fn() -> ImportLayout,
 ) -> Option<CodeActionData> {
-    let ResolveItem::Action { title, code_action, anchor } = &data.item else {
+    let ResolveItem::Action {
+        title,
+        code_action,
+        anchor,
+    } = &data.item
+    else {
         return None;
     };
     let needs_complete = needs_complete_report(code_action);

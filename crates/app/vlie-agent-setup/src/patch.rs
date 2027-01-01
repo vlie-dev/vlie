@@ -472,5 +472,3 @@ fn validate_segments(segments: &[&str]) -> Result<(), PatchError> {
     }
     Ok(())
 }
-
-

@@ -4,8 +4,8 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask::nightly::gate::*;
     use serde_json::Value;
+    use vlie_xtask::nightly::gate::*;
 
     fn night(id: u64, conclusion: &str, commit: &str) -> Value {
         json!({"id": id, "conclusion": conclusion, "head_sha": commit})

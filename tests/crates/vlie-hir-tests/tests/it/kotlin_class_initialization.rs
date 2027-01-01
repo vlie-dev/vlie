@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_hir_lower_kotlin::class_init::class_init_parts;
-use vlie_syntax_kind::SyntaxKind;
 use vlie_parse_queries::{AstNode, ParseMode, parse_kotlin};
+use vlie_syntax_kind::SyntaxKind;
 
 /// The trimmed text of each part of the first class or object literal in
 /// `src`.

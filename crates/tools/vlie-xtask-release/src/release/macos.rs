@@ -405,4 +405,3 @@ fn make_executable(binary: &Path) -> Result<()> {
 fn make_executable(_binary: &Path) -> Result<()> {
     bail!("macOS binaries are signed on macOS")
 }
-

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use vlie_salsa::{ExtensionHost, VlieDatabase};
 use vlie_lsp_editor_state::read_selection::SelectedWorkspace;
+use vlie_salsa::{ExtensionHost, VlieDatabase};
 use vlie_vfs::Vfs;
 
 use crate::bridge::Client;
@@ -25,7 +25,6 @@ pub use actor::SessionRouter;
 pub use actor::WorkspaceActor;
 pub use gate::GateWorkspace;
 use vlie_lsp_scheduling::session_error::SessionError;
-
 
 type FolderChange = dyn Fn(&Arc<SessionEndpoint>, &[PathBuf], &[PathBuf]) -> Result<(), FoldersRefused>
     + Send
@@ -500,10 +499,7 @@ impl ServerState {
     /// # Errors
     /// Returns an error if another writer changed the revision or a snapshot
     /// still holds it. The caller waits off the main loop in the latter case.
-    pub fn command_wave(
-        &mut self,
-        revision: u64,
-    ) -> Result<VlieDatabase, SessionError> {
+    pub fn command_wave(&mut self, revision: u64) -> Result<VlieDatabase, SessionError> {
         if self.workspace.db_mutations != revision {
             return Err(SessionError::RevisionChanged);
         }
@@ -623,11 +619,18 @@ impl ServerState {
     ) -> Result<SelectedWorkspace, SessionError> {
         vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
             vlie_lsp_editor_state::read_selection::select(
-                &self.workspace.db, &self.workspace.vfs, &self.workspace.overlays,
-                source, min_severity, isolation == Isolation::Private,
-            ).map_err(|error| SessionError::Disk { path: error.path, error: error.error })
+                &self.workspace.db,
+                &self.workspace.vfs,
+                &self.workspace.overlays,
+                source,
+                min_severity,
+                isolation == Isolation::Private,
+            )
+            .map_err(|error| SessionError::Disk {
+                path: error.path,
+                error: error.error,
+            })
         }))
         .map_err(|panic| session_error_of_unwind(panic.as_ref()))?
     }
-
 }

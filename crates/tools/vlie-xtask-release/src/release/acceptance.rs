@@ -23,7 +23,6 @@ use vlie_xtask_core::workspace::workspace_root;
 
 use super::{canonical_path, private_directory, wait_until};
 
-
 const PROJECTS: &[&str] = &["maven", "gradle"];
 const SCRIPT: &str =
     "[c.declaration.target for c in workspace.find('example.answer').items[0].callers().items]";

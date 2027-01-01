@@ -7,10 +7,14 @@ use vlie_test_support as _;
 
 mod maven {
     const EXPECTED_SYNC_GOALS: &[&str] = &[
-        "help:effective-pom", "test-compile", "-Dmaven.main.skip=true", "dependency:tree", "dependency:list",
+        "help:effective-pom",
+        "test-compile",
+        "-Dmaven.main.skip=true",
+        "dependency:tree",
+        "dependency:list",
     ];
-    use std::path::Path;
     use anyhow::{Context, Result};
+    use std::path::Path;
     use vlie_xtask_test_stores::maven_repository::{Maven, fill_sync_tests, warm_cache};
 
     const CACHE_GOALS: &[&str] = &["help:effective-pom", "install"];
@@ -23,7 +27,14 @@ mod maven {
         warm_cache(&mut maven, &project, CACHE_GOALS).unwrap();
         let settings = directory.path().join("mirror-settings.xml");
         assert_eq!(maven.calls[0].0, project);
-        assert_eq!(maven.calls[0].1.iter().map(String::as_str).collect::<Vec<_>>(), CACHE_GOALS);
+        assert_eq!(
+            maven.calls[0]
+                .1
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            CACHE_GOALS
+        );
         let mut mirrored = vec![
             "-s".to_owned(),
             settings.display().to_string(),
@@ -53,9 +64,22 @@ mod maven {
         let root = vlie_xtask_core::workspace::workspace_root().unwrap();
         let mut maven = Scripted::new(&[true, true]);
         fill_sync_tests(&mut maven, &root).unwrap();
-        assert_eq!(maven.calls[0].1.iter().map(String::as_str).collect::<Vec<_>>(), EXPECTED_SYNC_GOALS);
+        assert_eq!(
+            maven.calls[0]
+                .1
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            EXPECTED_SYNC_GOALS
+        );
         assert_eq!(maven.calls[1].1[0], "-o");
-        assert_eq!(maven.calls[1].1[1..].iter().map(String::as_str).collect::<Vec<_>>(), EXPECTED_SYNC_GOALS);
+        assert_eq!(
+            maven.calls[1].1[1..]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            EXPECTED_SYNC_GOALS
+        );
     }
 
     /// A Maven that answers each run from a script and records its calls.
@@ -78,7 +102,8 @@ mod maven {
     impl Maven for Scripted {
         fn run(&mut self, project: &Path, args: &[String]) -> Result<bool> {
             self.calls.push((project.to_path_buf(), args.to_vec()));
-            if let Ok(source) = std::fs::read_to_string(project.join("src/main/java/example/App.java"))
+            if let Ok(source) =
+                std::fs::read_to_string(project.join("src/main/java/example/App.java"))
             {
                 self.sources.push(source);
             }
@@ -88,8 +113,19 @@ mod maven {
 }
 
 mod e2e {
-    const MODEL_GOALS: &[&str] = &["help:effective-pom", "process-test-sources", "-Dmaven.main.skip=true", "dependency:tree", "dependency:list"];
-    const GOALS: &[&str] = &["help:effective-pom", "dependency:tree", "dependency:list", "install"];
+    const MODEL_GOALS: &[&str] = &[
+        "help:effective-pom",
+        "process-test-sources",
+        "-Dmaven.main.skip=true",
+        "dependency:tree",
+        "dependency:list",
+    ];
+    const GOALS: &[&str] = &[
+        "help:effective-pom",
+        "dependency:tree",
+        "dependency:list",
+        "install",
+    ];
     const BROKEN: &str = "int broken = \"wrong\";";
     const FIXED: &str = "int broken = 1;";
     use super::maven::Scripted;
@@ -113,9 +149,22 @@ mod e2e {
         let mut maven = Scripted::new(&[true, true]);
         let project = model.path().join("maven");
         prepare(&mut maven, model.path(), Some(&project), false, None).unwrap();
-        assert_eq!(maven.calls[0].1.iter().map(String::as_str).collect::<Vec<_>>(), MODEL_GOALS);
+        assert_eq!(
+            maven.calls[0]
+                .1
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            MODEL_GOALS
+        );
         assert_eq!(maven.calls[1].1[0], "-o");
-        assert_eq!(maven.calls[1].1[1..].iter().map(String::as_str).collect::<Vec<_>>(), MODEL_GOALS);
+        assert_eq!(
+            maven.calls[1].1[1..]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            MODEL_GOALS
+        );
     }
 
     #[test]
@@ -132,9 +181,22 @@ mod e2e {
         )
         .unwrap();
         assert_eq!(maven.calls.len(), 2);
-        assert_eq!(maven.calls[0].1.iter().map(String::as_str).collect::<Vec<_>>(), GOALS);
+        assert_eq!(
+            maven.calls[0]
+                .1
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            GOALS
+        );
         assert_eq!(maven.calls[1].1[0], "-o");
-        assert_eq!(maven.calls[1].1[1..].iter().map(String::as_str).collect::<Vec<_>>(), GOALS);
+        assert_eq!(
+            maven.calls[1].1[1..]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            GOALS
+        );
         assert_eq!(
             std::fs::read_to_string(github_env).unwrap(),
             "MAVEN_ARGS=-o\n"
@@ -207,7 +269,9 @@ mod gradle {
         write("caches/modules-2/files-2.1/dep.jar", b"dep");
         write("daemon/9.9.3/registry.bin", b"daemon");
 
-        GradleStore::new(&out).populate_from(&raw).expect("extract read-only store");
+        GradleStore::new(&out)
+            .populate_from(&raw)
+            .expect("extract read-only store");
 
         assert!(out.join(STORE_MARKER).is_file());
         assert!(out.join("native/0.2.8/libgradle.so").is_file());
@@ -238,7 +302,9 @@ mod gradle {
         assert!(fs::metadata(&out).expect("meta").permissions().readonly());
 
         // Restore write permissions so tempfile cleanup succeeds cleanly.
-        GradleStore::new(&out).prepare_for_replacement().expect("remove prepared store");
+        GradleStore::new(&out)
+            .prepare_for_replacement()
+            .expect("remove prepared store");
     }
 
     #[test]
@@ -248,7 +314,9 @@ mod gradle {
         let out = dir.path().join("store");
         fs::create_dir_all(raw.join("native/0.2.8")).expect("mkdir");
         fs::create_dir_all(raw.join("caches/9.9.3/fileHashes")).expect("mkdir");
-        let error = GradleStore::new(&out).populate_from(&raw).expect_err("nothing to reuse");
+        let error = GradleStore::new(&out)
+            .populate_from(&raw)
+            .expect_err("nothing to reuse");
         assert!(error.to_string().contains("groovy-dsl"), "{error}");
         assert!(!out.exists());
     }
@@ -276,7 +344,9 @@ mod gradle {
         let unrelated = dir.path().join("unrelated");
         fs::create_dir_all(&unrelated).expect("mkdir");
         fs::write(unrelated.join("keep.txt"), b"important").expect("write");
-        let err = GradleStore::new(&unrelated).prepare_for_replacement().expect_err("must refuse");
+        let err = GradleStore::new(&unrelated)
+            .prepare_for_replacement()
+            .expect_err("must refuse");
         assert!(err.to_string().contains(STORE_MARKER), "{err}");
         assert_eq!(
             fs::read(unrelated.join("keep.txt")).expect("kept"),
@@ -291,7 +361,9 @@ mod gradle {
         // An empty directory is accepted.
         let empty = dir.path().join("empty");
         fs::create_dir_all(&empty).expect("mkdir");
-        GradleStore::new(&empty).prepare_for_replacement().expect("empty dir accepted");
+        GradleStore::new(&empty)
+            .prepare_for_replacement()
+            .expect("empty dir accepted");
 
         // A previously prepared read-only store carrying the marker is replaced.
         let store = dir.path().join("store");
@@ -300,7 +372,9 @@ mod gradle {
         fs::write(raw.join("caches/9.9.3/groovy-dsl/stale.txt"), b"old").expect("stale");
         let target = GradleStore::new(&store);
         target.populate_from(&raw).expect("read-only store");
-        target.prepare_for_replacement().expect("marked store replaced");
+        target
+            .prepare_for_replacement()
+            .expect("marked store replaced");
         assert!(!store.exists());
     }
 }

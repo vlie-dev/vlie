@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use vlied_script_commands::overlay::*;
 use vlied_check::{CheckRequest, CheckScope};
-use vlied_engine::{WorkspaceSession};
+use vlied_engine::WorkspaceSession;
+use vlied_script_commands::overlay::*;
 
 #[test]
 fn proposed_file_membership_is_checked_once_per_buffer() {

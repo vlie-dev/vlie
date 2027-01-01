@@ -112,11 +112,11 @@ flowchart LR
 - **One answer for each surface (`REQ-0782`)**: `vlie-script` calls the
   same functions as `vlie-lsp`, on the snapshot its caller supplies, so
   a script reads what the editor shows for the same state. Its edit
-  primitives invoke the same rename, file-move, `quickfix` code action, import and
-  formatting services and return their merged transaction (SPC-0350).
-  The script semantic gate uses the dependent search and diagnostic
-  reporting in this layer. The IDE owners have no dependency on
-  `vlie-script`.
+  primitives invoke the same rename, file-move, `quickfix` code action,
+  import and formatting services and return their merged transaction
+  (SPC-0350). The script semantic gate uses the dependent search and
+  diagnostic reporting in this layer. The IDE owners have no dependency
+  on `vlie-script`.
 - **Diagnostic reporting**: `vlie-ide-diagnostic-reports` sits above
   `vlie-analysis` and consumes its reports. `vlie-ide-semantic-tokens`
   reads the effectively-final Java local flow fact from
@@ -130,16 +130,16 @@ flowchart LR
   compilation report has the level its finding carries. Workspace
   diagnostic pulls use `vlie_analysis::diagnostics_for_streaming` to
   deliver results in schedule order (`SPC-0130`).
-  `vlie_ide_code_actions::code_actions::code_actions` receives already-computed
-  diagnostics from the caller rather than running analysis itself. The
-  driver selects the diagnostics available at the editor's current
-  level. `vlie_ide_diagnostic_reports` holds the protocol-agnostic gate
-  over those requests (`REQ-1837`, `REQ-1838`): a `DiagnosticScope`
-  admits a file as `Demand::Open`, `Demand::Requested` (a pull or
-  `vlie check`), or `Demand::PriorReport` (a closed file that still
-  holds a report, `REQ-8804`). `vlie-lsp` takes the targets it picks
-  itself from the scope, so a file outside it is no target, and marks a
-  file that a request names as `Demand::Requested`.
+  `vlie_ide_code_actions::code_actions::code_actions` receives
+  already-computed diagnostics from the caller rather than running
+  analysis itself. The driver selects the diagnostics available at the
+  editor's current level. `vlie_ide_diagnostic_reports` holds the
+  protocol-agnostic gate over those requests (`REQ-1837`, `REQ-1838`): a
+  `DiagnosticScope` admits a file as `Demand::Open`, `Demand::Requested`
+  (a pull or `vlie check`), or `Demand::PriorReport` (a closed file that
+  still holds a report, `REQ-8804`). `vlie-lsp` takes the targets it
+  picks itself from the scope, so a file outside it is no target, and
+  marks a file that a request names as `Demand::Requested`.
 
 ## Behavior
 
@@ -162,7 +162,7 @@ in `vlie-analysis-symbols` (`SPC-0290`).
 | Completion & assistance      | `vlie-ide-completion`, `vlie-ide-symbol-queries::{access, callables}`, `vlie-ide-edit::member_stub`, `vlie-ide-declaration-rendering::hover`, `vlie-ide-signature` | `completion`, `inline_suggestion`, `override_insertion`, `hover`, `symbol_documentation`, `hover_linked`, `symbol_hover`, `signature_help`, `kotlin_callables`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                                                                                                                                                                                                                                              |
 | Semantic tokens & hints      | `vlie-ide-semantic-tokens`, `vlie-ide-decorations::inlay_hints`                                                                                                    | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                                                                                                                                                                                                                                                             |
 | Lenses, colors & debug       | `vlie-ide-decorations::{lenses, colors, inline_values}`, `vlie-ide-symbol-queries::moniker`                                                                        | `code_lenses`, `lens_targets`, `lens_targets_shared` (memoized exact reference targets), `document_colors`, `color_presentation`, `inline_values`, `moniker`, `library_moniker`                                                                                                                                                                                                                                                                                                                                            |
-| Code actions & refactoring   | `vlie-ide-code-actions`, `vlie-ide-edit`, `vlie-ide-rename`, `vlie-ide-parameter-edits`, `vlie-ide-change-signature`, `vlie-ide-extract`                      | `vlie_ide_edit::types::type_node`, `vlie_ide_parameter_edits::change_signature::add_default_parameter`, `vlie_ide_change_signature::refactor_signature::change_signature_with_answers` (`SPC-0370`), `code_actions`, `compute_code_action`, `resolve_diagnostic_code_actions`, `offered_kinds`, `CodeActionRegistry`, `RefactoringOption`, `check_identifier`, `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `rename_declaration`, `moved_files`, `RefactoringTransaction`, `admit`, `AdmitError`                                  |
+| Code actions & refactoring   | `vlie-ide-code-actions`, `vlie-ide-edit`, `vlie-ide-rename`, `vlie-ide-parameter-edits`, `vlie-ide-change-signature`, `vlie-ide-extract`                           | `vlie_ide_edit::types::type_node`, `vlie_ide_parameter_edits::change_signature::add_default_parameter`, `vlie_ide_change_signature::refactor_signature::change_signature_with_answers` (`SPC-0370`), `code_actions`, `compute_code_action`, `resolve_diagnostic_code_actions`, `offered_kinds`, `CodeActionRegistry`, `RefactoringOption`, `check_identifier`, `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `rename_declaration`, `moved_files`, `RefactoringTransaction`, `admit`, `AdmitError`       |
 | Formatting & indentation     | `vlie-ide-edit::{formatting, on_type}`                                                                                                                             | `format`, `format_range`, `formatting::format_ranges` (`FormatOptions`, `IndentStyle`, `REQ-8751`), `indent_edit` (formatter-backed indentation for `textDocument/onTypeFormatting`, `REQ-9860`, `REQ-9972`)                                                                                                                                                                                                                                                                                                               |
 | Library documents & identity | `vlie-ide-declaration-rendering::library`, `vlie-ide-symbol-queries::{symbol, spelling}`                                                                           | `library_document`, `library_document_at`, `document_view`, `library_location_in`, `library_symbol_at`, `library_hover`, `library_implementations`, `SymbolId`, `Spellings`                                                                                                                                                                                                                                                                                                                                                |
 | Persisted workspace indexes  | `vlie-ide-workspace-indexes`, `vlie-ide-invalidation`, `vlie-ide-symbol-queries::usages`, `vlie-ide-text-search`, `vlie-ide-symbol-search`                         | `content_indexes` (7 per-file LMDB indexes: `ItemTreeIndex`, `TypeIndexPersist`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`, `SubtypeEdgesIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `file_usages`, `usage_counts_for`; the word filter and subtype edge indexes belong to `vlie-source-index`                                                                                                                                                              |

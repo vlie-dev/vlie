@@ -608,4 +608,3 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) {
     syntax_check_diagnostics::set_lru_capacity(db, others);
     syntax_diagnostics::set_lru_capacity(db, others);
 }
-

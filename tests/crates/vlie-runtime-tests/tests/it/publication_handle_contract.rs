@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_runtime::filesystem::{Access, Destination, Scope};
 #[cfg(unix)]
 use std::io;
+use vlie_runtime::filesystem::{Access, Destination, Scope};
 
 #[test]
 fn publication_stays_in_the_opened_parent_when_its_name_is_replaced() {

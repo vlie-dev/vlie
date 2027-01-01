@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask_release::release::zip_archive::*;
-    use std::{fs::{self, File}, path::PathBuf};
     use anyhow::Result;
     use std::collections::BTreeMap;
     use std::io::Read;
+    use std::{
+        fs::{self, File},
+        path::PathBuf,
+    };
+    use vlie_xtask_release::release::zip_archive::*;
     use zip::{DateTime, ZipArchive};
 
     #[test]

@@ -74,7 +74,8 @@ without debouncing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
@@ -352,7 +353,8 @@ custom LSP request for an editor status bar.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
+- tests:
+  [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 Metrics collection MUST cost nothing when its feature flag is disabled.
 
@@ -434,7 +436,8 @@ deleted ones.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-8254]
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   crates/workspace/vlie-vfs/src/reader.rs,

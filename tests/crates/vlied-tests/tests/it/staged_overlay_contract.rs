@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::sync::Arc;
+use vlie_salsa::CallCancellation;
 use vlie_salsa::Db as _;
-use vlied_check::{CheckError};
-use vlie_salsa::{CallCancellation};
-use vlied_script_commands::{overlay::{MEMBERSHIP_LOOKUPS, staged::*}};
+use vlied_check::CheckError;
+use vlied_script_commands::overlay::{MEMBERSHIP_LOOKUPS, staged::*};
 
 #[test]
 fn staged_file_membership_work_is_linear_for_existing_edits() {
@@ -62,34 +62,20 @@ fn staged_file_membership_work_is_linear_for_existing_edits() {
     let mut vfs = loaded.vfs.clone();
     MEMBERSHIP_LOOKUPS.with(|count| count.set(0));
     let (records, touched) =
-        apply_staged_changes(&mut draft, &mut vfs, &loaded.layout, &changes)
-            .unwrap();
+        apply_staged_changes(&mut draft, &mut vfs, &loaded.layout, &changes).unwrap();
     let db = draft.database();
     // A rename records both the removal and the new physical path.
     assert_eq!(records.len(), changes.len() + 1);
     assert_eq!(touched.len(), 18);
-    let source = db
-        .lookup_file(vfs.lookup(&new_path).unwrap())
-        .unwrap();
-    assert_eq!(
-        source.content(db).as_ref(),
-        "class New { int x = 1; }"
-    );
+    let source = db.lookup_file(vfs.lookup(&new_path).unwrap()).unwrap();
+    assert_eq!(source.content(db).as_ref(), "class New { int x = 1; }");
     assert_eq!(db.workspace().unwrap().files(db).len(), 17);
-    let recreated_source = db
-        .lookup_file(vfs.lookup(&recreated).unwrap())
-        .unwrap();
-    assert_eq!(
-        recreated_source.content(db).as_ref(),
-        "class Recreated {}"
-    );
-    let renamed_source = db
-        .lookup_file(vfs.lookup(&renamed).unwrap())
-        .unwrap();
+    let recreated_source = db.lookup_file(vfs.lookup(&recreated).unwrap()).unwrap();
+    assert_eq!(recreated_source.content(db).as_ref(), "class Recreated {}");
+    let renamed_source = db.lookup_file(vfs.lookup(&renamed).unwrap()).unwrap();
     assert_eq!(renamed_source.content(db).as_ref(), "class Renamed");
     assert!(
-        !db
-            .workspace()
+        !db.workspace()
             .unwrap()
             .files(db)
             .iter()
@@ -217,26 +203,45 @@ fn a_staged_draft_leaves_a_live_workspace_reader_unchanged_on_every_exit() {
         let stop = Arc::<CallCancellation>::default();
         let entered = std::cell::Cell::new(false);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            with_staged_turn(vlied_script_commands::script::gate::Gated::of(&loaded), &root, &changes, &stop, &created, |staged| {
-                let draft = staged.db.database();
-                assert_eq!(draft.lookup_file(file).unwrap().content(draft).as_ref(), proposed);
-                assert_eq!(live.lookup_file(file).unwrap().content(&live).as_ref(), saved);
-                entered.set(true);
-                if unwind {
-                    panic!("abort staged draft");
-                }
-                stop.cancel();
-            })
+            with_staged_turn(
+                vlied_script_commands::script::gate::Gated::of(&loaded),
+                &root,
+                &changes,
+                &stop,
+                &created,
+                |staged| {
+                    let draft = staged.db.database();
+                    assert_eq!(
+                        draft.lookup_file(file).unwrap().content(draft).as_ref(),
+                        proposed
+                    );
+                    assert_eq!(
+                        live.lookup_file(file).unwrap().content(&live).as_ref(),
+                        saved
+                    );
+                    entered.set(true);
+                    if unwind {
+                        panic!("abort staged draft");
+                    }
+                    stop.cancel();
+                },
+            )
         }));
         assert!(entered.get());
         if unwind {
             let error = result.unwrap_err();
-            assert_eq!(error.downcast_ref::<&str>().copied(), Some("abort staged draft"));
+            assert_eq!(
+                error.downcast_ref::<&str>().copied(),
+                Some("abort staged draft")
+            );
         } else {
             assert!(result.unwrap().is_err());
         }
         salsa::Database::unwind_if_revision_cancelled(&live);
-        assert_eq!(live.lookup_file(file).unwrap().content(&live).as_ref(), saved);
+        assert_eq!(
+            live.lookup_file(file).unwrap().content(&live).as_ref(),
+            saved
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
     }
 }

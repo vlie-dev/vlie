@@ -10,11 +10,13 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use vlie_lsp_session::session::{Isolation, SessionEndpoint};
 use vlie_lsp_protocol::text_source::TextSource;
+use vlie_lsp_session::session::{Isolation, SessionEndpoint};
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
+use vlied_engine::workspace_session::{
+    EditorRun, RunSource, WorkspaceSession, run_script_with_editor,
+};
 use vlied_script_commands::script::{OpenError, ScriptCall};
-use vlied_engine::workspace_session::{EditorRun, RunSource, WorkspaceSession, run_script_with_editor};
 use vlied_tests::editor::{Editor, PATIENCE, folder, settle};
 
 #[path = "editor_script/gate.rs"]
@@ -397,7 +399,9 @@ fn attached_editor_check_computes_diagnostic_code_actions_for_text_json_and_agen
             .iter()
             .find(|d| !d.fixes.is_empty())
             .unwrap_or_else(|| {
-                panic!("expected attached editor check in {format:?} to compute quickfix code actions")
+                panic!(
+                    "expected attached editor check in {format:?} to compute quickfix code actions"
+                )
             });
         assert!(!finding.fixes.is_empty());
     }

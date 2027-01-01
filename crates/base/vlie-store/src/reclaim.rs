@@ -475,7 +475,11 @@ impl Store {
     /// `step_size` if its directory is gone. A checkout that came back since
     /// the caller looked keeps its remaining references: each write transaction
     /// rechecks the checkout record and directory before mutating anything.
-    pub fn release_if_gone(&self, checkout: &CheckoutId, step_size: usize) -> Result<(), StoreError> {
+    pub fn release_if_gone(
+        &self,
+        checkout: &CheckoutId,
+        step_size: usize,
+    ) -> Result<(), StoreError> {
         loop {
             let more =
                 self.write(|writer| self.release_checkout_batch(writer, checkout, step_size))?;
@@ -660,7 +664,11 @@ impl Store {
 
     /// Recheck live references and touch timestamps in one write transaction
     /// and delete stale `touch:` keys from one bounded step.
-    pub fn apply_stale_touch_step(&self, stale: &[[u8; 16]], limit: Limit) -> Result<(), StoreError> {
+    pub fn apply_stale_touch_step(
+        &self,
+        stale: &[[u8; 16]],
+        limit: Limit,
+    ) -> Result<(), StoreError> {
         self.write(|writer| self.apply_stale_touch_step_in_txn(writer, stale, limit))
     }
 

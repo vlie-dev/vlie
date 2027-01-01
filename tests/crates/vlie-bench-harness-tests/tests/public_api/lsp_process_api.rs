@@ -16,9 +16,9 @@ use serde_json::Value;
 use serde_json::json;
 #[cfg(unix)]
 use sysinfo::{Pid, ProcessRefreshKind, System};
-use vlie_bench_harness_tests::lsp::{connected, frame, read_frame};
 #[cfg(unix)]
 use vlie_bench_harness::lsp_client::{Client, WaitError};
+use vlie_bench_harness_tests::lsp::{connected, frame, read_frame};
 
 /// Whether `pid` runs: a process that ended and wasn't waited for yet
 /// doesn't.

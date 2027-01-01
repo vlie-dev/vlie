@@ -45,19 +45,19 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                             |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                                          |
 | Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-session/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script-execution/src/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace-writes/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-edit-commands/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-edit-commands/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-edit-commands/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-script-commands/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-session/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
 
 This specification defines `RefactoringTransaction`: the single,
 protocol-agnostic atomic edit unit returned by every code-modifying
-service operation (rename, `quickfix` code actions, source actions, file moves, and
-completion auto-imports) and script edit set, its syntax-only validation
-contract, the `admit` check a writer on disk passes, its conversion to
-LSP `WorkspaceEdit`, the shared atomic disk writer
+service operation (rename, `quickfix` code actions, source actions, file
+moves, and completion auto-imports) and script edit set, its syntax-only
+validation contract, the `admit` check a writer on disk passes, its
+conversion to LSP `WorkspaceEdit`, the shared atomic disk writer
 (`vlie_workspace::write`) with backup/restore recovery, and the
 host-layer conversion and unified-diff preview (`vlied::transaction`),
 and split editor/disk commits (`vlied::script::transaction`,
@@ -156,8 +156,8 @@ admission at that revision:
   starts again on an independent copy, and a staging evaluation ends
   with `conflict`.
 - **An independent copy of the editor's workspace**, which a run reads
-  after its first snapshot was cancelled and for the text on disk.
-  The gate constructs its trial inputs in the same manner.
+  after its first snapshot was cancelled and for the text on disk. The
+  gate constructs its trial inputs in the same manner.
 
 Admission turns on one workspace are serialized. The gate uses at most
 one draft of the trial state. The trial texts never enter the editor or
@@ -175,14 +175,14 @@ revision-validated turn for one call at a time. The staged texts belong
 to an independent draft, and the script retains that draft for all reads
 of the same proposed source state. An unchanged transaction reads the
 workspace itself. The draft is replaced when the proposed source texts
-change and can pass to the final semantic gate
-(`REQ-0668`, `REQ-6221`). Explicit overlays that describe the same
-source state reuse it. Distinct overlays retain their own isolated state
-for repeated diagnostics while the underlying staged state remains the
-same. `ServerState::staged_read_turn` admits that
-read on an attached editor's workspace. A staging evaluation whose
-revision moved before the turn ends with `conflict`. Other work keeps its
-original revision and runs without interruption.
+change and can pass to the final semantic gate (`REQ-0668`, `REQ-6221`).
+Explicit overlays that describe the same source state reuse it. Distinct
+overlays retain their own isolated state for repeated diagnostics while
+the underlying staged state remains the same.
+`ServerState::staged_read_turn` admits that read on an attached editor's
+workspace. A staging evaluation whose revision moved before the turn
+ends with `conflict`. Other work keeps its original revision and runs
+without interruption.
 
 A host call that reads staged state takes one turn, and so do completing
 the diagnostics of a result and showing each returned declaration
@@ -221,14 +221,14 @@ The gate analyzes that set in the warm workspace before the edit and in
 an independent draft with the proposed texts installed as temporary VFS
 overlays via `stage_temporary_sources`. When the final staged read
 already holds exactly those physical source inputs, the gate reuses its
-private draft and query memos. Created files join the
-draft's workspace with the source-root placement and compilation views
-of their paths; a proposed file outside the scanned roots is included in
-the trial as well, placed beside the nearest built source (SPC-0150).
-The gate analyzes every created file, and excludes deleted files from
-the second analysis. The trial database, source placement, membership,
-and private file table are dropped on return or unwind (SPC-0150). The
-on-disk files and any original overlays retain their text.
+private draft and query memos. Created files join the draft's workspace
+with the source-root placement and compilation views of their paths; a
+proposed file outside the scanned roots is included in the trial as
+well, placed beside the nearest built source (SPC-0150). The gate
+analyzes every created file, and excludes deleted files from the second
+analysis. The trial database, source placement, membership, and private
+file table are dropped on return or unwind (SPC-0150). The on-disk files
+and any original overlays retain their text.
 
 Both analyses use the configured diagnostic levels and the normal source
 diagnostic pipeline. A partial or capped analysis refuses the
@@ -248,19 +248,20 @@ Each baseline identity matches at most one finding.
 Unmatched baseline errors (deduplicated across compilation views of the
 same physical file) give the `fixed` count, and unmatched post-edit
 errors are rendered while the trial revision is active in the CLI's JSON
-diagnostic shape (merging compilation views and attaching `quickfix` code actions)
-to form `diagnostics_delta: {fixed, introduced}`. For a returned
-transform, `SemanticGate::validate` refuses the entire transaction when
-any unmatched error appears, listing the new errors with their paths,
-positions, codes and messages. For `verify = "no_new_errors"`, any
-introduced error sets `tx.status` to `rolled_back` with `ok: false` and
-prevents `commit` from writing any file; when `introduced` is empty,
-`dry_run` returns `dry_run` and `commit` proceeds to the atomic disk
-writer with `diagnostics_delta` attached. The gate accepts a transaction
-whose errors all match baseline errors, including a clean transaction in
-a workspace with existing errors. The caller's cancellation or the
-attempt's wall-clock deadline stops the analysis and discards the
-private trial state. The original workspace revision remains valid.
+diagnostic shape (merging compilation views and attaching `quickfix`
+code actions) to form `diagnostics_delta: {fixed, introduced}`. For a
+returned transform, `SemanticGate::validate` refuses the entire
+transaction when any unmatched error appears, listing the new errors
+with their paths, positions, codes and messages. For
+`verify = "no_new_errors"`, any introduced error sets `tx.status` to
+`rolled_back` with `ok: false` and prevents `commit` from writing any
+file; when `introduced` is empty, `dry_run` returns `dry_run` and
+`commit` proceeds to the atomic disk writer with `diagnostics_delta`
+attached. The gate accepts a transaction whose errors all match baseline
+errors, including a clean transaction in a workspace with existing
+errors. The caller's cancellation or the attempt's wall-clock deadline
+stops the analysis and discards the private trial state. The original
+workspace revision remains valid.
 
 ### Core types and builder API (`crates/ide/vlie-ide-edit/src/transaction.rs`)
 
@@ -345,8 +346,8 @@ Builder and utility methods:
   its new text, two marks of one edit that overlap, and marks of one
   option that hold different values.
 - A transaction may depend on the answers to its action's options
-  (`SPC-0370`): `compute_code_action` refuses a missing or unsuitable answer
-  with `InvalidOption` before the producer builds any edit.
+  (`SPC-0370`): `compute_code_action` refuses a missing or unsuitable
+  answer with `InvalidOption` before the producer builds any edit.
 - `is_empty` returns `true` when all `file_edits`, `creates`, `deletes`,
   and `moves` are empty.
 - `TextEdit::overlaps` checks two original ranges in either order. An
@@ -469,9 +470,10 @@ rename conflict and shadowing checks in `SPC-0360`). The script semantic
 gate checks the merged transaction separately.
 
 Standalone validation re-parses every edited file. For a syntax-clean
-file, the eager `quickfix` code action service also validates groups of independent
-edits with one patched parse per successful group (`SPC-0370`). Every
-action retains its own edits and the original file hash.
+file, the eager `quickfix` code action service also validates groups of
+independent edits with one patched parse per successful group
+(`SPC-0370`). Every action retains its own edits and the original file
+hash.
 
 ### Admission contract (`admit`)
 

@@ -9,8 +9,8 @@ use vlie_salsa::VlieDatabase;
 use vlie_vfs::Vfs;
 
 use super::session_error_of_unwind;
-use vlie_lsp_scheduling::session_error::SessionError;
 use crate::server::ServerState;
+use vlie_lsp_scheduling::session_error::SessionError;
 
 /// The immutable workspace revision that a semantic gate or staged read uses
 /// to create its own isolated draft.
@@ -44,8 +44,6 @@ impl ServerState {
         self.admit_draft(revision, gate)
     }
 
-
-
     /// Lend the workspace revision to `read` for this turn, as
     /// [`gate_turn`](Self::gate_turn) does, for a script's read of the edits
     /// it has staged.
@@ -68,7 +66,10 @@ impl ServerState {
         if self.workspace.db_mutations != revision {
             return Err(SessionError::RevisionChanged);
         }
-        self.workspace.db.diagnostics_config().ok_or(SessionError::Unavailable)?;
+        self.workspace
+            .db
+            .diagnostics_config()
+            .ok_or(SessionError::Unavailable)?;
         crate::idle::command_activity(self);
         let workspace = &self.workspace;
         vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {

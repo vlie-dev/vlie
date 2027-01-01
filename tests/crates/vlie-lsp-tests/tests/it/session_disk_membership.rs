@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::disk_sync::discovered;
-use vlie_lsp_disk_changes::membership::Discovered;
-use vlie_workspace::Discovery;
 use crate::session_disk_changes::{members, open, state_over, sync};
 use std::path::Path;
+use vlie_lsp_disk_changes::membership::Discovered;
+use vlie_lsp_session::disk_sync::discovered;
+use vlie_lsp_session::server::ServerState;
 use vlie_vfs::ChangeKind;
+use vlie_workspace::Discovery;
 
 /// REQ-8259, REQ-8266: a new file an editor opened and saved stays out
 /// of the workspace's list while open, since the editor holds its text,
@@ -214,11 +214,7 @@ async fn an_open_member_an_earlier_copy_displaces_leaves_on_close() {
     assert!(state.workspace.db.lookup_file(file).is_none());
     assert!(!state.workspace.membership.waits_for(file));
     let mut fresh = vlie_lsp_tests::state::closed_state();
-    vlie_workspace::bootstrap_workspace(
-        &mut fresh.workspace.db,
-        &mut fresh.workspace.vfs,
-        &root,
-    );
+    vlie_workspace::bootstrap_workspace(&mut fresh.workspace.db, &mut fresh.workspace.vfs, &root);
     assert_eq!(members(&state).len(), members(&fresh).len());
 }
 
@@ -341,11 +337,13 @@ async fn noop_discovered_membership_preserves_internal_changes_and_diagnostic_ca
         elapsed: std::time::Duration::ZERO,
     };
     let level = state.workspace.db.availability();
-    assert!(state.workspace.diagnostics.lock().insert_report(
-        &state.workspace.db,
-        &report,
-        level
-    ));
+    assert!(
+        state
+            .workspace
+            .diagnostics
+            .lock()
+            .insert_report(&state.workspace.db, &report, level)
+    );
     let internal_before = state.workspace.internal_changes;
     let mutations_before = state.workspace.db_mutations;
 
@@ -368,7 +366,13 @@ async fn noop_discovered_membership_preserves_internal_changes_and_diagnostic_ca
 pub(crate) fn reconcile_now(state: &mut ServerState) {
     let discovery = Discovery::of(&state.roots, &state.workspace.vfs.disk_reader());
     let generation = state.workspace.watch.generation();
-    let unread = discovered(state, Discovered { generation, discovery });
+    let unread = discovered(
+        state,
+        Discovered {
+            generation,
+            discovery,
+        },
+    );
     state.workspace.layout.record_unread(unread);
     vlie_lsp_session::executor::resume_waiting(state);
 }

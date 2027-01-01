@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::time::{Duration, Instant};
 use serde_json::json;
+use std::time::{Duration, Instant};
 use vlie_mcp::rate_limits::ProgressWindow;
 
 const MAX_PROGRESS_PER_WINDOW: usize = 16;
@@ -42,4 +42,3 @@ fn progress_window_limits_a_burst_and_preserves_monotonic_values() {
             .is_some()
     );
 }
-

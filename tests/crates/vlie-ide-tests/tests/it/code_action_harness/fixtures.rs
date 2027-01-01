@@ -33,7 +33,8 @@ const fn file(provider: fn() -> &'static str, name: &'static str, source: &'stat
 }
 
 const ADD_IMPORT: fn() -> &'static str = super::add_import_name;
-const REMOVE_IMPORT: fn() -> &'static str = || "vlie_ide_code_actions::code_actions::builtin::RemoveImport";
+const REMOVE_IMPORT: fn() -> &'static str =
+    || "vlie_ide_code_actions::code_actions::builtin::RemoveImport";
 const ORGANIZE: fn() -> &'static str = || "vlie_ide_code_actions::code_actions::OrganizeImports";
 const FIX_ALL: fn() -> &'static str = || "vlie_ide_code_actions::code_actions::FixAll";
 const ADD_OVERRIDE: fn() -> &'static str = type_name::<AddOverride>;

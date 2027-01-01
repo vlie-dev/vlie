@@ -5,7 +5,6 @@
 
 pub mod config;
 
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -71,7 +70,9 @@ pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<Che
         return None;
     }
     #[cfg(feature = "test-utils")]
-    let cache = TEST_WORKSPACE_CACHE.with(|cache| cache.borrow().clone()).unwrap_or_else(vlie_core::user_cache_dir);
+    let cache = TEST_WORKSPACE_CACHE
+        .with(|cache| cache.borrow().clone())
+        .unwrap_or_else(vlie_core::user_cache_dir);
     #[cfg(not(feature = "test-utils"))]
     let cache = vlie_core::user_cache_dir();
     vlie_item_tree::persist::open_workspace_store_for_model_in(

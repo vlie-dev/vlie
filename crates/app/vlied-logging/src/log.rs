@@ -80,7 +80,6 @@ impl RotatingLog {
         }
         Ok(())
     }
-
 }
 
 /// Limits the encoded record without copying its prefix.

@@ -1,15 +1,14 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-
 use serde_json::json;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vlie_core::{FileId, Language};
 use vlie_salsa::{VfsChange, apply_vfs_changes};
 
-use std::ops::ControlFlow;
 use async_lsp::ErrorCode;
 use serde_json::Value;
+use std::ops::ControlFlow;
 use vlie_lsp::commands::{execute, folders_of, options, register};
 use vlie_lsp::router::Router;
 use vlie_lsp::server::ServerState;
@@ -25,7 +24,10 @@ async fn malformed_folder_commands_do_not_select_all_folders() {
         vec![json!("file:///workspace/A.java"), json!("extra")],
     ] {
         assert_eq!(
-            execute(&mut state, "vlie.sync", &arguments).await.unwrap_err().code,
+            execute(&mut state, "vlie.sync", &arguments)
+                .await
+                .unwrap_err()
+                .code,
             ErrorCode::INVALID_PARAMS
         );
         assert_eq!(

@@ -100,9 +100,7 @@ pub mod list {
     ///
     /// # Errors
     /// Returns any deserializer error or a platform mismatch.
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        from: D,
-    ) -> Result<Vec<OsString>, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<OsString>, D::Error> {
         Vec::<Text>::deserialize(from)?
             .into_iter()
             .map(|text| text.into_string().map_err(D::Error::custom))

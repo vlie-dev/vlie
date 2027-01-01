@@ -414,7 +414,8 @@ Two independent parses of the same source text MUST produce equal
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/declaration_hash_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/declaration_hash_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
@@ -598,7 +599,8 @@ the failure silently.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 Incremental relexing of a language other than Java or Kotlin MUST return
@@ -648,7 +650,8 @@ Kotlin composite node kinds, prefixed `KT_`, in the range 0x2000 to
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/codegen.rs]
 
 Running the typed-CST code generator twice on the same `java.ungram` and
 `kotlin.ungram` MUST produce identical output.
@@ -996,8 +999,7 @@ Kotlin compiler corpora.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The Java parser conformance check MUST report false positives, false
@@ -1565,7 +1567,8 @@ diagnostic.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_unclosed_list.kt,
   tests/layers/cst/kotlin/RecoverUnclosedHeaders.kt,
   tests/layers/cst/kotlin/it_newline_recovery.kt,
@@ -1704,7 +1707,8 @@ other function bodies and property initializers.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
   tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_01.java,
   tests/layers/cst/java/unit_diet_preserves_class_structure.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_expression_accessor_stops_at_its_sibling_01.kt,
@@ -1962,8 +1966,7 @@ declarations.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_annotations.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_destructuring.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
@@ -1995,8 +1998,7 @@ destructuring patterns.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/source_contracts_api.rs]
 
 Corpus extraction MUST recognize `// MODULE:`, `// FILE:` and `//FILE:`
 sections, assign each unit a distinct name and its own language, and

@@ -209,4 +209,3 @@ pub(crate) fn array_type_operand_at(p: &Parser, at: usize) -> bool {
 fn class_literal_suffix_at(p: &Parser, at: usize) -> bool {
     p.nth(at) == SyntaxKind::DOT && p.nth(at + 1) == SyntaxKind::CLASS_KW
 }
-

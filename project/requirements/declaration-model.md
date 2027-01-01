@@ -12,7 +12,8 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 
 The `ItemTree` MUST NOT store function bodies, expression bodies, or
@@ -25,7 +26,8 @@ that cross-file queries depend on.
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_declaration_body_ranges.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/syntax.rs]
@@ -57,7 +59,8 @@ over the full CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
@@ -71,7 +74,8 @@ cross-file queries stay memoized.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/java_type_annotation_paths.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/java_type_annotation_paths.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/ast_ids.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 

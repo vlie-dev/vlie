@@ -6,9 +6,15 @@ use vlie_salsa::{Db as _, TestDb};
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_ide_symbol_queries::{access::Access, implementation::class_of};
 use vlie_ide_completion::completion::*;
-use vlie_ide_completion::completion::{cursor::CursorSyntax, cursor_token::typed_prefix, expected, items::{method_snippet, simple_item}, ranking::{GATHERED, LIMIT, rank_candidates}};
+use vlie_ide_completion::completion::{
+    cursor::CursorSyntax,
+    cursor_token::typed_prefix,
+    expected,
+    items::{method_snippet, simple_item},
+    ranking::{GATHERED, LIMIT, rank_candidates},
+};
+use vlie_ide_symbol_queries::{access::Access, implementation::class_of};
 
 #[test]
 fn a_panicking_provider_makes_completion_answer_an_empty_list() {

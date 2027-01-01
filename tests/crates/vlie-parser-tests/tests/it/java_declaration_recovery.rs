@@ -59,8 +59,7 @@ fn an_error_in_a_closed_comment_leaves_the_end_of_the_file_alone() {
 /// still the class's, so the unit is no compact one.
 #[test]
 fn a_body_without_its_brace_is_read_whole() {
-    let source =
-        "class A { void f()\n g().h = 1; } int h; void i(int a)\n this.h = a; } int j; }";
+    let source = "class A { void f()\n g().h = 1; } int h; void i(int a)\n this.h = a; } int j; }";
     let full = parse_java_raw(source, ParseMode::Full);
     let diet = parse_java_raw(source, ParseMode::Diet);
     for (parse, body, other) in [

@@ -50,10 +50,19 @@ fn plan(root: &Path, mode: &str) -> Value {
         Mode::Changed
     };
     let graph = WorkspaceGraph::load(root).unwrap();
-    let suites: serde_json::Map<_, _> = graph.all_packages.iter().map(|name| (name.clone(), json!({
-        "package-name": name,
-        "testcases": {"contract": {"filter-match": {"status": "matches"}}},
-    }))).collect();
+    let suites: serde_json::Map<_, _> = graph
+        .all_packages
+        .iter()
+        .map(|name| {
+            (
+                name.clone(),
+                json!({
+                    "package-name": name,
+                    "testcases": {"contract": {"filter-match": {"status": "matches"}}},
+                }),
+            )
+        })
+        .collect();
     let list: TestList = serde_json::from_value(json!({"rust-suites": suites})).unwrap();
     serde_json::to_value(coverage_plan::from_test_list(root, mode, &list).unwrap()).unwrap()
 }
@@ -92,7 +101,11 @@ fn a_new_crate_and_a_new_test_crate_are_planned_by_themselves() {
     }
     write(root, "tests/layers/cst/kotlin/A.kt", "");
     write(root, "tests/layers/cst/kotlin/A.kt.cst.gold", "");
-    write(root, ".config/test-jobs.toml", "[[group]]\nname = 'New language contracts'\npackages = ['new', 'vlie']\n[[group]]\nname = 'Tool contracts'\npackages = ['tools']\n[[gold]]\nname = 'lexical rules'\ndiagnostics = [1]\n");
+    write(
+        root,
+        ".config/test-jobs.toml",
+        "[[group]]\nname = 'New language contracts'\npackages = ['new', 'vlie']\n[[group]]\nname = 'Tool contracts'\npackages = ['tools']\n[[gold]]\nname = 'lexical rules'\ndiagnostics = [1]\n",
+    );
     git(root, &["init", "-q"]);
     commit(root);
     let full = plan(root, "full");
@@ -136,16 +149,33 @@ fn a_new_crate_and_a_new_test_crate_are_planned_by_themselves() {
 fn many_crates_keep_their_named_subjects() {
     let checkout = tempfile::tempdir().unwrap();
     let root = checkout.path();
-    write(root, "Cargo.toml", "[package]\nname = 'root'\n[workspace]\nmembers = ['crates/a', 'crates/b']\n");
+    write(
+        root,
+        "Cargo.toml",
+        "[package]\nname = 'root'\n[workspace]\nmembers = ['crates/a', 'crates/b']\n",
+    );
     for name in ["a", "b"] {
-        write(root, &format!("crates/{name}/Cargo.toml"), &format!("[package]\nname = '{name}'\n"));
+        write(
+            root,
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname = '{name}'\n"),
+        );
     }
-    write(root, ".config/test-jobs.toml", "gold = []\n[[group]]\nname = 'Language'\npackages = ['a', 'b']\n[[group]]\nname = 'Root'\npackages = ['root']\n");
-    for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] { fs::create_dir_all(root.join(tree)).unwrap(); }
+    write(
+        root,
+        ".config/test-jobs.toml",
+        "gold = []\n[[group]]\nname = 'Language'\npackages = ['a', 'b']\n[[group]]\nname = 'Root'\npackages = ['root']\n",
+    );
+    for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] {
+        fs::create_dir_all(root.join(tree)).unwrap();
+    }
     git(root, &["init", "-q"]);
     commit(root);
     let full = plan(root, "full");
-    assert_eq!(unit_packages(&full), ["a", "b", "root"].map(str::to_owned).into());
+    assert_eq!(
+        unit_packages(&full),
+        ["a", "b", "root"].map(str::to_owned).into()
+    );
     assert_eq!(full["jobs"][0]["name"], "Language");
     assert_eq!(full["jobs"][0]["crates"], json!(["a", "b"]));
 }
@@ -154,13 +184,26 @@ fn many_crates_keep_their_named_subjects() {
 fn coverage_jobs_keep_exact_test_identities() {
     let checkout = tempfile::tempdir().unwrap();
     let root = checkout.path();
-    write(root, "Cargo.toml", "[package]\nname = 'root'\n[workspace]\nmembers = []\n");
-    write(root, ".config/test-jobs.toml", "gold = []\n[[group]]\nname = 'Root contracts'\npackages = ['root']\n");
-    for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] { fs::create_dir_all(root.join(tree)).unwrap(); }
+    write(
+        root,
+        "Cargo.toml",
+        "[package]\nname = 'root'\n[workspace]\nmembers = []\n",
+    );
+    write(
+        root,
+        ".config/test-jobs.toml",
+        "gold = []\n[[group]]\nname = 'Root contracts'\npackages = ['root']\n",
+    );
+    for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] {
+        fs::create_dir_all(root.join(tree)).unwrap();
+    }
     git(root, &["init", "-q"]);
     commit(root);
     let full = plan(root, "full");
-    assert_eq!(full["jobs"][0]["test_ids"]["root"], json!(["root::contract"]));
+    assert_eq!(
+        full["jobs"][0]["test_ids"]["root"],
+        json!(["root::contract"])
+    );
 }
 
 #[test]
@@ -171,7 +214,15 @@ fn the_repository_is_planned_whole() {
         .unwrap();
     let graph = WorkspaceGraph::load(&root).expect("the manifests");
     let full = serde_json::to_value(coverage_plan::inventory(&root, Mode::Full).unwrap()).unwrap();
-    assert_eq!(full["crates"].as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>(), graph.all_packages);
+    assert_eq!(
+        full["crates"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>(),
+        graph.all_packages
+    );
     for tools in ["vlie-gold", "vlie-testsuite", "vlie-test-support"] {
         assert_eq!(full["crates"][tools]["test_crate"], true, "{tools}");
     }

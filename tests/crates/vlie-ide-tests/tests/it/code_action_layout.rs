@@ -9,8 +9,8 @@ use vlie_salsa::TestDb;
 
 use super::diagnostic_code_actions_public::{source_action_with, unresolved_in};
 use vlie_core::Language;
-use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 
 /// REQ-3313: the organize offer and its edit follow the file's own import
 /// layout, so a block organized under it offers nothing, in Java and Kotlin.

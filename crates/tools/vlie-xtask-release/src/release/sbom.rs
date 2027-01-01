@@ -404,4 +404,3 @@ pub fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Resu
     dependencies.push(json!({"ref":purl("generic",&subject,version),"dependsOn":refs}));
     document(&subject, version, components, dependencies)
 }
-

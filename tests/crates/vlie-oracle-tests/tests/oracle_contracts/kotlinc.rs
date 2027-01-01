@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::kotlinc::*;
     use std::path::Path;
     use vlie_oracle::jdk::staging_of;
+    use vlie_oracle::kotlinc::*;
 
     #[test]
     fn each_patch_release_stages_beside_its_own_home() {

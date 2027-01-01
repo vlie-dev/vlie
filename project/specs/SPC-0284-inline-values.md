@@ -10,10 +10,10 @@ states: [REQ-9853, REQ-9854, REQ-1358]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect            | State                                                                                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates     | `crates/ide/vlie-ide-decorations/src/inline_values.rs`, `crates/app/vlie-lsp/src/inline_values.rs`, `crates/app/vlie-lsp-delivery/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs` |
-| Provided requests | `textDocument/inlineValue` (`REQ-9853`, `REQ-1358`), `workspace/inlineValue/refresh` (`REQ-9854`)                                                                                                   |
+| Provided requests | `textDocument/inlineValue` (`REQ-9853`, `REQ-1358`), `workspace/inlineValue/refresh` (`REQ-9854`)                                                                                                     |
 
 ## Scope
 

@@ -4,7 +4,6 @@
 mod cases {
     use vlie_xtask::ci::gate::*;
 
-
     fn verdict(results: &[(&str, &str)], expected: &[&str]) -> Vec<String> {
         let jobs = results
             .iter()

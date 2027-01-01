@@ -5,9 +5,9 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_parse_queries::ParseMode;
-pub use vlie_formatter::{FormatOptions, line_ending, with_line_ending};
 pub use vlie_formatter::imports::ImportLayout;
+pub use vlie_formatter::{FormatOptions, line_ending, with_line_ending};
+use vlie_parse_queries::ParseMode;
 
 /// Normalizes a generated code-action replacement through `vlie-formatter`
 /// scoped to the inserted/replaced span so generated edits follow the

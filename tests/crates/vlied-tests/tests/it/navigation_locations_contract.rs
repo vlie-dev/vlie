@@ -63,7 +63,9 @@ fn scalar_locations_recognize_cr_crlf_and_lf() {
         let mut indices = LocationIndex::default();
         for (needle, line, column) in [("😀", 2, 1), ("b", 2, 2), ("ç", 3, 1), ("x", 4, 1)] {
             let offset = rowan::TextSize::from(text.find(needle).unwrap() as u32);
-            let location = indices.position("source.kt".into(), text, offset, "target".into()).unwrap();
+            let location = indices
+                .position("source.kt".into(), text, offset, "target".into())
+                .unwrap();
             assert_eq!((location.line, location.column), (line, column), "{needle}");
         }
     });

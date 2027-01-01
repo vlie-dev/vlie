@@ -10,12 +10,12 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 
 ## Status
 
-| Metric            | Value                                                                                                                                                                                          |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                                                                       |
-| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                                                                    |
-| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                               |
-| Gold fixtures     | `110` (`K21001`: 27, `K21002`: 29, both: 10, `K21003`: 9, other codes only: 7, clean: 28)                                                                                                      |
+| Metric            | Value                                                                                                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                                                                |
+| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                                                             |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                        |
+| Gold fixtures     | `110` (`K21001`: 27, `K21002`: 29, both: 10, `K21003`: 9, other codes only: 7, clean: 28)                                                                                               |
 | Emitting crates   | `vlie-cfg-queries` (`src/kotlin_flow.rs`), `vlie-syntax-check-kotlin` (`syntax_shape.rs`), `vlie-inference-bodies` (`expr.rs`), `vlie-inference-candidate-mapping` (`setter_access.rs`) |
 
 ## Scope

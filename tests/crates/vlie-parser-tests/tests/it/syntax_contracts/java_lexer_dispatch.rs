@@ -6,7 +6,10 @@ mod cases {
     use vlie_diagnostics::DiagnosticKind;
     use vlie_syntax_kind::SyntaxKind;
 
-    use vlie_lexing::lexer::{Token, java::{lex_java_token, lex_with}};
+    use vlie_lexing::lexer::{
+        Token,
+        java::{lex_java_token, lex_with},
+    };
 
     #[test]
     fn stalled_dispatch_consumes_one_decoded_character_in_original_bytes() {

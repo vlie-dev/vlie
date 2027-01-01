@@ -251,7 +251,8 @@ editing existing ones.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/ext_contracts/starlark_plugin.rs,
+- tests:
+  [tests/crates/vlie-script-tests/tests/it/ext_contracts/starlark_plugin.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
@@ -530,7 +531,8 @@ rename MUST fail with `Conflict` naming the colliding declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
 
 Rename MUST refuse a symbol named `main` or `toString`, because such
@@ -560,7 +562,8 @@ references in the declaring callable’s documentation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 When one action provider fails or panics, the engine MUST still return
@@ -585,8 +588,8 @@ An action provider's applicability check SHOULD complete in under 1 ms.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
-A `quickfix` code action MUST be offered only when its trigger diagnostic overlaps
-the requested cursor or selection.
+A `quickfix` code action MUST be offered only when its trigger
+diagnostic overlaps the requested cursor or selection.
 
 ## REQ-1463
 
@@ -722,7 +725,8 @@ read the warm workspace, and later passes MUST reuse the draft.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/defaults.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs]
@@ -754,11 +758,11 @@ kinds, the server MUST return only the actions of those kinds.
 Vlie MUST offer the baseline set of Java `quickfix` and
 refactoring/generation `CodeAction` items:
 
-- Diagnostic code actions (`quickfix`): implement unimplemented inherited abstract
-  methods (`J13008`), add missing `switch` cases for uncovered enum
-  constants or Java 21+ permitted sealed subtypes (`J22001`, `J22002`),
-  and change a variable or field's declared type to match its assigned
-  expression (`J08001`).
+- Diagnostic code actions (`quickfix`): implement unimplemented
+  inherited abstract methods (`J13008`), add missing `switch` cases for
+  uncovered enum constants or Java 21+ permitted sealed subtypes
+  (`J22001`, `J22002`), and change a variable or field's declared type
+  to match its assigned expression (`J08001`).
 - Refactoring and source-generation actions: extract local variable
   (`refactor.extract`), extract method (`refactor.extract`), invert `if`
   statement (`refactor.rewrite`), swap binary or comparison operands
@@ -781,7 +785,8 @@ this baseline.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs]
 
 Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was
@@ -832,8 +837,9 @@ Kotlin error-level diagnostics:
   language version (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`,
   `K27014`).
 
-Every error-level `quickfix` code action gives users a direct, single-step repair for
-compile errors they must resolve before the code can build.
+Every error-level `quickfix` code action gives users a direct,
+single-step repair for compile errors they must resolve before the code
+can build.
 
 ## REQ-9916
 
@@ -841,7 +847,8 @@ compile errors they must resolve before the code can build.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs]
 

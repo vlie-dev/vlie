@@ -160,4 +160,3 @@ text_block_check!(
     "JInconsistentTextBlockIndentation",
     has_inconsistent_indentation
 );
-

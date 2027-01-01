@@ -32,8 +32,8 @@ impl crate::WorkspaceSession {
             };
             let result = loop {
                 let result = snapshot_result(Some(&stop), || {
-                    use vlie_lsp_session::session::Isolation;
                     use vlie_lsp_protocol::text_source::TextSource;
+                    use vlie_lsp_session::session::Isolation;
                     let refresh = editor
                         .call(root.clone(), &stop, |state| state.prepare_command_refresh())?
                         .read();
@@ -45,7 +45,10 @@ impl crate::WorkspaceSession {
                         let snapshot =
                             state.command_snapshot(TextSource::Disk, None, Isolation::Shared)?;
                         if !snapshot.single_root {
-                            return Err(vlie_lsp_scheduling::session_error::SessionError::OtherFolders.into());
+                            return Err(
+                                vlie_lsp_scheduling::session_error::SessionError::OtherFolders
+                                    .into(),
+                            );
                         }
                         Ok::<_, QueryError>((snapshot, report))
                     })??;

@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::oracle::examples::*;
-    use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf}};
     use anyhow::Result;
-    use vlie_oracle::oracle::{KeyMap, Level, parse::ToolDiagnostic, report::FailedRun};
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        fs,
+        path::{Path, PathBuf},
+    };
     use vlie_oracle::oracle::examples::pair::{ExampleReport, Verdict, pair};
+    use vlie_oracle::oracle::examples::*;
+    use vlie_oracle::oracle::{KeyMap, Level, parse::ToolDiagnostic, report::FailedRun};
 
     /// An example's model states that its module edges are all recorded.
     #[test]

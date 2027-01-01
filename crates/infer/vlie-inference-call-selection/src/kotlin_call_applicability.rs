@@ -10,10 +10,10 @@ use vlie_hir_queries::ExprId;
 use vlie_type_model::{Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_overload_applicability::call_constraints::{self, Problem};
-use vlie_inference_receiver_lookup::overload_inputs::candidate_generics;
 use vlie_inference_expression_disambiguation::callable_ref_mod as callable_ref;
 use vlie_inference_expression_disambiguation::callable_ref_mod::CallableRefFit;
+use vlie_inference_overload_applicability::call_constraints::{self, Problem};
+use vlie_inference_receiver_lookup::overload_inputs::candidate_generics;
 use vlie_inference_type_attribution::application_diagnostics::lambda_arity_fits;
 use vlie_type_relations::SubtypeChecker;
 
@@ -72,7 +72,8 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         let mut rigid = SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
-            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
+            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx)
+                .clone(),
         );
         let mut lenient = SubtypeChecker::new(ctx.db, ctx.view);
         let mut open = Vec::new();
@@ -262,7 +263,8 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         let mut checker = SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
-            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
+            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx)
+                .clone(),
         )
         .with_flexible_platform();
         if checker.is_subtype(called_on, ext_recv) {

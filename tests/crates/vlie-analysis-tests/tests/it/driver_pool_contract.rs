@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_analysis::driver::{Jobs, DriverError, fan_out};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use vlie_analysis::driver::{DriverError, Jobs, fan_out};
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::TestDb;
 
@@ -43,10 +43,7 @@ fn shared_pass_uses_exactly_the_session_jobs() {
                     {
                         let peak = peak.clone();
                         move |_, &item| {
-                            assert_eq!(
-                                tracing::Span::current().id().as_ref(),
-                                Some(&parent_id)
-                            );
+                            assert_eq!(tracing::Span::current().id().as_ref(), Some(&parent_id));
                             assert_eq!(permits.available_permits(), 8 - jobs);
                             let busy = active.fetch_add(1, Ordering::SeqCst) + 1;
                             peak.fetch_max(busy, Ordering::SeqCst);
@@ -171,9 +168,15 @@ fn shared_pass_interrupt_does_not_run_another_session() {
     let other_permit = scheduler.background().0.try_acquire_owned().unwrap();
     let released = sibling_released.clone();
     let unrelated = scheduler.submit(Lane::Background, move || {
-        assert!(released.load(std::sync::atomic::Ordering::Acquire), "unrelated work ran before the sibling was released");
+        assert!(
+            released.load(std::sync::atomic::Ordering::Acquire),
+            "unrelated work ran before the sibling was released"
+        );
         if *coordinator_id.lock() == Some(std::thread::current().id()) {
-            assert!(done.load(std::sync::atomic::Ordering::Acquire), "coordinator executed other work during its own join");
+            assert!(
+                done.load(std::sync::atomic::Ordering::Acquire),
+                "coordinator executed other work during its own join"
+            );
         }
         let _permit = other_permit;
         assert!(!vlie_runtime::cancellation::is_scoped());
@@ -185,7 +188,10 @@ fn shared_pass_interrupt_does_not_run_another_session() {
     call.cancel();
     left.recv_timeout(Duration::from_secs(5)).unwrap();
     joined.recv_timeout(Duration::from_secs(60)).unwrap();
-    assert!(matches!(unrelated_started.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    assert!(matches!(
+        unrelated_started.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
     sibling_released.store(true, std::sync::atomic::Ordering::Release);
     release_sibling.send(()).unwrap();
     assert_eq!(

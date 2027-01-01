@@ -113,4 +113,3 @@ pub fn run(args: &VersionArgs) -> Result<()> {
     }
     Ok(())
 }
-

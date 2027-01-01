@@ -64,8 +64,7 @@ fn archive_memo_shares_concurrent_misses_under_eviction_pressure() {
         let same = scope.spawn(|| {
             let lease = memo.lease(1);
             joined.wait();
-            lease
-                .get_or_init_if(|| panic!("duplicate archive build"), |_| true)
+            lease.get_or_init_if(|| panic!("duplicate archive build"), |_| true)
         });
         assert!(Arc::ptr_eq(&first.join().unwrap(), &same.join().unwrap()));
         drop(other);

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask_release::release::npm::*;
-    use std::time::Duration;
     use anyhow::{Result, bail, ensure};
+    use std::time::Duration;
+    use vlie_xtask_release::release::npm::*;
 
     #[test]
     fn only_a_stable_release_is_the_latest() {

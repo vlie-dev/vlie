@@ -30,8 +30,8 @@ pub use self::protocol::register;
 pub use self::replay::resync_after_indexing;
 pub use self::replay::sync_sources;
 pub use self::settings::{
-    EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, apply_settings, request_configuration,
-    settings_schema,
+    EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, apply_settings,
+    request_configuration, settings_schema,
 };
 pub use vlie_lsp_protocol::file_ops_guard::{FileOpsGuard, SeedFinished};
 pub use vlie_lsp_protocol::protocol::workspace_options as options;

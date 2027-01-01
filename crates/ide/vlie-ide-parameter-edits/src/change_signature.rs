@@ -21,7 +21,6 @@ pub mod hoist;
 pub mod list;
 mod rewrite;
 
-
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
@@ -30,7 +29,7 @@ use vlie_parse_queries::ast::{java::Expr, kotlin::KtExpr};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider};
+use crate::fixes::{CodeActionData, CodeActionKind, CodeActionProvider};
 use crate::formatting::FormatOptions;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};

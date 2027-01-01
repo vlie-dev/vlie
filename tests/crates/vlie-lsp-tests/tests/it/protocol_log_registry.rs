@@ -7,7 +7,9 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_protocol::capabilities::CapabilityFilter;
-use vlie_lsp_protocol::logging::{ClientLog, DAEMON_TARGET, Scope, attach, session_is_attached, session_registry_available};
+use vlie_lsp_protocol::logging::{
+    ClientLog, DAEMON_TARGET, Scope, attach, session_is_attached, session_registry_available,
+};
 use vlie_lsp_protocol::window_log::SharedTrace;
 
 /// A session that traces nothing is never sent an event, so it leaves
@@ -44,9 +46,9 @@ fn fallback_stderr_does_not_hold_the_session_registry() {
     struct CheckRegistry;
     impl io::Write for CheckRegistry {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            assert!(
-                session_registry_available(std::time::Duration::from_secs(5))
-            );
+            assert!(session_registry_available(std::time::Duration::from_secs(
+                5
+            )));
             Ok(bytes.len())
         }
 
@@ -90,11 +92,17 @@ fn an_event_reaches_only_the_session_of_its_thread() {
     tracing::subscriber::with_default(subscriber, || {
         let _entered = one.context().enter();
         tracing::warn!(target: DAEMON_TARGET, "a client connected");
-        assert!(session_is_attached(&one_trace), "the daemon's event was sent");
+        assert!(
+            session_is_attached(&one_trace),
+            "the daemon's event was sent"
+        );
         tracing::warn!("a session's own");
     });
     assert!(!session_is_attached(&one_trace), "the event wasn't sent");
-    assert!(session_is_attached(&other_trace), "another session's event was sent");
+    assert!(
+        session_is_attached(&other_trace),
+        "another session's event was sent"
+    );
     assert_eq!(*one_stderr.0.lock(), b"WARN a session's own\n");
     assert!(other_stderr.0.lock().is_empty());
 }

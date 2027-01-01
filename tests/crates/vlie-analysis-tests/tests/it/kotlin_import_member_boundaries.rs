@@ -3,8 +3,8 @@
 
 use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_hir_kotlin::hir::unused_imports::{NamedImport, is_imported};
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_salsa::TestDb;
 
 #[test]

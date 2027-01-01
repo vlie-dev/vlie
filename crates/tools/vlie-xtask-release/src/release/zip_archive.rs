@@ -70,4 +70,3 @@ fn validate_entry_name(entry: &Path) -> Result<String> {
     ensure!(!parts.is_empty(), "archive entry path must not be empty");
     Ok(parts.join("/"))
 }
-

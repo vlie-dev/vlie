@@ -5,8 +5,8 @@
 
 use serde_json::{Value, json};
 
-use vlie_lsp::uri;
 use crate::handler_wire::Wire;
+use vlie_lsp::uri;
 
 async fn request(wire: &mut Wire, id: i64, method: &str, params: Value) -> Value {
     wire.send_request(id, method, params).await;
@@ -253,16 +253,17 @@ async fn review_protocol_diagnostic_provider_reports_and_fields() {
 /// client declares them, and are omitted under the opposite negotiation.
 #[tokio::test]
 async fn review_protocol_diagnostic_optional_fields_follow_delivery_scope() {
+    use gen_lsp_types::{
+        Diagnostic, ProgressToken, PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri,
+        WorkspaceDiagnosticReportPartialResult,
+    };
     use vlie_lsp::diagnostics::FileReport;
     use vlie_lsp::pull_diagnostics::workspace::workspace_item;
-    use gen_lsp_types::{
-        Diagnostic, ProgressToken, PublishDiagnosticsNotification, PublishDiagnosticsParams,
-        Uri, WorkspaceDiagnosticReportPartialResult,
-    };
 
     let uri = Uri::from("file:///A.java");
     let range = json!({"start":{"line":1,"character":2},"end":{"line":1,"character":4}});
-    let detail = json!({"location":{"uri":"file:///Base.java", "range":range},"message":"declared here"});
+    let detail =
+        json!({"location":{"uri":"file:///Base.java", "range":range},"message":"declared here"});
     let data = json!({"partial":true});
     let item: Diagnostic = serde_json::from_value(json!({
         "range":range, "severity":2, "code":"J29002", "source":"vlie", "message":"cast",

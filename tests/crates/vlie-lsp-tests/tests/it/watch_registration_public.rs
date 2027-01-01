@@ -5,12 +5,11 @@ use std::sync::Arc;
 
 use serde_json::json;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::watch::{
-    begin,
-    refresh_config_watch, registration_finished, watch_inputs,
-};
+use vlie_lsp_session::watch::{begin, refresh_config_watch, registration_finished, watch_inputs};
 use vlie_lsp_tests::state::closed_state;
-use vlie_lsp_watch::session_watch::{RegistrationPhase, RegistrationState, WatchReply, WatchRequest};
+use vlie_lsp_watch::session_watch::{
+    RegistrationPhase, RegistrationState, WatchReply, WatchRequest,
+};
 
 /// A client whose capabilities permit registration but whose replies are
 /// delivered directly to the real writer-side response adapter.
@@ -30,7 +29,14 @@ fn coverage(state: &ServerState) -> RegistrationState {
 
 fn answer(state: &mut ServerState, request: WatchRequest, error: Option<String>) {
     let owner = state.connection_id;
-    registration_finished(state, WatchReply { owner, request, error });
+    registration_finished(
+        state,
+        WatchReply {
+            owner,
+            request,
+            error,
+        },
+    );
 }
 
 fn settle_registration(state: &mut ServerState) -> u64 {
@@ -112,7 +118,11 @@ async fn watch_coverage_rejected_removal_retains_confirmed_revision() {
     begin(&mut state);
     let removal = WatchRequest::Remove(earlier);
     assert_eq!(coverage(&state).phase, RegistrationPhase::Pending(removal));
-    answer(&mut state, removal, Some("client refused removal".to_owned()));
+    answer(
+        &mut state,
+        removal,
+        Some("client refused removal".to_owned()),
+    );
     assert_eq!(coverage(&state).confirmed, Some(earlier));
     assert_eq!(coverage(&state).phase, RegistrationPhase::Rejected);
     assert!(state.workspace.watch.native_running());
@@ -122,7 +132,14 @@ async fn watch_coverage_rejected_removal_retains_confirmed_revision() {
     begin(&mut state);
     let pending = WatchRequest::Register(coverage(&state).desired);
     assert_eq!(coverage(&state).phase, RegistrationPhase::Pending(pending));
-    registration_finished(&mut state, WatchReply { owner, request: pending, error: None });
+    registration_finished(
+        &mut state,
+        WatchReply {
+            owner,
+            request: pending,
+            error: None,
+        },
+    );
     assert_eq!(coverage(&state).phase, RegistrationPhase::Pending(pending));
     assert!(state.workspace.watch.native_running());
 }
@@ -137,7 +154,10 @@ async fn watch_coverage_superseded_acknowledgment_keeps_native() {
     begin(&mut state);
     let earlier = coverage(&state).desired;
     let installation = WatchRequest::Register(earlier);
-    assert_eq!(coverage(&state).phase, RegistrationPhase::Pending(installation));
+    assert_eq!(
+        coverage(&state).phase,
+        RegistrationPhase::Pending(installation)
+    );
     begin(&mut state);
     answer(&mut state, installation, None);
     assert_eq!(coverage(&state).confirmed, Some(earlier));
@@ -149,7 +169,10 @@ async fn watch_coverage_superseded_acknowledgment_keeps_native() {
     assert_eq!(coverage(&state).confirmed, None);
     let current = coverage(&state).desired;
     let installation = WatchRequest::Register(current);
-    assert_eq!(coverage(&state).phase, RegistrationPhase::Pending(installation));
+    assert_eq!(
+        coverage(&state).phase,
+        RegistrationPhase::Pending(installation)
+    );
     answer(&mut state, installation, None);
     assert_eq!(coverage(&state).confirmed, Some(current));
     assert!(!state.workspace.watch.native_running());

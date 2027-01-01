@@ -356,10 +356,10 @@ carry `Counterpart::Kotlinc` in
 - Emission: semantic analysis
   (`crates/analysis/vlie-analysis-declarations-kotlin/src/semantic/generics/parameter_uses.rs`);
   FIR `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
-- `quickfix` code action: none; there is no evident automated repair because fixing
-  the receiver depends on whether the author intended a concrete type, a
-  member-scoped type parameter, or a member on the enclosing class
-  rather than its companion object.
+- `quickfix` code action: none; there is no evident automated repair
+  because fixing the receiver depends on whether the author intended a
+  concrete type, a member-scoped type parameter, or a member on the
+  enclosing class rather than its companion object.
 
 ### Conditions
 

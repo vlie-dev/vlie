@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use vlied_tests::editor::{Editor, folder};
 
-use vlied_engine::{WorkspaceSession};
-use vlied_script_commands::{script::transaction::{changed_buffer, inverse_edits, REVISION_LOOKUPS}};
 use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
+use vlied_engine::WorkspaceSession;
+use vlied_script_commands::script::transaction::{REVISION_LOOKUPS, changed_buffer, inverse_edits};
 
 mod sharing;
 
@@ -104,4 +104,3 @@ fn assert_buffer_revision_work(buffer: &OpenBuffer) {
         assert!(![&pinned[3].path, &pinned[4].path, &pinned[5].path].contains(&&buffer.path));
     }
 }
-

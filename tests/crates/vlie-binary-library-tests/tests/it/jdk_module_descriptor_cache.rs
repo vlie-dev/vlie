@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use smol_str::SmolStr;
 use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
-use smol_str::SmolStr;
 use vlie_binary_archives::ModuleDescriptor;
 use vlie_library_index::jdk_modules::*;
 
@@ -125,8 +125,9 @@ fn a_cold_load_is_written_off_thread_and_reloaded_from_the_store() {
     let decoded = load_jdk_module_descriptors(&source, &DescriptorMemo::new(64), tmp.path());
     assert!(decoded.iter().any(|d| d.name == "java.base"));
     vlie_library_index::drain_stub_cache();
-    let stored = vlie_library_index::disk_cache::read_jdk_module_descriptors(fingerprint, tmp.path())
-        .expect("the writer thread persists the decoded descriptors");
+    let stored =
+        vlie_library_index::disk_cache::read_jdk_module_descriptors(fingerprint, tmp.path())
+            .expect("the writer thread persists the decoded descriptors");
     assert_eq!(stored.as_slice(), &*decoded);
 
     // The store's entry, not the archive, serves a cold memo: replace it

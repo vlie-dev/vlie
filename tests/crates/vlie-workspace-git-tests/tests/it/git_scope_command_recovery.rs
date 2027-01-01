@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use vlie_workspace_git::{GitScope, GitChangeScope, GitFallback};
+use vlie_workspace_git::{GitChangeScope, GitFallback, GitScope};
 
 struct Repo {
     root: tempfile::TempDir,
@@ -65,9 +65,12 @@ const CHILD_CONFIG: &str = "VLIE_GIT_COMMAND_RECOVERY_CONFIG";
 fn child_reader() -> Option<GitScope> {
     let root = PathBuf::from(std::env::var_os(CHILD_ROOT)?);
     let config = PathBuf::from(std::env::var_os(CHILD_CONFIG).unwrap());
-    Some(GitScope::open(&root, |root| {
-        vlie_project_model::is_workspace_trusted_in(root, Some(&config))
-    }).unwrap())
+    Some(
+        GitScope::open(&root, |root| {
+            vlie_project_model::is_workspace_trusted_in(root, Some(&config))
+        })
+        .unwrap(),
+    )
 }
 
 /// The child executes the normal Git search against a private PATH, so no
@@ -81,13 +84,19 @@ fn isolated_git(repo: &Repo, test: &str, path: &Path) {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{output:?}"
+    );
 }
 
 #[test]
 fn raw_head_and_git_failure() {
     if let Some(reader) = child_reader() {
-        assert!(matches!(reader.changes(GitChangeScope::WorkingTree), Err(GitFallback::MissingGit)));
+        assert!(matches!(
+            reader.changes(GitChangeScope::WorkingTree),
+            Err(GitFallback::MissingGit)
+        ));
         return;
     }
     let repo = Repo::new();
@@ -104,7 +113,11 @@ fn raw_head_and_git_failure() {
         Err(GitFallback::GitFailed(_))
     ));
     let empty_path = tempfile::tempdir().unwrap();
-    isolated_git(&repo, "git_scope_command_recovery::raw_head_and_git_failure", empty_path.path());
+    isolated_git(
+        &repo,
+        "git_scope_command_recovery::raw_head_and_git_failure",
+        empty_path.path(),
+    );
 }
 
 #[test]
@@ -167,6 +180,11 @@ fn batch_failure_preserves_git_error_when_input_pipe_closes() {
     vlie_test_support::write_executable(
         &bin.path().join("git"),
         "#!/bin/sh\nprintf 'fixture git error\\n' >&2\nexit 1\n",
-    ).unwrap();
-    isolated_git(&repo, "git_scope_command_recovery::batch_failure_preserves_git_error_when_input_pipe_closes", bin.path());
+    )
+    .unwrap();
+    isolated_git(
+        &repo,
+        "git_scope_command_recovery::batch_failure_preserves_git_error_when_input_pipe_closes",
+        bin.path(),
+    );
 }

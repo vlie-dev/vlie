@@ -229,9 +229,12 @@ pub fn invoke_member_callee<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             ..*call
         };
         if let Some((function, result)) =
-            vlie_inference_call_completion::extension_applicability::type_extension_call::<
-                Walk,
-            >(ctx, &invoke, cast.declared, false)
+            vlie_inference_call_completion::extension_applicability::type_extension_call::<Walk>(
+                ctx,
+                &invoke,
+                cast.declared,
+                false,
+            )
         {
             if !vlie_inference_context::utils::is_java(ctx) {
                 let args: Vec<Type<'db>> = call
@@ -398,9 +401,7 @@ pub fn nearer_member_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>
     let applies = |value: Type<'db>| {
         value.nullability(ctx.db) != Nullability::Nullable
             && receiver_function_params(ctx, value, receiver).is_some_and(|(params, ret)| {
-                vlie_inference_call_completion::bare_call_applicability::takes_arguments::<
-                    Walk,
-                >(
+                vlie_inference_call_completion::bare_call_applicability::takes_arguments::<Walk>(
                     ctx,
                     call,
                     vlie_inference_receiver_lookup::call_site::function_invoke_candidate(

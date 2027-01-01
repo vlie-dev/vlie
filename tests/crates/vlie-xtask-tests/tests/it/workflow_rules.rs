@@ -266,7 +266,14 @@ fn retention(name: &str) -> Option<&'static [u64]> {
             &["${{ inputs.keep }}", "release-report", "verification-"],
         ),
         // A night, and a release.
-        (&[14, 90], &["first-use-timings", "first-use-checks", "${{ inputs.checks-only && 'first-use-checks'"]),
+        (
+            &[14, 90],
+            &[
+                "first-use-timings",
+                "first-use-checks",
+                "${{ inputs.checks-only && 'first-use-checks'",
+            ],
+        ),
     ];
     KEPT.iter()
         .find(|(_, names)| names.iter().any(|start| name.starts_with(start)))
@@ -871,12 +878,26 @@ fn coverage_report_is_advisory_and_the_verdict_uses_shared_archives() -> Result<
     assert_eq!(tests["with"]["measure-only"], true);
     let coverage = find("workflows/coverage.yml")?;
     let report = &coverage.value["jobs"]["report"];
-    assert_eq!(report["outputs"]["check"], "${{ steps.compare.outputs.coverage_check }}");
-    assert_eq!(report["outputs"]["status"], "${{ steps.compare.outputs.coverage_status }}");
+    assert_eq!(
+        report["outputs"]["check"],
+        "${{ steps.compare.outputs.coverage_check }}"
+    );
+    assert_eq!(
+        report["outputs"]["status"],
+        "${{ steps.compare.outputs.coverage_status }}"
+    );
     let result = &coverage.value["jobs"]["coverage-result"];
     assert_eq!(result["needs"], "report");
-    assert_eq!(result["name"], "${{ needs.report.outputs.check || 'Coverage: not comparable' }}");
-    assert!(result["if"].as_str().context("coverage result condition")?.contains("!inputs.measure-only"));
+    assert_eq!(
+        result["name"],
+        "${{ needs.report.outputs.check || 'Coverage: not comparable' }}"
+    );
+    assert!(
+        result["if"]
+            .as_str()
+            .context("coverage result condition")?
+            .contains("!inputs.measure-only")
+    );
     assert!(coverage.steps().iter().any(|step| {
         step.text("uses") == "./.github/actions/upload-files"
             && step.value["with"]["directory"] == "${{ runner.temp }}/coverage-build"

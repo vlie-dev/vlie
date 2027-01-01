@@ -30,7 +30,10 @@ async fn a_finished_progress_cannot_report_from_a_stale_worker() {
     let (client, mut wire) = Wire::capture();
     let mut window = Window::default();
     let (name, mut progress) = window.reserve_progress(client.clone());
-    progress.begin(Some(ProgressToken::String(name.clone())), "Indexing".to_owned());
+    progress.begin(
+        Some(ProgressToken::String(name.clone())),
+        "Indexing".to_owned(),
+    );
     let worker = progress.clone();
     worker.report("Scanning", Some(10));
     progress.end("Superseded");

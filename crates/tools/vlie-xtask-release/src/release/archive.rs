@@ -311,4 +311,3 @@ pub fn target(out: &Path, name: &str, is_file: bool) -> Result<PathBuf> {
     }
     Ok(out.join(name))
 }
-

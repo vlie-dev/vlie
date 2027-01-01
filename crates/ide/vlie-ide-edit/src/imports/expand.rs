@@ -21,7 +21,7 @@ use super::resolution::{
 };
 use super::{ImportBlock, ImportGroup, declares_top_level};
 use crate::cursor_scope::NamePlace;
-use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider};
+use crate::fixes::{CodeActionData, CodeActionKind, CodeActionProvider};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 

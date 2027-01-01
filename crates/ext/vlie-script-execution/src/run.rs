@@ -27,16 +27,16 @@ use vlie_parse_queries::LineIndex;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
 
-use vlie_script_api as api;
-use vlie_script_api::PackagedScripts;
+use crate::edit_set::{EditSet, Primitive};
 use crate::error::ScriptError;
 use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS, STAGED_READ_TICKS};
+use crate::selection::Selection;
 use crate::snapshot::{
     Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
-use crate::selection::Selection;
-use crate::edit_set::{EditSet, Primitive};
+use vlie_script_api as api;
+use vlie_script_api::PackagedScripts;
 
 /// The refusal of anything that stages an edit in a `read_only` run.
 pub const READ_ONLY_REFUSAL: &str = "transaction calls are forbidden in read_only mode";
@@ -79,9 +79,17 @@ struct StagedRead<'a> {
 }
 
 impl<'a> StagedRead<'a> {
-    fn new(base: &'a VlieDatabase, staged: Option<&'a StagedSnapshot>, unchanged: &'a [FileId]) -> Self {
+    fn new(
+        base: &'a VlieDatabase,
+        staged: Option<&'a StagedSnapshot>,
+        unchanged: &'a [FileId],
+    ) -> Self {
         let Some(snapshot) = staged else {
-            return Self { db: base, analysis: None, checked: unchanged.into() };
+            return Self {
+                db: base,
+                analysis: None,
+                checked: unchanged.into(),
+            };
         };
         let checked = if unchanged.is_empty() {
             std::borrow::Cow::Borrowed(snapshot.checked.as_slice())
@@ -177,11 +185,15 @@ pub fn refuse(message: impl Into<String>) -> starlark::Error {
 
 impl Run {
     /// Whether this run has a transform file-selection restriction.
-    pub fn has_selection(&self) -> bool { self.selection.is_some() }
+    pub fn has_selection(&self) -> bool {
+        self.selection.is_some()
+    }
 
     /// Whether the run's selection admits this file.
     pub fn admits(&self, db: &VlieDatabase, file: SourceFile) -> bool {
-        self.selection.as_ref().is_none_or(|selection| selection.admits(self, db, file))
+        self.selection
+            .as_ref()
+            .is_none_or(|selection| selection.admits(self, db, file))
     }
 
     /// Store a primitive over the base snapshot and invalidate the staged projection.
@@ -200,7 +212,11 @@ impl Run {
     /// Select files for formatting or import organization on this transaction.
     pub fn postprocess(&self, ids: Vec<FileId>, format: bool) {
         let mut edits = self.edits.lock();
-        if format { edits.format.extend(ids); } else { edits.organize.extend(ids); }
+        if format {
+            edits.format.extend(ids);
+        } else {
+            edits.organize.extend(ids);
+        }
         edits.content_revision = edits.content_revision.saturating_add(1);
         if self.is_staging() {
             edits.staged_version = edits.staged_version.saturating_add(1);
@@ -208,7 +224,9 @@ impl Run {
     }
 
     /// Request another evaluation pass over the result of this one.
-    pub fn request_next_pass(&self) { self.edits.lock().next_pass = true; }
+    pub fn request_next_pass(&self) {
+        self.edits.lock().next_pass = true;
+    }
 
     pub fn new(
         snapshot: Snapshot,
@@ -300,11 +318,7 @@ impl Run {
     }
 
     /// Admits the host call `name` and charges for it (REQ-0784, REQ-0795).
-    pub fn enter(
-        &self,
-        name: &'static str,
-        eval: &Evaluator<'_, '_, '_>,
-    ) -> starlark::Result<()> {
+    pub fn enter(&self, name: &'static str, eval: &Evaluator<'_, '_, '_>) -> starlark::Result<()> {
         // The arguments are bound, so no error is theirs any more.
         self.called.lock().take();
         *self.current_call.lock() = name;
@@ -433,7 +447,12 @@ impl Run {
         if self.must_stop() {
             return Err(stopped());
         }
-        if self.staged.lock().as_ref().is_some_and(|cached| cached.revision == revision) {
+        if self
+            .staged
+            .lock()
+            .as_ref()
+            .is_some_and(|cached| cached.revision == revision)
+        {
             return Ok(());
         }
         let crate::edit_set::Projection { changes, unchanged } =
@@ -455,16 +474,26 @@ impl Run {
         } else {
             Some(self.build_staged(&changes)?)
         };
-        *self.staged.lock() = Some(CachedStaged { revision, changes, unchanged, snapshot });
+        *self.staged.lock() = Some(CachedStaged {
+            revision,
+            changes,
+            unchanged,
+            snapshot,
+        });
         Ok(())
     }
 
     fn build_staged(&self, changes: &[StagedChange]) -> starlark::Result<StagedSnapshot> {
         let cancellation = Arc::clone(&self.cancellation);
         // Keep the base in its slot so the watcher sees waiting writes.
-        let base = self.db.lock().as_ref().cloned()
+        let base = self
+            .db
+            .lock()
+            .as_ref()
+            .cloned()
             .ok_or_else(|| refuse("the workspace is already being read"))?;
-        let built = self.catch_interruption(|| self.analysis.staged_snapshot(&base, changes, cancellation));
+        let built =
+            self.catch_interruption(|| self.analysis.staged_snapshot(&base, changes, cancellation));
         *self.progress.lock() = Instant::now();
         let built = built.map_err(|reason| {
             self.stop(reason);
@@ -479,15 +508,24 @@ impl Run {
     /// Hand off a cached trial only if it represents the returned transaction.
     /// A gate still validates admission against the owning workspace.
     pub fn retain_staged_trial(&self, tx: &vlie_ide_edit::transaction::RefactoringTransaction) {
-        if self.staged.lock().as_ref().is_none_or(|cached| cached.snapshot.is_none()) {
+        if self
+            .staged
+            .lock()
+            .as_ref()
+            .is_none_or(|cached| cached.snapshot.is_none())
+        {
             return;
         }
-        let Ok(Ok(projection)) = self.read_base(|db| crate::edit_set::transaction_changes(db, tx)) else {
+        let Ok(Ok(projection)) = self.read_base(|db| crate::edit_set::transaction_changes(db, tx))
+        else {
             return;
         };
         let mut slot = self.staged.lock();
-        if slot.as_ref().is_some_and(|cached| cached.changes == projection.changes)
-            && let Some(trial) = slot.take()
+        if slot
+            .as_ref()
+            .is_some_and(|cached| cached.changes == projection.changes)
+            && let Some(trial) = slot
+                .take()
                 .and_then(|cached| cached.snapshot)
                 .and_then(StagedSnapshot::into_trial)
         {
@@ -530,14 +568,20 @@ impl Run {
         let mut answer = None;
         let mut stale = false;
         let turn = self.catch_interruption(|| {
-            turns.read(base, &cached.changes, cancellation, &mut cached.snapshot, &mut |base, staged| {
-                if let Some(query) = query.take() {
-                    let state = StagedRead::new(base, staged, &cached.unchanged);
-                    let db = state.db;
-                    answer = Some(Cancelled::catch(AssertUnwindSafe(|| query(state))));
-                    stale = vlie_salsa::Db::has_stale_load(db);
-                }
-            })
+            turns.read(
+                base,
+                &cached.changes,
+                cancellation,
+                &mut cached.snapshot,
+                &mut |base, staged| {
+                    if let Some(query) = query.take() {
+                        let state = StagedRead::new(base, staged, &cached.unchanged);
+                        let db = state.db;
+                        answer = Some(Cancelled::catch(AssertUnwindSafe(|| query(state))));
+                        stale = vlie_salsa::Db::has_stale_load(db);
+                    }
+                },
+            )
         });
         *self.progress.lock() = Instant::now();
         let turn = turn.map_err(|reason| {
@@ -608,10 +652,7 @@ impl Run {
     /// Reads the base snapshot directly (used by staging primitives and final
     /// transaction merging so edit coordinates stay relative to the original
     /// revision).
-    pub fn read_base<R>(
-        &self,
-        query: impl FnOnce(&VlieDatabase) -> R,
-    ) -> starlark::Result<R> {
+    pub fn read_base<R>(&self, query: impl FnOnce(&VlieDatabase) -> R) -> starlark::Result<R> {
         /// Puts the snapshot back, on an unwind too.
         struct Lent<'a> {
             slot: &'a Mutex<Option<VlieDatabase>>,
@@ -708,11 +749,13 @@ impl Run {
         let Some(snapshot) = &cached.snapshot else {
             return self.read_base(|db| query(StagedRead::new(db, None, &cached.unchanged)));
         };
-        let answer = self.catch_interruption(|| query(StagedRead::new(
-            snapshot.db.database(),
-            Some(snapshot),
-            &cached.unchanged,
-        )));
+        let answer = self.catch_interruption(|| {
+            query(StagedRead::new(
+                snapshot.db.database(),
+                Some(snapshot),
+                &cached.unchanged,
+            ))
+        });
         let stale = vlie_salsa::Db::has_stale_load(snapshot.db.database()) || self.is_outdated();
         if stale {
             self.stop(Stop::Changed);
@@ -910,4 +953,3 @@ impl Run {
         lines
     }
 }
-

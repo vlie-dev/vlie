@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 use vlie_extension_declarations::extensions::source_declarations as kotlin_declarations;
-use vlie_item_tree::{ClassItem, Item, MemberItem};
 use vlie_item_tree::queries::item_tree;
+use vlie_item_tree::{ClassItem, Item, MemberItem};
 use vlie_salsa::TestDb;
 
 fn add_serialization_runtime(db: &mut TestDb) {
@@ -18,9 +18,7 @@ fn add_serialization_runtime(db: &mut TestDb) {
 
 fn nested_class<'a>(class: &'a ClassItem, name: &str) -> Option<&'a ClassItem> {
     class.members.iter().find_map(|member| match member {
-        MemberItem::Nested(nested)
-            if nested.name.as_ref().is_some_and(|n| n.as_str() == name) =>
-        {
+        MemberItem::Nested(nested) if nested.name.as_ref().is_some_and(|n| n.as_str() == name) => {
             Some(nested.as_ref())
         }
         _ => None,
@@ -31,9 +29,7 @@ fn serializer_count(class: &ClassItem) -> usize {
     class
         .members
         .iter()
-        .filter(
-            |member| matches!(member, MemberItem::Method(m) if m.name.as_str() == "serializer"),
-        )
+        .filter(|member| matches!(member, MemberItem::Method(m) if m.name.as_str() == "serializer"))
         .count()
 }
 

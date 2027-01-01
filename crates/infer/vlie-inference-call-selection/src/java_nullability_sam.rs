@@ -46,11 +46,12 @@ pub fn infer_sam_constructor_call<'db>(
         None
     };
     let mut sam_class = if !type_args.is_empty() {
-        let witnesses = vlie_inference_invocation_checks::invocation_checks::explicit_type_arg_types(
-            ctx,
-            type_args,
-            ctx.expr_position(expr_id),
-        );
+        let witnesses =
+            vlie_inference_invocation_checks::invocation_checks::explicit_type_arg_types(
+                ctx,
+                type_args,
+                ctx.expr_position(expr_id),
+            );
         InferTy::Resolved(Type::new(
             ctx.db,
             TypeKind::Applied {

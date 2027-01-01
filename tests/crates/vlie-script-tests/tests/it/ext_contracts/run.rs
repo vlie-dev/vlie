@@ -7,9 +7,14 @@ mod cases {
     use vlie_core::FileId;
     use vlie_salsa::{CallCancellation, VlieDatabase};
 
-    use vlie_script_execution::{run::{Run, Stop}, snapshot::StagedTurns};
     use vlie_script_execution::Limits;
-    use vlie_script_execution::snapshot::{Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot};
+    use vlie_script_execution::snapshot::{
+        Analysis, CodeActionMode, OverlayError, Snapshot, StagedChange, StagedSnapshot,
+    };
+    use vlie_script_execution::{
+        run::{Run, Stop},
+        snapshot::StagedTurns,
+    };
 
     struct StagedReadAnalysis;
     impl Analysis for StagedReadAnalysis {
@@ -40,19 +45,21 @@ mod cases {
 
     #[test]
     fn shown_path_strips_root_slash_and_draft_errors_preserve_their_cause() {
-        let new_run = || Run::new(
-            Snapshot {
-                db: VlieDatabase::default(),
-                root: "/".into(),
-                analysis: Arc::new(StagedReadAnalysis),
-                scripts: vlie_script_api::packaged_scripts(Vec::new),
-            },
-            vlie_extension_starlark::Stability::Experimental,
-            Limits::default(),
-            false,
-            None,
-            None,
-        );
+        let new_run = || {
+            Run::new(
+                Snapshot {
+                    db: VlieDatabase::default(),
+                    root: "/".into(),
+                    analysis: Arc::new(StagedReadAnalysis),
+                    scripts: vlie_script_api::packaged_scripts(Vec::new),
+                },
+                vlie_extension_starlark::Stability::Experimental,
+                Limits::default(),
+                false,
+                None,
+                None,
+            )
+        };
         let run = new_run();
         assert_eq!(run.shown_path("/src/A.java"), "src/A.java");
         assert_eq!(run.shown_path("relative.java"), "relative.java");

@@ -1,20 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use gen_lsp_types::{
-    DidOpenTextDocumentParams,
-    TextDocumentItem,
-};
+use gen_lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
 
-use vlie_lsp_workspace_indexing::{Classpath, Scan};
 use std::future::Future;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vlie_lsp_session::{uri, router::Router};
-use vlie_lsp_session::server::ServerState;
-use vlie_lsp_workspace_indexing::{Scanned, ClasspathResult};
 use vlie_lsp_delivery::window::Progress;
+use vlie_lsp_session::server::ServerState;
+use vlie_lsp_session::{router::Router, uri};
+use vlie_lsp_workspace_indexing::{Classpath, Scan};
+use vlie_lsp_workspace_indexing::{ClasspathResult, Scanned};
 use vlie_salsa::AvailabilityLevel;
 use vlie_vfs::Vfs;
 
@@ -393,8 +390,8 @@ impl Warming {
 /// named with `tag` so two roots' classpaths can be told apart.
 fn root_with_dependencies(tag: &str) -> (tempfile::TempDir, Vec<PathBuf>) {
     let root = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jars: Vec<PathBuf> = ["java-fixtures.jar", "kotlin-fixtures.jar"]
         .into_iter()
         .map(|name| {
@@ -609,7 +606,10 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
         let progress = Progress::unreported(state.client.clone());
         state.workspace.indexing = Some(progress.clone());
         state.workspace.scanning_sources = true;
-        vlie_lsp_session::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
+        vlie_lsp_session::workspace::files_changed(
+            &mut state,
+            [(paths[1].clone(), ChangeKind::Modified)],
+        );
         state.scanned(if failed {
             Scanned::Failed {
                 progress,
@@ -651,7 +651,10 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             ),
         )
         .unwrap();
-        vlie_lsp_session::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
+        vlie_lsp_session::workspace::files_changed(
+            &mut state,
+            [(paths[1].clone(), ChangeKind::Modified)],
+        );
         assert_eq!(
             level(&state, &roots[0].join("A.java")),
             Some(Severity::Warning)
@@ -684,7 +687,10 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             "[project]\njava_version = 18\n[lint.rules]\nJ50001 = \"error\"\n",
         )
         .unwrap();
-        vlie_lsp_session::workspace::files_changed(&mut state, [(paths[0].clone(), ChangeKind::Modified)]);
+        vlie_lsp_session::workspace::files_changed(
+            &mut state,
+            [(paths[0].clone(), ChangeKind::Modified)],
+        );
         assert_eq!(
             level(&state, &roots[0].join("A.java")),
             Some(Severity::Error)

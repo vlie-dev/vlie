@@ -8,9 +8,11 @@ use vlie_salsa::VlieDatabase;
 
 use std::path::Path;
 use vlie_vfs::Vfs;
-use vlie_workspace_git::{bootstrap_workspace_interned, prepare_sibling_attach, apply_prepared_attach};
-use vlie_workspace::interner::{ContentInterner, InternerPartition};
 use vlie_workspace::interner::TenantId;
+use vlie_workspace::interner::{ContentInterner, InternerPartition};
+use vlie_workspace_git::{
+    apply_prepared_attach, bootstrap_workspace_interned, prepare_sibling_attach,
+};
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")

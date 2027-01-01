@@ -21,7 +21,6 @@ use super::turns::{Access, Turns};
 use super::{Collector, Refreshed, UsageCollected};
 use vlie_lsp_execution::Snapshots;
 
-
 /// One view of an open document, as a snapshot had it.
 struct Buffer {
     id: FileId,
@@ -118,7 +117,8 @@ impl IndexWrite {
     pub fn new(collector: &Collector, roots: &[PathBuf], vfs: &Vfs) -> Self {
         Self {
             // The main loop can install another scan while this job runs.
-            stores: collector.stores
+            stores: collector
+                .stores
                 .iter()
                 .map(|folder| FolderSnapshot {
                     store: folder.store.clone(),
@@ -128,13 +128,9 @@ impl IndexWrite {
             permits: Permits::new(collector.local_gate.clone(), roots),
             turns: collector.turns.clone(),
             reader: vfs.disk_reader(),
-            overlays: vfs.overlay_files()
-                .map(|file| {
-                    (
-                        vfs.file_path(file).to_path_buf(),
-                        vfs.ids_of(file),
-                    )
-                })
+            overlays: vfs
+                .overlay_files()
+                .map(|file| (vfs.file_path(file).to_path_buf(), vfs.ids_of(file)))
                 .collect(),
         }
     }
@@ -146,10 +142,7 @@ impl IndexWrite {
     /// # Errors
     ///
     /// Returns `Err` when a permit's lock file can't be opened or locked.
-    pub fn collect(
-        &self,
-        snapshots: &mut Snapshots,
-    ) -> Option<std::io::Result<UsageCollected>> {
+    pub fn collect(&self, snapshots: &mut Snapshots) -> Option<std::io::Result<UsageCollected>> {
         let mut access = Access::new(snapshots, &self.turns);
         let started = access.read(|db| {
             let held = self.permits.hold(db)?;

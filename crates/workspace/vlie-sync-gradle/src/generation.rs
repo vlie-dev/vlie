@@ -139,10 +139,7 @@ fn has_skip_native_codegen(args: &[PathBuf]) -> bool {
 
 /// Persist `outcome` beside `output_path` before the model run starts,
 /// so interrupted recovery restores its source-generation attribution.
-pub fn save_outcome(
-    output_path: &Path,
-    outcome: &GenerationOutcome,
-) -> Result<(), SyncError> {
+pub fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) -> Result<(), SyncError> {
     let path = state_path_for(output_path);
     if outcome.is_empty() {
         return clear_generation_state(output_path);

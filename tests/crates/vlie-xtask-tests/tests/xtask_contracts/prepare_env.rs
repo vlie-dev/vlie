@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask::ci::prepare_env::*;
     use std::path::{Path, PathBuf};
+    use vlie_xtask::ci::prepare_env::*;
     use vlie_xtask_core::workspace::workspace_root;
 
     /// The harness judges a fixture by the javac that recorded its verdict.

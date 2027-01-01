@@ -488,8 +488,8 @@ ref: `compiler.warn.dc.missing.param`. Message:
 
 ### `quickfix` code actions
 
-No code of the `reference` group has a `quickfix` code action, because none has an
-evident repair:
+No code of the `reference` group has a `quickfix` code action, because
+none has an evident repair:
 
 | Codes                        | No evident repair because                                       |
 | ---------------------------- | --------------------------------------------------------------- |

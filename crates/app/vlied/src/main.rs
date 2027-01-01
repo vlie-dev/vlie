@@ -1,8 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-
-use vlied::{allocator, command::run_command, daemon, invocation::{self, Invocation}, process::{exit_on_panic, terminal_state, worker_exit_code}};
+use vlied::{
+    allocator,
+    command::run_command,
+    daemon,
+    invocation::{self, Invocation},
+    process::{exit_on_panic, terminal_state, worker_exit_code},
+};
 
 #[global_allocator]
 static GLOBAL: allocator::CountingAlloc = allocator::CountingAlloc::new();
@@ -92,9 +97,7 @@ fn main() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default_hook(info);
-        if exit_on_panic()
-            && !vlie_runtime::isolation::is_isolated()
-        {
+        if exit_on_panic() && !vlie_runtime::isolation::is_isolated() {
             std::process::exit(2);
         }
     }));

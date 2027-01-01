@@ -8,10 +8,10 @@
 //! it, and the next night has another tag, so it goes too. Nothing but a tag
 //! `nightly-YYYYMMDD` is ever deleted.
 
-use std::io::Write as _;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde_json::Value;
+use std::io::Write as _;
 
 use super::is_nightly;
 use vlie_xtask_core::actions;
@@ -94,4 +94,3 @@ pub fn outdated<'a>(releases: &'a [Value], refs: &'a [Value], keep: usize) -> Re
             .collect(),
     })
 }
-

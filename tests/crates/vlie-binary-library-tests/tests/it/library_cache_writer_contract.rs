@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
 use vlie_binary_declarations::ClassStub;
 use vlie_library_index::{cache_writer::*, disk_cache, symbol_cache::ArchiveValue};
 

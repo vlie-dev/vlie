@@ -153,9 +153,10 @@ analysis (`vlie-analysis`).
 
 ### `quickfix` code actions
 
-None of `K05001`–`K05003` offers a `quickfix` code action: resolving a redeclaration
-or conflicting overload requires choosing which declaration to rename,
-change, or delete, which has no single evident edit.
+None of `K05001`–`K05003` offers a `quickfix` code action: resolving a
+redeclaration or conflicting overload requires choosing which
+declaration to rename, change, or delete, which has no single evident
+edit.
 
 ### Conditions
 

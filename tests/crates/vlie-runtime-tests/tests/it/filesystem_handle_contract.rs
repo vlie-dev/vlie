@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::io::Read;
 use std::io::{self, Write as _};
-use std::path::PathBuf;
 #[cfg(unix)]
 use std::path::Path;
-use vlie_runtime::filesystem::*;
+use std::path::PathBuf;
 use vlie_runtime::filesystem::test_utils as platform;
-use vlie_runtime::filesystem::test_utils::{walk, remove_tree};
-use std::io::Read;
+use vlie_runtime::filesystem::test_utils::{remove_tree, walk};
+use vlie_runtime::filesystem::*;
 
 #[test]
 fn authorized_handles_select_and_keep_the_open_object() {
@@ -275,8 +275,7 @@ fn rename_workspace_file_no_replace_refuses_existing_target_and_moves_absent() {
     assert_eq!(std::fs::read(&existing).unwrap(), b"keep");
 
     let (moved_parent, moved_name) = scope.parent(&moved, true).unwrap();
-    platform::rename_file_no_replace(&from_parent, &from_name, &moved_parent, &moved_name)
-        .unwrap();
+    platform::rename_file_no_replace(&from_parent, &from_name, &moved_parent, &moved_name).unwrap();
     assert!(!src.exists());
     assert_eq!(std::fs::read(&moved).unwrap(), b"source");
 
@@ -306,8 +305,8 @@ fn exclusive_rename_refuses_a_late_destination() {
     assert_eq!(std::fs::read(&source).unwrap(), b"source");
     assert_eq!(std::fs::read(&target).unwrap(), b"late destination");
 
-    let error = platform::rename_exclusive(rustix::fs::CWD, &source, rustix::fs::CWD, &target)
-        .unwrap_err();
+    let error =
+        platform::rename_exclusive(rustix::fs::CWD, &source, rustix::fs::CWD, &target).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(std::fs::read(&source).unwrap(), b"source");
     assert_eq!(std::fs::read(&target).unwrap(), b"late destination");

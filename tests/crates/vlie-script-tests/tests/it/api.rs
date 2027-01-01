@@ -12,8 +12,8 @@ use vlie_core::FileId;
 use vlie_extension_starlark::args::{ArgDecl, ArgSchema, ArgType};
 use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
-    Analysis, Arguments, CodeActionMode, Limits, PackagedScriptInfo, PackagedScripts, Script, ScriptError,
-    Snapshot, TransactionHostError, packaged_scripts,
+    Analysis, Arguments, CodeActionMode, Limits, PackagedScriptInfo, PackagedScripts, Script,
+    ScriptError, Snapshot, TransactionHostError, packaged_scripts,
 };
 
 use crate::support::{ROOT, invocation, text, workspace};
@@ -141,7 +141,12 @@ impl Analysis for Full {
         Ok(tx)
     }
 
-    fn diagnostics(&self, db: &VlieDatabase, files: &[FileId], fixes: CodeActionMode) -> Option<Vec<Value>> {
+    fn diagnostics(
+        &self,
+        db: &VlieDatabase,
+        files: &[FileId],
+        fixes: CodeActionMode,
+    ) -> Option<Vec<Value>> {
         let record = |&file: &FileId| {
             let path = db.lookup_file(file)?.path(db).strip_prefix("/w/")?;
             let at = serde_json::json!({"start": {"line": 0, "character": 0},

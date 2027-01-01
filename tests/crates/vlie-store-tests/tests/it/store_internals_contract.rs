@@ -6,8 +6,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use vlie_store::*;
 use vlie_store::test_utils::{PublisherRegistry, encode_seq_record, is_publisher_lease_file};
+use vlie_store::*;
 
 const INITIAL_MAP_SIZE: usize = 1 << 20;
 
@@ -23,7 +23,8 @@ fn sequential_reads_on_different_threads_reuse_one_reader_slot() {
     store
         .write(|w| w.put(Table::ItemTree, b"key", &42u32))
         .unwrap();
-    let (_observer, slots) = super::store_observations::observe("vlie_store::reader", "reader_slots");
+    let (_observer, slots) =
+        super::store_observations::observe("vlie_store::reader", "reader_slots");
     let read = || assert_eq!(store.get::<u32>(Table::ItemTree, b"key"), Some(42));
     read();
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
@@ -52,9 +53,16 @@ fn review_store_open_is_independent_of_another_directory() {
     use std::sync::mpsc::{self, Receiver, Sender};
     use tracing_subscriber::prelude::*;
 
-    struct HoldOpen { ready: Sender<()>, release: parking_lot::Mutex<Receiver<()>> }
+    struct HoldOpen {
+        ready: Sender<()>,
+        release: parking_lot::Mutex<Receiver<()>>,
+    }
     impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for HoldOpen {
-        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
             if event.metadata().target() == "vlie_store::registry" {
                 self.ready.send(()).unwrap();
                 self.release.lock().recv().unwrap();
@@ -66,7 +74,10 @@ fn review_store_open_is_independent_of_another_directory() {
     let (ready, opened) = mpsc::channel();
     let (release, permit) = mpsc::channel();
     let opening = std::thread::spawn(move || {
-        let subscriber = tracing_subscriber::registry().with(HoldOpen { ready, release: parking_lot::Mutex::new(permit) });
+        let subscriber = tracing_subscriber::registry().with(HoldOpen {
+            ready,
+            release: parking_lot::Mutex::new(permit),
+        });
         tracing::subscriber::with_default(subscriber, || Store::shared(first.path()).unwrap());
     });
     opened.recv_timeout(Duration::from_secs(30)).unwrap();
@@ -198,9 +209,11 @@ fn compaction_prunes_obsolete_versions_without_discarding_current_entries() {
         used.extend_from_slice(&version.to_be_bytes());
         store
             .write(|writer| {
-                store
-                    .test_meta()
-                    .put(writer.test_txn(), &used, &u64::from(version).to_le_bytes())?;
+                store.test_meta().put(
+                    writer.test_txn(),
+                    &used,
+                    &u64::from(version).to_le_bytes(),
+                )?;
                 writer.put(Table::Stubs, b"k", &version)
             })
             .unwrap();
@@ -216,7 +229,8 @@ fn compaction_prunes_obsolete_versions_without_discarding_current_entries() {
 #[test]
 fn a_write_larger_than_the_map_grows_it() {
     let (_dir, store) = store();
-    let (_observer, map_size) = super::store_observations::observe("vlie_store::mapping", "map_size");
+    let (_observer, map_size) =
+        super::store_observations::observe("vlie_store::mapping", "map_size");
     let chunk = vec![0xA5u8; 512 * 1024];
     for i in 0u32..8 {
         store
@@ -245,7 +259,8 @@ fn maintenance_reports_held_writer_and_corruption() {
         );
     }
     drop(locked);
-    let corruption: Result<(), StoreError> = store.read(|_| Err(StoreError::Corrupt { table: "test" }));
+    let corruption: Result<(), StoreError> =
+        store.read(|_| Err(StoreError::Corrupt { table: "test" }));
     assert!(corruption.is_err());
     assert!(inspect(dir.path()).unwrap().corrupt);
     drop(store);
@@ -639,11 +654,7 @@ fn delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease
         .open(&peer2_lock_path)
         .unwrap();
     peer2_lock.try_lock().unwrap();
-    std::fs::write(
-        &peer2_seq_path,
-        encode_seq_record(current_seq),
-    )
-    .unwrap();
+    std::fs::write(&peer2_seq_path, encode_seq_record(current_seq)).unwrap();
 
     // Peer 1 finishes (or crashes and releases its OS lock); marker prunes
     // immediately even though Peer 2 is still live!
@@ -674,11 +685,7 @@ fn delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease
         .open(pub_dir.join("p-99993-legacy.lock"))
         .unwrap();
     seq0_lock.try_lock().unwrap();
-    std::fs::write(
-        pub_dir.join("p-99993-legacy.seq"),
-        encode_seq_record(0),
-    )
-    .unwrap();
+    std::fs::write(pub_dir.join("p-99993-legacy.seq"), encode_seq_record(0)).unwrap();
     store
         .write(|w| {
             store.test_meta().put(w.test_txn(), &legacy_key, &[])?;
@@ -698,7 +705,9 @@ fn malformed_retirement_metadata_fails_as_corrupt() {
     let (_dir1, store1) = store();
     store1
         .write(|w| {
-            store1.test_meta().put(w.test_txn(), b"retire-seq", b"bad")?;
+            store1
+                .test_meta()
+                .put(w.test_txn(), b"retire-seq", b"bad")?;
             Ok(())
         })
         .unwrap();

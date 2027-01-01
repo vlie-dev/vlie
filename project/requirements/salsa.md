@@ -29,9 +29,9 @@ Every tracked function MUST take the one `Db` trait defined in
 - verifier: person
 
 Only the LSP main loop or CLI main thread MUST mutate shared workspace
-inputs. A read request MUST leave those inputs and their revision intact;
-commands that select alternate source or diagnostic settings use an
-independent database.
+inputs. A read request MUST leave those inputs and their revision
+intact; commands that select alternate source or diagnostic settings use
+an independent database.
 
 ## REQ-1032
 
@@ -83,7 +83,8 @@ lowering, formatting, or cursor lookup.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
@@ -170,7 +171,8 @@ a `// SAFETY:` comment naming the specific blocker that makes the
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 The Salsa query graph MUST NOT be serialized to disk.
@@ -385,7 +387,8 @@ private database, whose writes cannot cancel a shared snapshot.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -415,7 +418,8 @@ persisted index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/usage_freshness.rs,
@@ -437,7 +441,8 @@ changed supertype.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/workspace_store_identity.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,

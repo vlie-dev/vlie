@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_script_api::{describe::{LIST_CHARS, script_list, named}, PackagedScriptInfo};
     use vlie_extension_starlark::args::ArgSchema;
+    use vlie_script_api::{
+        PackagedScriptInfo,
+        describe::{LIST_CHARS, named, script_list},
+    };
 
     fn script_info(name: &str, description: &str) -> PackagedScriptInfo {
         PackagedScriptInfo {

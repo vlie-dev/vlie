@@ -377,7 +377,16 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
         conditions,
         projects,
     };
-    let verdict = if args.gate { Some(gate::evaluate_mode(&record, &gaps.failures, &gaps.without_tokens, args.checks_only)) } else { None };
+    let verdict = if args.gate {
+        Some(gate::evaluate_mode(
+            &record,
+            &gaps.failures,
+            &gaps.without_tokens,
+            args.checks_only,
+        ))
+    } else {
+        None
+    };
     if args.checks_only {
         record.retain_checks();
         record.print_checks();
@@ -483,7 +492,9 @@ fn session(
         .arg("lsp")
         .env("VLIE_NO_RELEASE_CHECK", "1")
         .env("VLIE_NO_DAEMON", "1");
-    if !checks_only { command.env("VLIE_LOG", tokens::LOG_FILTER); }
+    if !checks_only {
+        command.env("VLIE_LOG", tokens::LOG_FILTER);
+    }
     let mut client = Client::spawn(command, None, Box::new(reply_to))?;
     let sampler = if gate {
         Some(Sampler::start(
@@ -596,7 +607,14 @@ fn session(
         } else {
             (hooks.kotlin_sites)(file, &text)
         };
-        let result = gate::soak(&mut client, &uri, &candidates, &sampler, &mut figures, checks_only);
+        let result = gate::soak(
+            &mut client,
+            &uri,
+            &candidates,
+            &sampler,
+            &mut figures,
+            checks_only,
+        );
         if let Err(error) = result {
             failures.push(format!("soak: {error:#}"));
         }
@@ -650,7 +668,12 @@ pub fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Re
 
 /// Wait for a diagnostic response against a supplied monotonic clock. A
 /// cancellation can be retried only within the original request deadline.
-pub fn readiness_with_clock(client: &mut Client, uri: &str, timeout: Duration, mut now: impl FnMut() -> Instant) -> Result<Response> {
+pub fn readiness_with_clock(
+    client: &mut Client,
+    uri: &str,
+    timeout: Duration,
+    mut now: impl FnMut() -> Instant,
+) -> Result<Response> {
     let deadline = now() + timeout;
     let mut last_cancellation = None;
     loop {
@@ -670,10 +693,7 @@ pub fn readiness_with_clock(client: &mut Client, uri: &str, timeout: Duration, m
         };
         match &response.result {
             Ok(_) => return Ok(response),
-            Err(error)
-                if error["code"].as_i64() == Some(SERVER_CANCELLED)
-                    && now() < deadline =>
-            {
+            Err(error) if error["code"].as_i64() == Some(SERVER_CANCELLED) && now() < deadline => {
                 last_cancellation = Some(error.clone());
             }
             Err(error) => bail!("{error}"),
@@ -696,7 +716,13 @@ pub fn keystrokes_with(
     keystrokes_mode(client, uri, text, keystroke_line, false)
 }
 
-fn keystrokes_mode(client: &mut Client, uri: &str, text: &str, keystroke_line: fn(&str, &str) -> usize, checks_only: bool) -> Result<Vec<f64>> {
+fn keystrokes_mode(
+    client: &mut Client,
+    uri: &str,
+    text: &str,
+    keystroke_line: fn(&str, &str) -> usize,
+    checks_only: bool,
+) -> Result<Vec<f64>> {
     let warm = client.request(
         "textDocument/foldingRange",
         json!({"textDocument": {"uri": uri}}),
@@ -734,7 +760,11 @@ fn keystrokes_mode(client: &mut Client, uri: &str, text: &str, keystroke_line: f
 
 /// A successful sample is a presence marker during correctness-only runs.
 fn sample_seconds(end: Instant, start: Instant, checks_only: bool) -> f64 {
-    if checks_only { 0.0 } else { seconds(end, start) }
+    if checks_only {
+        0.0
+    } else {
+        seconds(end, start)
+    }
 }
 
 /// The seconds from `start` to `end`, zero when `end` came first.
@@ -883,4 +913,3 @@ pub fn reply_to(request: &Value) -> Value {
         _ => Value::Null,
     }
 }
-

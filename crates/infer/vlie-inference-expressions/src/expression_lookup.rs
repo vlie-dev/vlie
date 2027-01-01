@@ -17,13 +17,13 @@ use vlie_inference_receiver_lookup::java_accessor_shapes::Getters;
 use vlie_declaration_types::FieldScope;
 use vlie_inference_candidate_preparation::value_member_lookup::select_field_for_use;
 use vlie_inference_candidate_preparation::value_member_lookup::select_field_on_receiver_for_use;
+use vlie_inference_expression_disambiguation::path_and_field_attribution::finish_selected_field;
+use vlie_inference_expression_disambiguation::path_and_field_attribution::names_a_value_or_type;
+use vlie_inference_expression_disambiguation::path_and_field_attribution::package_qualified_property;
+use vlie_inference_expression_disambiguation::path_and_field_attribution::record_selected_field;
+use vlie_inference_expression_disambiguation::path_and_field_attribution::report_missing_package_member;
+use vlie_inference_expression_disambiguation::path_and_field_attribution::resolve_field_on_narrowed;
 use vlie_inference_flow_attribution::smart_cast_application::field_smartcast;
-use vlie_inference_type_lookup::body_scope_type_lookup::bounds_fully_resolved;
-use vlie_inference_type_lookup::body_scope_type_lookup::check_top_level_visible;
-use vlie_inference_type_lookup::body_scope_type_lookup::class_name_type;
-use vlie_inference_type_lookup::body_scope_type_lookup::innermost_class;
-use vlie_inference_type_lookup::body_scope_type_lookup::report_inaccessible_enclosing_type;
-use vlie_inference_type_lookup::body_scope_type_lookup::report_instance_field_through_type;
 use vlie_inference_member_attribution::member_access_and_type_resolution::check_member_visible;
 use vlie_inference_member_attribution::member_access_and_type_resolution::inaccessible_type_visibility;
 use vlie_inference_member_attribution::member_access_and_type_resolution::known_callback_top;
@@ -32,18 +32,18 @@ use vlie_inference_member_attribution::member_access_and_type_resolution::nested
 use vlie_inference_member_attribution::member_access_and_type_resolution::report_inaccessible_type;
 use vlie_inference_member_attribution::member_access_and_type_resolution::resolve_new_class_type;
 use vlie_inference_overload_applicability::member_type_lookup::member_type_from_index;
-use vlie_inference_expression_disambiguation::path_and_field_attribution::finish_selected_field;
-use vlie_inference_expression_disambiguation::path_and_field_attribution::names_a_value_or_type;
-use vlie_inference_expression_disambiguation::path_and_field_attribution::package_qualified_property;
-use vlie_inference_expression_disambiguation::path_and_field_attribution::record_selected_field;
-use vlie_inference_expression_disambiguation::path_and_field_attribution::report_missing_package_member;
-use vlie_inference_expression_disambiguation::path_and_field_attribution::resolve_field_on_narrowed;
 use vlie_inference_type_attribution::member_type_projection::PackageProperty;
 use vlie_inference_type_attribution::member_type_projection::enum_constant_member;
 use vlie_inference_type_attribution::member_type_projection::every_class_is_declared;
 use vlie_inference_type_attribution::member_type_projection::qualified_package_type_id;
 use vlie_inference_type_attribution::member_type_projection::qualifier_prefix_package;
 use vlie_inference_type_attribution::member_type_projection::supertypes_fully_resolved;
+use vlie_inference_type_lookup::body_scope_type_lookup::bounds_fully_resolved;
+use vlie_inference_type_lookup::body_scope_type_lookup::check_top_level_visible;
+use vlie_inference_type_lookup::body_scope_type_lookup::class_name_type;
+use vlie_inference_type_lookup::body_scope_type_lookup::innermost_class;
+use vlie_inference_type_lookup::body_scope_type_lookup::report_inaccessible_enclosing_type;
+use vlie_inference_type_lookup::body_scope_type_lookup::report_instance_field_through_type;
 
 /// The type of `A.field_name` where `A` is a class's name, which reads no
 /// instance member: a static field or property of the class, a type nested in
@@ -381,13 +381,9 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             return ctx.error_ty();
         }
         if let Some(ty) =
-            vlie_inference_expression_disambiguation::extension_property_attribution::infer_access::<Walk>(
-                ctx,
-                expr_id,
-                receiver_expr,
-                receiver_t,
-                field_name,
-            )
+            vlie_inference_expression_disambiguation::extension_property_attribution::infer_access::<
+                Walk,
+            >(ctx, expr_id, receiver_expr, receiver_t, field_name)
         {
             return ty;
         }
@@ -443,13 +439,9 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             );
         }
         if let Some(ty) =
-            vlie_inference_expression_disambiguation::extension_property_attribution::infer_access::<Walk>(
-                ctx,
-                expr_id,
-                receiver_expr,
-                receiver_t,
-                field_name,
-            )
+            vlie_inference_expression_disambiguation::extension_property_attribution::infer_access::<
+                Walk,
+            >(ctx, expr_id, receiver_expr, receiver_t, field_name)
         {
             return ty;
         }
@@ -592,9 +584,14 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return ctx.error_ty();
     }
 
-    if let Some(ty) = vlie_inference_expression_disambiguation::extension_property_attribution::infer_access::<
-        Walk,
-    >(ctx, expr_id, receiver_expr, receiver_t, field_name)
+    if let Some(ty) =
+        vlie_inference_expression_disambiguation::extension_property_attribution::infer_access::<Walk>(
+            ctx,
+            expr_id,
+            receiver_expr,
+            receiver_t,
+            field_name,
+        )
     {
         return ty;
     }
@@ -604,12 +601,11 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // type from a type test provides it, report the stability diagnostic on
     // the receiver and type the access against the narrowed type.
     if !vlie_inference_context::utils::is_java(ctx)
-        && let Some(test) =
-            vlie_inference_call_selection::unstable_smartcast::take_receiver_test(
-                ctx,
-                receiver_expr,
-                receiver_t,
-            )
+        && let Some(test) = vlie_inference_call_selection::unstable_smartcast::take_receiver_test(
+            ctx,
+            receiver_expr,
+            receiver_t,
+        )
     {
         if let Some(ty) = resolve_field_on_narrowed::<Walk>(
             ctx,
@@ -637,21 +633,21 @@ pub fn infer_field_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // or when flow establishes an exclusion or refuses an unstable guard.
     let receiver_is_any = receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny);
     let known_top = receiver_is_any && known_callback_top(ctx, receiver_expr);
-    let flow_refuses_member = receiver_is_any
-        && vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<Walk>(
-            ctx,
-            receiver_expr,
-        )
-        .is_some_and(|target| {
-            !ctx.refinements.exclusions(&target).is_empty()
-                || vlie_inference_contract_attribution_kotlin::narrow_places::unstable_alias(
-                    ctx,
-                    receiver_expr,
-                    &target,
-                )
-                || (ctx.safe_call_inner.contains_key(&expr_id)
-                    && ctx.refinements.has_type_narrowing(&target))
-        });
+    let flow_refuses_member =
+        receiver_is_any
+            && vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<
+                Walk,
+            >(ctx, receiver_expr)
+            .is_some_and(|target| {
+                !ctx.refinements.exclusions(&target).is_empty()
+                    || vlie_inference_contract_attribution_kotlin::narrow_places::unstable_alias(
+                        ctx,
+                        receiver_expr,
+                        &target,
+                    )
+                    || (ctx.safe_call_inner.contains_key(&expr_id)
+                        && ctx.refinements.has_type_narrowing(&target))
+            });
     if matches!(
         ctx.fim().language,
         vlie_core::Language::Kotlin | vlie_core::Language::KotlinScript
@@ -765,15 +761,14 @@ pub fn report_missing_kotlin_field<'db, Walk: vlie_inference_context::ExprWalk<'
     if taken {
         return false;
     }
-    let kind =
-        vlie_inference_call_completion::call_result_completion::receiver_miss::<Walk>(
-            ctx,
-            expr_id,
-            field_name,
-            receiver,
-            vlie_inference_receiver_lookup::call_site::ReceiverAccess::Property(use_site),
-        )
-        .diagnostic();
+    let kind = vlie_inference_call_completion::call_result_completion::receiver_miss::<Walk>(
+        ctx,
+        expr_id,
+        field_name,
+        receiver,
+        vlie_inference_receiver_lookup::call_site::ReceiverAccess::Property(use_site),
+    )
+    .diagnostic();
     ctx.in_progress
         .diagnostics
         .push(vlie_diagnostics::Diagnostic::with_args(

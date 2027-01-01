@@ -3,7 +3,10 @@
 
 //! Observes the same storage operation events available to a running process.
 
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::prelude::*;
 
@@ -31,8 +34,15 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Counter {
     }
 }
 
-pub(crate) fn observe(target: &'static str, field: &'static str) -> (tracing::subscriber::DefaultGuard, Arc<AtomicU64>) {
+pub(crate) fn observe(
+    target: &'static str,
+    field: &'static str,
+) -> (tracing::subscriber::DefaultGuard, Arc<AtomicU64>) {
     let value = Arc::new(AtomicU64::new(u64::MAX));
-    let subscriber = tracing_subscriber::registry().with(Counter { target, field, value: Arc::clone(&value) });
+    let subscriber = tracing_subscriber::registry().with(Counter {
+        target,
+        field,
+        value: Arc::clone(&value),
+    });
     (tracing::subscriber::set_default(subscriber), value)
 }

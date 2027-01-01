@@ -130,11 +130,7 @@ impl ResourceWatch {
 
     /// Read and publish a fresh snapshot only if the listening generation
     /// still holds. A failed provider leaves the previous snapshot in place.
-    pub fn refresh(
-        &self,
-        generation: u64,
-        read: impl FnOnce() -> Vec<PackagedScript>,
-    ) -> bool {
+    pub fn refresh(&self, generation: u64, read: impl FnOnce() -> Vec<PackagedScript>) -> bool {
         let Ok(scripts) = resource_value(read) else {
             return false;
         };

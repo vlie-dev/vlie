@@ -11,7 +11,6 @@ use async_lsp::ResponseError;
 use vlie_lsp_protocol::cancellation::{is_cancellation, is_propagated};
 use vlie_runtime::scheduler::{Lane, Scheduler};
 
-
 /// A run of some work already handed to an analysis thread with its
 /// snapshot, to await.
 pub type Started<T> = Pin<Box<dyn Future<Output = Run<T>> + Send>>;

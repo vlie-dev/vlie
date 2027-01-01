@@ -11,8 +11,8 @@ use salsa::{Durability, Setter};
 use smol_str::SmolStr;
 use vlie_core::ContentHash;
 use vlie_salsa::{
-    AnalysisDraft, Db, FileId, Persisted, ReparseBase, SharedContent, SourceFile, VfsChange, VlieDatabase,
-    Workspace, apply_vfs_changes,
+    AnalysisDraft, Db, FileId, Persisted, ReparseBase, SharedContent, SourceFile, VfsChange,
+    VlieDatabase, Workspace, apply_vfs_changes,
 };
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 
@@ -120,9 +120,13 @@ impl<'a> Trial<'a> {
         layout: &SourceLayout,
         changes: &[TemporarySource],
     ) -> Result<Self, TemporarySourceError> {
-        let workspace = db.workspace().ok_or(TemporarySourceError::MissingWorkspace)?;
+        let workspace = db
+            .workspace()
+            .ok_or(TemporarySourceError::MissingWorkspace)?;
         let members = workspace.files(db).clone();
-        let inputs = changes.iter().any(|change| matches!(change, TemporarySource::Create { .. }))
+        let inputs = changes
+            .iter()
+            .any(|change| matches!(change, TemporarySource::Create { .. }))
             .then(|| Inputs::read(db));
         let mut trial = Self {
             db,
@@ -144,7 +148,10 @@ impl<'a> Trial<'a> {
     }
 
     fn created_ids(&self) -> Vec<FileId> {
-        self.created.iter().flat_map(|&id| self.vfs.ids_of(id)).collect()
+        self.created
+            .iter()
+            .flat_map(|&id| self.vfs.ids_of(id))
+            .collect()
     }
 
     fn flush_membership(&mut self) {

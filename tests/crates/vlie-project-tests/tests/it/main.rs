@@ -61,18 +61,18 @@ fn a_directory_with_only_an_ant_build_gets_no_model() {
     assert!(!root.join(".vlie/project.json").exists());
 }
 mod bazel_public;
+mod editorconfig_parser_contract;
 mod gradle_public;
 mod maven_public;
 mod model_api;
-mod sync_core_api;
 mod project_config_loading_contract;
-mod project_rule_schema;
-mod project_model_relocation;
+mod project_format_cache_contract;
 mod project_mapped_model;
+mod project_model_relocation;
 mod project_path_mapping_grammar;
 mod project_repo_filesystem_boundary;
+mod project_rule_schema;
 mod project_trust_canonicalization;
 mod project_trust_path_helpers;
-mod project_format_cache_contract;
-mod editorconfig_parser_contract;
+mod sync_core_api;
 mod sync_dispatch_contracts;

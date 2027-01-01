@@ -125,4 +125,3 @@ fn section(out: &mut String, ty: &Type) {
         let _ = write!(out, "\n```python\n{}\n```\n", method.example);
     }
 }
-

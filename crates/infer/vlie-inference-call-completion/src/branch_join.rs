@@ -14,8 +14,10 @@
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_type_model::{InferTy, Type, TypeKind};
 
+use vlie_inference_call_selection::branch_type_facts::{
+    complete, is_nothing, is_unknown, of_types,
+};
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_call_selection::branch_type_facts::{of_types, complete, is_unknown, is_nothing};
 
 /// The type of an expression that has the value of one of `branches`.
 pub fn of_branches<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -65,7 +67,9 @@ pub fn complete_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         || ctx.call_arguments.contains(&expr)
         || ctx.lambda_results.contains(&expr)
         || ctx.kotlin_branch_results.contains(&expr)
-        || !vlie_inference_call_selection::postponed_argument_facts::has_nested_branch_call::<Walk>(ctx, expr)
+        || !vlie_inference_call_selection::postponed_argument_facts::has_nested_branch_call::<Walk>(
+            ctx, expr,
+        )
     {
         return joined;
     }
@@ -73,14 +77,16 @@ pub fn complete_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // branch) contributes its nullability even before its argument is known.
     // The nullable result on the left of Elvis contributes only its non-null
     // part. Preserve that distinction when choosing a completion target.
-    if vlie_inference_call_selection::postponed_argument_facts::branch_results::<Walk>(ctx, expr).is_some_and(|leaves| {
-        leaves.into_iter().any(|(leaf, nullable_lhs)| {
-            !nullable_lhs
-                && ctx.nested_calls.get(&leaf).is_some_and(|call| {
-                    call.ret.nullability(ctx.db) == vlie_type_model::Nullability::Nullable
-                })
+    if vlie_inference_call_selection::postponed_argument_facts::branch_results::<Walk>(ctx, expr)
+        .is_some_and(|leaves| {
+            leaves.into_iter().any(|(leaf, nullable_lhs)| {
+                !nullable_lhs
+                    && ctx.nested_calls.get(&leaf).is_some_and(|call| {
+                        call.ret.nullability(ctx.db) == vlie_type_model::Nullability::Nullable
+                    })
+            })
         })
-    }) {
+    {
         target = target.or_null(ctx.db);
     }
     crate::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
@@ -125,7 +131,9 @@ pub fn inform_calls<'db>(
         if let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] {
             let args = args.to_vec();
             for arg in args {
-                informed.extend(vlie_inference_call_selection::unstable_smartcast::results(ctx, arg));
+                informed.extend(vlie_inference_call_selection::unstable_smartcast::results(
+                    ctx, arg,
+                ));
             }
         }
     }

@@ -221,18 +221,34 @@ impl Default for Prefetch {
 
 impl Prefetch {
     /// Number of worker handles that still reserve a seat.
-    pub fn worker_handles(&self) -> usize { self.workers.len() }
+    pub fn worker_handles(&self) -> usize {
+        self.workers.len()
+    }
 
     /// Number of workers currently occupying a seat.
-    pub fn active_workers(&self) -> usize { self.shared.state.lock().alive() }
+    pub fn active_workers(&self) -> usize {
+        self.shared.state.lock().alive()
+    }
 
     /// Whether all worker handles have completed.
-    pub fn workers_finished(&mut self) -> bool { self.workers.iter_mut().all(|(_, worker)| worker.finished()) }
+    pub fn workers_finished(&mut self) -> bool {
+        self.workers.iter_mut().all(|(_, worker)| worker.finished())
+    }
 
     /// Reserve a seat with an unfinished shared worker to arrange a retirement test.
     #[cfg(feature = "test-utils")]
-    pub fn test_reserve_worker(&mut self, seat: usize, completion: tokio::sync::oneshot::Receiver<std::thread::Result<()>>) {
-        self.workers.push((seat, Worker::Shared { completion, admission: Arc::default() }));
+    pub fn test_reserve_worker(
+        &mut self,
+        seat: usize,
+        completion: tokio::sync::oneshot::Receiver<std::thread::Result<()>>,
+    ) {
+        self.workers.push((
+            seat,
+            Worker::Shared {
+                completion,
+                admission: Arc::default(),
+            },
+        ));
     }
 
     /// Remove and join the last worker in a controlled retirement schedule.

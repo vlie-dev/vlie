@@ -12,7 +12,8 @@ revised: 2026-12-25
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs]
+- tests:
+  [tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs]
 
 After a `.star` file, an extension manifest, or the extension lock file
 changes in a workspace, the next request the `vlied` daemon answers for
@@ -369,7 +370,8 @@ cleaning it up, and starting a live daemon.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
+- tests:
+  [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
@@ -388,7 +390,8 @@ binary's cache and corrupt concurrent writes from a running process.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]

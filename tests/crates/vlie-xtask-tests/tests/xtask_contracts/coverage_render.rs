@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use std::collections::{BTreeMap, BTreeSet};
     use vlie_xtask::ci::coverage::combine::Unit;
+    use vlie_xtask::ci::coverage::combine::{CrateEvidence, SCHEMA};
     use vlie_xtask::ci::coverage::model::{Count, FileCoverage};
     use vlie_xtask::ci::coverage::render::*;
-    use std::collections::{BTreeMap, BTreeSet};
-    use vlie_xtask::ci::coverage::combine::{CrateEvidence, SCHEMA};
-    use vlie_xtask::ci::coverage::{combine::{Report, UnitCrate, CrateReport, Merged, Gold, Slice}, model::{Files, Figures}};
+    use vlie_xtask::ci::coverage::{
+        combine::{CrateReport, Gold, Merged, Report, Slice, UnitCrate},
+        model::{Figures, Files},
+    };
     use vlie_xtask_verify::verify::coverage_plan::Mode;
 
     fn lines(covered: u64, total: u64) -> Figures {
@@ -28,7 +31,10 @@ mod cases {
         };
         let comparison = CrateEvidence {
             dir: "crates/a".to_owned(),
-            tests: BTreeMap::from([("vlie-a-tests".to_owned(), Some((0..4).map(|n| format!("it::test_{n}")).collect()))]),
+            tests: BTreeMap::from([(
+                "vlie-a-tests".to_owned(),
+                Some((0..4).map(|n| format!("it::test_{n}")).collect()),
+            )]),
             report: krate.report.clone(),
         };
         Report {
@@ -50,7 +56,16 @@ mod cases {
             }),
             integration_tests: BTreeMap::new(),
             comparison_crates: BTreeMap::from([("vlie-a".to_owned(), comparison)]),
-            gold_inputs: BTreeMap::from([("all".to_owned(), BTreeSet::from(["layers:kotlin:a.kt".to_owned()])), ("kind:layers".to_owned(), BTreeSet::from(["layers:kotlin:a.kt".to_owned()]))]),
+            gold_inputs: BTreeMap::from([
+                (
+                    "all".to_owned(),
+                    BTreeSet::from(["layers:kotlin:a.kt".to_owned()]),
+                ),
+                (
+                    "kind:layers".to_owned(),
+                    BTreeSet::from(["layers:kotlin:a.kt".to_owned()]),
+                ),
+            ]),
         }
     }
 

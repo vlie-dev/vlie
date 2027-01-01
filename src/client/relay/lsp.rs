@@ -5,15 +5,15 @@
 
 use std::path::Path;
 
-use tokio::sync::watch;
-use tokio::time::Instant;
 use crate::daemon::Call;
 use crate::editor_bridge::{Bridge, BridgeEnd, Conversation, Signals};
+use tokio::sync::watch;
+use tokio::time::Instant;
 use vlie_ipc::Channel;
 
 use super::{
-    End, Forwarding, INTERRUPT_PATIENCE, daemon_log_hint, end_of, interrupts,
-    lost_output, read_input_notifying, until, write_output,
+    End, Forwarding, INTERRUPT_PATIENCE, daemon_log_hint, end_of, interrupts, lost_output,
+    read_input_notifying, until, write_output,
 };
 use crate::client::connect;
 
@@ -85,4 +85,3 @@ pub(in crate::client) async fn relay(
         () = signals.editor_gone() => End::Exited(1),
     }
 }
-

@@ -349,7 +349,13 @@ impl Drop for InFlight<'_> {
     }
 }
 
-pub fn progress_line(done: usize, total: usize, name: &str, in_flight: usize, elapsed: f64) -> String {
+pub fn progress_line(
+    done: usize,
+    total: usize,
+    name: &str,
+    in_flight: usize,
+    elapsed: f64,
+) -> String {
     format!("  [{done}/{total}] {name} ({in_flight} in flight, {elapsed:.0}s elapsed)")
 }
 

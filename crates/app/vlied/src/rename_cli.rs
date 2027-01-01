@@ -11,7 +11,9 @@ use vlie_ide_navigation_targets::target::{TargetError, resolve_target_in_root};
 use vlie_ide_rename::rename::rename_declaration;
 use vlie_workspace_writes::write::WriteOptions;
 use vlied_check::Session;
-use vlied_edit_commands::transaction::{render_unified_diff, to_write_batch_with_reader, write_batch};
+use vlied_edit_commands::transaction::{
+    render_unified_diff, to_write_batch_with_reader, write_batch,
+};
 
 use crate::project_cli::{
     SyncReporting, ensure_model_current, format_error_chain, report_failure, report_sync_failure,

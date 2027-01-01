@@ -8,9 +8,12 @@ use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::{ChangeKind, DiskValidation, FileDurability, RawFileEvent, ValidatedChange, Vfs};
 
 /// Reread reports that preceded installation of the workspace scan.
-pub fn validate_replay(db: &VlieDatabase, vfs: &mut Vfs, events: &[RawFileEvent]) -> DiskValidation {
-    let mut validated = vfs
-        .validate_disk_events(events, |_| FileDurability::Medium);
+pub fn validate_replay(
+    db: &VlieDatabase,
+    vfs: &mut Vfs,
+    events: &[RawFileEvent],
+) -> DiskValidation {
+    let mut validated = vfs.validate_disk_events(events, |_| FileDurability::Medium);
     // The scan may have changed compilation membership between the original
     // event and this reread, even if the VFS already contains the disk text.
     let mut reported: rustc_hash::FxHashSet<_> =
@@ -65,4 +68,3 @@ pub fn validate_replay(db: &VlieDatabase, vfs: &mut Vfs, events: &[RawFileEvent]
     }
     validated
 }
-

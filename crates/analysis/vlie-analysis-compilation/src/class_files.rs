@@ -411,7 +411,9 @@ impl CompletedClassFiles {
 
     /// Class names recorded for all files, in compilation order.
     pub fn recorded_classes(&self) -> impl Iterator<Item = &(DeclOrigin, vlie_salsa::FqName)> {
-        self.compilations.values().flat_map(|entry| entry.by_file.values().flatten())
+        self.compilations
+            .values()
+            .flat_map(|entry| entry.by_file.values().flatten())
     }
 
     /// Create an empty accumulator.

@@ -12,11 +12,11 @@ use vlie_runtime::depth;
 use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
 
+use crate::synthetic_lowering::{raw, with_ctx};
 use vlie_hir_lower_kotlin::class_init::{class_init_parts, supertype_by_delegate};
 use vlie_hir_lower_kotlin::lower_kotlin::driver::{run_block, run_stmt_or_expr};
 use vlie_hir_lower_kotlin::lower_kotlin::expr::lower_expr as run_expr;
 use vlie_hir_lower_kotlin::lower_kotlin::{lower_function_body, lower_script_statements, members};
-use crate::synthetic_lowering::{raw, with_ctx};
 use vlie_hir_model::{Expr, FunctionLoc, Literal, LiteralKind, Pat, ScopeKind, Stmt};
 
 #[test]

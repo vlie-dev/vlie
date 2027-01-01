@@ -14,10 +14,10 @@ use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::Candidate;
 
+use vlie_inference_callback_attribution::method_reference_attribution::potentially_applicable;
 use vlie_inference_candidate_mapping::lambda_candidate_mapping::candidate_by_shape;
 use vlie_inference_candidate_mapping::lambda_candidate_mapping::map_kotlin_candidate;
 use vlie_inference_candidate_mapping::lambda_candidate_mapping::receiver_member_candidates;
-use vlie_inference_callback_attribution::method_reference_attribution::potentially_applicable;
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_inference_context::state::CallCandidates;
 use vlie_inference_functional::reference_targets::open_compound_input;
@@ -153,18 +153,23 @@ pub fn classifier_call_candidates<'db>(
     let Some(class) = class else {
         return CallCandidates::Functions(mapped(functions));
     };
-    let outer = vlie_inference_receiver_constraints::receiver_call_constraints::kotlin_constructor_outer(
-        ctx, expr_id, class,
-    );
-    let constructors = vlie_inference_candidate_preparation::candidate_preparation::kotlin_constructor_candidates(ctx, class, outer);
+    let outer =
+        vlie_inference_receiver_constraints::receiver_call_constraints::kotlin_constructor_outer(
+            ctx, expr_id, class,
+        );
+    let constructors =
+        vlie_inference_candidate_preparation::candidate_preparation::kotlin_constructor_candidates(
+            ctx, class, outer,
+        );
     functions.extend(constructors.available);
     let available = mapped(functions);
     if available.iter().any(fits) {
         return CallCandidates::Functions(available);
     }
     if let [_] = args {
-        let written =
-            vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, expr_id);
+        let written = vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(
+            ctx, expr_id,
+        );
         if let Some(function) = sam_constructor_parameter(ctx, class, &written) {
             return CallCandidates::SamConstructor(function);
         }
@@ -223,9 +228,7 @@ pub fn extension_by_shape<'db>(
     }
     let candidate = Candidate {
         called_on: Some(receiver),
-        ..vlie_inference_candidate_preparation::extension_candidate::candidate(
-            ctx, expr_id, name,
-        )?
+        ..vlie_inference_candidate_preparation::extension_candidate::candidate(ctx, expr_id, name)?
     };
     candidate_by_shape(ctx, expr_id, args, candidate)
 }
@@ -267,9 +270,8 @@ pub fn extension_callback_candidates<'db>(
                 !has_known || candidate_fits_known_args(ctx, &candidate, args, known_arg_tys)
             })
         };
-    let names = vlie_inference_candidate_mapping::kotlin_call_priority::by_priority(
-        ctx, &fits, &in_scope,
-    );
+    let names =
+        vlie_inference_candidate_mapping::kotlin_call_priority::by_priority(ctx, &fits, &in_scope);
     let candidates: Vec<Candidate<'db>> = names.iter().filter_map(map).collect();
     if !candidates.is_empty() || !has_known {
         return candidates;

@@ -4,14 +4,17 @@
 use la_arena::{Arena, Idx, RawIdx};
 use smallvec::SmallVec;
 
-use vlie_cfg_model::definite_assignment::{DefiniteAssignment, definite_assignment, definite_assignment_with_lambdas, final_write_violations, not_effectively_final, kotlin_reassignments, declared_in};
-use vlie_cfg_model::cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp, Terminator};
-use vlie_cfg_model::dataflow::{Analysis, Direction, solve};
-use vlie_cfg_model::bitset::BitSet;
-use vlie_hir_queries::{BindingId, ExprId};
-use std::sync::Arc;
 use rustc_hash::FxHashMap;
+use std::sync::Arc;
+use vlie_cfg_model::bitset::BitSet;
+use vlie_cfg_model::cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp, Terminator};
 use vlie_cfg_model::cfg::{NestedGraph, compute_predecessors};
+use vlie_cfg_model::dataflow::{Analysis, Direction, solve};
+use vlie_cfg_model::definite_assignment::{
+    DefiniteAssignment, declared_in, definite_assignment, definite_assignment_with_lambdas,
+    final_write_violations, kotlin_reassignments, not_effectively_final,
+};
+use vlie_hir_queries::{BindingId, ExprId};
 
 fn binding(n: u32) -> BindingId<'static> {
     Idx::from_raw(RawIdx::from_u32(n))

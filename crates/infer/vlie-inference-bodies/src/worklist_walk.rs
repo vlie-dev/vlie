@@ -169,7 +169,9 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
                     .record_point(FlowPoint::Enter(HirNode::Expr(id)));
                 stack.push(Step::CheckFlowReachability(id));
                 crate::expr::eval_one(ctx, id, &mut stack);
-                vlie_inference_expression_disambiguation::integer_literal::record_contextual_type(ctx, id);
+                vlie_inference_expression_disambiguation::integer_literal::record_contextual_type(
+                    ctx, id,
+                );
             }
             // The enclosing candidate checks this call after resuming its atoms.
             Step::CheckFlowReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
@@ -305,7 +307,9 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
         }
         PostStep::Expr(expr) => {
             crate::expr::post_expr(ctx, expr, stack);
-            vlie_inference_expression_disambiguation::integer_literal::record_contextual_type(ctx, expr);
+            vlie_inference_expression_disambiguation::integer_literal::record_contextual_type(
+                ctx, expr,
+            );
         }
         PostStep::AssignValue { target, value } => {
             // The value is in an assignment context (JLS 15.26 / Kotlin): it
@@ -337,9 +341,8 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             value,
             expected,
         } => {
-            if vlie_inference_candidate_mapping::assignment_plugin_receiver_fit::takes(
-                ctx, target,
-            ) {
+            if vlie_inference_candidate_mapping::assignment_plugin_receiver_fit::takes(ctx, target)
+            {
                 sched_child(stack, value);
             } else {
                 sched_child_with_expected(stack, value, Expected::Type(expected));

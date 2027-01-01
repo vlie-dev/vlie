@@ -3,9 +3,9 @@
 
 #[cfg(unix)]
 use vlie_ipc::{Address, Endpoint, Listener};
-#[cfg(unix)]
-use vlied_transport::listen::{Listeners, Origin, MAX_PENDING_HANDSHAKES};
 use vlied_transport::listen::RootPolicy;
+#[cfg(unix)]
+use vlied_transport::listen::{Listeners, MAX_PENDING_HANDSHAKES, Origin};
 
 #[cfg(unix)]
 #[tokio::test]

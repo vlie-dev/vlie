@@ -8,7 +8,6 @@ use vlie_test_support as _;
 mod catalog {
     use vlie_source_conformance_corpus::corpus::{UpstreamSource, upstream_sources};
 
-
     fn all_sources() -> Vec<UpstreamSource> {
         ["java", "kotlin"]
             .into_iter()
@@ -32,7 +31,7 @@ mod catalog {
 }
 
 mod extraction {
-    use vlie_source_conformance_corpus::corpus::check_common::{extract_project, collect_files};
+    use vlie_source_conformance_corpus::corpus::check_common::{collect_files, extract_project};
 
     #[test]
     fn directory_lookup_errors_propagate() {
@@ -72,8 +71,8 @@ mod extraction {
 }
 
 mod extraction_extraction_tests {
-    use vlie_source_conformance_corpus::corpus::check_common::extract_project;
     use vlie_core::Language;
+    use vlie_source_conformance_corpus::corpus::check_common::extract_project;
 
     #[test]
     fn every_section_owns_an_ordinal_key_whatever_its_name() {
@@ -239,9 +238,21 @@ mod check {
     use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 
     use super::unit::project_and_unit;
-    use vlie_source_conformance_corpus::corpus::{check::{scan_scope, check_paths, isolate_unit, accumulate_totals, ensure_no_failures, check_in, unpinned_warning, check_project}, check_common::{CorpusProject, extract_project}, check::unit::CheckedUnit, check::report::{Allowlist, DiagnosticRecord, UnitReport, ProjectReport, ReportTotals, DiagnosticStage, diagnostic_records}, check::javac::{self, JavacManifest, JavacOutcome, JavacVerdicts}};
-    use std::path::{Path, PathBuf};
     use anyhow::Result;
+    use std::path::{Path, PathBuf};
+    use vlie_source_conformance_corpus::corpus::{
+        check::javac::{self, JavacManifest, JavacOutcome, JavacVerdicts},
+        check::report::{
+            Allowlist, DiagnosticRecord, DiagnosticStage, ProjectReport, ReportTotals, UnitReport,
+            diagnostic_records,
+        },
+        check::unit::CheckedUnit,
+        check::{
+            accumulate_totals, check_in, check_paths, check_project, ensure_no_failures,
+            isolate_unit, scan_scope, unpinned_warning,
+        },
+        check_common::{CorpusProject, extract_project},
+    };
 
     fn unit_report(name: &str) -> UnitReport {
         UnitReport {
@@ -619,9 +630,13 @@ mod check_stack_size_tests {
 }
 
 mod unit {
-    use vlie_source_conformance_corpus::corpus::{check::unit::{check_unit, check_parse, silent_error_nodes}, check::report::{Allowlist, UnitReport}, check_common::{CorpusProject, SourceUnit}};
     use rustc_hash::FxHashMap;
     use vlie_core::Language;
+    use vlie_source_conformance_corpus::corpus::{
+        check::report::{Allowlist, UnitReport},
+        check::unit::{check_parse, check_unit, silent_error_nodes},
+        check_common::{CorpusProject, SourceUnit},
+    };
 
     pub(crate) fn project_and_unit(
         language: Language,
@@ -688,10 +703,14 @@ mod unit {
 }
 
 mod failures {
-    use vlie_source_conformance_corpus::corpus::{check::failures::{record, file_stem, save_all}, check::report::UnitReport, check_common::{CorpusProject, SourceUnit}};
-    use std::path::Path;
     use rustc_hash::FxHashMap;
+    use std::path::Path;
     use vlie_core::Language;
+    use vlie_source_conformance_corpus::corpus::{
+        check::failures::{file_stem, record, save_all},
+        check::report::UnitReport,
+        check_common::{CorpusProject, SourceUnit},
+    };
 
     fn project_and_unit(language: Language, source: &str) -> (CorpusProject, SourceUnit) {
         super::unit::project_and_unit(language, source)
@@ -862,9 +881,15 @@ mod failures {
 }
 
 mod hir {
-    use vlie_source_conformance_corpus::corpus::{check::hir::{catch_salsa_panic, check_hir, is_unwrapped_missing, project_database, collect_function_specs}, check_common::{CorpusProject, SourceUnit}};
     use vlie_core::Language;
     use vlie_salsa::Db as _;
+    use vlie_source_conformance_corpus::corpus::{
+        check::hir::{
+            catch_salsa_panic, check_hir, collect_function_specs, is_unwrapped_missing,
+            project_database,
+        },
+        check_common::{CorpusProject, SourceUnit},
+    };
     use vlie_syntax_kind::SyntaxKind;
 
     fn ptr(kind: SyntaxKind) -> vlie_hir_queries::CstPtr {
@@ -1096,20 +1121,26 @@ mod hir {
 }
 
 mod javac {
-    use vlie_source_conformance_corpus::corpus::{upstream_sources, check::javac::{JavacVerdicts, JavacManifest, VlieVerdict, Rejection, JavacOutcome}};
-
+    use vlie_source_conformance_corpus::corpus::{
+        check::javac::{JavacManifest, JavacOutcome, JavacVerdicts, Rejection, VlieVerdict},
+        upstream_sources,
+    };
 
     fn verdicts(rejected: &[(&str, Option<u32>)]) -> JavacVerdicts {
         JavacManifest::new(
             25,
             0,
             &upstream_sources("java").unwrap(),
-            rejected.iter().map(|(path, position)| Rejection {
-                path: (*path).to_string(),
-                position: *position,
-                key: "compiler.err.expected".to_string(),
-            }).collect(),
-        ).into_verdicts()
+            rejected
+                .iter()
+                .map(|(path, position)| Rejection {
+                    path: (*path).to_string(),
+                    position: *position,
+                    key: "compiler.err.expected".to_string(),
+                })
+                .collect(),
+        )
+        .into_verdicts()
     }
 
     fn vlie(first_error: Option<u32>) -> VlieVerdict {
@@ -1242,9 +1273,11 @@ mod javac {
 }
 
 mod report {
-    use vlie_source_conformance_corpus::corpus::check::report::{Allowlist, CorpusReport, UnitReport, ProjectReport, ReportTotals, render_report};
     use rustc_hash::FxHashSet;
     use std::fs;
+    use vlie_source_conformance_corpus::corpus::check::report::{
+        Allowlist, CorpusReport, ProjectReport, ReportTotals, UnitReport, render_report,
+    };
 
     fn project(path: &str, units: Vec<UnitReport>, skipped: Option<&str>) -> ProjectReport {
         ProjectReport {
@@ -1496,9 +1529,12 @@ mod report {
 }
 
 mod stored {
-    use vlie_source_conformance_corpus::corpus::check::report::{CorpusReport, ProjectReport, ReportTotals, UnitReport};
-    use vlie_source_conformance_corpus::corpus::check::{REPORT_SCHEMA_VERSION, stored::StoredReport};
-
+    use vlie_source_conformance_corpus::corpus::check::report::{
+        CorpusReport, ProjectReport, ReportTotals, UnitReport,
+    };
+    use vlie_source_conformance_corpus::corpus::check::{
+        REPORT_SCHEMA_VERSION, stored::StoredReport,
+    };
 
     #[test]
     fn rejects_input_that_is_not_a_report() {
@@ -1566,9 +1602,12 @@ mod stored {
 mod download {
     use std::process::Command;
 
-    use vlie_source_conformance_corpus::corpus::{UpstreamSource, download::{install, is_current, ensure_at_pins}};
     use std::fs;
     use std::path::{Path, PathBuf};
+    use vlie_source_conformance_corpus::corpus::{
+        UpstreamSource,
+        download::{ensure_at_pins, install, is_current},
+    };
 
     /// A Git repository that stands for the upstream one.
     struct Upstream(tempfile::TempDir);
@@ -1770,8 +1809,8 @@ mod download {
 }
 
 mod dump {
-    use vlie_source_conformance_corpus::corpus::dump::{TOOL, run_tool_at, parse_rejections};
     use std::path::Path;
+    use vlie_source_conformance_corpus::corpus::dump::{TOOL, parse_rejections, run_tool_at};
 
     fn tool() -> std::path::PathBuf {
         let root = std::env::var("CARGO_MANIFEST_DIR")
@@ -1847,8 +1886,10 @@ mod dump {
 }
 
 mod toolchains {
-    use vlie_source_conformance_corpus::corpus::toolchains::{Jdk, Merged, JDK_MAJORS, first_installed, first_installed_gradle, merge};
     use std::path::PathBuf;
+    use vlie_source_conformance_corpus::corpus::toolchains::{
+        JDK_MAJORS, Jdk, Merged, first_installed, first_installed_gradle, merge,
+    };
 
     fn jdks() -> Vec<Jdk> {
         vec![
@@ -2030,8 +2071,8 @@ mod toolchains {
 }
 
 mod detached_completion {
-    use std::process::ExitCode;
     use clap::Parser;
+    use std::process::ExitCode;
     use vlie_source_conformance_corpus::cli::{Cli, Command, finish_check_corpus};
 
     #[test]

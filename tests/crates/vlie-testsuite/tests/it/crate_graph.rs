@@ -365,7 +365,11 @@ fn dependencies(sections: &[&str], include_optional: bool) -> BTreeMap<String, V
                         .get("package")
                         .and_then(toml::Value::as_str)
                         .unwrap_or(key);
-                    if package.starts_with("vlie-") || package.starts_with("vlied-") || package == "vlie" || package == "vlied" {
+                    if package.starts_with("vlie-")
+                        || package.starts_with("vlied-")
+                        || package == "vlie"
+                        || package == "vlied"
+                    {
                         named.push(package.to_string());
                     }
                 }
@@ -422,37 +426,52 @@ fn reading_crates_do_not_depend_on_source_writers() {
     let root = workspace_root();
     let mut readers = BTreeSet::new();
     for directory in sources::all_package_dirs() {
-        let Ok(relative) = directory.strip_prefix(root) else { continue };
+        let Ok(relative) = directory.strip_prefix(root) else {
+            continue;
+        };
         let path = relative.to_string_lossy();
-        if ["crates/analysis/", "crates/frontend/", "crates/infer/"].iter().any(|prefix| path.starts_with(*prefix))
-            || path.starts_with("crates/ide/") {
+        if ["crates/analysis/", "crates/frontend/", "crates/infer/"]
+            .iter()
+            .any(|prefix| path.starts_with(*prefix))
+            || path.starts_with("crates/ide/")
+        {
             let name = relative.file_name().unwrap().to_string_lossy().into_owned();
-            if !WRITERS.contains(&name.as_str()) { readers.insert(name); }
+            if !WRITERS.contains(&name.as_str()) {
+                readers.insert(name);
+            }
         }
     }
-    readers.extend([
-        "vlie-script-api",
-        "vlied-check",
-        "vlied-watch",
-        "vlied-navigation",
-        "vlied-output",
-        "vlie-lsp-protocol",
-        "vlie-lsp-execution",
-        "vlie-lsp-scheduling",
-        "vlie-lsp-usage-collection",
-        "vlie-lsp-delivery",
-        "vlie-lsp-memory",
-        "vlie-lsp-workspace-indexing",
-        "vlie-lsp-watch",
-        "vlie-lsp-editor-state",
-        "vlie-lsp-disk-changes",
-    ].map(str::to_owned));
+    readers.extend(
+        [
+            "vlie-script-api",
+            "vlied-check",
+            "vlied-watch",
+            "vlied-navigation",
+            "vlied-output",
+            "vlie-lsp-protocol",
+            "vlie-lsp-execution",
+            "vlie-lsp-scheduling",
+            "vlie-lsp-usage-collection",
+            "vlie-lsp-delivery",
+            "vlie-lsp-memory",
+            "vlie-lsp-workspace-indexing",
+            "vlie-lsp-watch",
+            "vlie-lsp-editor-state",
+            "vlie-lsp-disk-changes",
+        ]
+        .map(str::to_owned),
+    );
     for reader in readers {
         let mut pending = vec![reader.as_str()];
         let mut seen = BTreeSet::new();
         while let Some(package) = pending.pop() {
-            if !seen.insert(package) { continue; }
-            assert!(!WRITERS.contains(&package), "reader {reader} reaches source-writing crate {package}");
+            if !seen.insert(package) {
+                continue;
+            }
+            assert!(
+                !WRITERS.contains(&package),
+                "reader {reader} reaches source-writing crate {package}"
+            );
             pending.extend(graph[package].iter().map(String::as_str));
         }
     }
@@ -465,9 +484,14 @@ fn lsp_protocol_has_no_disk_access() {
     let root = workspace_root().join("crates/app/vlie-lsp-protocol/src");
     for file in sources::rust_files(&root, |_| false) {
         let text = sources::read(&file);
-        assert!(!text.contains("std::fs::") && !text.contains("use std::fs")
-            && !text.contains("rewrite_workspace_file") && !text.contains("tempfile::"),
-            "{} accesses the filesystem from the protocol", file.display());
+        assert!(
+            !text.contains("std::fs::")
+                && !text.contains("use std::fs")
+                && !text.contains("rewrite_workspace_file")
+                && !text.contains("tempfile::"),
+            "{} accesses the filesystem from the protocol",
+            file.display()
+        );
     }
 }
 
@@ -899,21 +923,32 @@ fn is_test_attr(trimmed: &str) -> bool {
 #[test]
 fn no_tests_directories_under_crates_or_root_it() {
     let root = workspace_root();
-    assert!(!root.join("tests/it").exists(), "root integration tests belong under tests/crates");
+    assert!(
+        !root.join("tests/it").exists(),
+        "root integration tests belong under tests/crates"
+    );
     let mut stray = Vec::new();
     for dir in sources::all_package_dirs() {
         let is_root = dir == root;
-        if !is_root && !dir.starts_with(root.join("crates")) { continue; }
+        if !is_root && !dir.starts_with(root.join("crates")) {
+            continue;
+        }
         if !is_root && dir.join("tests").exists() {
             stray.push(format!("{} owns a tests directory", dir.display()));
         }
         let src = dir.join("src");
         if src.is_dir() {
             let count = count_inline_tests(&src);
-            if count > 0 { stray.push(format!("{} has {count} inline tests", src.display())); }
+            if count > 0 {
+                stray.push(format!("{} has {count} inline tests", src.display()));
+            }
         }
     }
-    assert!(stray.is_empty(), "all test code belongs under tests/crates:\n{}", stray.join("\n"));
+    assert!(
+        stray.is_empty(),
+        "all test code belongs under tests/crates:\n{}",
+        stray.join("\n")
+    );
 }
 
 /// The part of a source file above its test module. Tests write fixtures and
@@ -1001,7 +1036,10 @@ fn every_crate_has_one_responsibility_description() {
         };
         let (name, rest) = row.split_once('`').expect("crate name in a purpose row");
         let (_, description) = rest.split_once(" | ").expect("crate purpose column");
-        let description = description.strip_suffix(" |").expect("end of purpose row").trim();
+        let description = description
+            .strip_suffix(" |")
+            .expect("end of purpose row")
+            .trim();
         assert!(
             descriptions.insert(name, description).is_none(),
             "duplicate purpose for {name}"

@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use gen_lsp_types::WorkspaceDiagnosticReportPartialResult;
 use gen_lsp_types::{DocumentDiagnosticReport, Uri};
+use vlie_lsp::diagnostics::Rendering;
 use vlie_lsp::pull_diagnostics::into_document_report;
 use vlie_lsp::pull_diagnostics::workspace::workspace_item;
 use vlie_lsp_tests::report;
-use vlie_lsp::diagnostics::Rendering;
-use gen_lsp_types::WorkspaceDiagnosticReportPartialResult;
 
 #[tokio::test]
 async fn partial_diagnostic_delivery_marks_each_item_and_changes_result_identity() {

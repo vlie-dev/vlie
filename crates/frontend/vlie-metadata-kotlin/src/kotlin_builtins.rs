@@ -88,11 +88,18 @@ impl Default for FragmentNames {
 impl FragmentNames {
     /// Resolve decoded string and qualified-name tables within the supplied byte limit.
     pub fn with_budget(strings: Vec<SmolStr>, qnames: Vec<QualifiedName>, bytes: usize) -> Self {
-        Self { strings, qnames, resolved: RefCell::default(), byte_limit: bytes.min(MAX_QUALIFIED_NAME_BYTES) }
+        Self {
+            strings,
+            qnames,
+            resolved: RefCell::default(),
+            byte_limit: bytes.min(MAX_QUALIFIED_NAME_BYTES),
+        }
     }
 
     /// Bytes charged to successful prefix resolutions.
-    pub fn resolved_bytes(&self) -> usize { self.resolved.borrow().bytes }
+    pub fn resolved_bytes(&self) -> usize {
+        self.resolved.borrow().bytes
+    }
 
     /// Reconstruct the `ClassId` of a validated chain. Only names with a
     /// literal dollar need this second spelling. Its length equals the

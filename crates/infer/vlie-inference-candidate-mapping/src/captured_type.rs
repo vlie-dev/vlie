@@ -182,7 +182,9 @@ fn read_member<'db>(
         .copied();
     if let Some(property) = Candidate::extension_property(ctx, &name, dispatch) {
         let receiver = value.or_else(|| {
-            vlie_inference_candidate_preparation::extension_property_lookup::implicit_receiver_of(ctx, access, &name)
+            vlie_inference_candidate_preparation::extension_property_lookup::implicit_receiver_of(
+                ctx, access, &name,
+            )
         })?;
         return vlie_inference_candidate_preparation::delegate_extension_probe::captured_extension_result(
             ctx, &property, receiver,

@@ -4,7 +4,6 @@
 mod cases {
     use vlie_xtask_release::release::pair::*;
 
-
     #[test]
     fn a_build_id_is_a_string_that_is_not_empty() {
         assert_eq!(build_id(r#"{"build_id":"a"}"#).as_deref(), Some("a"));

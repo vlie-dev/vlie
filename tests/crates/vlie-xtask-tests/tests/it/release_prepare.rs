@@ -427,7 +427,6 @@ esac
         assert!(out.status.success(), "{out:?}");
         let expected = format!("pgo={}\nbolt={}\n", pgo == "true", bolt == "true");
         assert!(outputs.contains(&expected), "{outputs}");
-
     }
 
     git(&["commit", "--allow-empty", "-qm", "fix(cli): not on main"])?;

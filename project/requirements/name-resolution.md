@@ -83,7 +83,8 @@ member type of the name is private or package-private in another package
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
@@ -628,7 +629,8 @@ resolved prefix.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
@@ -1095,7 +1097,8 @@ the same simple name.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 The import fix MUST offer only types on the classpath of the compilation

@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use gen_lsp_types::{Location, Range};
-use vlie_salsa::VlieDatabase;
-use vlie_lsp::{convert::Converter, navigation::{Partial, ReferenceSink}, server::ServerState};
+use vlie_lsp::{
+    convert::Converter,
+    navigation::{Partial, ReferenceSink},
+    server::ServerState,
+};
 use vlie_lsp_tests::wire::Wire;
+use vlie_salsa::VlieDatabase;
 
 #[test]
 fn retry_rejects_locations_absent_from_the_completed_answer() {

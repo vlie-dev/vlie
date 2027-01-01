@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use std::{path::{Path, PathBuf}, process::Command};
     #[cfg(unix)]
     use std::time::Duration;
-    use vlie_sync_core::{SyncOptions, capture::kit::*};
+    use std::{
+        path::{Path, PathBuf},
+        process::Command,
+    };
     use vlie_sync_core::capture::CapturedModel;
     use vlie_sync_core::config::ProjectConfig;
+    use vlie_sync_core::{SyncOptions, capture::kit::*};
 
     /// Each `-J` option of the command line reaches `java` as one argument
     /// ahead of the plugin's class, a spaced one with its spaces kept, and

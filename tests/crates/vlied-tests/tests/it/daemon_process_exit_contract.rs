@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie::cli::OutputFormat;
 use vlie::handoff::Handoff;
 use vlied::process::*;
-use vlie::cli::OutputFormat;
 
 #[test]
 fn a_canceled_check_exits_2_with_an_error_line() {
@@ -46,8 +46,7 @@ impl std::io::Write for FullDevice {
 #[test]
 fn a_worker_panic_exits_2() {
     let _cache = crate::engine_test_cache();
-    let result: std::thread::Result<i32> =
-        std::thread::spawn(|| panic!("analysis failed")).join();
+    let result: std::thread::Result<i32> = std::thread::spawn(|| panic!("analysis failed")).join();
 
     assert_eq!(worker_exit_code(&result), 2);
     assert_eq!(worker_exit_code_with(&result, &mut FullDevice), 2);

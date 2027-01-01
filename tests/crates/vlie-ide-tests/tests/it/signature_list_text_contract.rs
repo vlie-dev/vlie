@@ -11,8 +11,7 @@ use vlie_ide_parameter_edits::change_signature::{edits::Edits, list::List};
 /// The list `old` with the items at `order`, and `int z` for each `None`.
 fn relisted(old: &str, order: &[Option<usize>]) -> String {
     let source = format!("class A {{ void f({old}) {{}} }}");
-    let parse =
-        vlie_parse_queries::parse_text("A.java", &source, Language::Java, ParseMode::Full);
+    let parse = vlie_parse_queries::parse_text("A.java", &source, Language::Java, ParseMode::Full);
     assert!(parse.errors.is_empty(), "{source}");
     let node = parse
         .cst()

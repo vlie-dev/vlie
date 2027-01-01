@@ -21,7 +21,9 @@ fn an_it_hint_goes_after_the_lambdas_brace() {
         .collect();
     let range = TextRange::at(0.into(), TextSize::of(text));
     let found: Vec<_> = inlay_hints(db.db(), file, range, HintKinds::default())
-        .into_iter().filter(|hint| hint.label().starts_with("it: "))
-        .map(|hint| usize::from(hint.offset)).collect();
+        .into_iter()
+        .filter(|hint| hint.label().starts_with("it: "))
+        .map(|hint| usize::from(hint.offset))
+        .collect();
     assert_eq!(found, braces);
 }

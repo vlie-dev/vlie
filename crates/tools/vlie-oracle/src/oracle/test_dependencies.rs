@@ -48,10 +48,7 @@ pub fn test_dependencies(
 /// The explicit `-cp` entries of a module's `kotlinc` run: the annotation
 /// jar, then the outputs of the modules it depends on. `kotlinc` adds the
 /// standard library itself.
-pub fn kotlinc_classpath(
-    annotations: Option<&Path>,
-    dep_outputs: &[PathBuf],
-) -> Vec<PathBuf> {
+pub fn kotlinc_classpath(annotations: Option<&Path>, dep_outputs: &[PathBuf]) -> Vec<PathBuf> {
     annotations
         .map(Path::to_path_buf)
         .into_iter()
@@ -159,4 +156,3 @@ fn code_only(source: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-

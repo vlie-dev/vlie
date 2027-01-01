@@ -152,4 +152,3 @@ pub fn names(directory: &Path, extensions: &[&str]) -> Result<Vec<String>> {
     names.sort();
     Ok(names)
 }
-

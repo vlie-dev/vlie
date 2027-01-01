@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
+use vlie_analysis_compilation::compilation::{
+    CompilationDiagnostic, FindingCounts, diagnose, merge_findings, push_captured,
+};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::JavacOptions;
-use vlie_analysis_compilation::compilation::{CompilationDiagnostic, FindingCounts, diagnose, merge_findings, push_captured};
 
 #[test]
 fn captured_answers_respect_module_and_processor_scope() {
@@ -30,8 +32,7 @@ fn captured_answers_respect_module_and_processor_scope() {
         captured("app", "Q", options),
         captured("lib", "P", version),
     ];
-    let input =
-        vlie_salsa::ExternalDiagnostics::new(db.db_mut(), entries.into(), Arc::default());
+    let input = vlie_salsa::ExternalDiagnostics::new(db.db_mut(), entries.into(), Arc::default());
     db.db_mut().set_external_diagnostics(input);
     let decided = [
         (

@@ -27,24 +27,26 @@ can carry a compiler verdict and a source inside a Rust string can't.
   `tests/crates/vlie-test-mocks/`, and verify both the mock and real
   production adapter against shared contract tests.
 
-| Kind            | Location                                                                         |
-| --------------- | -------------------------------------------------------------------------------- |
-| Gold fixture    | `tests/diagnostics/` or `tests/layers/` at the workspace                         |
-| Unit test       | `tests/crates/<crate>-tests/` |
-| Multi-crate E2E | `tests/crates/vlie-testsuite/` and gold suites                                   |
-| Port substitute | `tests/crates/vlie-test-mocks/` with paired mock + real-adapter contract tests   |
-| Inline snapshot | `expect_test` in the test that owns it                                           |
+| Kind            | Location                                                                       |
+| --------------- | ------------------------------------------------------------------------------ |
+| Gold fixture    | `tests/diagnostics/` or `tests/layers/` at the workspace                       |
+| Unit test       | `tests/crates/<crate>-tests/`                                                  |
+| Multi-crate E2E | `tests/crates/vlie-testsuite/` and gold suites                                 |
+| Port substitute | `tests/crates/vlie-test-mocks/` with paired mock + real-adapter contract tests |
+| Inline snapshot | `expect_test` in the test that owns it                                         |
 
 Keep no `tests/` directories under `crates/` or at root `tests/it/`, and
-keep no inline tests or test-only helpers inside `crates/` or root `src/`. All test crates, test
-support, mocks, gold harnesses, and meta suites live under
-`tests/crates/`. Do not add new multi-crate Rust integration test files;
-multi-crate integration belongs in `vlie-testsuite` and gold fixtures,
-while every unit test exercises the public API of its owner. A public
-production component must have a reason to exist independently of a test. A test file stays a binary of its own, and says why in its
-comment, only when another test in its process would change its result:
-it reads process-wide counters, sets a process-wide hook or policy, has
-its own global allocator, or runs its own harness.
+keep no inline tests or test-only helpers inside `crates/` or root
+`src/`. All test crates, test support, mocks, gold harnesses, and meta
+suites live under `tests/crates/`. Do not add new multi-crate Rust
+integration test files; multi-crate integration belongs in
+`vlie-testsuite` and gold fixtures, while every unit test exercises the
+public API of its owner. A public production component must have a
+reason to exist independently of a test. A test file stays a binary of
+its own, and says why in its comment, only when another test in its
+process would change its result: it reads process-wide counters, sets a
+process-wide hook or policy, has its own global allocator, or runs its
+own harness.
 
 ## What a fixture states
 
@@ -426,9 +428,10 @@ Then show the evidence that no fixture gives:
 - For both, keep the corpus at zero known false positives. When a fact
   is missing, stay silent.
 
-Offer a `quickfix` code action when one edit repairs the code in an evident way, and
-record in the theme specification that a code has no evident repair when
-it has none. A `quickfix` code action has a list of its own:
+Offer a `quickfix` code action when one edit repairs the code in an
+evident way, and record in the theme specification that a code has no
+evident repair when it has none. A `quickfix` code action has a list of
+its own:
 
 - `repairs`: for each shape the fix handles and each language, the
   source after the edit (REQ-9409). The diagnostic is gone (REQ-9806),
@@ -481,13 +484,14 @@ shows both.
   cost about 2.7%.
 - Add a counter before you reach for a timer or a profiler, descending
   project, file, body, call site, then counter.
-- Add a benchmark to the `vlie-bench` crate when measuring speed.
-  Run benchmark commands by hand. CI, nightly and release preparation and
-  build check correct answers, memory and counted work. They do not measure
-  speed. The separate benchmark run is tracked by #4142.
+- Add a benchmark to the `vlie-bench` crate when measuring speed. Run
+  benchmark commands by hand. CI, nightly and release preparation and
+  build check correct answers, memory and counted work. They do not
+  measure speed. The separate benchmark run is tracked by #4142.
 - A test checks event order, counters or a controlled clock instead of
   elapsed time. A generous timeout is a hang guard only. Behavioral time
-  limits (lock waits and script deadlines) remain part of the API contract.
+  limits (lock waits and script deadlines) remain part of the API
+  contract.
 - CI aims for jobs of ten minutes, with the main build exempt. The final
   report names jobs above that target and their longest step. A missed
   target never fails or cancels a job.

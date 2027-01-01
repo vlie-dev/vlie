@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use vlie_ipc::jsonrpc::{MAX_BODY, MAX_HEADER, encode};
+use vlie_sync_dispatch::path_map::PathMap;
 use vlie_sync_dispatch::path_map::SessionPaths;
 use vlied_transport::path_stream::{Direction, DisplayStream, LspStream, Translated};
-use vlie_sync_dispatch::path_map::PathMap;
 
 /// The framed messages for the other side, where none is refused.
 fn forwarded(messages: Vec<Translated>) -> Vec<Vec<u8>> {
@@ -235,10 +235,9 @@ fn an_invalid_message_of_the_server_ends_the_request_it_answers() {
 fn lsp_translation_rejects_duplicate_translated_uri_keys() {
     let directory = tempfile::tempdir().unwrap();
     let paths = unmapped_paths(directory.path());
-    let uri = vlie_lsp_protocol::uri::from_path(
-        &directory.path().canonicalize().unwrap().join("A.java"),
-    )
-    .0;
+    let uri =
+        vlie_lsp_protocol::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java"))
+            .0;
     let alternate = uri.replace("A.java", "%41.java");
     assert_ne!(uri, alternate);
     let message = serde_json::json!({"changes": {(uri): [], (alternate): []}});
@@ -390,8 +389,7 @@ fn translates_fragmented_messages_and_edit_keys() {
     let mut stream = LspStream::new(paths, Direction::Outgoing);
     let reverse = forwarded(stream.push(frame.as_bytes()).unwrap());
     let reverse = String::from_utf8(reverse.into_iter().next().unwrap()).unwrap();
-    let decoded: Value =
-        serde_json::from_str(reverse.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let decoded: Value = serde_json::from_str(reverse.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(decoded, value);
 }
 
@@ -403,10 +401,9 @@ fn file_uri_scheme_case_cannot_bypass_path_translation() {
     let alternate = ordinary.replacen("file:", "FILE:", 1);
     let message = serde_json::json!({"uri": alternate, "changes": {(alternate): []}});
     let message = translate_payload(paths, Direction::Incoming, &message).unwrap();
-    let canonical = vlie_lsp_protocol::uri::from_path(
-        &directory.path().canonicalize().unwrap().join("A.java"),
-    )
-    .0;
+    let canonical =
+        vlie_lsp_protocol::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java"))
+            .0;
     assert_eq!(message["uri"], canonical);
     assert!(message["changes"].get(&canonical).is_some());
 }

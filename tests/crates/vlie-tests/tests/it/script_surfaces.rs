@@ -55,7 +55,11 @@ fn mcp_returns_the_diagnostics_of_a_result_as_the_command_line_prints_them() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    let has_fix = |d: &Value| d["codeActions"].as_array().is_some_and(|fixes| !fixes.is_empty());
+    let has_fix = |d: &Value| {
+        d["codeActions"]
+            .as_array()
+            .is_some_and(|fixes| !fixes.is_empty())
+    };
     assert!(objects.iter().any(has_fix), "{objects:?}");
     let printed = check("text");
     let lines: Vec<&str> = printed

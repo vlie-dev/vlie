@@ -22,11 +22,7 @@ pub struct Interruptible {
 
 impl Interruptible {
     /// A stream for threads outside the runtime.
-    pub fn new(
-        stream: DuplexStream,
-        runtime: Handle,
-        stopped: watch::Receiver<McpStop>,
-    ) -> Self {
+    pub fn new(stream: DuplexStream, runtime: Handle, stopped: watch::Receiver<McpStop>) -> Self {
         Self {
             stream,
             runtime,

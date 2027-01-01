@@ -15,9 +15,9 @@ use vlie_inference_context::state::Candidate;
 use vlie_inference_receiver_lookup::overload_inputs::arg_type;
 
 use vlie_inference_candidate_mapping::kotlin_call_candidate::KotlinCandidate;
-use vlie_inference_candidate_preparation::kotlin_call_mapping::CandidateMapping;
 use vlie_inference_candidate_mapping::kotlin_call_priority::has_low_priority;
 use vlie_inference_candidate_mapping::kotlin_candidate_members::with_explicit_type_args;
+use vlie_inference_candidate_preparation::kotlin_call_mapping::CandidateMapping;
 use vlie_inference_candidate_preparation::kotlin_receiver_members::ConvertedParameters;
 
 /// Selection and recovery within a single Kotlin scope level. A caller asks

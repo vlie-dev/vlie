@@ -13,8 +13,8 @@ use super::post::{
     array_creation_type, check_catch_parameter_throwable, eval_leaf, expected_array_component,
 };
 pub(super) use crate::worklist_walk::run_worklist;
-pub(super) use vlie_inference_call_selection::branch_type_join::lub_infer;
 pub(super) use vlie_inference_call_completion::kotlin_call_postponed::schedule_call;
+pub(super) use vlie_inference_call_selection::branch_type_join::lub_infer;
 pub(super) use vlie_inference_call_selection::unstable_smartcast::Settled;
 pub(super) use vlie_inference_callback_attribution::method_reference_attribution::infer_method_ref_combine;
 pub(super) use vlie_inference_candidate_mapping::setter_access::Write;
@@ -23,15 +23,15 @@ pub(super) use vlie_inference_context::expression_walk::{
 };
 pub(super) use vlie_inference_context::utils::is_java;
 pub(super) use vlie_inference_context::utils::{java_class_type, string_type};
+pub(super) use vlie_inference_expression_disambiguation::path_and_field_attribution::infer_path;
 pub(super) use vlie_inference_expressions::expression_lookup::{infer_field_access, infer_index};
 pub(super) use vlie_inference_expressions::lambda_and_constructor_scheduling::schedule_lambda;
 pub(super) use vlie_inference_flow_attribution::smart_cast_invalidation::clear_narrowings_for_target;
-pub(super) use vlie_inference_type_lookup::body_scope_type_lookup::enclosing_class_type_with_identity_args;
 pub(super) use vlie_inference_member_attribution::member_access_and_type_resolution::enclosing_superclass_type;
 pub(super) use vlie_inference_receiver_lookup::call_site::AnonymousDiamond;
 pub(super) use vlie_inference_receiver_lookup::operand_types::strip_nullable_infer;
-pub(super) use vlie_inference_expression_disambiguation::path_and_field_attribution::infer_path;
 pub(super) use vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id;
+pub(super) use vlie_inference_type_lookup::body_scope_type_lookup::enclosing_class_type_with_identity_args;
 
 // ── Expressions ──────────────────────────────────────────────────────────
 

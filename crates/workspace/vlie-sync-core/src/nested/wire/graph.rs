@@ -751,4 +751,3 @@ pub(super) fn maven_scope_rank(scope: &str) -> u8 {
 pub(super) fn maven_scope_covers(scope: &str, compilation: &CompilationConfig) -> bool {
     compilation.compiles_tests() || matches!(scope, "compile" | "provided" | "system")
 }
-

@@ -3,9 +3,9 @@
 
 //! Editor text changes across all compilation views.
 
+use salsa::Durability;
 use std::path::Path;
 use std::sync::Arc;
-use salsa::Durability;
 use vlie_core::{FileId, Language};
 use vlie_salsa::{Db as _, VfsChange, VlieDatabase};
 use vlie_vfs::{FileLanguage, Vfs};
@@ -13,9 +13,7 @@ use vlie_vfs::{FileLanguage, Vfs};
 /// Whether any id in `ids` lacks a Salsa `SourceFile` or is missing from
 /// `Workspace::files`.
 pub fn missing_from_db_or_workspace(db: &VlieDatabase, ids: &[FileId]) -> bool {
-    let workspace_files = db
-        .workspace()
-        .map(|w| w.files(db));
+    let workspace_files = db.workspace().map(|w| w.files(db));
     ids.iter().any(|&id| {
         db.lookup_file(id).is_none()
             || workspace_files
@@ -33,13 +31,11 @@ pub fn text_changes(
     undecodable: Option<&Arc<vlie_core::Undecodable>>,
     durability: Durability,
 ) -> Vec<VfsChange> {
-    vfs
-        .ids_of(file)
+    vfs.ids_of(file)
         .into_iter()
         .filter(|&id| db.lookup_file(id).is_some())
         .map(|id| {
-            VfsChange::modify(id, text.clone(), durability)
-                .decoded_from_disk(undecodable.cloned())
+            VfsChange::modify(id, text.clone(), durability).decoded_from_disk(undecodable.cloned())
         })
         .filter(|change| change.writes(db))
         .collect()

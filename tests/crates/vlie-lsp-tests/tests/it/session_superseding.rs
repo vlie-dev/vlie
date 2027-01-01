@@ -9,8 +9,8 @@ use vlie_lsp_tests::scheduling::{holding, occupied};
 
 use std::sync::Arc;
 use vlie_lsp_execution::{Lease, start_on};
-use vlie_salsa::VlieDatabase;
 use vlie_lsp_scheduling::execution::Run;
+use vlie_salsa::VlieDatabase;
 
 /// REQ-1355: superseding a run still queued for a busy analysis thread
 /// releases its unclaimed database snapshot immediately and skips running

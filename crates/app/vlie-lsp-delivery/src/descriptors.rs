@@ -11,8 +11,8 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::LineIndex;
 use vlie_salsa::{AvailabilityLevel, VlieDatabase};
 
-use vlie_lsp_protocol::position::PositionCodec;
 use vlie_lsp_editor_state::working_set::ModuleWorkingSets;
+use vlie_lsp_protocol::position::PositionCodec;
 
 use vlie_lsp_protocol::diagnostics::{FileReport, Rendering, convert, result_id};
 

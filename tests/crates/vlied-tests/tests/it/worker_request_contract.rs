@@ -19,8 +19,7 @@ fn with_reply<T>(reply: Option<ControlReply>, call: impl FnOnce(&Endpoint) -> T)
     #[cfg(not(unix))]
     let dir = tempfile::tempdir().unwrap();
     let endpoint =
-        Endpoint::in_directory("worker-client-test", &dir.path().canonicalize().unwrap())
-            .unwrap();
+        Endpoint::in_directory("worker-client-test", &dir.path().canonicalize().unwrap()).unwrap();
     endpoint.create_run_dir().unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -31,8 +30,7 @@ fn with_reply<T>(reply: Option<ControlReply>, call: impl FnOnce(&Endpoint) -> T)
         let server = scope.spawn(move || {
             runtime.block_on(async {
                 tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                    let mut channel =
-                        listener.accept().await.unwrap().handshake().await.unwrap();
+                    let mut channel = listener.accept().await.unwrap().handshake().await.unwrap();
                     let Some(vlie_ipc::Message::Request {
                         id,
                         method,
@@ -82,7 +80,10 @@ fn worker_buffer_requests_distinguish_success_refusal_and_unexpected_replies() {
     .unwrap();
     assert_eq!(
         sources,
-        [(PathBuf::from("A.java"), vlie_lsp_protocol::text_source::TextSource::Disk)]
+        [(
+            PathBuf::from("A.java"),
+            vlie_lsp_protocol::text_source::TextSource::Disk
+        )]
     );
     let buffers = with_reply(
         Some(ControlReply::EditorBuffers(vec![(
@@ -108,7 +109,6 @@ fn worker_buffer_requests_distinguish_success_refusal_and_unexpected_replies() {
     })
     .unwrap_err();
     assert_eq!(error, "refused");
-    let error =
-        with_reply(None, |endpoint| buffer_paths(endpoint, 1, root.path())).unwrap_err();
+    let error = with_reply(None, |endpoint| buffer_paths(endpoint, 1, root.path())).unwrap_err();
     assert!(error.contains("did not answer"), "{error}");
 }

@@ -395,7 +395,10 @@ impl<'db> Assignment<'db> {
                     ctx,
                     DiagnosticKind::KOverloadResolutionAmbiguity,
                     range,
-                    &format!("{}=", vlie_inference_receiver_lookup::operand_types::binary_symbol(self.op)),
+                    &format!(
+                        "{}=",
+                        vlie_inference_receiver_lookup::operand_types::binary_symbol(self.op)
+                    ),
                 );
             }
             None => {}

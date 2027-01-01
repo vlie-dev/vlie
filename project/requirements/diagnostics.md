@@ -247,7 +247,8 @@ NOT report a diagnostic the baseline records as pre-existing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
@@ -284,7 +285,8 @@ reports `dc.invalid.uses` and `dc.service.not.found` at one position.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs,
   crates/syntax/vlie-parse-queries/src/queries.rs,
@@ -1025,8 +1027,8 @@ cross-reference, dropping no condition.
 - verifier: person
 
 The recovery in a code's theme specification entry MUST name the poison
-value produced, how sibling nodes stay isolated, and any `quickfix` code action
-metadata recorded, not only that analysis continues.
+value produced, how sibling nodes stay isolated, and any `quickfix` code
+action metadata recorded, not only that analysis continues.
 
 ## REQ-7800
 
@@ -1405,9 +1407,9 @@ The wrapper is any primitive wrapper with a `parse` method: `Integer`,
 part of the rewrite only for a wrapper whose `parse` takes one, so a
 wrapper with none, `Character`, a different unboxing method than the
 wrapper's own, a factory that takes a primitive and a class of the file
-that spells the same names are never reported. The `quickfix` code action calls the
-wrapper's static `parse` method with the same arguments. The code is off
-by default.
+that spells the same names are never reported. The `quickfix` code
+action calls the wrapper's static `parse` method with the same
+arguments. The code is off by default.
 
 ## REQ-8976
 
@@ -1427,10 +1429,10 @@ argument of primitive type is the receiver of that wrapper's
 
 An argument of boxed type is never reported, because nothing is boxed
 only for the call. `compareTo` is reported only where the release has
-the wrapper's static `compare`. The `quickfix` code action calls the wrapper's static
-`toString(v)`, titled "Call the wrapper's static toString", or its
-static `compare(v, other)`, titled "Call the wrapper's static compare".
-The code is off by default.
+the wrapper's static `compare`. The `quickfix` code action calls the
+wrapper's static `toString(v)`, titled "Call the wrapper's static
+toString", or its static `compare(v, other)`, titled "Call the wrapper's
+static compare". The code is off by default.
 
 ## REQ-8977
 
@@ -1449,8 +1451,8 @@ type `long` twice, the analysis MUST report J54003 on the cast.
 `v` is a local, a field, or a field read through `this`: two reads of
 any other expression need not agree. A signed shift, another shift
 distance, another operand, an operand that is not a `long` and a release
-without `Long.hashCode(long)` are never reported. The `quickfix` code action calls
-`Long.hashCode(v)`. The code is off by default.
+without `Long.hashCode(long)` are never reported. The `quickfix` code
+action calls `Long.hashCode(v)`. The code is off by default.
 
 ## REQ-8978
 
@@ -1469,8 +1471,8 @@ the analysis MUST report J54004 on the `Objects.hash` call.
 
 A call with several arguments, an argument that is not a `hashCode()`
 call and a method of the file that spells `hash` are never reported. The
-`quickfix` code action replaces the call with its argument. The code is off by
-default.
+`quickfix` code action replaces the call with its argument. The code is
+off by default.
 
 ## REQ-8979
 
@@ -1492,9 +1494,9 @@ A callee that is declared by a subclass of `Date`, such as an override
 of `equals`, `before` or `after` (the fix calls the opposite one), a
 different receiver or argument, a receiver or argument that is not a
 local, a field or a field read through `this`, and `&&` are never
-reported. The `quickfix` code action negates the opposite comparison: `!d.after(x)`
-for `before`, and `!d.before(x)` for `after`. The code is off by
-default.
+reported. The `quickfix` code action negates the opposite comparison:
+`!d.after(x)` for `before`, and `!d.before(x)` for `after`. The code is
+off by default.
 
 ## REQ-8980
 
@@ -1519,8 +1521,8 @@ The initial value is an `int` literal or the first term. A term that
 hashes the contents of an array, any other bit operation, a multiplier
 other than 31, a statement beyond the fold, a result kept in a field, a
 term that is not a field and a `hashCode` of an anonymous or local class
-are never reported. The `quickfix` code action replaces the statements with
-`return Objects.hash(f1, f2, ...);` over the same fields in the same
-order, importing `java.util.Objects` when the file does not, and its
-title says that it allocates an array and boxes primitive fields. The
-code is a hint and is off by default.
+are never reported. The `quickfix` code action replaces the statements
+with `return Objects.hash(f1, f2, ...);` over the same fields in the
+same order, importing `java.util.Objects` when the file does not, and
+its title says that it allocates an array and boxes primitive fields.
+The code is a hint and is off by default.

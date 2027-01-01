@@ -5,8 +5,8 @@ use vlie_test_support as _;
 
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
-use vlie_type_model::{CaptureBounds, CaptureSite, Nullability, Type, TypeKind, SETTLED};
 use vlie_type_model::TypeArg;
+use vlie_type_model::{CaptureBounds, CaptureSite, Nullability, SETTLED, Type, TypeKind};
 
 fn id<'db>(db: &'db dyn vlie_salsa::Db, name: &str) -> TypeId<'db> {
     TypeId::new(

@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use vlie::editor_replay::{Mirror, frame, with_id};
 use vlie_ipc::jsonrpc::encode;
 
-
 fn notification(method: &str, params: Value) -> Value {
     json!({"jsonrpc": "2.0", "method": method, "params": params})
 }
@@ -196,7 +195,9 @@ fn replay_keeps_folder_order_latest_configuration_and_open_documents() {
 #[test]
 fn replay_folder_removals_use_one_lookup_per_initial_folder() {
     let folders: Vec<_> = (0..256)
-        .map(|index| json!({"uri":format!("file:///folder{index}"),"name":format!("folder{index}")}))
+        .map(
+            |index| json!({"uri":format!("file:///folder{index}"),"name":format!("folder{index}")}),
+        )
         .collect();
     let mut mirror = Mirror::default();
     mirror.record(&json!({"id":1,"method":"initialize","params":{"workspaceFolders":folders}}));
@@ -277,10 +278,7 @@ fn trace_null_range_and_refresh_capabilities_are_mirrored() {
     let mut mirror = Mirror::default();
     mirror.record(&json!({"id":1,"method":"initialize","params":{"trace":"off","capabilities":{"workspace":{"semanticTokens":{"refreshSupport":true}}}}}));
     mirror.record(&notification("$/setTrace", json!({"value":"verbose"})));
-    assert_eq!(
-        mirror.initialize().unwrap()["params"]["trace"],
-        "verbose"
-    );
+    assert_eq!(mirror.initialize().unwrap()["params"]["trace"], "verbose");
     assert_eq!(
         mirror.refresh_methods().collect::<Vec<_>>(),
         ["workspace/semanticTokens/refresh"]
@@ -295,9 +293,8 @@ fn trace_null_range_and_refresh_capabilities_are_mirrored() {
 #[test]
 fn nested_payload_is_forwarded_and_only_the_id_is_rewritten() {
     let nested = format!("{}null{}", "{\"parent\":".repeat(204), "}".repeat(204));
-    let body = format!(
-        r#"{{ "jsonrpc":"2.0", "id":7, "method":"workspace/test", "params":{nested} }}"#
-    );
+    let body =
+        format!(r#"{{ "jsonrpc":"2.0", "id":7, "method":"workspace/test", "params":{nested} }}"#);
     let mut frames = FrameDecoder::default();
     frames.push(&encode(body.as_bytes()));
     let message = frames.next_frame().unwrap().unwrap();

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::oracle::staged::*;
     use std::path::{Path, PathBuf};
+    use vlie_oracle::oracle::staged::*;
 
     #[test]
     fn a_printed_path_names_a_staged_file_by_whole_components_only() {

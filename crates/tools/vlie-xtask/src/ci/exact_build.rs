@@ -12,8 +12,8 @@
 //! build is taken only from a run that GitHub reports for the same commit, in
 //! this repository, and from an event as trusted as the current one.
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -107,7 +107,6 @@ struct MakeArgs {
     /// The folder for the programs and the test jobs.
     #[arg(long)]
     directory: PathBuf,
-
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -125,7 +124,8 @@ pub fn run(args: &ExactBuildArgs) -> Result<()> {
         ExactBuildCommand::Restore(args) => {
             let run = restore(&args.directory, &args.name);
             if let Err(error) = &run {
-                writeln!(std::io::stdout(), "no exact build: {error:#}").expect("writing task output");
+                writeln!(std::io::stdout(), "no exact build: {error:#}")
+                    .expect("writing task output");
             }
             let hits = u8::from(run.is_ok());
             actions::summary(&format!("Exact build hits: {hits}; misses: {}", 1 - hits))?;
@@ -137,7 +137,12 @@ pub fn run(args: &ExactBuildArgs) -> Result<()> {
 
 /// Hashes the commit with what the build takes from the machine: the tests hold
 /// the path of the checkout, and the libraries of the image.
-pub fn build_name(commit: &str, tests: bool, full: bool, variable: impl Fn(&str) -> String) -> String {
+pub fn build_name(
+    commit: &str,
+    tests: bool,
+    full: bool,
+    variable: impl Fn(&str) -> String,
+) -> String {
     let mut hash = Sha256::new();
     hash.update(format!("{commit}\n{tests}\n{full}\n"));
     for name in [
@@ -170,9 +175,14 @@ fn find(args: &FindArgs) -> Result<()> {
     let github = GitHub::from_env()?;
     match newest(&github, &name, &args.current, Timestamp::now()) {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
-        Ok(None) => writeln!(std::io::stdout(), "no run has built this commit").expect("writing task output"),
+        Ok(None) => writeln!(std::io::stdout(), "no run has built this commit")
+            .expect("writing task output"),
         // The build then runs here, which is slower and no less right.
-        Err(error) => writeln!(std::io::stdout(), "::warning::earlier builds are unknown: {error:#}").expect("writing task output"),
+        Err(error) => writeln!(
+            std::io::stdout(),
+            "::warning::earlier builds are unknown: {error:#}"
+        )
+        .expect("writing task output"),
     }
     Ok(())
 }
@@ -220,11 +230,7 @@ pub fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bo
 
 impl Current {
     /// Whether this run takes what the run `id` made, which `describe` reads.
-    pub fn accepts(
-        &self,
-        id: u64,
-        describe: impl FnOnce() -> Result<Value>,
-    ) -> Result<bool> {
+    pub fn accepts(&self, id: u64, describe: impl FnOnce() -> Result<Value>) -> Result<bool> {
         Ok(id == self.run || self.trusts(&describe()?))
     }
 
@@ -291,7 +297,6 @@ pub fn program_build_args(_root: &Path, tests: bool) -> Result<Vec<String>> {
     if tests {
         // The determinism job starts vlie-corpus even without a test archive.
         packages.insert("vlie-source-conformance-corpus".to_owned());
-
     }
     let mut args = vec![
         "build".to_owned(),
@@ -429,4 +434,3 @@ impl Built {
         self.fresh += other.fresh;
     }
 }
-

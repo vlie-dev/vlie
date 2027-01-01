@@ -333,4 +333,3 @@ fn download(root: &Path, jar: &Jar, directory: &Path) -> Result<()> {
     ensure!(status.success(), "downloading {} failed", jar.file);
     Ok(())
 }
-

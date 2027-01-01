@@ -7,10 +7,10 @@ use vlie::cli::OutputFormat;
 use vlie_diagnostics::DiagnosticKind;
 
 use vlied_check::check::*;
-use vlied_engine::WorkspaceSession;
-use vlied_check::{CheckScope, Sources, Waves};
-use vlied_check::waves::seed_rebuild_pressure;
 use vlied_check::load::load;
+use vlied_check::waves::seed_rebuild_pressure;
+use vlied_check::{CheckScope, Sources, Waves};
+use vlied_engine::WorkspaceSession;
 
 #[test]
 fn oracle_types_read_the_loaded_workspace() {
@@ -82,7 +82,6 @@ fn run_check_reports_with_rebuilt_inputs() {
     let _cache = crate::engine_test_cache();
     use salsa::Setter as _;
     use vlie_salsa::{CompletionStats, ExternalDiagnostics};
-
 
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();

@@ -200,7 +200,9 @@ pub struct BackgroundScanner {
 
 impl BackgroundScanner {
     /// Number of passes between source discovery walks.
-    pub fn walk_interval_cycles(&self) -> u64 { self.walk_every_n_cycles }
+    pub fn walk_interval_cycles(&self) -> u64 {
+        self.walk_every_n_cycles
+    }
 
     /// Create a scanner with default pacing (a pass every 30 s, a discovery
     /// walk every 60 s) that walks with `discover`.

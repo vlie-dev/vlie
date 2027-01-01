@@ -104,7 +104,8 @@ setting, serial or parallel.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs]
 
 A semantic phase MUST NOT panic or abort analysis on any input,
@@ -404,7 +405,8 @@ A syntax analysis check MUST read only the CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs,
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs]
 
@@ -535,7 +537,8 @@ one file and across files) MUST produce byte-identical diagnostics at
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs]
+- tests:
+  [tests/crates/vlie-xtask-tests/tests/verify_contracts/check_jobs.rs]
 
 CI MUST run at least one corpus project at `--jobs 1`, `--jobs 2`, and
 `--jobs N` and fail when any two of the three outputs differ.
@@ -602,7 +605,8 @@ regardless of configuration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+- tests:
+  [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
@@ -915,7 +919,8 @@ wherever the language specification requires them.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
@@ -1937,7 +1942,8 @@ comments or literals unhighlighted.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs]

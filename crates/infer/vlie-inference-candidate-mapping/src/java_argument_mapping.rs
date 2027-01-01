@@ -545,9 +545,10 @@ pub fn record_split_arguments<'db>(
         if let Some(formal) = formal_of(ctx, k)
             && !formal.has_error(ctx.db)
         {
-            let recorded = vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(
-                ctx.db, ctx.view, formal,
-            );
+            let recorded =
+                vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(
+                    ctx.db, ctx.view, formal,
+                );
             ctx.in_progress
                 .record_expr(arg, InferTy::Resolved(recorded));
         }
@@ -574,13 +575,10 @@ pub fn type_method_ref<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let (receiver, type_ref, method_name) = (*receiver, type_ref.clone(), method_name.clone());
     ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
     ctx.record_functional_target(arg);
-    let ty = vlie_inference_callback_attribution::method_reference_attribution::infer_method_ref_combine::<Walk>(
-        ctx,
-        arg,
-        receiver,
-        type_ref.as_ref(),
-        &method_name,
-    );
+    let ty =
+        vlie_inference_callback_attribution::method_reference_attribution::infer_method_ref_combine::<
+            Walk,
+        >(ctx, arg, receiver, type_ref.as_ref(), &method_name);
     ctx.pop_expected();
     if let Some(target) = ctx.functional_targets.get_mut(&arg) {
         *target = vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(

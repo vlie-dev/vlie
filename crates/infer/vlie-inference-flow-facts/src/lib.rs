@@ -136,7 +136,11 @@ impl<'db> FlowFacts<'db> {
 
     /// Populate a raw implication entry to exercise recovery from stale facts.
     #[cfg(feature = "test-utils")]
-    pub fn seed_raw_implications(&mut self, place: NarrowTarget<'db>, implications: VariableImplications<'db>) {
+    pub fn seed_raw_implications(
+        &mut self,
+        place: NarrowTarget<'db>,
+        implications: VariableImplications<'db>,
+    ) {
         Arc::make_mut(&mut self.implications).insert(place, implications);
     }
 
@@ -274,7 +278,12 @@ impl<'db> FlowFacts<'db> {
     }
 
     /// Record that `target` now holds the value `source` does.
-    pub fn link(&mut self, db: &'db dyn Db, target: &NarrowTarget<'db>, source: &NarrowTarget<'db>) {
+    pub fn link(
+        &mut self,
+        db: &'db dyn Db,
+        target: &NarrowTarget<'db>,
+        source: &NarrowTarget<'db>,
+    ) {
         let target = self.aliases.representative(target);
         let representative = self.aliases.representative(source);
         if representative.is_within(&target) || target.is_within(&representative) {

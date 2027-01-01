@@ -47,9 +47,9 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                                                                                  |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28                                                                                                                                                                |
+| Dimension            | Current state                                                                                                                                                                                                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28                                                                                                                                                                      |
 | Owning crate         | `crates/base/vlie-salsa` (`src/{lib,db,db/rebuild,draft,inputs,interned,declaring,refinement,rule_params,core_types,cancellation,parse_observations,text_source,vfs_bridge,well_known,test_db}.rs`); compiler options in `crates/base/vlie-compiler-options`; diagnostic baselines in `crates/base/vlie-diagnostics` |
 
 ## Scope
@@ -330,27 +330,29 @@ or CLI main thread holds `&mut VlieDatabase`.
 
 Because a Salsa write waits until every other handle on the same
 database drops, a writer thread never holds a cloned `VlieDatabase`
-handle across a `&mut VlieDatabase` mutation. In `vlie-lsp`, ordinary read requests share a warm snapshot. A command
-that selects different disk or editor text, a different file list, or a
-diagnostic severity floor builds independent Salsa storage from stable
-file IDs and owned workspace inputs through `rebuild_into`. Read handles
-of the editor remain valid and its revision and memos are untouched.
-The private database has an input table and singleton data proportional
-to the files and configuration inputs. Text and immutable classpath data
-retain their shared allocations. Its query memos start cold and are
-released with the private state; it copies no workspace memo. Parallel
-query drivers (`vlie-analysis`) clone one handle per worker inside a
-scoped thread pool and join all workers before returning.
+handle across a `&mut VlieDatabase` mutation. In `vlie-lsp`, ordinary
+read requests share a warm snapshot. A command that selects different
+disk or editor text, a different file list, or a diagnostic severity
+floor builds independent Salsa storage from stable file IDs and owned
+workspace inputs through `rebuild_into`. Read handles of the editor
+remain valid and its revision and memos are untouched. The private
+database has an input table and singleton data proportional to the files
+and configuration inputs. Text and immutable classpath data retain their
+shared allocations. Its query memos start cold and are released with the
+private state; it copies no workspace memo. Parallel query drivers
+(`vlie-analysis`) clone one handle per worker inside a scoped thread
+pool and join all workers before returning.
 
-Trial edits use the owning `AnalysisDraft` type, which rebuilds independent
-Salsa storage from workspace inputs at the same memory cost described
-above. Before-state diagnostics and admission read the workspace through
-its warm read handles. The first changed trial input constructs the
-draft. An empty or refused transaction and a check without fixes
-construct none. Fixpoint passes reuse one draft, and temporary source
-operations accept a mutable draft. Draft analysis can change its inputs
-without cancelling editor snapshots. The draft owns all trial memos and
-input changes, which disappear on return, panic, or cancellation.
+Trial edits use the owning `AnalysisDraft` type, which rebuilds
+independent Salsa storage from workspace inputs at the same memory cost
+described above. Before-state diagnostics and admission read the
+workspace through its warm read handles. The first changed trial input
+constructs the draft. An empty or refused transaction and a check
+without fixes construct none. Fixpoint passes reuse one draft, and
+temporary source operations accept a mutable draft. Draft analysis can
+change its inputs without cancelling editor snapshots. The draft owns
+all trial memos and input changes, which disappear on return, panic, or
+cancellation.
 
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
 `crates/base/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and

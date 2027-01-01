@@ -157,4 +157,3 @@ impl Parser<'_> {
         self.speculations.no_property_part_at.insert(at);
     }
 }
-

@@ -14,11 +14,11 @@ use starlark::values::{Heap, Value, ValueIdentity, ValueLike};
 
 use crate::declaration::DeclarationValue;
 use crate::diagnostic::DiagnosticValue;
-use vlie_script_execution::error::ScriptError;
 use crate::file::FileValue;
+use crate::syntax::NodeValue;
+use vlie_script_execution::error::ScriptError;
 use vlie_script_execution::limits::MAX_RESULT_CHARS;
 use vlie_script_execution::run::Run;
-use crate::syntax::NodeValue;
 
 /// The deepest result written. A list can hold itself, so the depth is what
 /// ends a cycle.
@@ -283,11 +283,7 @@ pub struct Rendered {
 ///
 /// Returns [`ScriptError::ResultSize`] for a result over the bound and
 /// [`ScriptError::Unrenderable`] for a value JSON has no form for.
-pub fn render<'v>(
-    run: &Run,
-    heap: Heap<'v>,
-    value: Value<'v>,
-) -> Result<Rendered, ScriptError> {
+pub fn render<'v>(run: &Run, heap: Heap<'v>, value: Value<'v>) -> Result<Rendered, ScriptError> {
     render_measured(run, heap, value).0
 }
 
@@ -318,12 +314,21 @@ pub fn render_measured<'v>(
         diagnostics: Vec::new(),
     };
     let traversal = out.value(value, 0);
-    let metrics = RenderMetrics { chars: out.chars, string_scans: out.string_scans };
+    let metrics = RenderMetrics {
+        chars: out.chars,
+        string_scans: out.string_scans,
+    };
     let result = traversal.and_then(|_| {
         if out.chars > MAX_RESULT_CHARS {
-            return Err(ScriptError::ResultSize { chars: out.chars, bound: MAX_RESULT_CHARS });
+            return Err(ScriptError::ResultSize {
+                chars: out.chars,
+                bound: MAX_RESULT_CHARS,
+            });
         }
-        Ok(Rendered { text: out.text, diagnostics: out.diagnostics })
+        Ok(Rendered {
+            text: out.text,
+            diagnostics: out.diagnostics,
+        })
     });
     (result, metrics)
 }

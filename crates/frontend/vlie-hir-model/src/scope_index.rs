@@ -213,10 +213,7 @@ impl<'db> ScopeIndex<'db> {
 
     /// The lambda scopes that are `scope` or enclose it, nearest first. The
     /// index must come from this body.
-    pub fn lambda_scopes(
-        &self,
-        scope: ScopeIdx<'db>,
-    ) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
+    pub fn lambda_scopes(&self, scope: ScopeIdx<'db>) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
         self.enclosing_in(&self.lambdas, scope)
     }
 

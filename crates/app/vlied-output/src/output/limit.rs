@@ -109,4 +109,3 @@ pub fn report_order(a: &FileDiagnostic, b: &FileDiagnostic) -> Ordering {
         .then_with(|| labelled_message(a).cmp(&labelled_message(b)))
         .then_with(|| a.module.cmp(&b.module))
 }
-

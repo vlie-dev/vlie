@@ -689,4 +689,3 @@ pub fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
     })?;
     Some((min, max - min))
 }
-

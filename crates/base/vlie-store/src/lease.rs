@@ -408,7 +408,6 @@ impl PublisherRegistry {
         let peer_min = scan_peer_publishers(&self.publishers_dir, &self.prefix);
         local_min.min(peer_min)
     }
-
 }
 
 /// Inspect all peer `p-*.lock` / `p-*.seq` pairs in `dir` other than

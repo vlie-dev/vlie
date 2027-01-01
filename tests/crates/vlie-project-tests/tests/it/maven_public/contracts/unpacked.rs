@@ -4,11 +4,11 @@
 mod cases {
     use std::io::Write as _;
 
-    use vlie_sync_maven::unpacked::*;
     use std::path::Path;
-    use vlie_sync_maven::toolchain::LocalRepository;
-    use vlie_sync_maven::ant::parse_unpacked_archives;
     use vlie_sync_core::SyncOptions;
+    use vlie_sync_maven::ant::parse_unpacked_archives;
+    use vlie_sync_maven::toolchain::LocalRepository;
+    use vlie_sync_maven::unpacked::*;
 
     #[test]
     fn filtered_ant_unzip_materializes_only_selected_entries_and_respects_clean() {

@@ -81,7 +81,12 @@ fn script_fix_collapses_equal_edits_from_independent_compilation_views() {
     let revision = workspace.revision();
     let file = revision
         .vfs
-        .lookup(&workspace.check_settings().project_root.join("src/q/Use.java"))
+        .lookup(
+            &workspace
+                .check_settings()
+                .project_root
+                .join("src/q/Use.java"),
+        )
         .unwrap();
     let ids = revision.vfs.ids_of(file);
     assert_eq!(ids.len(), 2);
@@ -123,7 +128,10 @@ fn script_fix_refuses_a_physical_file_with_any_incomplete_view() {
     use vlie_script::{Analysis, TransactionHostError};
     let (_root, workspace) = shared_java_workspace();
     let revision = workspace.revision();
-    let path = workspace.check_settings().project_root.join("src/q/Use.java");
+    let path = workspace
+        .check_settings()
+        .project_root
+        .join("src/q/Use.java");
     let file = revision.vfs.lookup(&path).unwrap();
     let ids = revision.vfs.ids_of(file);
     assert_eq!(ids.len(), 2);

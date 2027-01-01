@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask_release::release::checksums::*;
     use std::fs;
+    use vlie_xtask_release::release::checksums::*;
     use vlie_xtask_release::release::platforms::PLATFORMS;
 
     fn archives(version: &str) -> tempfile::TempDir {

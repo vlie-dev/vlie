@@ -10,10 +10,10 @@ use gen_lsp_types::{
 };
 
 use crate::capabilities::Negotiated;
-use vlie_lsp_editor_state::document::Document;
 use crate::executor::on_document;
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_editor_state::document::Document;
 
 /// The service records ordered byte ranges while rendering the signature.
 /// LSP ParameterInformation.label offsets count UTF-16 code units within

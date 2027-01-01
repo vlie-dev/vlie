@@ -5,8 +5,8 @@ use vlie_declaration_index::{ClassViewKey, resolve_type_id_in_view};
 use vlie_salsa::TestDb;
 use vlie_type_model::Nullability;
 
-use vlie_type_overrides::delegates::delegated_type_methods;
 use vlie_type_model::{Type, TypeArg, TypeKind};
+use vlie_type_overrides::delegates::delegated_type_methods;
 
 #[test]
 fn methods_of_erases_raw_delegate_and_substitutes_parameterized_and_wildcard_args() {

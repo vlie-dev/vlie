@@ -4,17 +4,15 @@
 use semver::Version;
 use sha2::{Digest, Sha256};
 use vlie_extension_abi::{CallError, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput};
-use vlie_extension_wasm::{WasmHost, PackSource, LoadError, Run, engine, admission, cache, limits::*};
-use wasmtime::{Config, Engine, WasmFeatures, ModuleVersionStrategy};
+use vlie_extension_wasm::{
+    LoadError, PackSource, Run, WasmHost, admission, cache, engine, limits::*,
+};
+use wasmtime::{Config, Engine, ModuleVersionStrategy, WasmFeatures};
 
-const REPEAT: &str =
-    include_str!("../fixtures/repeat.wat");
-const LOOP: &str =
-    include_str!("../fixtures/loop.wat");
-const GROW: &str =
-    include_str!("../fixtures/grow.wat");
-const CANCEL: &str =
-    include_str!("../fixtures/cancel.wat");
+const REPEAT: &str = include_str!("../fixtures/repeat.wat");
+const LOOP: &str = include_str!("../fixtures/loop.wat");
+const GROW: &str = include_str!("../fixtures/grow.wat");
+const CANCEL: &str = include_str!("../fixtures/cancel.wat");
 const TRAP: &str = "(component (core module $m (func $start unreachable) (start $start))
                     (core instance (instantiate $m)))";
 
@@ -234,7 +232,11 @@ fn changing_wasmtime_version_or_engine_config_hash_misses_cache() {
     load(&mut other_version, "counter", REPEAT).unwrap();
     assert_eq!(other_version.compilations(), 1);
 
-    let alternate = cache::compute_entry_digest(&hash, ModuleVersionStrategy::WasmtimeVersion.as_str(), &[0xAB; 32]);
+    let alternate = cache::compute_entry_digest(
+        &hash,
+        ModuleVersionStrategy::WasmtimeVersion.as_str(),
+        &[0xAB; 32],
+    );
     archive_cache_entry(&cache_dir, &original, &alternate);
     let mut other_config = WasmHost::with_cache_dir(cache_dir.clone());
     load(&mut other_config, "counter", REPEAT).unwrap();
@@ -263,7 +265,11 @@ fn changing_wasmtime_version_or_engine_config_hash_misses_cache() {
         cache::engine_config_hash(&default_engine),
         cache::engine_config_hash(&alt_compile_engine)
     );
-    let alternate = cache::compute_entry_digest(&hash, ModuleVersionStrategy::WasmtimeVersion.as_str(), &cache::engine_config_hash(&alt_compile_engine));
+    let alternate = cache::compute_entry_digest(
+        &hash,
+        ModuleVersionStrategy::WasmtimeVersion.as_str(),
+        &cache::engine_config_hash(&alt_compile_engine),
+    );
     archive_cache_entry(&cache_dir, &original, &alternate);
     let mut alt_compile_host = WasmHost::with_cache_dir(cache_dir.clone());
     load(&mut alt_compile_host, "counter", REPEAT).unwrap();
@@ -291,7 +297,11 @@ fn changing_wasmtime_version_or_engine_config_hash_misses_cache() {
         cache::engine_config_hash(&default_engine),
         cache::engine_config_hash(&alt_runtime_engine)
     );
-    let alternate = cache::compute_entry_digest(&hash, ModuleVersionStrategy::WasmtimeVersion.as_str(), &cache::engine_config_hash(&alt_runtime_engine));
+    let alternate = cache::compute_entry_digest(
+        &hash,
+        ModuleVersionStrategy::WasmtimeVersion.as_str(),
+        &cache::engine_config_hash(&alt_runtime_engine),
+    );
     archive_cache_entry(&cache_dir, &original, &alternate);
     let mut alt_runtime_host = WasmHost::with_cache_dir(cache_dir);
     load(&mut alt_runtime_host, "counter", REPEAT).unwrap();
@@ -486,8 +496,18 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
     assert_eq!(run_counter(&after_mismatch).result, Ok(17));
 
     // Valid envelope wrapping non-CWASM payload triggers Component::deserialize error fallback.
-    let digest = cache::compute_entry_digest(&info.content_hash, ModuleVersionStrategy::WasmtimeVersion.as_str(), &cache::engine_config_hash(eng));
-    cache::write_atomic(&cache_dir, &target_path, &digest, b"not-a-valid-cwasm-payload").unwrap();
+    let digest = cache::compute_entry_digest(
+        &info.content_hash,
+        ModuleVersionStrategy::WasmtimeVersion.as_str(),
+        &cache::engine_config_hash(eng),
+    );
+    cache::write_atomic(
+        &cache_dir,
+        &target_path,
+        &digest,
+        b"not-a-valid-cwasm-payload",
+    )
+    .unwrap();
     let mut after_deserialize_err = WasmHost::with_cache_dir(cache_dir.clone());
     after_deserialize_err
         .load(PackSource {

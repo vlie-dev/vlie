@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_syntax::parser::{KOTLIN_FILE_KIND, event::{ErrorSpan, Event}, tree_sink::{MAX_TREE_HEIGHT, TreeSink}, token_source::TokenSource};
     use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-    use vlie_syntax_kind::SyntaxKind;
-    use vlie_syntax::SyntaxNode;
     use vlie_lexing::lexer;
+    use vlie_syntax::SyntaxNode;
+    use vlie_syntax::parser::{
+        KOTLIN_FILE_KIND,
+        event::{ErrorSpan, Event},
+        token_source::TokenSource,
+        tree_sink::{MAX_TREE_HEIGHT, TreeSink},
+    };
+    use vlie_syntax_kind::SyntaxKind;
 
     const START: fn(SyntaxKind) -> Event = |kind| Event::Start {
         kind,

@@ -3,8 +3,8 @@
 
 //! Availability of declarations at a Kotlin compilation’s API version.
 
-use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 use crate::types::ResolvedName;
+use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 /// Whether member `member_index` of `owner` is available to `from_file` at
 /// `use_site` under the compilation's effective Kotlin API version.
@@ -132,4 +132,3 @@ fn local_member_available_at(
         _ => true,
     }
 }
-

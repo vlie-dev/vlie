@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_declaration_visibility::compilation_scope::{compilation_sees, reset_edge_visit_counters, edge_visit_counters};
+use vlie_declaration_visibility::compilation_scope::{
+    compilation_sees, edge_visit_counters, reset_edge_visit_counters,
+};
 use vlie_salsa::TestDb;
 
 #[test]

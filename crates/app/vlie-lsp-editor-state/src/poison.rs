@@ -3,8 +3,8 @@
 
 //! Editor document change admission and unknown-text tracking.
 
-use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
+use std::path::{Path, PathBuf};
 
 /// The poisoned documents.
 #[derive(Debug, Default)]
@@ -46,7 +46,11 @@ impl Poisoned {
         if was_poisoned && change == DocumentChange::Edit {
             return None;
         }
-        Some(PendingChange { path, change, was_poisoned })
+        Some(PendingChange {
+            path,
+            change,
+            was_poisoned,
+        })
     }
 
     /// Finish an admitted change. Closing an already poisoned document

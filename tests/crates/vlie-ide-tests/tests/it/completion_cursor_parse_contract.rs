@@ -3,9 +3,9 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_parse_queries::{ParseMode, SyntaxToken, parse_text};
-use vlie_parse_queries::token_cache::TokenSnapshot;
 use vlie_ide_completion::completion::cursor::*;
+use vlie_parse_queries::token_cache::TokenSnapshot;
+use vlie_parse_queries::{ParseMode, SyntaxToken, parse_text};
 
 fn java_cursor(source: &str, offset: TextSize) -> Option<(SyntaxToken, SourceOffsets)> {
     let base = parse_text("", source, Language::Java, ParseMode::Full);

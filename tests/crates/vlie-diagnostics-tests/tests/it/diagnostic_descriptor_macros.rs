@@ -4,9 +4,9 @@
 use vlie_diagnostics::*;
 
 mod params_probe {
-    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
-    use vlie_diagnostics::diagnostics;
     use vlie_diagnostics::Severity;
+    use vlie_diagnostics::diagnostics;
+    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
 
     diagnostics! {
         Plain = "J60998" => vlie_only, "plain", level = Warning, default = off;
@@ -67,9 +67,9 @@ fn descriptor_declares_typed_parameter_schema() {
 }
 
 mod error_level {
-    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
-    use vlie_diagnostics::diagnostics;
     use vlie_diagnostics::Severity;
+    use vlie_diagnostics::diagnostics;
+    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
 
     diagnostics! {
         Probe = "J01999" => javac["probe"], "probe";
@@ -77,9 +77,9 @@ mod error_level {
 }
 
 mod warning_level {
-    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
-    use vlie_diagnostics::diagnostics;
     use vlie_diagnostics::Severity;
+    use vlie_diagnostics::diagnostics;
+    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
 
     diagnostics! {
         Probe = "J01999" => javac["probe"], "probe", level = Warning;
@@ -87,9 +87,9 @@ mod warning_level {
 }
 
 mod default_off_probe {
-    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
-    use vlie_diagnostics::diagnostics;
     use vlie_diagnostics::Severity;
+    use vlie_diagnostics::diagnostics;
+    use vlie_diagnostics::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
 
     diagnostics! {
         OffAdvisory = "K46999" => vlie_only, "off advisory", theme = UnusedCode, level = Hint, default = off;

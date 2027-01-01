@@ -123,7 +123,11 @@ impl<'db> Lookup<'db> {
     /// A lookup using the class view and platform of the given file.
     pub fn of_file(db: &'db dyn Db, file: SourceFile) -> Self {
         let view = ClassViewKey::of_file(db, file.file_id(db));
-        Self { db, view, platform: view.target_platform(db) }
+        Self {
+            db,
+            view,
+            platform: view.target_platform(db),
+        }
     }
 
     /// The name of the method `member` is, in the declaration the view reads;
@@ -286,7 +290,11 @@ pub fn declared_below<'db>(
         if declares {
             return true;
         }
-        stack.extend(vlie_inference_bodies::direct_supertypes(db, lookup.view, next));
+        stack.extend(vlie_inference_bodies::direct_supertypes(
+            db,
+            lookup.view,
+            next,
+        ));
     }
     false
 }

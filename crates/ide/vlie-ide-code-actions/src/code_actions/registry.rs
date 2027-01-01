@@ -10,8 +10,8 @@ use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{AnalysisDraft, SourceFile, VlieDatabase};
 
 use super::{
-    CodeActionKind, CodeAction, CodeActionData, CodeActionProvider, LanguageLevel, PROVIDERS, CodeActionContext,
-    RefactoringOption, compute_with, quick_owner, supports,
+    CodeAction, CodeActionContext, CodeActionData, CodeActionKind, CodeActionProvider,
+    LanguageLevel, PROVIDERS, RefactoringOption, compute_with, quick_owner, supports,
 };
 use crate::formatting::{FormatOptions, ImportLayout};
 use crate::transaction::{RefactoringTransaction, TransactionError};
@@ -62,7 +62,14 @@ impl CodeActionRegistry {
         options: &super::FixpointOptions,
         analyze: impl FnMut(&VlieDatabase, vlie_core::FileId) -> super::AnalyzedDiagnostics,
     ) -> super::FixpointResult {
-        super::batch::run_fixpoint_with(self.providers(), workspace, draft, targets, options, analyze)
+        super::batch::run_fixpoint_with(
+            self.providers(),
+            workspace,
+            draft,
+            targets,
+            options,
+            analyze,
+        )
     }
 
     /// The kinds the registry's providers offer, once each in registry
@@ -336,12 +343,15 @@ pub(super) fn quick_actions<'a>(
         context.file().0.unwind_if_revision_cancelled();
         let start = actions.len();
         let providers = registry.iter().filter(serves).filter(|provider| {
-            provider.kind() == CodeActionKind::QuickFix && provider.codes().contains(&diagnostic.kind)
+            provider.kind() == CodeActionKind::QuickFix
+                && provider.codes().contains(&diagnostic.kind)
         });
         for provider in providers {
             let offer = || provider.offer(context, diagnostic);
             for (title, data) in isolated(offer, diagnostic.code()) {
-                if !provider.handles_diagnostic_code_action(&data) || quick_owner(registry, &data).is_none() {
+                if !provider.handles_diagnostic_code_action(&data)
+                    || quick_owner(registry, &data).is_none()
+                {
                     continue;
                 }
                 actions.push(CodeAction {

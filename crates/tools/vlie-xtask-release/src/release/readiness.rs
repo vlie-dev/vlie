@@ -242,4 +242,3 @@ pub(super) fn workspace_version(root: &Path) -> Result<Version> {
         .context("Cargo.toml has no workspace version")?;
     version::parse(text)
 }
-

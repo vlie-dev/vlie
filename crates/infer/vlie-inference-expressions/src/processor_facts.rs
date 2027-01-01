@@ -362,14 +362,15 @@ pub fn delegated_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .map(|result| {
             // Selection is diagnosed as for a call on the delegate's type,
             // the methods the class doesn't gain still left out.
-            let call = vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall {
-                expr_id,
-                method_name,
-                args,
-                arg_tys: &arg_tys,
-                type_args,
-                pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
-            };
+            let call =
+                vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall {
+                    expr_id,
+                    method_name,
+                    args,
+                    arg_tys: &arg_tys,
+                    type_args,
+                    pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
+                };
             crate::invocation_attribution::finish_receiver_call::<Walk>(
                 ctx,
                 &call,

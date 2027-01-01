@@ -182,7 +182,8 @@ version.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/kotlin_constant_concat_cost.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/kotlin_constant_evaluation.rs,

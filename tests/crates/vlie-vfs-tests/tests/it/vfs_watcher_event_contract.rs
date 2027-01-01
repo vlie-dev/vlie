@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{ErrorKind, EventKind, RecursiveMode};
-use vlie_vfs::{ChangeKind, NativeWatcher, watcher::{out_of_watches, POLL_INTERVAL}};
+use std::path::Path;
+use vlie_vfs::{
+    ChangeKind, NativeWatcher,
+    watcher::{POLL_INTERVAL, out_of_watches},
+};
 
 #[test]
 fn review_watcher_rescan_flag_recovers_registered_paths() {

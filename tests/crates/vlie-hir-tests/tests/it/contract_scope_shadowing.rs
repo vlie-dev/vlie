@@ -6,9 +6,9 @@ fn item_tree_callable_applicability_contract_shadowing() {
     use std::sync::Arc;
     use vlie_declaration_types::ItemLoc;
     use vlie_item_tree::{
-        ClassItem, ClassKind, ConstructorItem, FileAstId, FunctionItem, ImportItem, Item,
-        ItemTree, MemberItem, Modifiers, Name, ParamItem, PrimitiveType, PropertyItem,
-        TypeAliasItem, TypeRef, Visibility,
+        ClassItem, ClassKind, ConstructorItem, FileAstId, FunctionItem, ImportItem, Item, ItemTree,
+        MemberItem, Modifiers, Name, ParamItem, PrimitiveType, PropertyItem, TypeAliasItem,
+        TypeRef, Visibility,
     };
     use vlie_type_model::Nullability;
 

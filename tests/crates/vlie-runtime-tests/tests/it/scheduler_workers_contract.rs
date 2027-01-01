@@ -9,10 +9,7 @@ fn sessions_share_fixed_workers_and_batch_admission() {
     let first = scheduler.test_worker_ids();
     for _ in 0..5 {
         let session = scheduler.clone();
-        assert_eq!(
-            first,
-            session.test_worker_ids()
-        );
+        assert_eq!(first, session.test_worker_ids());
         let coordinator = session.batch().try_acquire_owned().unwrap();
         let workers = session.batch_workers(2).unwrap();
         assert_eq!(workers.num_permits(), 2);

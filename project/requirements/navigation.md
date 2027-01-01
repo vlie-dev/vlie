@@ -12,7 +12,8 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs]
 
 The word index MUST NOT omit a file that contains a reference to the
@@ -288,7 +289,8 @@ otherwise crowd it out of a capped result list.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
@@ -531,7 +533,8 @@ Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
@@ -557,7 +560,8 @@ Kotlin style in a `.kt` file and Java style in a `.java` file.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 A cold full-semantic token request for a 1,000-line file SHOULD complete
@@ -573,7 +577,8 @@ within 30 ms at p95.
   tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-A cached semantic-token delta request SHOULD complete within 5 ms at p95.
+A cached semantic-token delta request SHOULD complete within 5 ms at
+p95.
 
 ## REQ-1382
 
@@ -593,7 +598,8 @@ semantic token MUST win.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When availability advances, the server MUST send

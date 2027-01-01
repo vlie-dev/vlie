@@ -17,9 +17,13 @@ pub fn diagnostic_code_actions<'a>(
 ) -> Vec<Vec<serde_json::Value>> {
     let context = vlie_lsp_session::edits::EditContext::default();
     let mut converter = vlie_lsp_session::edits::WorkspaceEditConverter::new(db, &context);
-    vlie_ide_code_actions::code_actions::resolve_diagnostic_code_actions(db, file, diagnostics, options, |tx| {
-        serde_json::to_value(converter.convert(tx).ok()?).ok()
-    })
+    vlie_ide_code_actions::code_actions::resolve_diagnostic_code_actions(
+        db,
+        file,
+        diagnostics,
+        options,
+        |tx| serde_json::to_value(converter.convert(tx).ok()?).ok(),
+    )
     .into_iter()
     .map(|fixes| {
         fixes
@@ -40,7 +44,10 @@ pub fn for_report(
 ) -> Vec<Vec<serde_json::Value>> {
     let options = vlied_format::options_or_default(formats, path, file.language(db));
     let mut actions = diagnostic_code_actions(db, file, diagnostics.iter().copied(), &options);
-    if path.file_name().is_some_and(|name| name == vlied_output::STDIN_NAME) {
+    if path
+        .file_name()
+        .is_some_and(|name| name == vlied_output::STDIN_NAME)
+    {
         let document = vlie_lsp_protocol::uri::from_path(path).0;
         for fixes in &mut actions {
             vlied_check::diagnostics::name_stdin_edits(fixes, &document);
@@ -50,6 +57,9 @@ pub fn for_report(
 }
 
 /// The action enrichment requested by a check output format.
-pub fn for_format(format: vlie::cli::OutputFormat) -> Option<vlied_check::diagnostics::DiagnosticActions> {
-    vlied_check::check::computes_fixes(format).then_some(for_report as vlied_check::diagnostics::DiagnosticActions)
+pub fn for_format(
+    format: vlie::cli::OutputFormat,
+) -> Option<vlied_check::diagnostics::DiagnosticActions> {
+    vlied_check::check::computes_fixes(format)
+        .then_some(for_report as vlied_check::diagnostics::DiagnosticActions)
 }

@@ -8,10 +8,10 @@ use gen_lsp_types::{
     PrepareRenamePlaceholder, PrepareRenameRequest, PrepareRenameResult, RenameRequest,
 };
 
-use vlie_lsp_editor_state::document::Document;
 use crate::executor::on_document;
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_editor_state::document::Document;
 
 fn refused(error: &vlie_ide_rename::RenameError) -> ResponseError {
     ResponseError::new(ErrorCode::REQUEST_FAILED, error.to_string())

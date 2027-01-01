@@ -31,7 +31,7 @@ impl Pair {
         let base = tempfile::tempdir().unwrap();
         let pair = Pair {
             args: SeedOptions {
-                    profile: "debug".to_owned(),
+                profile: "debug".to_owned(),
                 force: true,
                 wait: false,
             },

@@ -183,7 +183,8 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
                         Some((false, keys))
                     }
                     Outcome::Changed { text, keys, types } => {
-                        writeln!(std::io::stdout(), "changed: {}", shown.display()).expect("writing oracle output");
+                        writeln!(std::io::stdout(), "changed: {}", shown.display())
+                            .expect("writing oracle output");
                         record_types(fixture, types, args.dry_run)?;
                         if !args.dry_run {
                             vlie_runtime::fs::write_atomic(fixture, |writer| {
@@ -237,7 +238,12 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
     )
     .expect("writing oracle output");
     if !unmapped.is_empty() {
-        writeln!(std::io::stdout(), "keys no descriptor maps ({}):", unmapped.len()).expect("writing oracle output");
+        writeln!(
+            std::io::stdout(),
+            "keys no descriptor maps ({}):",
+            unmapped.len()
+        )
+        .expect("writing oracle output");
         for key in &unmapped {
             writeln!(std::io::stdout(), "  {key}").expect("writing oracle output");
         }
@@ -1006,7 +1012,8 @@ fn record_types(fixture: &Path, mut snapshot: TypeSnapshot, dry_run: bool) -> Re
     };
     let bytes = snapshot.to_compact_json().map_err(anyhow::Error::msg)?;
     if previous.as_deref() != Some(&bytes) {
-        writeln!(std::io::stdout(), "types changed: {}", path.display()).expect("writing oracle output");
+        writeln!(std::io::stdout(), "types changed: {}", path.display())
+            .expect("writing oracle output");
         if !dry_run {
             vlie_runtime::fs::write_atomic(&path, |writer| writer.write_all(&bytes))
                 .with_context(|| format!("writing {}", path.display()))?;
@@ -1661,4 +1668,3 @@ pub fn java_version(java: &Path) -> Result<String> {
         .map(str::to_string)
         .with_context(|| format!("no version in {:?}", text.trim()))
 }
-

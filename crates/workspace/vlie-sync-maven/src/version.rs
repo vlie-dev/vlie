@@ -98,4 +98,3 @@ fn artifact_key(version: &str) -> (Vec<Number<'_>>, Qualifier, Number<'_>) {
 pub fn artifact_in_range(version: &str, range: &str) -> bool {
     meets(version, range, artifact_key)
 }
-

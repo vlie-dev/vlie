@@ -3,8 +3,8 @@
 
 //! `cargo xtask ci verify-gate`: the verdict of the one required check.
 
-use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
@@ -64,4 +64,3 @@ pub fn problems(jobs: &BTreeMap<String, Job>, expected: &BTreeSet<&str>) -> Vec<
     }
     problems
 }
-

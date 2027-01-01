@@ -749,8 +749,6 @@ fn encoded_size(value: &Value, limit: usize) -> usize {
     }
 }
 
-
-
 /// Counts collected by the result encoder's test instrumentation.
 #[cfg(feature = "test-utils")]
 #[derive(Debug, Default)]

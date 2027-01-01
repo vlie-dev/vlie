@@ -126,11 +126,7 @@ pub(super) fn parameter_texts<'db>(
 
 /// `name(${1:a}, ${2:b})$0`, or `name()` with no parameters. A parameter
 /// no name is known for shows its type, which says more than a number.
-pub fn method_snippet(
-    name: &str,
-    params: &[(Option<String>, TypeRef)],
-    kotlin: bool,
-) -> String {
+pub fn method_snippet(name: &str, params: &[(Option<String>, TypeRef)], kotlin: bool) -> String {
     if params.is_empty() {
         return format!("{name}()");
     }

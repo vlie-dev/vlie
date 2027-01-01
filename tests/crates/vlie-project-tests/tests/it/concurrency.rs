@@ -290,7 +290,10 @@ fn an_explicit_sync_that_waited_for_an_equal_one_reuses_its_model() {
     let (first, _) = explicit(workspace.options());
     wait_for(&started);
     let (second, hears) = explicit(workspace.options());
-    assert!(still_waiting(&root, 1, &hears), "the second sync waits for the first");
+    assert!(
+        still_waiting(&root, 1, &hears),
+        "the second sync waits for the first"
+    );
     // A sync that asks for something else is no equal of the one running.
     let (offline, offline_hears) = explicit(workspace.options().offline());
     assert!(still_waiting(&root, 2, &offline_hears));

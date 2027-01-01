@@ -510,4 +510,3 @@ fn kotlin_has_modifier(node: &SyntaxNode, keyword: &str) -> bool {
             })
         })
 }
-

@@ -196,11 +196,11 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   layer dump, and reachability trial. `vlie_gold::fixture_trial` runs
   each check on a reusable worker with Vlie's analysis stack
   (`vlie_runtime::depth::stack_size`). A panic, a `salsa::Cancelled`
-  unwind, or a 30-minute hang guard fails the named trial. The failure of
-  a panic holds its message and place, and a gold that differs is named
-  as that. On timeout, the runner drops the worker's channels and starts
-  a fresh worker for the next trial without waiting for the stalled
-  check (`REQ-0518`, `REQ-9431`).
+  unwind, or a 30-minute hang guard fails the named trial. The failure
+  of a panic holds its message and place, and a gold that differs is
+  named as that. On timeout, the runner drops the worker's channels and
+  starts a fresh worker for the next trial without waiting for the
+  stalled check (`REQ-0518`, `REQ-9431`).
 - **CI separation** — `.config/nextest.toml` excludes
   `binary(diagnostics)` and `binary(layers)` so each runner shares
   platform indexes across its fixtures. Nextest starts one process per
@@ -287,86 +287,94 @@ its workspace-relative path with `/` separators (`REQ-0518`).
 
 ### Test jobs of a CI run
 
-`cargo xtask ci coverage build` plans the required tests and supplies their
-instrumented executables. `build-and-test.yml` invokes the measurement jobs
-of `coverage.yml`; the report workflow combines their parts without running
-the tests again.
+`cargo xtask ci coverage build` plans the required tests and supplies
+their instrumented executables. `build-and-test.yml` invokes the
+measurement jobs of `coverage.yml`; the report workflow combines their
+parts without running the tests again.
 
-- **Subjects** — `.config/test-jobs.toml` names each job after its subject.
-  Whole test packages share related jobs, and a large package is divided by
-  its top-level test modules and integration targets. The exact nextest
-  inventory is validated so every runnable test belongs to one subject and
-  every companion crate has a subject. The dependencies and executable
-  inputs of those tests, together with the gold runners, reach every
-  workspace crate. Gold jobs group fixtures by language and diagnostic
-  subject, with pipeline and layer jobs by language.
+- **Subjects** — `.config/test-jobs.toml` names each job after its
+  subject. Whole test packages share related jobs, and a large package
+  is divided by its top-level test modules and integration targets. The
+  exact nextest inventory is validated so every runnable test belongs to
+  one subject and every companion crate has a subject. The dependencies
+  and executable inputs of those tests, together with the gold runners,
+  reach every workspace crate. Gold jobs group fixtures by language and
+  diagnostic subject, with pipeline and layer jobs by language.
 - **Selection** — the merge queue and nightly run select every test and
   every gold fixture. A pull request selects changed crates, all their
   transitive dependents (including dev, build, platform and executable
-  dependencies), readers of changed inputs, and the same gold fixtures as
-  `cargo xtask verify --fast`. Root `Cargo.toml` or `Cargo.lock` changes
-  select everything. Gold edit trials use `VLIE_GOLD_EDITS=stated` for a
-  selected change and `full` for a complete run.
+  dependencies), readers of changed inputs, and the same gold fixtures
+  as `cargo xtask verify --fast`. Root `Cargo.toml` or `Cargo.lock`
+  changes select everything. Gold edit trials use
+  `VLIE_GOLD_EDITS=stated` for a selected change and `full` for a
+  complete run.
 - **Build and archives** — one instrumented workspace build unifies the
   features. It lists the exact tests and builds any missing fixture
-  executables with the same compiler flags. A subject downloads the nextest
-  archive of its packages and their declared external executables. Subjects
-  of the same packages share the archive. `VLIE_TEST_EXACT_ARCHIVE` prohibits
-  a test from building an undeclared executable on the runner. The archived
-  executable paths come from Cargo's artifacts. Gold subjects share their
-  instrumented runner archive. The ordinary debug artifact supplies the
-  editor and parallel-determinism checks of the actual product binaries.
-- **Compiler cache and tools** — the build uses `sccache` and the pinned Rust
-  toolchain. `test-environment.yml` prepares the runner, JDK and gold layers
-  once. A subject restores only the layers it reads; manifests declare
-  `test-tools` and `test-binaries` under `[package.metadata.vlie]`, and the
-  subject configuration can select the relevant tools of a split package.
-- **Verdict** — each unit subject runs nextest once, checks that the JUnit
-  test IDs match its planned IDs, and writes the required verdict before
-  exporting coverage. Gold subjects run their selected gold fixtures once.
-  `cargo xtask ci verify-gate` reads the required workflow results and fails
-  if a selected check fails, is cancelled or is skipped. Coverage comparison
-  is informational. Ten minutes is a job duration target, with the main
-  build exempt. The final CI report names longer jobs and their longest
-  step. Hang guards are set generously and measure no speed requirement.
+  executables with the same compiler flags. A subject downloads the
+  nextest archive of its packages and their declared external
+  executables. Subjects of the same packages share the archive.
+  `VLIE_TEST_EXACT_ARCHIVE` prohibits a test from building an undeclared
+  executable on the runner. The archived executable paths come from
+  Cargo's artifacts. Gold subjects share their instrumented runner
+  archive. The ordinary debug artifact supplies the editor and
+  parallel-determinism checks of the actual product binaries.
+- **Compiler cache and tools** — the build uses `sccache` and the pinned
+  Rust toolchain. `test-environment.yml` prepares the runner, JDK and
+  gold layers once. A subject restores only the layers it reads;
+  manifests declare `test-tools` and `test-binaries` under
+  `[package.metadata.vlie]`, and the subject configuration can select
+  the relevant tools of a split package.
+- **Verdict** — each unit subject runs nextest once, checks that the
+  JUnit test IDs match its planned IDs, and writes the required verdict
+  before exporting coverage. Gold subjects run their selected gold
+  fixtures once. `cargo xtask ci verify-gate` reads the required
+  workflow results and fails if a selected check fails, is cancelled or
+  is skipped. Coverage comparison is informational. Ten minutes is a job
+  duration target, with the main build exempt. The final CI report names
+  longer jobs and their longest step. Hang guards are set generously and
+  measure no speed requirement.
 
 ### Coverage reports
 
-The unit and gold reports contain lines, regions and functions, by crate and
-source module. They are never added together. The same instrumented tests
-produce the required test verdict and the coverage figures.
+The unit and gold reports contain lines, regions and functions, by crate
+and source module. They are never added together. The same instrumented
+tests produce the required test verdict and the coverage figures.
 
 - **What is counted** — product code from the instrumented measurements
-  and uncovered functions from the sources, excluding test-only items and
-  files named with a reason in `.config/coverage.toml`. Test-tool crates
-  have their own presentation. A companion's tests contribute to the
-  production dependencies they exercise, including external instrumented
-  executables. Each unit part records its exact executed test identities.
+  and uncovered functions from the sources, excluding test-only items
+  and files named with a reason in `.config/coverage.toml`. Test-tool
+  crates have their own presentation. A companion's tests contribute to
+  the production dependencies they exercise, including external
+  instrumented executables. Each unit part records its exact executed
+  test identities.
 - **Gold** — the product code exercised by `tests/diagnostics/`,
-  `tests/layers/` and `tests/pipeline/`, in total, by kind and by language.
+  `tests/layers/` and `tests/pipeline/`, in total, by kind and by
+  language.
 - **Reports** — `combine` validates the commit, planned parts and source
-  figures, rejecting missing or inconsistent data. CI shows one informational
-  coverage check with the figure and signed difference from main (fell,
-  rose, the same, or not comparable). Comparison uses matching crates and
-  exact test sets. New and unmatched crates are named, and a fall never
-  fails CI. The nightly comparison uses the preceding nightly baseline.
-  A push to main takes its merge group's full report by tree, and release
-  preparation also reuses a complete report when available. A missing
-  report can be measured by a standalone run.
-- **Form** — `coverage-report` contains `report.json`, Markdown, `unit.lcov`,
-  `tools.lcov`, `gold.lcov` and browsable module pages. The CI and nightly
-  run reports include the figures. Nothing is sent to another service.
+  figures, rejecting missing or inconsistent data. CI shows one
+  informational coverage check with the figure and signed difference
+  from main (fell, rose, the same, or not comparable). Comparison uses
+  matching crates and exact test sets. New and unmatched crates are
+  named, and a fall never fails CI. The nightly comparison uses the
+  preceding nightly baseline. A push to main takes its merge group's
+  full report by tree, and release preparation also reuses a complete
+  report when available. A missing report can be measured by a
+  standalone run.
+- **Form** — `coverage-report` contains `report.json`, Markdown,
+  `unit.lcov`, `tools.lcov`, `gold.lcov` and browsable module pages. The
+  CI and nightly run reports include the figures. Nothing is sent to
+  another service.
 
 ## Applied `quickfix` code actions
 
 A diagnostics gold does not apply a code action. The applied result of a
-`quickfix` code action is verified on fixtures with the same `//!` headers and
-`// ===== file: =====` markers, which the the IDE owner crates tests
-load through `vlie_gold::GoldWriter`
-(`tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs`). The harness
-applies each offered `WorkspaceEdit` and fails when the diagnostic code
-that offered it is still reported at the edited position (`REQ-9410`).
-`SPC-0370` defines the harness's whole contract.
+`quickfix` code action is verified on fixtures with the same `//!`
+headers and `// ===== file: =====` markers, which the the IDE owner
+crates tests load through `vlie_gold::GoldWriter`
+(`tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs`). The
+harness applies each offered `WorkspaceEdit` and fails when the
+diagnostic code that offered it is still reported at the edited position
+(`REQ-9410`). `SPC-0370` defines the harness's whole contract.
 
 ### Gold formats
 
@@ -1054,8 +1062,9 @@ The edit sequence covers:
   configuration, EditorConfig files and the project model
   (`tests/crates/vlie-project-tests/tests/it/readers.rs`), baselines
   (`crates/workspace/vlie-workspace/src/baseline.rs`), WebAssembly
-  components (`tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`), daemon
-  messages (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
+  components
+  (`tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`),
+  daemon messages (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
   (`tests/crates/vlie-mcp-tests/tests/it/conformance.rs`), and source
   encodings (`crates/workspace/vlie-vfs/src/encoding.rs`).
 - Exhaustive single-character edit incremental-reparse equivalence tests
@@ -1071,9 +1080,9 @@ The edit sequence covers:
   equivalence property tests
   (`prop_arbitrary_unicode_edits_match_fresh_lex` and
   `prop_checkpoint_spanning_unicode_edits_match_fresh_lex` in
-  `tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs`) comparing
-  tokens, offsets, and lexer diagnostics against a fresh lex for Java
-  and Kotlin.
+  `tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs`)
+  comparing tokens, offsets, and lexer diagnostics against a fresh lex
+  for Java and Kotlin.
 - **Fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate
   `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`,
   `kotlin_parser`, `class_reader`, `kotlin_library` (module files,

@@ -15,7 +15,6 @@
 //! A crash, a scenario that gets no answer, or a missing project fails the run,
 //! because a profile of less work would optimize for something else.
 
-
 /// Request and workload execution for training sessions.
 pub mod scenarios;
 pub mod sources;
@@ -433,11 +432,7 @@ impl Trainer {
     }
 
     /// Environment overrides applied to child processes for `scenario` and `cache`.
-    pub fn env(
-        &self,
-        scenario: Scenario,
-        cache: &Path,
-    ) -> Result<Vec<(&'static str, OsString)>> {
+    pub fn env(&self, scenario: Scenario, cache: &Path) -> Result<Vec<(&'static str, OsString)>> {
         let mut env = vec![
             ("XDG_CACHE_HOME", cache.as_os_str().to_os_string()),
             ("LOCALAPPDATA", cache.as_os_str().to_os_string()),
@@ -690,4 +685,3 @@ impl Trainer {
         Ok(())
     }
 }
-

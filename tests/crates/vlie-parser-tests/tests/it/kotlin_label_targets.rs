@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_ast_kotlin::labels::{ReturnTarget, return_target, used_label};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax::parser::AstNode;
+use vlie_syntax_kind::SyntaxKind;
 
 /// What the only `return@label` of `source` returns from: the kind of the
 /// function, or the other targets by name.

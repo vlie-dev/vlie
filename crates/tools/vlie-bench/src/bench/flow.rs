@@ -58,7 +58,8 @@ pub const PASSES: [Pass; 4] = [
 ];
 
 /// The body percentiles each run reports.
-pub const PERCENTILES: [(&str, f64); 4] = [("p50", 0.50), ("p95", 0.95), ("p99", 0.99), ("max", 1.0)];
+pub const PERCENTILES: [(&str, f64); 4] =
+    [("p50", 0.50), ("p95", 0.95), ("p99", 0.99), ("max", 1.0)];
 
 #[derive(Args)]
 pub struct FlowArgs {
@@ -84,19 +85,24 @@ pub(crate) fn run(args: FlowArgs) -> Result<()> {
     let root = probe::workspace_root()?;
     let profile = probe::own_profile();
     if profile != "dist" {
-        writeln!(std::io::stderr(), 
+        writeln!(
+            std::io::stderr(),
             "warning: measuring the `{profile}` build; for a quotable figure run \
              `cargo xtask bench flow` from a `--profile dist` build"
-        ).expect("failed printing to stderr");
+        )
+        .expect("failed printing to stderr");
     }
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(&profile, args.jobs, false);
     let mut projects = Vec::new();
     for project in &selected {
-        writeln!(std::io::stderr(), 
+        writeln!(
+            std::io::stderr(),
             "timing flow passes on {} ({} runs)...",
-            project.name, args.runs
-        ).expect("failed printing to stderr");
+            project.name,
+            args.runs
+        )
+        .expect("failed printing to stderr");
         projects.push(ProjectRecord {
             language: project.language,
             invalid_reason: None,
@@ -206,18 +212,27 @@ fn time_bodies(bodies: &[FlowBody<'_>]) -> RunSamples {
 }
 
 fn report(record: &Record) {
-    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{}", record.conditions.describe())
+        .expect("failed printing to stdout");
     for project in &record.projects {
         writeln!(std::io::stdout()).expect("failed printing to stdout");
         let bodies = project
             .figure("bodies")
             .and_then(Figure::stats)
             .map_or(0.0, |stats| stats.min);
-        writeln!(std::io::stdout(), "{} ({bodies:.0} bodies)", project.name).expect("failed printing to stdout");
-        writeln!(std::io::stdout(), 
+        writeln!(std::io::stdout(), "{} ({bodies:.0} bodies)", project.name)
+            .expect("failed printing to stdout");
+        writeln!(
+            std::io::stdout(),
             "  {:<20} {:>9} {:>9} {:>9} {:>9}  {:>9}",
-            "pass", "p50", "p95", "p99", "max", "budget"
-        ).expect("failed printing to stdout");
+            "pass",
+            "p50",
+            "p95",
+            "p99",
+            "max",
+            "budget"
+        )
+        .expect("failed printing to stdout");
         for pass in &PASSES {
             let mut line = format!("  {:<20}", pass.name);
             let mut worst_spread = 0.0_f64;
@@ -245,12 +260,14 @@ fn report(record: &Record) {
         }
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "budgets: {} — targets measured locally; nothing gates on them",
         PASSES
             .iter()
             .map(|pass| format!("{} {}", pass.name, pass.requirement))
             .collect::<Vec<_>>()
             .join(", ")
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 }

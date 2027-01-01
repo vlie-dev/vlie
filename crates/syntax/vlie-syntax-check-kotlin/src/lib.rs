@@ -338,4 +338,3 @@ pub fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
         })
         .as_slice()
 }
-

@@ -13,11 +13,7 @@ use vlie_binary_declarations::{
 };
 
 /// The exact member key in its archive and the optional shared usage key.
-pub fn keys(
-    stub: &ClassStub,
-    owner: &str,
-    index: u32,
-) -> Option<(SmolStr, Option<SmolStr>)> {
+pub fn keys(stub: &ClassStub, owner: &str, index: u32) -> Option<(SmolStr, Option<SmolStr>)> {
     let member = stub.members.get(index as usize)?;
     let local = local_signature(stub, member);
     // Two metadata declarations can have the same erasure, for example

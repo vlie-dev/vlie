@@ -5,11 +5,11 @@ use vlie_salsa::Db as _;
 
 use gen_lsp_types::{Uri, WorkspaceDocumentDiagnosticReport};
 use rustc_hash::FxHashMap;
-use vlie_lsp_delivery::PARTIAL_CHUNK;
 use vlie_lsp::pull_diagnostics::workspace::{Pulled, workspace_item};
-use vlie_lsp::uri;
-use vlie_lsp_tests::report;
 use vlie_lsp::router::Router;
+use vlie_lsp::uri;
+use vlie_lsp_delivery::PARTIAL_CHUNK;
+use vlie_lsp_tests::report;
 
 #[tokio::test]
 async fn review_sync_workspace_pull_advances_past_a_missing_source() {
@@ -22,8 +22,7 @@ async fn review_sync_workspace_pull_advances_past_a_missing_source() {
     impl Request for MissingSource {
         type Params = Value;
         type Result = Value;
-        const METHOD: LspRequestMethod<'static> =
-            LspRequestMethod::Custom("test/missingSource");
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/missingSource");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
     let root = tempfile::tempdir().unwrap();

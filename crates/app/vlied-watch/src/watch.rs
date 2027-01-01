@@ -212,7 +212,8 @@ pub fn run_check_watch(
     // afterward is never missed.
     let reader = session.pipeline().vfs().disk_reader();
     let watcher = start_watcher(&source_roots, senders.disk.clone(), reader.clone());
-    let discover = vlie_workspace::discover_sources(vec![session.project_dir().to_path_buf()], reader);
+    let discover =
+        vlie_workspace::discover_sources(vec![session.project_dir().to_path_buf()], reader);
     let scanner = BackgroundScanner::new(discover, senders.disk, senders.snapshot_request_tx)
         .with_roots(vec![session.project_dir().to_path_buf()])
         .spawn();

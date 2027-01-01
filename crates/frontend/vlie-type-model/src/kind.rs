@@ -15,9 +15,9 @@ mod nullability;
 mod structure;
 mod warning;
 
-pub use capture::{CaptureBounds, CaptureSite};
 #[cfg(feature = "test-utils")]
 pub use capture::SETTLED;
+pub use capture::{CaptureBounds, CaptureSite};
 pub use warning::{WarningEnhancement, WarningEnhancementOrigin};
 
 /// A resolved, Salsa-interned semantic type: a [`TypeKind`] paired with a

@@ -34,7 +34,6 @@ use vlie_xtask_core::workspace::workspace_root;
 pub mod split;
 pub mod subjects;
 
-
 /// Arguments for `cargo xtask test-jobs`.
 #[derive(Args)]
 pub struct TestJobsArgs {
@@ -181,7 +180,13 @@ impl TestList {
 
     /// Package, runner binary ID and name of each test selected by the default filter.
     pub fn runnable_tests(&self) -> impl Iterator<Item = (&str, &str, &str)> {
-        self.suites.iter().flat_map(|(id, suite)| suite.testcases.iter().filter(|(_, test)| !test.ignored && test.filter.status == "matches").map(move |(name, _)| (suite.package.as_str(), id.as_str(), name.as_str())))
+        self.suites.iter().flat_map(|(id, suite)| {
+            suite
+                .testcases
+                .iter()
+                .filter(|(_, test)| !test.ignored && test.filter.status == "matches")
+                .map(move |(name, _)| (suite.package.as_str(), id.as_str(), name.as_str()))
+        })
     }
 
     /// The ids of the test binaries of the package `krate`.
@@ -369,7 +374,11 @@ pub fn plan_with_programs(
     for fixture in &selected.fixtures {
         let components: Vec<_> = fixture.split('/').collect();
         let name = if components[1] == "diagnostics" {
-            format!("{}-{}", components[2], subjects::topic_for(&topics, fixture)?.replace(' ', "-"))
+            format!(
+                "{}-{}",
+                components[2],
+                subjects::topic_for(&topics, fixture)?.replace(' ', "-")
+            )
         } else {
             format!("{}-{}", components[1], components[2])
         };
@@ -390,7 +399,15 @@ pub fn plan_with_programs(
         serde_json::to_string(&gold)?,
         selected.layers,
         edits.as_env(),
-        serde_json::to_string(&subjects::jobs(&root, &list, &graph, &selected.crates.iter().map(|krate| krate.krate.clone()).collect())?)?,
+        serde_json::to_string(&subjects::jobs(
+            &root,
+            &list,
+            &graph,
+            &selected
+                .crates
+                .iter()
+                .map(|krate| krate.krate.clone())
+                .collect()
+        )?)?,
     ))
 }
-

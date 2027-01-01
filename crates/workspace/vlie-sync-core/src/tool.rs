@@ -460,4 +460,3 @@ pub fn found_no_jvm(output: &Output) -> bool {
         .chain(stdout.lines())
         .any(|line| NO_JVM.iter().any(|words| line.contains(words)))
 }
-

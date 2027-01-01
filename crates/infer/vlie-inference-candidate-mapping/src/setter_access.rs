@@ -6,10 +6,10 @@
 //! increment and a compound assignment that writes back all call. The
 //! property of a Java getter has the setter the class pairs with it, or none.
 
-use vlie_inference_candidate_preparation::java_property_lookup::JavaPropertyOps as _;
 use smol_str::SmolStr;
 use vlie_declaration_types::{MemberDecl, MemberDeclKind};
 use vlie_hir_queries::{BodyOwner, Expr, ExprId, InnerMember};
+use vlie_inference_candidate_preparation::java_property_lookup::JavaPropertyOps as _;
 use vlie_item_tree::{Modifiers, Visibility, queries::item_tree};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
@@ -56,7 +56,8 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
     }
     // The parameter a lambda declares no list for is never assignable.
     if write != Write::Undecided
-        && vlie_inference_type_lookup::implicit_parameter_context::implicit_it(ctx, target).is_some()
+        && vlie_inference_type_lookup::implicit_parameter_context::implicit_it(ctx, target)
+            .is_some()
     {
         report_read_only(ctx, target, SmolStr::new_static("it"));
         return;
@@ -228,7 +229,8 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
     let origin = owner.origin(ctx.db);
     let facade = decl.is_kotlin_file_facade(ctx.db);
     let from = ctx.func.file(ctx.db);
-    let hidden = |visibility: Visibility| match (visibility, &origin) {
+    let hidden = |visibility: Visibility| {
+        match (visibility, &origin) {
         (Visibility::Private, DeclOrigin::Source(declared)) if facade => {
             !vlie_salsa::same_declaring_file(ctx.db, *declared, from)
         }
@@ -237,6 +239,7 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
                 ctx, owner, visibility,
             )
         }
+    }
     };
     if hidden(member.visibility) || !hidden(setter) || !write.needs_setter(ctx) {
         return;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_syntax_check_kotlin::modifier::{KtModifier, Compatibility, compatibility};
+    use vlie_syntax_check_kotlin::modifier::{Compatibility, KtModifier, compatibility};
 
     #[test]
     fn inline_value_conflicts_where_the_compiler_says_so() {

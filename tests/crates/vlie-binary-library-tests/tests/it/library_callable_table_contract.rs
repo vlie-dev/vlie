@@ -3,12 +3,12 @@
 
 use smol_str::SmolStr;
 use vlie_binary_declarations::ClassStub;
-use vlie_binary_declarations::kotlin_model::{KotlinMemberInfo, KotlinType, KotlinVisibility};
-use vlie_library_index::library_callables::*;
 use vlie_binary_declarations::class_stub::{KotlinClassInfo, MemberKind, MemberStub};
 use vlie_binary_declarations::kotlin_model::{
     JvmPropertySignature, KotlinMemberKind, KotlinModality, KotlinModifiers, KotlinProperty,
 };
+use vlie_binary_declarations::kotlin_model::{KotlinMemberInfo, KotlinType, KotlinVisibility};
+use vlie_library_index::library_callables::*;
 
 fn property(name: &str, receiver: Option<KotlinType>) -> MemberStub {
     MemberStub {
@@ -197,7 +197,9 @@ fn a_malformed_table_is_not_intact() {
         ("entry order", |t| t.unchecked_entries().reverse()),
         ("extension order", |t| t.unchecked_extensions().reverse()),
         ("a plain declaration", |t| t.unchecked_extensions()[1] = 2),
-        ("a missing extension", |t| t.unchecked_extensions().truncate(1)),
+        ("a missing extension", |t| {
+            t.unchecked_extensions().truncate(1)
+        }),
         ("a repeated extension", |t| {
             t.unchecked_extensions()[1] = t.unchecked_extensions()[0];
         }),
@@ -233,4 +235,3 @@ pub fn sample() -> LibraryCallables {
         vec![0],
     )
 }
-

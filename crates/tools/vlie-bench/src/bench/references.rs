@@ -3,9 +3,9 @@
 
 //! Exact-answer reference searches over generated Java, Kotlin and mixed projects.
 
-use std::io::Write as _;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -187,7 +187,12 @@ struct Timing {
     interruptions: usize,
 }
 
-fn request(client: &mut Client, fixture: &Fixture, token: usize, checks_only: bool) -> Result<Timing> {
+fn request(
+    client: &mut Client,
+    fixture: &Fixture,
+    token: usize,
+    checks_only: bool,
+) -> Result<Timing> {
     let deadline = Instant::now() + TIMEOUT;
     let mut started = None;
     let mut interruptions = 0;
@@ -247,8 +252,16 @@ fn request(client: &mut Client, fixture: &Fixture, token: usize, checks_only: bo
         let first = first.context("reference search had no first result")?;
         return Ok(Timing {
             started: start,
-            first: if checks_only { 0.0 } else { first.saturating_duration_since(start).as_secs_f64() },
-            complete: if checks_only { 0.0 } else { answer.last.saturating_duration_since(start).as_secs_f64() },
+            first: if checks_only {
+                0.0
+            } else {
+                first.saturating_duration_since(start).as_secs_f64()
+            },
+            complete: if checks_only {
+                0.0
+            } else {
+                answer.last.saturating_duration_since(start).as_secs_f64()
+            },
             interruptions,
         });
     }
@@ -290,7 +303,14 @@ fn session(
         "unexpected index: {}",
         indexed.value
     );
-    let indexing = if checks_only { 0.0 } else { indexed.first.saturating_duration_since(opened).as_secs_f64() };
+    let indexing = if checks_only {
+        0.0
+    } else {
+        indexed
+            .first
+            .saturating_duration_since(opened)
+            .as_secs_f64()
+    };
     let first = request(&mut client, &fixture, 0, checks_only)
         .with_context(|| format!("first search for {name} in {}", project.name()))?;
     // Collection can mutate the snapshot; subsequent requests measure the settled workspace.
@@ -320,7 +340,11 @@ fn session(
         }
     }
     if checks_only {
-        return Ok(vec![Figure::new(INTERRUPTED, Unit::Count, vec![interruptions as f64])]);
+        return Ok(vec![Figure::new(
+            INTERRUPTED,
+            Unit::Count,
+            vec![interruptions as f64],
+        )]);
     }
     let mut figures = vec![
         Figure::new("index wait", Unit::Seconds, vec![indexing]),
@@ -346,7 +370,11 @@ fn session(
                     + first.complete,
             ],
         ),
-        Figure::new("edit to complete", Unit::Seconds, vec![edit_delay.unwrap_or_default()]),
+        Figure::new(
+            "edit to complete",
+            Unit::Seconds,
+            vec![edit_delay.unwrap_or_default()],
+        ),
         Figure::new(INTERRUPTED, Unit::Count, vec![interruptions as f64]),
     ];
     for (phase, timing) in [("first", first), ("edited", after_edit)] {
@@ -419,16 +447,37 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
             writeln!(std::io::stdout(), "{title}").expect("failed printing to stdout");
             let reference = matches!(project, Project::Mixed) && files == REFERENCE_MIXED_FILES;
             let mut budgets = budgets(name, reference);
-            if args.checks_only { budgets.retain(|(name, _)| *name == INTERRUPTED); }
-            match session(&binary, project, files, name, args.profile_search, args.checks_only) {
+            if args.checks_only {
+                budgets.retain(|(name, _)| *name == INTERRUPTED);
+            }
+            match session(
+                &binary,
+                project,
+                files,
+                name,
+                args.profile_search,
+                args.checks_only,
+            ) {
                 Ok(figures) => {
                     let figures = with_budgets(figures, &budgets);
                     for figure in &figures {
                         match figure.unit {
                             Unit::Seconds => {
-                                writeln!(std::io::stdout(), "  {}: {:.2} ms", figure.name, figure.samples[0] * 1000.0).expect("failed printing to stdout");
+                                writeln!(
+                                    std::io::stdout(),
+                                    "  {}: {:.2} ms",
+                                    figure.name,
+                                    figure.samples[0] * 1000.0
+                                )
+                                .expect("failed printing to stdout");
                             }
-                            _ => writeln!(std::io::stdout(), "  {}: {}", figure.name, figure.samples[0]).expect("failed printing to stdout"),
+                            _ => writeln!(
+                                std::io::stdout(),
+                                "  {}: {}",
+                                figure.name,
+                                figure.samples[0]
+                            )
+                            .expect("failed printing to stdout"),
                         }
                     }
                     if args.gate
@@ -462,7 +511,8 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
         conditions,
         projects,
     };
-    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display())
+        .expect("failed printing to stdout");
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     summary::emit(&render_summary_mode(&record, &failures, args.checks_only))?;
     ensure!(failures.is_empty(), "{}", failures.join("\n"));
@@ -537,7 +587,11 @@ fn render_summary_mode(record: &Record, failures: &[String], checks_only: bool) 
     if !record.gated {
         out.push_str("This run doesn't enforce the limits.\n\n");
     }
-    let columns: Vec<_> = COLUMNS.iter().filter(|(_, name)| !checks_only || *name == INTERRUPTED).copied().collect();
+    let columns: Vec<_> = COLUMNS
+        .iter()
+        .filter(|(_, name)| !checks_only || *name == INTERRUPTED)
+        .copied()
+        .collect();
     let titles: Vec<&str> = columns.iter().map(|&(title, _)| title).collect();
     let _ = writeln!(out, "| Project | {} | Result |", titles.join(" | "));
     let _ = writeln!(out, "| --- |{} --- |", " ---: |".repeat(columns.len()));

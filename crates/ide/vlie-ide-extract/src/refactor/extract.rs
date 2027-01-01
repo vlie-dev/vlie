@@ -22,7 +22,7 @@ use super::selection::{self, Selection, pick};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 use java::Constants;
-use vlie_ide_edit::code_action_api::{CodeActionKind, CodeActionData, CodeActionProvider};
+use vlie_ide_edit::code_action_api::{CodeActionData, CodeActionKind, CodeActionProvider};
 
 /// Extracts an expression into an initialized local binding.
 pub struct ExtractLocal;
@@ -118,7 +118,12 @@ impl CodeActionProvider for ExtractLocal {
         }
         actions
     }
-    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &CodeActionData) -> Vec<SmolStr> {
+    fn cli_option_keys(
+        &self,
+        db: &VlieDatabase,
+        file: SourceFile,
+        data: &CodeActionData,
+    ) -> Vec<SmolStr> {
         if !matches!(data, CodeActionData::ExtractLocal { .. }) {
             return Vec::new();
         }

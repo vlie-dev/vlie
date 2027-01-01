@@ -3,8 +3,8 @@
 
 //! Declarations of the edits script API.
 
-use vlie_extension_starlark::Stability;
 use crate::{Method, Param, Pass, Type};
+use vlie_extension_starlark::Stability;
 
 pub(super) const fn param(name: &'static str, ty: &'static str, doc: &'static str) -> Param {
     Param {

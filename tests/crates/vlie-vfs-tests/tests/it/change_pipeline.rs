@@ -582,7 +582,11 @@ fn process_returns_overlay_immediately_without_waiting_for_disk_batch() {
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].file, file_id);
     assert_eq!(changes[0].durability, FileDurability::Low);
-    assert_eq!(pipeline.drain().len(), 1, "disk batch remains open after overlay delivery");
+    assert_eq!(
+        pipeline.drain().len(),
+        1,
+        "disk batch remains open after overlay delivery"
+    );
 }
 
 /// Discovery for a plain directory tree: every source file under `root`.

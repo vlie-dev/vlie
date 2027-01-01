@@ -15,6 +15,7 @@ use vlie_inference_receiver_lookup::delegate_operator_contracts::{
 };
 
 use vlie_inference_call_selection::invoke_modifier_checks::report_missing_modifier;
+use vlie_inference_expression_disambiguation::extension_conventions::extension_takes;
 /// The receiver type when at least one concrete class type bounds `ty` (after
 /// peeling type aliases, flexible types, captured types, intersections, and
 /// type parameter bounds via [`vlie_inference_receiver_lookup::receiver_scope::member_classes`]).
@@ -23,7 +24,6 @@ use vlie_inference_receiver_constraints::convention_receiver_types::can_be_null;
 use vlie_inference_receiver_constraints::convention_receiver_types::resolved_class_receiver;
 use vlie_inference_receiver_lookup::convention_receiver_context::body_context;
 use vlie_inference_receiver_lookup::convention_receiver_context::is_boolean;
-use vlie_inference_expression_disambiguation::extension_conventions::extension_takes;
 use vlie_inference_type_attribution::iteration_steps::Steps;
 
 /// Which of the functions `members` an operator can call from the body of
@@ -43,9 +43,7 @@ pub fn operator_functions<'db>(
                 owner: member.owner,
                 member_index: member.index,
             };
-            vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(
-                &ctx, &name,
-            )
+            vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(&ctx, &name)
         })
         .collect()
 }

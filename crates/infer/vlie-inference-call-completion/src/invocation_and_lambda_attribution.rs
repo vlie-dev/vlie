@@ -16,14 +16,24 @@ use vlie_inference_context::state::Candidate;
 use vlie_inference_context::utils::substitute_type_params;
 use vlie_inference_expression_disambiguation::patterns::infer_pat;
 
-use vlie_inference_candidate_mapping::lambda_candidate_mapping::explicit_witnesses;
-use vlie_inference_candidate_mapping::lambda_candidate_mapping::map_kotlin_candidate;
-use vlie_inference_candidate_mapping::lambda_candidate_mapping::receiver_member_candidates;
 use vlie_inference_callback_attribution::method_reference_attribution::callback_at;
 use vlie_inference_callback_attribution::method_reference_attribution::potentially_applicable;
 use vlie_inference_callback_attribution::method_reference_attribution::projected_disagreements;
+use vlie_inference_candidate_mapping::lambda_candidate_mapping::explicit_witnesses;
+use vlie_inference_candidate_mapping::lambda_candidate_mapping::map_kotlin_candidate;
+use vlie_inference_candidate_mapping::lambda_candidate_mapping::receiver_member_candidates;
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_inference_context::state::CallCandidates;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::bind_lambda_context_params;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::candidate_fits_known_args;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::classifier_call_candidates;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::extension_callback_candidates;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::filter_signature_candidates;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::members_by_access;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::narrow_by_known_args;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::partial_instantiation;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::receiver_call_candidates;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::shape_priority;
 use vlie_inference_flow_attribution::smart_cast_invalidation::begin_lambda_body;
 use vlie_inference_functional::reference_targets::lambda_block_return_value_type;
 use vlie_inference_functional::reference_targets::refine_sam_return_type_arg;
@@ -40,16 +50,6 @@ use vlie_inference_receiver_lookup::callback_signatures::collect_normal_exit_exp
 use vlie_inference_receiver_lookup::callback_signatures::extract_function_type;
 use vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature;
 use vlie_inference_receiver_lookup::callback_signatures::is_block_body;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::bind_lambda_context_params;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::candidate_fits_known_args;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::classifier_call_candidates;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::extension_callback_candidates;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::filter_signature_candidates;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::members_by_access;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::narrow_by_known_args;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::partial_instantiation;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::receiver_call_candidates;
-use vlie_inference_expression_disambiguation::callback_candidate_filtering::shape_priority;
 use vlie_inference_type_attribution::functional_targets::PartialInstantiation;
 use vlie_inference_type_attribution::functional_targets::TargetInstantiation;
 use vlie_inference_type_attribution::functional_targets::expected_per_argument;
@@ -463,12 +463,15 @@ pub fn chosen_expected_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
     };
     let arg_tys =
-        vlie_inference_expression_disambiguation::qualified_call_candidates::argument_types(ctx, args);
+        vlie_inference_expression_disambiguation::qualified_call_candidates::argument_types(
+            ctx, args,
+        );
     let witnesses =
         vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, expr_id);
-    let selection = vlie_inference_call_selection::kotlin_call_selection::KotlinSelection::of_candidates::<Walk>(
-        ctx, candidates, expr_id, &arg_tys, args, &witnesses,
-    );
+    let selection =
+        vlie_inference_call_selection::kotlin_call_selection::KotlinSelection::of_candidates::<Walk>(
+            ctx, candidates, expr_id, &arg_tys, args, &witnesses,
+        );
     selection
         .is_unique(ctx)
         .then(|| selection.applicable_candidate())
@@ -840,7 +843,8 @@ pub fn finish_lambda_body<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // still attributed, so any incomplete call there must receive that
     // target before its value is discarded by Unit coercion.
     if coerces_open_result && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] {
-        let tail = vlie_inference_call_selection::postponed_argument_facts::lambda_tail::<Walk>(ctx, body);
+        let tail =
+            vlie_inference_call_selection::postponed_argument_facts::lambda_tail::<Walk>(ctx, body);
         let unit = ctx.unit_type();
         crate::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
             ctx,
@@ -879,9 +883,11 @@ pub fn finish_lambda_body<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let mut result_exprs: Vec<_> = frame.returns.iter().map(|(expr, _)| *expr).collect();
     if !raw_body_diverges {
         let tail = match ctx.bwsm.body.exprs[lambda] {
-            Expr::Lambda { body, .. } if !completes_with_unit && !coerces_open_result => {
-                Some(vlie_inference_call_selection::postponed_argument_facts::lambda_tail::<Walk>(ctx, body))
-            }
+            Expr::Lambda { body, .. } if !completes_with_unit && !coerces_open_result => Some(
+                vlie_inference_call_selection::postponed_argument_facts::lambda_tail::<Walk>(
+                    ctx, body,
+                ),
+            ),
             _ => None,
         };
         result_exprs.push(tail);
@@ -891,10 +897,11 @@ pub fn finish_lambda_body<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             *expr == lambda && matches!(frame, LambdaFrame::Sam { .. })
         });
     if sam_argument
-        || result_exprs
-            .iter()
-            .flatten()
-            .any(|&expr| vlie_inference_call_selection::postponed_argument_facts::is_incomplete_result::<Walk>(ctx, expr))
+        || result_exprs.iter().flatten().any(|&expr| {
+            vlie_inference_call_selection::postponed_argument_facts::is_incomplete_result::<Walk>(
+                ctx, expr,
+            )
+        })
     {
         ctx.kotlin_joined_lambda_results
             .insert(lambda, result_exprs);
@@ -1114,7 +1121,9 @@ pub fn generic_param_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 ctx, arg, param, actual,
             );
             if let Some(kind) =
-                vlie_inference_call_selection::postponed_argument_facts::joint_argument::<Walk>(ctx, arg, param)
+                vlie_inference_call_selection::postponed_argument_facts::joint_argument::<Walk>(
+                    ctx, arg, param,
+                )
             {
                 joined.push(vlie_inference_context::state::Joined {
                     pair: pairs.len(),
@@ -1169,7 +1178,12 @@ pub fn generic_param_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 continue;
             };
             if matches!(ctx.bwsm.body.exprs[a], Expr::Lambda { .. })
-                && vlie_inference_candidate_preparation::candidate_preparation::builder_input_occurs(ctx, *pt, tp_owner, param_index)
+                && vlie_inference_candidate_preparation::candidate_preparation::builder_input_occurs(
+                    ctx,
+                    *pt,
+                    tp_owner,
+                    param_index,
+                )
             {
                 count += 1;
                 if ctx.in_progress.expr_tys.get(a).is_none() {
@@ -1276,7 +1290,11 @@ pub fn generic_param_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             resolved.get(index_in).is_some_and(Option::is_none)
                 && own.bounds.get(index_in).is_none_or(|bounds| {
                     let mut bounds = bounds.iter();
-                    bounds.all(|&bound| vlie_inference_callback_attribution::implicit_parameter_entry::is_no_target(ctx, bound))
+                    bounds.all(|&bound| {
+                        vlie_inference_callback_attribution::implicit_parameter_entry::is_no_target(
+                            ctx, bound,
+                        )
+                    })
                 })
                 && vlie_inference_type_lookup::implicit_parameter_context::is_uninformed(
                     ctx,
@@ -1464,14 +1482,15 @@ pub fn narrow_by_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .iter()
         .map(|known| InferTy::Resolved(known.unwrap_or_else(|| Type::new_error(ctx.db))))
         .collect();
-    let selection = vlie_inference_call_selection::kotlin_call_selection::KotlinSelection::of_candidates::<Walk>(
-        ctx,
-        candidates.clone(),
-        expr_id,
-        &arg_tys,
-        args,
-        &witnesses,
-    );
+    let selection =
+        vlie_inference_call_selection::kotlin_call_selection::KotlinSelection::of_candidates::<Walk>(
+            ctx,
+            candidates.clone(),
+            expr_id,
+            &arg_tys,
+            args,
+            &witnesses,
+        );
     match selection.applicable_candidate() {
         Some(winner) if selection.is_unique(ctx) => candidates
             .into_iter()
@@ -1591,7 +1610,9 @@ pub fn settle_lambda_result<'db>(
     body: ExprId<'db>,
     target: Option<&InferTy<'db>>,
 ) -> Option<InferTy<'db>> {
-    use vlie_inference_call_selection::unstable_smartcast::{Settled, settle_for_target, take_declared};
+    use vlie_inference_call_selection::unstable_smartcast::{
+        Settled, settle_for_target, take_declared,
+    };
     match target {
         Some(&InferTy::Resolved(target))
             if !target.has_type_param(ctx.db) && !target.has_infer_var(ctx.db) =>

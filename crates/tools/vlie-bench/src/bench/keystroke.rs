@@ -11,8 +11,8 @@
 //! times the keystroke as a client waits for it. Each edit types a space at
 //! the start of a line in a method body and deletes it again.
 
-use std::io::Write as _;
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -90,7 +90,13 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     for (name, language, text) in inputs {
         let mut figures = Vec::new();
         for mode in [ParseMode::Full, ParseMode::Diet] {
-            figures.extend(measure_mode(&text, language, mode, args.keystrokes, args.checks_only)?);
+            figures.extend(measure_mode(
+                &text,
+                language,
+                mode,
+                args.keystrokes,
+                args.checks_only,
+            )?);
         }
         projects.push(ProjectRecord {
             name,
@@ -106,7 +112,11 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
         conditions,
         projects,
     };
-    if args.checks_only { record.print_checks(); } else { report(&record); }
+    if args.checks_only {
+        record.print_checks();
+    } else {
+        report(&record);
+    }
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
@@ -228,7 +238,9 @@ fn check_budget_mode(projects: &[ProjectRecord], checks_only: bool) -> Result<()
                 ),
                 (declined_figure(mode), NONE_DECLINED),
             ] {
-                if checks_only && name == reparse_figure(mode) { continue; }
+                if checks_only && name == reparse_figure(mode) {
+                    continue;
+                }
                 let figure = project.figure(name);
                 let (unit, measured) = figure
                     .and_then(|figure| Some((figure.unit, figure.measured()?)))
@@ -260,7 +272,13 @@ pub fn measure(
     measure_mode(text, language, mode, keystrokes, false)
 }
 
-fn measure_mode(text: &str, language: Language, mode: ParseMode, keystrokes: usize, checks_only: bool) -> Result<Vec<Figure>> {
+fn measure_mode(
+    text: &str,
+    language: Language,
+    mode: ParseMode,
+    keystrokes: usize,
+    checks_only: bool,
+) -> Result<Vec<Figure>> {
     if keystrokes == 0 {
         bail!("keystrokes must be greater than zero");
     }
@@ -322,12 +340,17 @@ fn measure_mode(text: &str, language: Language, mode: ParseMode, keystrokes: usi
                 (parsed.green().clone(), parsed.errors.to_vec())
             }
         };
-        if let Some(started) = started { reparses.push(started.elapsed().as_secs_f64()); }
+        if let Some(started) = started {
+            reparses.push(started.elapsed().as_secs_f64());
+        }
         green = new_green;
         errors = new_errors;
     }
     if checks_only {
-        return Ok(vec![Figure::new(declined_figure(mode), Unit::Count, vec![declined as f64]).with_budget(NONE_DECLINED)]);
+        return Ok(vec![
+            Figure::new(declined_figure(mode), Unit::Count, vec![declined as f64])
+                .with_budget(NONE_DECLINED),
+        ]);
     }
     let tree = match mode {
         ParseMode::Full => "full",
@@ -439,7 +462,8 @@ pub(super) fn keystroke_line(uri: &str, text: &str) -> usize {
 }
 
 fn report(record: &Record) {
-    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{}", record.conditions.describe())
+        .expect("failed printing to stdout");
     for project in &record.projects {
         writeln!(std::io::stdout()).expect("failed printing to stdout");
         writeln!(std::io::stdout(), "{}", project.name).expect("failed printing to stdout");
@@ -448,14 +472,28 @@ fn report(record: &Record) {
                 continue;
             };
             match figure.unit {
-                Unit::Count => writeln!(std::io::stdout(), "  {:<32} {:>9.0}", figure.name, stats.min).expect("failed printing to stdout"),
-                _ => writeln!(std::io::stdout(), "  {:<32} {:>7.2} ms", figure.name, stats.min * 1000.0).expect("failed printing to stdout"),
+                Unit::Count => writeln!(
+                    std::io::stdout(),
+                    "  {:<32} {:>9.0}",
+                    figure.name,
+                    stats.min
+                )
+                .expect("failed printing to stdout"),
+                _ => writeln!(
+                    std::io::stdout(),
+                    "  {:<32} {:>7.2} ms",
+                    figure.name,
+                    stats.min * 1000.0
+                )
+                .expect("failed printing to stdout"),
             }
         }
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "budget: a keystroke's reparse under {:.0} ms (ADR-0431), none declined",
         vlie_bench_interactive::lsp::KEYSTROKE_BUDGET.limit * 1000.0
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 }

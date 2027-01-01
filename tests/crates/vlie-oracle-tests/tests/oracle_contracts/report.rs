@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::oracle::report::*;
     use std::collections::BTreeMap;
-    use vlie_oracle::oracle::{KeyMap, Level, parse::ToolDiagnostic};
     use vlie_fixtures::inferred_types::TypeRecord;
+    use vlie_oracle::oracle::report::*;
+    use vlie_oracle::oracle::{KeyMap, Level, parse::ToolDiagnostic};
 
     #[test]
     fn oracle_type_comparison_counts_equal_differing_and_unpaired_ranges() {

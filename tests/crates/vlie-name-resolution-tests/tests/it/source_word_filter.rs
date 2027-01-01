@@ -5,14 +5,15 @@ use std::sync::Arc;
 use vlie_salsa::{SourceFile, TestDb};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_source_index::word_filter::{WordFilter, WordFilterIndex, BITS_PER_WORD, file_word_filter, may_spell, spelled_name};
+use vlie_source_index::word_filter::{
+    BITS_PER_WORD, WordFilter, WordFilterIndex, file_word_filter, may_spell, spelled_name,
+};
 
 /// REQ-1315: the filter accepts every identifier the file spells,
 /// backticked and soft-keyword names included.
 #[test]
 fn the_filter_never_omits_a_word() {
-    let (db, file) =
-        TestDb::single_kotlin("class A(val value: Int) { fun `odd name`() = value }");
+    let (db, file) = TestDb::single_kotlin("class A(val value: Int) { fun `odd name`() = value }");
     let filter = file_word_filter(db.db(), file);
     for word in ["A", "value", "Int", "odd name", "class", "fun"] {
         assert!(filter.may_contain(word), "{word} must be accepted");
@@ -299,7 +300,8 @@ fn a_large_file_gets_a_larger_filter() {
 fn corrupted_empty_word_filter_does_not_panic_and_matches_conservatively() {
     let empty: WordFilter = serde_json::from_value(serde_json::json!({"bits": []})).unwrap();
     assert!(empty.may_contain("anything"));
-    let non_pow2: WordFilter = serde_json::from_value(serde_json::json!({"bits": [0, 0, 0]})).unwrap();
+    let non_pow2: WordFilter =
+        serde_json::from_value(serde_json::json!({"bits": [0, 0, 0]})).unwrap();
     assert!(non_pow2.may_contain("anything"));
 }
 

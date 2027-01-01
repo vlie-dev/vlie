@@ -13,10 +13,10 @@ use serde_json::{Value, json};
 use vlie_salsa::{CallCancellation, Db as _, FileId};
 use vlie_workspace::{TemporarySource, with_temporary_sources};
 
+use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::session::GateWorkspace;
-use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_lsp_session::session::{Lender, SessionEndpoint};
 use vlie_lsp_tests::wire::Wire;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
@@ -45,7 +45,10 @@ fn propose<T>(
         .collect();
     assert!(!changes.is_empty(), "the gate proposes no text");
     let mut draft = vlie_salsa::AnalysisDraft::from_workspace(db);
-    with_temporary_sources(&mut draft, vfs, layout, &changes, |db, _, _| analyze(db, &files)).unwrap()
+    with_temporary_sources(&mut draft, vfs, layout, &changes, |db, _, _| {
+        analyze(db, &files)
+    })
+    .unwrap()
 }
 
 fn text(db: &VlieDatabase, file: FileId) -> String {
@@ -134,7 +137,9 @@ async fn a_gate_keeps_the_revision_and_a_real_write_advances_it() {
         let revision = state.workspace.db_mutations;
         let before = state.snapshot_version();
         let snapshot = state.snapshot();
-        state.gate_turn(revision, |workspace| propose(workspace, |_, _| ())).unwrap();
+        state
+            .gate_turn(revision, |workspace| propose(workspace, |_, _| ()))
+            .unwrap();
         snapshot.unwind_if_revision_cancelled();
         assert_eq!(state.snapshot_version(), before);
         drop(snapshot);
@@ -142,7 +147,10 @@ async fn a_gate_keeps_the_revision_and_a_real_write_advances_it() {
         let edited: Arc<str> = format!("{saved} ").into();
         state.set_text(file, &edited, salsa::Durability::LOW);
         assert_eq!(state.workspace.db_mutations, revision + 1);
-        assert!(matches!(state.command_wave(revision), Err(SessionError::RevisionChanged)));
+        assert!(matches!(
+            state.command_wave(revision),
+            Err(SessionError::RevisionChanged)
+        ));
     }
 }
 
@@ -154,7 +162,11 @@ async fn a_gate_right_after_a_wave_keeps_the_wave_live() {
     let revision = state.workspace.db_mutations;
     state.gate_turn(revision, |_| ()).unwrap();
     let snapshot = state.command_wave(revision).unwrap();
-    let proposed = state.gate_turn(revision, |workspace| propose(workspace, |db, _| text(db, file))).unwrap();
+    let proposed = state
+        .gate_turn(revision, |workspace| {
+            propose(workspace, |db, _| text(db, file))
+        })
+        .unwrap();
     assert_eq!(proposed, PROPOSED);
     snapshot.unwind_if_revision_cancelled();
     assert_eq!(text(&snapshot, file), SAVED);
@@ -222,7 +234,10 @@ async fn requests_beside_a_draft(cause: DraftKind) {
         counted.fetch_add(1, Ordering::SeqCst);
         started.blocking_send(()).unwrap();
         let (ready, wake) = &*wait;
-        drop(wake.wait_while(ready.lock().unwrap(), |done| !*done).unwrap());
+        drop(
+            wake.wait_while(ready.lock().unwrap(), |done| !*done)
+                .unwrap(),
+        );
         db.unwind_if_revision_cancelled();
         let files = db.workspace().unwrap().files(db);
         json!(files.iter().map(|&file| text(db, file)).collect::<Vec<_>>())
@@ -231,10 +246,18 @@ async fn requests_beside_a_draft(cause: DraftKind) {
         let (read, pull) = (work.clone(), work.clone());
         router
             .request::<Read, _>(move |state, _| {
-                vlie_lsp_session::executor::on_snapshot::<Read, Value, _>(state, Value::Null, read.clone())
+                vlie_lsp_session::executor::on_snapshot::<Read, Value, _>(
+                    state,
+                    Value::Null,
+                    read.clone(),
+                )
             })
             .request::<Pull, _>(move |state, _| {
-                vlie_lsp_session::executor::on_snapshot::<WorkspaceDiagnosticRequest, Value, _>(state, Value::Null, pull.clone())
+                vlie_lsp_session::executor::on_snapshot::<WorkspaceDiagnosticRequest, Value, _>(
+                    state,
+                    Value::Null,
+                    pull.clone(),
+                )
             })
             .request::<Gate, _>(move |state, _| {
                 let revision = state.workspace.db_mutations;

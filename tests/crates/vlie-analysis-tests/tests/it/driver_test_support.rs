@@ -21,4 +21,3 @@ impl CostLedger for MemoryCosts {
         self.0.lock().extend(measured.iter().copied());
     }
 }
-

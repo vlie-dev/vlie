@@ -62,9 +62,9 @@ both in javac lint category `static`, off by default), matching
 
 - **Emitting stages**: `vlie-parser-java`
   (`declarations/05_parameter_lists.rs`),
-  `vlie-inference-member-attribution` (`call.rs`), `vlie-inference-bodies`
-  (`expr.rs`), `vlie-inference-receiver-lookup` (`lib.rs`),
-  `vlie-inference-diagnostics` (`lint.rs`), and
+  `vlie-inference-member-attribution` (`call.rs`),
+  `vlie-inference-bodies` (`expr.rs`), `vlie-inference-receiver-lookup`
+  (`lib.rs`), `vlie-inference-diagnostics` (`lint.rs`), and
   `vlie-analysis-declarations-java` (`context.rs`).
 
 ## Scope
@@ -117,11 +117,11 @@ type variable, inner class of a generic enclosing class, or receiver
 parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
 
 - In `vlie-inference-receiver-lookup` (`lib.rs`),
-  `vlie-inference-member-attribution` (`call.rs`), a simple field or method
-  name needs an instance of the nearest lexical class that declares or
-  inherits the selected member. A type qualifier supplies no instance
-  for `Type.field` or `Type.method()`. An explicit value receiver
-  supplies its own instance.
+  `vlie-inference-member-attribution` (`call.rs`), a simple field or
+  method name needs an instance of the nearest lexical class that
+  declares or inherits the selected member. A type qualifier supplies no
+  instance for `Type.field` or `Type.method()`. An explicit value
+  receiver supplies its own instance.
 - In `walk/expr.rs`, bare `this` and `super` require an instance in the
   immediate body. Qualified `Q.this` and class-qualified `Q.super`
   require the exact lexically enclosing instance of `Q`. A non-enclosing
@@ -553,7 +553,7 @@ it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                   | `quickfix` code action                          |
+| Code     | Recovery                                                                   | `quickfix` code action             |
 | -------- | -------------------------------------------------------------------------- | ---------------------------------- |
 | `J07001` | resolve to the member or type and flag the static-context misuse           | add `static`, or supply a receiver |
 | `J07002` | resolve the inner type best-effort and flag the missing enclosing instance | qualify with an `Outer` instance   |

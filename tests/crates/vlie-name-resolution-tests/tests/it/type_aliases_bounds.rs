@@ -9,7 +9,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-
 use vlie_declaration_index::resolve_type_id_from;
 use vlie_declarations_kotlin::{
     AliasError, ExpandedAliasType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_DEPTH,
@@ -124,7 +123,6 @@ fn generic_doubling_chain_node_budget_and_legacy_arg_clone_bounds() {
     let rep10_use = named(&[], "Rep10", vec![big_arg]);
     let expanded_legacy = expand_type_alias(db.db(), file, &rep10_use).expect("Rep10 expands");
     assert_eq!(expanded_legacy, TypeRef::Error);
-
 }
 
 /// The Kotlin diagnostics fixture `OversizedTypeAliasRecovery.kt` carries a

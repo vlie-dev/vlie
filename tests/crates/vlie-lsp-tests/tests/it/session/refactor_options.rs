@@ -12,10 +12,11 @@ use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use {
-    vlie_ide_edit::code_action_api::{
-        CodeActionKind, Answers, CodeActionData, CodeActionProvider, OptionKind, RefactoringOption, check_identifier,
-    },
     vlie_ide_code_actions::code_actions::CodeActionRegistry,
+    vlie_ide_edit::code_action_api::{
+        Answers, CodeActionData, CodeActionKind, CodeActionProvider, OptionKind, RefactoringOption,
+        check_identifier,
+    },
 };
 
 use super::{RETRIES, TestClient, deadline, interrupted, start_configured};
@@ -72,7 +73,12 @@ impl CodeActionProvider for Header {
         ]
     }
 
-    fn options(&self, _: &VlieDatabase, _: SourceFile, data: &CodeActionData) -> Vec<RefactoringOption> {
+    fn options(
+        &self,
+        _: &VlieDatabase,
+        _: SourceFile,
+        data: &CodeActionData,
+    ) -> Vec<RefactoringOption> {
         let CodeActionData::Refactoring { action, .. } = data else {
             return Vec::new();
         };

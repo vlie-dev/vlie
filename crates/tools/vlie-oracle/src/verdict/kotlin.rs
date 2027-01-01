@@ -31,12 +31,7 @@ pub const HELPER: &str = "tools/kotlinc-verdict/KotlinVerdict.java";
 
 /// The FIR plugin is compiled with the same compiler that loads it. Its
 /// internal APIs are deliberately never linked into the Vlie process.
-pub fn type_plugin(
-    java: &Path,
-    home: &Path,
-    helper: &Path,
-    scratch: &Path,
-) -> Result<PathBuf> {
+pub fn type_plugin(java: &Path, home: &Path, helper: &Path, scratch: &Path) -> Result<PathBuf> {
     fs::create_dir_all(scratch)?;
     let scratch = fs::canonicalize(scratch)?;
     let classes = scratch.join("classes");
@@ -775,4 +770,3 @@ pub fn units(files: &[FixtureFile]) -> Option<Vec<Unit>> {
     }
     Some(ordered)
 }
-

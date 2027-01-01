@@ -189,7 +189,8 @@ pub fn known_unsafe_call_receiver<'db>(
     // Operator calls record a member only after unique selection, including
     // `get` with one or several indices. A declared result needs no method
     // type arguments when the declaration is non-generic.
-    if vlie_inference_operand_attribution::operator_argument_shapes::operand(ctx, receiver).is_none()
+    if vlie_inference_operand_attribution::operator_argument_shapes::operand(ctx, receiver)
+        .is_none()
         || !matches!(recv_ty, InferTy::Resolved(ty)
             if ty.nullability(ctx.db) == Nullability::Nullable
                 && !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
@@ -232,7 +233,8 @@ pub fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>
     matches!(
         ctx.in_progress.path_resolutions.get(receiver),
         Some(vlie_name_resolution::ResolvedName::Captured { .. })
-    ) || vlie_inference_type_lookup::implicit_parameter_context::implicit_it(ctx, receiver).is_some()
+    ) || vlie_inference_type_lookup::implicit_parameter_context::implicit_it(ctx, receiver)
+        .is_some()
 }
 
 /// Emit K12004 once Kotlin call selection has determined that no applicable

@@ -166,4 +166,3 @@ pub fn parse_porcelain_paths(text: &str) -> Vec<String> {
     }
     out
 }
-

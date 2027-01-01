@@ -413,4 +413,3 @@ impl super::scan::Scanner<'_> {
         }
     }
 }
-

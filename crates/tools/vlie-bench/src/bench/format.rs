@@ -12,8 +12,8 @@
 //! instead. Wall time on a shared machine isn't deterministic, so the figure
 //! is reported against the budget and gates nothing.
 
-use std::io::Write as _;
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -215,7 +215,8 @@ pub fn measure(workload: &Workload, runs: usize) -> Result<Vec<Figure>> {
 }
 
 fn report(record: &Record) {
-    writeln!(std::io::stdout(), "{}", record.conditions.describe()).expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "{}", record.conditions.describe())
+        .expect("failed printing to stdout");
     for project in &record.projects {
         writeln!(std::io::stdout()).expect("failed printing to stdout");
         writeln!(std::io::stdout(), "{}", project.name).expect("failed printing to stdout");
@@ -224,19 +225,26 @@ fn report(record: &Record) {
                 continue;
             };
             match figure.unit {
-                Unit::Count => writeln!(std::io::stdout(), "  {:<8} {:>9.0}", figure.name, stats.min).expect("failed printing to stdout"),
-                _ => writeln!(std::io::stdout(), 
+                Unit::Count => {
+                    writeln!(std::io::stdout(), "  {:<8} {:>9.0}", figure.name, stats.min)
+                        .expect("failed printing to stdout")
+                }
+                _ => writeln!(
+                    std::io::stdout(),
                     "  {:<8} {:>7.2} ms  (spread {:.0}%)",
                     figure.name,
                     stats.min * 1000.0,
                     stats.spread() * 100.0
-                ).expect("failed printing to stdout"),
+                )
+                .expect("failed printing to stdout"),
             }
         }
     }
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "budget: a 1,000-line file formatted in under {:.0} ms (REQ-3902, REQ-8200)",
         BUDGET * 1000.0
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 }

@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
 use rowan::TextRange;
-use vlie_vfs::Vfs;
-use vlie_workspace_writes::write::{WriteError, WriteOptions};
-use vlie_ide_edit::transaction::{RefactoringTransaction, admit};
-use vlied_edit_commands::refactor::*;
+use std::path::{Path, PathBuf};
 use vlie_core::{ContentHash, Language};
+use vlie_ide_edit::transaction::{RefactoringTransaction, admit};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_vfs::FileLanguage;
+use vlie_vfs::Vfs;
+use vlie_workspace_writes::write::{WriteError, WriteOptions};
+use vlied_edit_commands::refactor::*;
 
 fn add_disk_file(
     db: &mut VlieDatabase,

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use serde_json::json;
 use std::sync::Arc;
 use vlie_lsp_tests::wire::Wire;
-use serde_json::json;
 
 #[tokio::test]
 async fn review_shared_multi_root_progress_is_monotone() {
@@ -15,12 +15,13 @@ async fn review_shared_multi_root_progress_is_monotone() {
     std::fs::write(first.join("A.java"), "class A {}\n").unwrap();
     std::fs::write(second.join("B.kt"), "class B\n").unwrap();
     let mut wire = Wire::serve(|router| {
-        router.state_mut().workspace.sharing = Some(vlie_lsp_workspace_indexing::WorkspaceSharing {
-            interner: Arc::new(vlie_workspace::ContentInterner::new()),
-            tenant: vlie_workspace::TenantId::LOCAL,
-            find_sibling: Arc::new(|_, _| None),
-            publish_sibling: Arc::new(|_, _| {}),
-        });
+        router.state_mut().workspace.sharing =
+            Some(vlie_lsp_workspace_indexing::WorkspaceSharing {
+                interner: Arc::new(vlie_workspace::ContentInterner::new()),
+                tenant: vlie_workspace::TenantId::LOCAL,
+                find_sibling: Arc::new(|_, _| None),
+                publish_sibling: Arc::new(|_, _| {}),
+            });
     });
     wire.initialize_ready(
         json!({"processId": null, "rootUri": null, "trace": "messages",

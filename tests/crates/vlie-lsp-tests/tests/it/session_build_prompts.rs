@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 use vlie_lsp_build_state::observations::{Observation, Outcome, read_observation};
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_session::workspace::SyncMode;
 use vlie_lsp_session::window::build_sync::install;
+use vlie_lsp_session::workspace::SyncMode;
 use vlie_sync_dispatch::BuildInput;
 use vlie_sync_dispatch::{BuildInputs, build_input_path, hash_build_input};
 
@@ -219,10 +219,14 @@ async fn build_prompt_user_configuration_uses_config_dispatch() {
     if std::env::var_os(CHILD).is_none() {
         let home = tempfile::tempdir().unwrap();
         let result = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "session_build_prompts::build_prompt_user_configuration_uses_config_dispatch"])
+            .args([
+                "--exact",
+                "session_build_prompts::build_prompt_user_configuration_uses_config_dispatch",
+            ])
             .env(CHILD, "1")
             .env("XDG_CONFIG_HOME", home.path())
-            .output().unwrap();
+            .output()
+            .unwrap();
         let stdout = String::from_utf8_lossy(&result.stdout);
         assert!(
             result.status.success() && stdout.contains("1 passed"),
@@ -259,9 +263,11 @@ async fn build_prompt_user_configuration_uses_config_dispatch() {
             })))
         });
     });
-    wire.initialize_ready(json!({"rootUri": vlie_lsp_session::uri::from_path(dir.path()).0,
-        "capabilities": {}, "initializationOptions": {"trusted": true}, "trace": "messages"}))
-        .await;
+    wire.initialize_ready(
+        json!({"rootUri": vlie_lsp_session::uri::from_path(dir.path()).0,
+        "capabilities": {}, "initializationOptions": {"trusted": true}, "trace": "messages"}),
+    )
+    .await;
     let mut id = 0;
     let initial = inspect_until(&mut wire, &mut id, "test/inspectConfigPrompt", |result| {
         result["member"] == true
@@ -299,8 +305,7 @@ async fn build_prompt_watcher_uses_disk_admission_without_a_snapshot() {
     impl Request for Hold {
         type Params = Value;
         type Result = Value;
-        const METHOD: LspRequestMethod<'static> =
-            LspRequestMethod::Custom("test/holdBuildDisk");
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/holdBuildDisk");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
     enum Inspect {}
@@ -319,10 +324,8 @@ async fn build_prompt_watcher_uses_disk_admission_without_a_snapshot() {
     let (release, blocked) = std::sync::mpsc::channel::<()>();
     let held = parking_lot::Mutex::new(Some((entered, blocked)));
     let scheduler = vlie_runtime::scheduler::Scheduler::new(1, 1).unwrap();
-    let mut wire = vlie_lsp_tests::wire::Wire::serve_with_scheduler(
-        scheduler,
-        move |router| {
-            router
+    let mut wire = vlie_lsp_tests::wire::Wire::serve_with_scheduler(scheduler, move |router| {
+        router
             .request::<Hold, _>(move |state, _| {
                 let (entered, blocked) = held.lock().take().unwrap();
                 vlie_lsp_session::executor::on_disk(state, &state.roots, move || {
@@ -341,8 +344,7 @@ async fn build_prompt_watcher_uses_disk_admission_without_a_snapshot() {
                     "member": state.roots.first().and_then(|root| state.workspace.staleness.inputs(root)).is_some_and(|inputs| inputs.contains_file(&physical)),
                 })))
             });
-        },
-    );
+    });
     wire.initialize_ready(json!({
         "rootUri": vlie_lsp_session::uri::from_path(dir.path()).0,
         "capabilities": {},

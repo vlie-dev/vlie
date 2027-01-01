@@ -9,8 +9,8 @@ use std::sync::Arc;
 use gen_lsp_types::Uri;
 use rustc_hash::FxHashMap;
 
-use vlie_lsp_protocol::position::Encoding;
 use vlie_core::ContentHash;
+use vlie_lsp_protocol::position::Encoding;
 
 /// Text and revision of one connection-owned buffer.
 pub struct Buffer {

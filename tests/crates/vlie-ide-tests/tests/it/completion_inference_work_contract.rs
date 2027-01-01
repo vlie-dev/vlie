@@ -4,8 +4,8 @@
 use vlie_core::Language;
 use vlie_salsa::TestDb;
 
-use vlie_ide_completion::completion::{completion, ranking::LIMIT};
 use super::completion_public::end_of;
+use vlie_ide_completion::completion::{completion, ranking::LIMIT};
 
 /// The bodies whose type a request infers: none where nothing expects a
 /// type, and otherwise no more than the list can hold, whatever the number

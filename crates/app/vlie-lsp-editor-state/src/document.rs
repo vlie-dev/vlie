@@ -37,8 +37,7 @@ pub fn locate(vfs: &Vfs, library_root: &Path, uri: &gen_lsp_types::Uri) -> Locat
     if let Some(document) = extracted_document_path(library_root, &path) {
         return Located::Library(document);
     }
-    vfs.lookup(&path)
-        .map_or(Located::Nothing, Located::File)
+    vfs.lookup(&path).map_or(Located::Nothing, Located::File)
 }
 
 /// The document a request answers on.
@@ -88,4 +87,3 @@ impl Document {
         }
     }
 }
-

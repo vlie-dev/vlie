@@ -3,14 +3,17 @@
 
 //! Tests of the per-file index lifecycle against a real store.
 
+use salsa::Setter;
 use std::path::Path;
 use std::sync::Arc;
-use salsa::Setter;
-use vlie_salsa::{Db, SourceFile};
-use vlie_store::{Store, StoreError, Table, CheckoutId};
-use vlie_item_tree::persist::{CheckoutStore, StoreEntry, Batch, ItemTreeIndex, PerFileIndex, erased, persist, stored, load, file_compilation, relative_path_below};
 use vlie_core::{ContentHash, FileId};
+use vlie_item_tree::persist::{
+    Batch, CheckoutStore, ItemTreeIndex, PerFileIndex, StoreEntry, erased, file_compilation, load,
+    persist, relative_path_below, stored,
+};
 use vlie_salsa::{AvailabilityLevel, CompilationId, FileCompilations, Language, VlieDatabase};
+use vlie_salsa::{Db, SourceFile};
+use vlie_store::{CheckoutId, Store, StoreError, Table};
 
 /// The store at `dir` for a workspace in the same directory.
 fn store_in(dir: &Path) -> Arc<CheckoutStore> {
@@ -225,7 +228,13 @@ fn checkout_below_handles_filesystem_root() {
     assert_eq!(relative_path_below("/", "/src/A.java"), "src/A.java");
     assert_eq!(relative_path_below("/", "/A.java"), "A.java");
     assert_eq!(relative_path_below("/", "/"), "");
-    assert_eq!(relative_path_below("/repo/", "/repo/src/A.java"), "src/A.java");
+    assert_eq!(
+        relative_path_below("/repo/", "/repo/src/A.java"),
+        "src/A.java"
+    );
     assert_eq!(relative_path_below("/repo/", "/repo"), "");
-    assert_eq!(relative_path_below("/repo/", "/repo2/A.java"), "/repo2/A.java");
+    assert_eq!(
+        relative_path_below("/repo/", "/repo2/A.java"),
+        "/repo2/A.java"
+    );
 }

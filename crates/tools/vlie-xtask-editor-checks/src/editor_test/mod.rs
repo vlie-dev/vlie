@@ -242,11 +242,7 @@ pub struct Finished {
 
 /// Runs `command` for at most `limit`, killing it after. With `capture` the
 /// output comes back in the result, otherwise it goes to this process's own.
-pub fn run_within(
-    command: &mut Command,
-    limit: Duration,
-    capture: bool,
-) -> Result<Finished> {
+pub fn run_within(command: &mut Command, limit: Duration, capture: bool) -> Result<Finished> {
     run_within_clock(command, limit, capture, Instant::now)
 }
 

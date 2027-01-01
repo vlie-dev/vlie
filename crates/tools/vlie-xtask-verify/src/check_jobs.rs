@@ -263,4 +263,3 @@ fn discover_projects(corpus: &Path, only: Option<&str>) -> Result<Vec<PathBuf>> 
     projects.sort();
     Ok(projects)
 }
-

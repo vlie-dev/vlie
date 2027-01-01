@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use std::{io, path::Path};
     #[cfg(any(unix, windows))]
     use std::fs;
+    use std::{io, path::Path};
     use vlie_extension_wasm::cache::*;
 
     #[test]

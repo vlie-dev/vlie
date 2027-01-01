@@ -286,7 +286,9 @@ fn named<'db>(
     selector: Option<Selector<'db>>,
 ) -> Named<'db> {
     let member = |owner: TypeId<'db>, name: &SmolStr, qualified: bool| {
-        if vlie_inference_type_lookup::body_scope_type_lookup::type_declares_enum_constant(ctx, owner, name) {
+        if vlie_inference_type_lookup::body_scope_type_lookup::type_declares_enum_constant(
+            ctx, owner, name,
+        ) {
             Named::EnumConstant {
                 owner,
                 name: name.clone(),

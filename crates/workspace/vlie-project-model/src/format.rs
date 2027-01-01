@@ -228,9 +228,7 @@ pub enum FormatConfigError {
 }
 
 /// Reads the `format` value of a parsed `.vlie.toml`.
-pub fn parse_section(
-    value: Option<&toml::Value>,
-) -> Result<FormatSection, FormatConfigError> {
+pub fn parse_section(value: Option<&toml::Value>) -> Result<FormatSection, FormatConfigError> {
     let Some(value) = value else {
         return Ok(FormatSection::default());
     };
@@ -476,7 +474,12 @@ impl FormatConfigs {
 
     /// Whether a cached configuration carries a settled file stamp.
     pub fn has_settled_stamp(&self, path: &Path) -> bool {
-        self.loaded.lock().get(path).is_some_and(|slot| slot.lock().loaded.as_ref().is_some_and(|loaded| loaded.stamp.is_some()))
+        self.loaded.lock().get(path).is_some_and(|slot| {
+            slot.lock()
+                .loaded
+                .as_ref()
+                .is_some_and(|loaded| loaded.stamp.is_some())
+        })
     }
 
     /// Uses an explicit configuration file for all target paths, or discovers

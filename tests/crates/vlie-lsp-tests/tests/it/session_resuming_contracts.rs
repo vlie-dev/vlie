@@ -3,14 +3,14 @@
 
 use vlie_core::FileId;
 
-use vlie_salsa::VlieDatabase;
-use vlie_lsp_session::server::ServerState;
-use vlie_lsp_execution::{Lease, Snapshots};
 use vlie_lsp_execution::grant;
+use vlie_lsp_execution::{Lease, Snapshots};
 use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
-use vlie_lsp_session::guard::Update;
 use vlie_lsp_scheduling::snapshots::MAX_OUTSTANDING_SNAPSHOTS;
+use vlie_lsp_session::guard::Update;
+use vlie_lsp_session::server::ServerState;
 use vlie_lsp_tests::scheduling::{holding, write_within};
+use vlie_salsa::VlieDatabase;
 
 /// The text of `file` on `db`.
 fn text(db: &VlieDatabase, file: FileId) -> String {
@@ -42,8 +42,8 @@ fn edited(internal: bool) -> (ServerState, FileId, SnapshotVersion) {
 #[test]
 fn a_granted_round_takes_the_edited_revision_through_the_guard() {
     let (mut state, file, started) = edited(false);
-    let (claim, granted) =
-        grant(state.snapshot_access(), started, Reruns::ALWAYS, None).expect("the round was refused");
+    let (claim, granted) = grant(state.snapshot_access(), started, Reruns::ALWAYS, None)
+        .expect("the round was refused");
     assert_eq!(granted, state.snapshot_version());
     assert_ne!(granted, started);
     assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
@@ -57,18 +57,42 @@ fn a_granted_round_takes_the_edited_revision_through_the_guard() {
 #[test]
 fn a_refused_round_takes_no_snapshot() {
     let (mut state, _, started) = edited(false);
-    assert!(grant(state.snapshot_access(), started, Reruns::AFTER_INTERNAL, None).is_none());
+    assert!(
+        grant(
+            state.snapshot_access(),
+            started,
+            Reruns::AFTER_INTERNAL,
+            None
+        )
+        .is_none()
+    );
     assert!(grant(state.snapshot_access(), started, Reruns::NEVER, None).is_none());
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 
     let (mut state, _, started) = edited(true);
-    assert!(grant(state.snapshot_access(), started, Reruns::AFTER_INTERNAL, None).is_some());
+    assert!(
+        grant(
+            state.snapshot_access(),
+            started,
+            Reruns::AFTER_INTERNAL,
+            None
+        )
+        .is_some()
+    );
     let (mut state, _, started) = edited(true);
     assert!(grant(state.snapshot_access(), started, Reruns::AFTER_EDITS, None).is_none());
 
     let (mut state, _, started) = edited(false);
     state.workspace.rebuilds.reloaded();
-    assert!(grant(state.snapshot_access(), started, Reruns::TO_COMPLETION, None).is_none());
+    assert!(
+        grant(
+            state.snapshot_access(),
+            started,
+            Reruns::TO_COMPLETION,
+            None
+        )
+        .is_none()
+    );
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 }
 
@@ -89,7 +113,15 @@ fn a_storage_rebuild_refuses_in_run_reads_but_allows_fresh_work() {
         !current.has_inputs_of(started),
         "read_again must refuse the old storage"
     );
-    assert!(grant(state.snapshot_access(), started, Reruns::TO_COMPLETION, None).is_none());
+    assert!(
+        grant(
+            state.snapshot_access(),
+            started,
+            Reruns::TO_COMPLETION,
+            None
+        )
+        .is_none()
+    );
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
     assert!(current.permits(started, Reruns::AFTER_INTERNAL, StartKind::Rerun));
     assert!(current.permits(started, Reruns::TO_COMPLETION, StartKind::Rerun));
@@ -104,12 +136,25 @@ fn a_superseded_round_takes_no_snapshot() {
     let uri = gen_lsp_types::Uri::from("file:///w/A.java");
     let first = tracker.begin(&uri);
     let (mut state, _, started) = edited(false);
-    let (claim, _) = grant(state.snapshot_access(), started, Reruns::ALWAYS, Some(&first.cancel))
-        .expect("the round was refused");
+    let (claim, _) = grant(
+        state.snapshot_access(),
+        started,
+        Reruns::ALWAYS,
+        Some(&first.cancel),
+    )
+    .expect("the round was refused");
     let _newer = tracker.begin(&uri);
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
     assert!(claim.take().is_none());
-    assert!(grant(state.snapshot_access(), started, Reruns::ALWAYS, Some(&first.cancel)).is_none());
+    assert!(
+        grant(
+            state.snapshot_access(),
+            started,
+            Reruns::ALWAYS,
+            Some(&first.cancel)
+        )
+        .is_none()
+    );
 }
 
 /// REQ-8796: a round's snapshot waits in a claim the guard sheds when a
@@ -121,8 +166,8 @@ fn the_guard_sheds_a_round_no_thread_took() {
     let held: Vec<_> = (0..MAX_OUTSTANDING_SNAPSHOTS)
         .map(|_| state.snapshot())
         .collect();
-    let (claim, _) =
-        grant(state.snapshot_access(), started, Reruns::ALWAYS, None).expect("the round was refused");
+    let (claim, _) = grant(state.snapshot_access(), started, Reruns::ALWAYS, None)
+        .expect("the round was refused");
     assert_eq!(state.workspace.db.outstanding_snapshots(), 17);
     state.before_db_mutation(Update::Document);
     drop(held);

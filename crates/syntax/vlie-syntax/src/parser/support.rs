@@ -184,4 +184,3 @@ impl Iterator for SlotNodes {
         None
     }
 }
-

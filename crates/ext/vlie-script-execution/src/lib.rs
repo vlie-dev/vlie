@@ -56,4 +56,3 @@ pub struct DiagnosticsDelta {
     /// Error-level diagnostics introduced by the transaction, in CLI JSON shape.
     pub introduced: Vec<serde_json::Value>,
 }
-

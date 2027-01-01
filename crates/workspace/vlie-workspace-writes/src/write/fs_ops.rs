@@ -171,11 +171,7 @@ pub fn atomic_move_new(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Retry `op` while it fails with `ERROR_SHARING_VIOLATION`, up to `timeout`.
 #[cfg(any(windows, feature = "test-utils"))]
-pub fn retry_on_sharing_violation<F>(
-    mut op: F,
-    timeout: Duration,
-    poll: Duration,
-) -> io::Result<()>
+pub fn retry_on_sharing_violation<F>(mut op: F, timeout: Duration, poll: Duration) -> io::Result<()>
 where
     F: FnMut() -> io::Result<()>,
 {

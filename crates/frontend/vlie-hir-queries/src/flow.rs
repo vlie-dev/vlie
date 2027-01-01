@@ -6,7 +6,6 @@
 mod build;
 mod plan;
 
-
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 use std::sync::Arc;
@@ -251,7 +250,9 @@ pub struct FlowSkeleton<'db> {
 
 impl<'db> FlowSkeleton<'db> {
     /// The shared type-independent plan from which this graph was built.
-    pub fn plan(&self) -> &Arc<FlowPlan<'db>> { &self.plan }
+    pub fn plan(&self) -> &Arc<FlowPlan<'db>> {
+        &self.plan
+    }
 
     /// Build the same structural graph for an owned synthetic body, whose
     /// arena does not correspond to a cached function-body query.

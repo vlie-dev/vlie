@@ -58,4 +58,3 @@ pub use type_imports::{aliased_class, on_demand_types, resolve_type_ref_to_id};
 pub use types::{
     ImportTarget, Namespace, PathResolution, ResolvedName, StarImport, StarImportSource,
 };
-

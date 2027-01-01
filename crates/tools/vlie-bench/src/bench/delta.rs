@@ -9,8 +9,8 @@
 //! on a shared machine isn't deterministic, so the figure is reported against
 //! the 20 ms budget and gates nothing.
 
-use std::io::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -81,7 +81,8 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
         }],
     };
     let within = sorted.iter().filter(|&&sample| sample < BUDGET).count();
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "delta of {FILES} files with {CHANGES} changes: median {:.1} ms, min {:.1} ms, \
          max {:.1} ms, {within} of {} runs within the {:.0} ms budget",
         median * 1e3,
@@ -89,7 +90,8 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
         sorted[sorted.len() - 1] * 1e3,
         sorted.len(),
         BUDGET * 1e3
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
     let path = record.save(&root)?;
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     Ok(())

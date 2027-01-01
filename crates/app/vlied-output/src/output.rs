@@ -657,4 +657,3 @@ pub fn format_github(diagnostics: &[FileDiagnostic]) -> String {
     }
     out
 }
-

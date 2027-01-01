@@ -128,11 +128,13 @@ pub(crate) fn select_from<'a>(
         .filter(|s| {
             let found = s.dir.is_dir();
             if !found {
-                writeln!(std::io::stderr(), 
+                writeln!(
+                    std::io::stderr(),
                     "skipping {} — not downloaded ({}). Run `mise run corpus-prepare`.",
                     s.name,
                     s.dir.display()
-                ).expect("failed printing to stderr");
+                )
+                .expect("failed printing to stderr");
             }
             found
         })

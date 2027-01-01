@@ -8,10 +8,10 @@ use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::handler_wire::Wire;
 use vlie_lsp::cancellation::SERVER_CANCELLED;
 use vlie_lsp::router::Router;
 use vlie_lsp::server::ServerState;
-use crate::handler_wire::Wire;
 use vlie_lsp_scheduling::superseding::CancelHandle;
 
 #[test]
@@ -44,9 +44,7 @@ impl Request for InFlight {
 /// Hold the next real completion on this server until it sees cancellation.
 fn register_held(router: &mut Router<ServerState>, entered: oneshot::Sender<CancelHandle>) {
     router.state_mut().completions.hold_next = Some(entered);
-    router.request::<InFlight, _>(|state, _| {
-        std::future::ready(Ok(state.completions.in_flight()))
-    });
+    router.request::<InFlight, _>(|state, _| std::future::ready(Ok(state.completions.in_flight())));
 }
 
 /// The position just past `needle` in `text`.
@@ -323,7 +321,8 @@ async fn a_postfix_template_replaces_the_expression_before_the_dot() {
     let text = "fun f(flag: Boolean) {\n    flag.re\n}\n";
     open(&mut wire, "file:///comp/P.kt", "kotlin", text).await;
     wire.wait_for_usage_collection().await;
-    let params = json!({"textDocument": {"uri": "file:///comp/P.kt"}, "position": after(text, "flag.re")});
+    let params =
+        json!({"textDocument": {"uri": "file:///comp/P.kt"}, "position": after(text, "flag.re")});
 
     wire.send_request(1, "textDocument/completion", params.clone())
         .await;

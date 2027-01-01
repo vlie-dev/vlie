@@ -22,10 +22,10 @@ use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::{DiskReader, Vfs};
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
 use {
-    vlie_ide_edit::code_action_api::CodeAction,
     vlie_ide_code_actions::code_actions::{
         CodeActionRegistry, code_actions_with_options, compute_code_action_with_options,
     },
+    vlie_ide_edit::code_action_api::CodeAction,
 };
 
 use crate::transaction::{ConvertError, to_write_batch_with_reader, write_batch};
@@ -525,7 +525,11 @@ fn position_offset(index: &LineIndex, text: &str, pos: Position) -> Option<TextS
     index.scalar_offset(text, line, column).map(TextSize::from)
 }
 
-pub fn resolve_text_range(text: &str, spec: &RangeSpec, raw: &str) -> Result<TextRange, RefactorError> {
+pub fn resolve_text_range(
+    text: &str,
+    spec: &RangeSpec,
+    raw: &str,
+) -> Result<TextRange, RefactorError> {
     let index = LineIndex::new(text);
     let start =
         position_offset(&index, text, spec.start).ok_or_else(|| RefactorError::InvalidRange {

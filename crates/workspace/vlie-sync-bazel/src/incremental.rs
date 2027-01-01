@@ -289,7 +289,11 @@ pub struct ImpactQuery<'a> {
 impl<'a> ImpactQuery<'a> {
     /// Bind the query runner to the workspace and its sync options.
     pub fn new(bazel: &'a Path, root: &'a Path, options: &'a SyncOptions) -> Self {
-        Self { bazel, root, options }
+        Self {
+            bazel,
+            root,
+            options,
+        }
     }
 
     fn packages(&self, changed_files: &[&str]) -> Result<Option<BTreeSet<String>>, SyncError> {

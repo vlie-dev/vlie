@@ -9,18 +9,18 @@ use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_candidate_mapping::kotlin_call_priority::has_low_priority;
 use vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn;
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback;
 use vlie_inference_receiver_lookup::lexical_receiver_tower::ScopedReceiver;
 
 use vlie_inference_call_completion::bare_call_applicability::any_takes_arguments;
 use vlie_inference_call_completion::bare_call_applicability::is_applicable;
+use vlie_inference_candidate_mapping::bare_candidate_mapping::has_low_priority_callee;
 /// Declarations of one name in one layer.
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::declarations;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::in_call_scope;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::literal_receivers;
-use vlie_inference_candidate_mapping::bare_candidate_mapping::has_low_priority_callee;
 
 /// [`on_literal_receiver`] among `receivers`, the first that answers.
 pub fn first_literal_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -34,9 +34,12 @@ pub fn first_literal_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             return Some(result);
         }
         if fallback != ArityFallback::Allowed {
-            let names = vlie_inference_call_completion::extension_applicability::call_names::<
-                Walk,
-            >(ctx, call, receiver.ty, fallback);
+            let names = vlie_inference_call_completion::extension_applicability::call_names::<Walk>(
+                ctx,
+                call,
+                receiver.ty,
+                fallback,
+            );
             let competing = declarations(&names);
             if let Some(result) = crate::property_call_dispatch::extension_property_call::<Walk>(
                 ctx,
@@ -49,14 +52,15 @@ pub fn first_literal_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             }
             if !names.is_empty()
                 && let Some((name, result)) =
-                    vlie_inference_call_completion::extension_applicability::type_extension_call::<Walk>(
-                        ctx,
-                        call,
-                        receiver.ty,
-                        true,
-                    )
+                    vlie_inference_call_completion::extension_applicability::type_extension_call::<
+                        Walk,
+                    >(ctx, call, receiver.ty, true)
             {
-                vlie_inference_type_attribution::invocation_types::record_call_resolution(ctx, call.expr_id, &name);
+                vlie_inference_type_attribution::invocation_types::record_call_resolution(
+                    ctx,
+                    call.expr_id,
+                    &name,
+                );
                 vlie_inference_receiver_constraints::receiver_call_constraints::record_dispatch_receiver(
                     ctx,
                     call.expr_id,

@@ -84,7 +84,9 @@ impl Sampler {
 
     /// Whether the sampling worker is still running.
     pub fn is_running(&self) -> bool {
-        self.thread.as_ref().is_some_and(|thread| !thread.is_finished())
+        self.thread
+            .as_ref()
+            .is_some_and(|thread| !thread.is_finished())
     }
 
     /// Stop sampling and return every sample.

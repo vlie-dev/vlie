@@ -366,7 +366,8 @@ pub fn check_java_conversion<'db>(
     target_ty: &InferTy<'db>,
     conversion: Conversion,
 ) {
-    let rigid = vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone();
+    let rigid =
+        vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone();
     let mut work = vec![(value, value_ty.clone())];
     while let Some((value, value_ty)) = work.pop() {
         // A reference conditional in an assignment context is a poly expression

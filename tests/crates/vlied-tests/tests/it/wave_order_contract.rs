@@ -4,8 +4,8 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use vlie_salsa::VlieDatabase;
-use vlied_check::{waves::*, Session};
 use vlied_check::load::{Loaded, load};
+use vlied_check::{Session, waves::*};
 
 /// Waves run most expensive file first, and the report still follows the
 /// caller's order, with the files' costs unseen, recalled, and through a

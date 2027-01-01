@@ -11,9 +11,9 @@
 use std::io::{self, Read as _};
 use std::time::Duration;
 
+use crate::daemon::{self, CALL_ID, CHUNK, Call, INPUT_WINDOW, Outcome};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
-use crate::daemon::{self, CALL_ID, CHUNK, Call, INPUT_WINDOW, Outcome};
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 
 use super::Forwarding;
@@ -56,12 +56,7 @@ type Written = Result<(), (StreamKind, io::Error)>;
 
 /// Sends `call` and carries its streams until it ends. `lost` says where to
 /// look should the daemon be lost.
-pub async fn relay(
-    channel: Channel,
-    call: &Call,
-    forwarding: Forwarding,
-    lost: &str,
-) -> End {
+pub async fn relay(channel: Channel, call: &Call, forwarding: Forwarding, lost: &str) -> End {
     match exchange(channel, call, forwarding).await {
         Ok(end) => end,
         Err(e) => End::Failed(format!(
@@ -398,8 +393,8 @@ pub mod interrupts {
 #[cfg(windows)]
 /// Windows console interrupt adapter.
 pub mod interrupts {
-    use tokio::signal::windows::{CtrlBreak, CtrlC, ctrl_break, ctrl_c};
     use crate::handoff::console::INTERRUPTED_EXIT;
+    use tokio::signal::windows::{CtrlBreak, CtrlC, ctrl_break, ctrl_c};
 
     use super::End;
 

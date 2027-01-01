@@ -4,8 +4,8 @@
 use clap::Parser as _;
 
 use vlie::cli::{Cli, Commands};
-use vlie::terminal::TerminalState;
 use vlie::client::{Forwarding, at_address, call_at, format_connect_error};
+use vlie::terminal::TerminalState;
 use vlie_ipc::Address;
 
 fn forwarding(args: &[&str]) -> Option<Forwarding> {

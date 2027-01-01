@@ -15,18 +15,26 @@ use super::{StoredFile, Vfs};
 
 impl Vfs {
     /// Number of physical file slots, including deleted entries.
-    pub fn physical_entry_count(&self) -> usize { self.entries.len() }
+    pub fn physical_entry_count(&self) -> usize {
+        self.entries.len()
+    }
 
     /// Next primary or view identity candidate.
-    pub fn next_file_id_candidate(&self) -> u32 { self.next_id.load(Ordering::Relaxed) }
+    pub fn next_file_id_candidate(&self) -> u32 {
+        self.next_id.load(Ordering::Relaxed)
+    }
 
     /// Arrange allocator boundary or occupied-candidate recovery tests.
     #[cfg(feature = "test-utils")]
-    pub fn test_set_file_id_candidate(&self, candidate: u32) { self.next_id.store(candidate, Ordering::Relaxed); }
+    pub fn test_set_file_id_candidate(&self, candidate: u32) {
+        self.next_id.store(candidate, Ordering::Relaxed);
+    }
 
     /// Exercise the allocator boundary without allocating a file.
     #[cfg(feature = "test-utils")]
-    pub fn test_allocate_id(&mut self) -> FileId { self.alloc_id() }
+    pub fn test_allocate_id(&mut self) -> FileId {
+        self.alloc_id()
+    }
 
     /// Adds a view of `file`: a second id for the same file on disk, which a
     /// file several compilations compile gets for each compilation after its

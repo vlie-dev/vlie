@@ -241,9 +241,11 @@ pub(super) fn create_confined_file(
         })?;
 
     #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| SkillsError::Io {
-        path: target.clone(),
-        source,
+    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| {
+        SkillsError::Io {
+            path: target.clone(),
+            source,
+        }
     })?;
 
     match temp.persist_noclobber(&target) {
@@ -343,9 +345,11 @@ pub(super) fn replace_confined_file(
         })?;
 
     #[cfg(feature = "test-utils")]
-    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| SkillsError::Io {
-        path: target.clone(),
-        source,
+    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| {
+        SkillsError::Io {
+            path: target.clone(),
+            source,
+        }
     })?;
 
     // Reject if another writer modified, removed, or replaced the path concurrently.
@@ -435,9 +439,11 @@ pub(super) fn remove_confined_file(
         }
 
         #[cfg(feature = "test-utils")]
-        crate::faults::at(crate::faults::Point::BeforeRemove, &target).map_err(|source| SkillsError::Io {
-            path: target.clone(),
-            source,
+        crate::faults::at(crate::faults::Point::BeforeRemove, &target).map_err(|source| {
+            SkillsError::Io {
+                path: target.clone(),
+                source,
+            }
         })?;
 
         let current_meta = match std::fs::symlink_metadata(&target) {

@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use parking_lot::Mutex;
-use vlie_runtime::scheduler::{Scheduler, Lane};
-use vlie_salsa::JarEntry;
-use vlie_library_index::prefetch::{Prefetch, worker_count, prefetch_archives};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
+use vlie_library_index::prefetch::{Prefetch, prefetch_archives, worker_count};
+use vlie_runtime::scheduler::{Lane, Scheduler};
+use vlie_salsa::JarEntry;
 
 fn entries(prefix: &str, count: usize) -> Vec<JarEntry> {
     (0..count)
@@ -71,8 +71,7 @@ fn alive(prefetch: &Prefetch) -> usize {
 }
 
 fn wait_for_exit(prefetch: &mut Prefetch) {
-    while !prefetch.workers_finished()
-    {
+    while !prefetch.workers_finished() {
         std::thread::yield_now();
     }
 }

@@ -17,6 +17,9 @@ use vlie_inference_candidate_preparation::candidate_diagnostics::resolve_call_re
 use vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
+use vlie_inference_candidate_mapping::receiver_call_candidates::ReceiverMiss;
+use vlie_inference_candidate_mapping::receiver_call_candidates::has_static_property;
+use vlie_inference_candidate_mapping::receiver_call_candidates::receiver_function_value_type;
 use vlie_inference_candidate_preparation::candidate_preparation::CalledValue;
 use vlie_inference_candidate_preparation::candidate_preparation::ReceiverRecovery;
 use vlie_inference_candidate_preparation::candidate_preparation::builder_lambda_args_for;
@@ -30,21 +33,26 @@ use vlie_inference_candidate_preparation::candidate_preparation::property_of_rec
 use vlie_inference_candidate_preparation::candidate_preparation::substitute_kotlin_result_type;
 use vlie_inference_candidate_preparation::candidate_preparation::value_callee_type;
 use vlie_inference_candidate_preparation::candidate_preparation::value_not_invokable;
-use vlie_inference_candidate_mapping::receiver_call_candidates::ReceiverMiss;
-use vlie_inference_candidate_mapping::receiver_call_candidates::has_static_property;
-use vlie_inference_candidate_mapping::receiver_call_candidates::receiver_function_value_type;
 use vlie_inference_context::utils::owner_is_java;
 use vlie_inference_context::utils::record_postponed_bindings;
 use vlie_inference_context::utils::substitute_type_params;
 use vlie_inference_context::utils::type_contains_any_postponed;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::implicit_value_by_shape;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::member_function_takes;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::package_qualified_class;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::package_qualified_functions;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::record_builder_bounds;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::record_kotlin_invocation_facts;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::return_position_lambda_args_for;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::type_literals_by_references;
 use vlie_inference_flow_attribution::smart_cast_application::called_value_type;
+use vlie_inference_invocation_checks::receiver_and_constructor_selection::sam_constructor_applicable;
 use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_constraints::receiver_call_constraints::extract_postponed_bindings;
 use vlie_inference_receiver_constraints::receiver_call_constraints::has_inferred_argument;
 use vlie_inference_receiver_constraints::receiver_call_constraints::postponed_uses;
 use vlie_inference_receiver_constraints::receiver_call_constraints::record_postponed_from_expected;
 use vlie_inference_receiver_constraints::receiver_call_constraints::report_inference_failure;
-use vlie_inference_invocation_checks::receiver_and_constructor_selection::sam_constructor_applicable;
 use vlie_inference_receiver_lookup::call_site::MemberScope;
 use vlie_inference_receiver_lookup::call_site::ReceiverAccess;
 use vlie_inference_receiver_lookup::call_site::candidate_vararg_element;
@@ -58,14 +66,6 @@ use vlie_inference_receiver_lookup::call_site::nested_call_has_error_arg;
 use vlie_inference_receiver_lookup::call_site::record_kotlin_argument_facts;
 use vlie_inference_receiver_lookup::call_site::replay_postponed_assignability;
 use vlie_inference_receiver_lookup::call_site::source_modifiers;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::implicit_value_by_shape;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::member_function_takes;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::package_qualified_class;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::package_qualified_functions;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::record_builder_bounds;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::record_kotlin_invocation_facts;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::return_position_lambda_args_for;
-use vlie_inference_expression_disambiguation::qualified_call_candidates::type_literals_by_references;
 use vlie_inference_type_attribution::invocation_types::classifier_invoke_receiver;
 use vlie_inference_type_attribution::invocation_types::is_extension_function;
 use vlie_inference_type_attribution::invocation_types::is_lexical_function_value;
@@ -399,7 +399,9 @@ pub fn finalize_nested_kotlin_args_against_params<
         let targets: Vec<(ExprId<'db>, Type<'db>)> = if ctx.nested_calls.contains_key(&arg_expr) {
             vec![(arg_expr, param)]
         } else if let Some(leaves) =
-            vlie_inference_call_selection::postponed_argument_facts::branch_results::<Walk>(ctx, arg_expr)
+            vlie_inference_call_selection::postponed_argument_facts::branch_results::<Walk>(
+                ctx, arg_expr,
+            )
         {
             leaves
                 .into_iter()
@@ -547,9 +549,9 @@ pub fn infer_call_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             candidate
         });
     let arg_tys = match &candidate {
-        Some(candidate) => vlie_inference_call_selection::unstable_smartcast::settle_arguments::<Walk>(
-            ctx, expr_id, candidate, args, &arg_tys,
-        ),
+        Some(candidate) => vlie_inference_call_selection::unstable_smartcast::settle_arguments::<
+            Walk,
+        >(ctx, expr_id, candidate, args, &arg_tys),
         None => arg_tys,
     };
     match candidate.as_ref().and_then(|candidate| candidate.dispatch) {
@@ -582,12 +584,9 @@ pub fn infer_call_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 candidate.varargs,
                 args,
             );
-            vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<Walk>(
-                ctx,
-                &candidate.params,
-                candidate.varargs,
-                args,
-            );
+            vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<
+                Walk,
+            >(ctx, &candidate.params, candidate.varargs, args);
         }
         record_builder_bounds(ctx, expr_id, candidate, &arg_tys, args);
         vlie_inference_nullability_kotlin::check_call_arguments_for_warning_mismatch(
@@ -764,10 +763,9 @@ pub fn receiver_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .copied()
             .unwrap_or(scopes.root),
     };
-    let given =
-        vlie_inference_candidate_mapping::extension_member_lookup::all_member_extensions(
-            ctx, expr, name, access,
-        );
+    let given = vlie_inference_candidate_mapping::extension_member_lookup::all_member_extensions(
+        ctx, expr, name, access,
+    );
     // Only a call can invoke a value; a property access reads no such one.
     let takes_values = matches!(access, ReceiverAccess::Call);
     let extensions = |accepts: &dyn Fn(&ResolvedName<'db>) -> bool| {
@@ -888,7 +886,9 @@ pub fn record_lambda_return_postponed_bindings<'db, Walk: vlie_inference_context
     {
         return;
     }
-    if vlie_inference_call_selection::postponed_argument_facts::has_incomplete_result::<Walk>(ctx, lambda) {
+    if vlie_inference_call_selection::postponed_argument_facts::has_incomplete_result::<Walk>(
+        ctx, lambda,
+    ) {
         return;
     }
     let mut bindings = Vec::new();
@@ -1089,16 +1089,19 @@ pub fn resolve_generic_method<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // a candidate whose attempted suspension could not retain its problem.
     ctx.kotlin_nested_no_information.remove(&expr_id);
     for (i, &arg) in args.iter().enumerate() {
-        if let Some(formal) = vlie_inference_expression_disambiguation::callable_ref_mod::formal_for_arg(
-            ctx,
-            &param_types,
-            is_vararg,
-            i,
-        ) && let Some(actual) = arg_concrete.get_mut(i)
+        if let Some(formal) =
+            vlie_inference_expression_disambiguation::callable_ref_mod::formal_for_arg(
+                ctx,
+                &param_types,
+                is_vararg,
+                i,
+            )
+            && let Some(actual) = arg_concrete.get_mut(i)
         {
-            let fit = vlie_inference_expression_disambiguation::callable_ref_mod::check_against_target::<
-                Walk,
-            >(ctx, arg, formal);
+            let fit =
+                vlie_inference_expression_disambiguation::callable_ref_mod::check_against_target::<
+                    Walk,
+                >(ctx, arg, formal);
             *actual = fit.constraint_type(ctx, arg, formal, *actual);
             if let Some(adapted) = vlie_inference_expression_disambiguation::integer_literal::contextual_lambda_type(
                 ctx, arg, formal, *actual,
@@ -1122,8 +1125,10 @@ pub fn resolve_generic_method<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .zip(&pairs)
         .enumerate()
         .filter_map(|(i, (&arg, &(formal, _)))| {
-            vlie_inference_call_selection::postponed_argument_facts::joint_argument::<Walk>(ctx, arg, formal)
-                .map(|kind| vlie_inference_context::state::Joined { pair: i, kind })
+            vlie_inference_call_selection::postponed_argument_facts::joint_argument::<Walk>(
+                ctx, arg, formal,
+            )
+            .map(|kind| vlie_inference_context::state::Joined { pair: i, kind })
         })
         .collect();
     let receiver = extension_constraint(ctx, candidate, expr_id);
@@ -1550,12 +1555,9 @@ pub fn resolve_generic_method<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     )
                 })
                 .collect();
-            vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<Walk>(
-                ctx,
-                &substituted_params,
-                candidate.varargs,
-                args,
-            );
+            vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<
+                Walk,
+            >(ctx, &substituted_params, candidate.varargs, args);
         }
         return Some(InferTy::Resolved(substitute_kotlin_result_type(
             ctx, expr_id, tp_owner, ret_ty, &solved, &sol,
@@ -1697,12 +1699,9 @@ pub fn resolve_generic_method<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         if !ctx.pcla.committed(expr_id) {
             replay_postponed_assignability(ctx, expr_id, &solved);
         }
-        vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<Walk>(
-            ctx,
-            &substituted_params,
-            candidate.varargs,
-            args,
-        );
+        vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<
+            Walk,
+        >(ctx, &substituted_params, candidate.varargs, args);
         vlie_inference_nullability_kotlin::check_call_arguments_for_warning_mismatch(
             ctx,
             &substituted_params,
@@ -1779,12 +1778,9 @@ pub fn type_selected_member<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             candidate.varargs,
             args,
         );
-        vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<Walk>(
-            ctx,
-            &candidate.params,
-            candidate.varargs,
-            args,
-        );
+        vlie_inference_expression_disambiguation::callable_ref_mod::finalize_callable_ref_args::<
+            Walk,
+        >(ctx, &candidate.params, candidate.varargs, args);
     }
     record_builder_bounds(ctx, expr_id, candidate, arg_tys, args);
     vlie_inference_nullability_kotlin::check_call_arguments_for_warning_mismatch(

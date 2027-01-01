@@ -691,7 +691,10 @@ fn class_file(
 /// `None` when `load` doesn't have a supertype. The first supertype in
 /// declaration order that decides does so, and each is read once, since
 /// interfaces can share supertypes at every level.
-pub fn is_processor(stub: &ClassStub, load: impl Fn(&str) -> Option<Arc<ClassStub>>) -> Option<bool> {
+pub fn is_processor(
+    stub: &ClassStub,
+    load: impl Fn(&str) -> Option<Arc<ClassStub>>,
+) -> Option<bool> {
     let supertypes = |class: &ClassStub| -> Vec<SmolStr> {
         let named = class.superclass.iter().chain(&class.interfaces);
         named.filter_map(type_name).collect()

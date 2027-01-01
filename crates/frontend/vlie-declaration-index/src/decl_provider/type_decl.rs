@@ -622,10 +622,7 @@ impl TypeDecl {
 
     /// The logical name of a package member of a Kotlin facade. An ambiguous
     /// reconciliation leaves the structural overload visible as recovery.
-    pub fn kotlin_package_member_name<'a>(
-        &'a self,
-        member: &'a MemberDecl,
-    ) -> Option<&'a str> {
+    pub fn kotlin_package_member_name<'a>(&'a self, member: &'a MemberDecl) -> Option<&'a str> {
         let metadata_decoded = self
             .kotlin_class_info()
             .is_some_and(|info| !info.metadata_undecoded);

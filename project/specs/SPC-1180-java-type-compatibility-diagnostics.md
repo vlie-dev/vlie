@@ -1614,10 +1614,10 @@ that target under both kinds when it covers both properties.
 | Code                         | Recovery                                                                                                                             |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `J08001`                     | pin the value to `TypeKind::Error` while keeping the target type as expected so completion, hover, and inlay hints work; report once |
-| `J08002`                     | keep the target's declared type; `quickfix` code action inserts the explicit narrowing cast                                                       |
+| `J08002`                     | keep the target's declared type; `quickfix` code action inserts the explicit narrowing cast                                          |
 | `J08003`                     | type the member access `TypeKind::Error`                                                                                             |
 | `J08004`                     | type the element access `TypeKind::Error`                                                                                            |
-| `J08005`                     | type the result `boolean`; `quickfix` code action switches to `.equals(...)`                                                                      |
+| `J08005`                     | type the result `boolean`; `quickfix` code action switches to `.equals(...)`                                                         |
 | `J08006`                     | resolve to `TypeKind::Error` and suppress cascading member errors                                                                    |
 | `J08007`                     | type the cast result as the declared target type                                                                                     |
 | `J08008`                     | type the operation `TypeKind::Error` so nothing cascades                                                                             |

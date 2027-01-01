@@ -334,8 +334,11 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     ctx.pat_position(pat),
                 )
             });
-            let tested =
-                vlie_inference_type_lookup::bare_type::complete(ctx, &ctx.expr_ty(subject), written);
+            let tested = vlie_inference_type_lookup::bare_type::complete(
+                ctx,
+                &ctx.expr_ty(subject),
+                written,
+            );
             let non_null = excludes_null(ctx.db, ctx.view, tested);
             if *negated {
                 all.failed_non_null = non_null;

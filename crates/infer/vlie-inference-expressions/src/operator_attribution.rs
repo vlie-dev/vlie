@@ -26,10 +26,10 @@ use vlie_inference_receiver_lookup::operator_candidate_shapes::is_unknown;
 /// sign of `compareTo`, which kotlinc types without reading its return type.
 use vlie_inference_context::utils::is_string;
 use vlie_inference_context::utils::number;
+pub use vlie_inference_invocation_checks::operator_diagnostic_range::operator_range;
 use vlie_inference_operand_attribution::operator_argument_shapes::arithmetic_signature;
 use vlie_inference_operand_attribution::operator_argument_shapes::left_receiver_convention;
 use vlie_inference_operand_attribution::operator_argument_shapes::token_range;
-pub use vlie_inference_invocation_checks::operator_diagnostic_range::operator_range;
 use vlie_inference_receiver_lookup::intrinsic_operator_shapes::WriteKind;
 use vlie_inference_receiver_lookup::intrinsic_operator_shapes::built_in_sign;
 use vlie_inference_receiver_lookup::intrinsic_operator_shapes::folded_integer_sign;
@@ -730,9 +730,7 @@ pub fn settle_built_in_operands<'db>(
         && matches!(receiver, InferTy::Resolved(ty) if is_string(ctx.db, *ty));
     for &arg in args {
         if concatenates {
-            vlie_inference_call_selection::unstable_smartcast::settle_in_any_value(
-                ctx, arg,
-            );
+            vlie_inference_call_selection::unstable_smartcast::settle_in_any_value(ctx, arg);
         } else {
             vlie_inference_call_selection::unstable_smartcast::report_needed(ctx, arg);
         }
@@ -753,18 +751,25 @@ pub fn settle_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         ctx,
         receiver,
         |ctx, declared| {
-            vlie_inference_call_selection::unstable_smartcast::search(ctx, args, arg_tys, |arg_tys| {
-                let call = ReceiverCall {
-                    expr_id,
-                    method_name: convention.as_str(),
-                    args,
-                    arg_tys,
-                    type_args: &[],
-                    pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
-                };
-                vlie_inference_call_completion::extension_applicability::takes_receiver::<Walk>(ctx, &call, declared)
+            vlie_inference_call_selection::unstable_smartcast::search(
+                ctx,
+                args,
+                arg_tys,
+                |arg_tys| {
+                    let call = ReceiverCall {
+                        expr_id,
+                        method_name: convention.as_str(),
+                        args,
+                        arg_tys,
+                        type_args: &[],
+                        pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
+                    };
+                    vlie_inference_call_completion::extension_applicability::takes_receiver::<Walk>(
+                        ctx, &call, declared,
+                    )
                     .then_some(())
-            })
+                },
+            )
             .is_some()
         },
     );

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use vlie_ast_java::parse_java;
     use vlie_ast_java::{AnnotatedDeclarations, Annotation};
     use vlie_syntax::parser::AstNode;
-    use vlie_syntax_kind::SyntaxKind;
-    use vlie_ast_java::parse_java;
     use vlie_syntax::parser::ParseMode;
+    use vlie_syntax_kind::SyntaxKind;
 
     fn annotations(source: &str) -> Vec<Annotation> {
         parse_java(source, ParseMode::Full)

@@ -6,17 +6,17 @@ use std::time::Duration;
 
 use vlie_salsa::VlieDatabase;
 
-use vlie_lsp_usage_collection::permits::{collection_gates, lock_collection, usage_lock_paths};
+use crate::session_disk_membership::reconcile_now;
+use salsa::Setter;
 use std::path::PathBuf;
 use std::sync::Arc;
-use salsa::Setter;
 use vlie_core::FileId;
-use vlie_salsa::{CompletionStats, UsageCounts};
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
-use vlie_lsp_usage_collection::{Collection, Collector, IndexWrite, StoreFiles, UsageCollected};
 use vlie_lsp_session::usages::{collect, deliver, edits_paused};
-use crate::session_disk_membership::reconcile_now;
+use vlie_lsp_usage_collection::permits::{collection_gates, lock_collection, usage_lock_paths};
+use vlie_lsp_usage_collection::{Collection, Collector, IndexWrite, StoreFiles, UsageCollected};
+use vlie_salsa::{CompletionStats, UsageCounts};
 
 /// A collection of `counts` on `state`'s current revision that probed nothing.
 fn collected(state: &ServerState, counts: Arc<UsageCounts>) -> UsageCollected {
@@ -172,7 +172,13 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         assert_order(&state, &[c_id]);
 
         std::fs::write(&a, "class A {}\n").unwrap();
-        vlie_lsp_session::workspace::sync_sources(&mut state, &[vlie_vfs::RawFileEvent { path: a.clone(), kind: ChangeKind::Created }]);
+        vlie_lsp_session::workspace::sync_sources(
+            &mut state,
+            &[vlie_vfs::RawFileEvent {
+                path: a.clone(),
+                kind: ChangeKind::Created,
+            }],
+        );
         assert_eq!(state.workspace.vfs.lookup(&a), Some(a_id));
         assert_order(&state, &[c_id, a_id]);
 
@@ -301,8 +307,8 @@ async fn a_result_an_internal_change_outdated_is_collected_again() {
 #[tokio::test]
 async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
     use vlie_lsp_session::idle::test_utils::log_queries;
-    use vlie_lsp_tests::state::full_parses;
     use vlie_lsp_session::server::OpenDocument;
+    use vlie_lsp_tests::state::full_parses;
 
     for (callee, expected_parses) in [
         ("class K { fun f(): Int { return 1 } }", 1),
@@ -350,7 +356,8 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
             .open
             .insert(path.clone(), OpenDocument { file, version: 1 });
         let logs = log_queries(&mut state);
-        let counts = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs).count(&state.workspace.db);
+        let counts = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs)
+            .count(&state.workspace.db);
         assert_eq!(counts.overall.get("K#f()"), Some(&1), "{callee}");
         assert_eq!(
             logs.lock()
@@ -371,7 +378,8 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
             },
         });
         assert!(state.open.is_empty());
-        let closed = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs).count(&state.workspace.db);
+        let closed = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs)
+            .count(&state.workspace.db);
         assert!(closed.overall.is_empty());
         assert_eq!(full_parses(&logs), 0);
     }

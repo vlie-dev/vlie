@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_binary_declarations::{TypeRef, ClassStub, MemberKind, MemberStub};
+use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub, TypeRef};
 use vlie_core::Language;
+use vlie_ide_declaration_rendering::library::{
+    render::{render_java, render_kotlin},
+    *,
+};
 use vlie_salsa::FqName;
-use vlie_ide_declaration_rendering::library::{*, render::{render_java, render_kotlin}};
 
 mod names;
 mod source_scan;
@@ -373,7 +376,14 @@ fn a_rendered_kotlin_stub_quotes_names_and_declares_entries() {
     assert!(doc.text.contains("enum class `object` {"), "{}", doc.text);
     let parsed = Parsed::of(&doc);
     let package = parsed.tree().package.as_ref().expect("rendered package");
-    assert_eq!(package.segments().iter().map(|name| name.as_str()).collect::<Vec<_>>(), ["in", "co"]);
+    assert_eq!(
+        package
+            .segments()
+            .iter()
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>(),
+        ["in", "co"]
+    );
     let fqn = FqName::new("in.co".into(), Box::new(["object".into()]));
     for (index, written) in [(0, "RED"), (1, "`when`"), (2, "mix")] {
         let (_, focus) = locate(&Parsed::of(&doc), &fqn, Some(&class.members[index]))

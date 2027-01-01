@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_vfs::{SourceEncoding, encoding::{WHATWG, REPLACEMENT}};
+use vlie_vfs::{
+    SourceEncoding,
+    encoding::{REPLACEMENT, WHATWG},
+};
 
 /// The decoded text and each sequence as `offset:HEX`.
 fn decode(encoding: &SourceEncoding, bytes: &[u8]) -> (String, Vec<String>) {

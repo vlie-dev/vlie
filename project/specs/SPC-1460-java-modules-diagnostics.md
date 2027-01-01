@@ -588,7 +588,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code                                                      | Recovery                                                                                                                                            | `quickfix` code action                                           |
+| Code                                                      | Recovery                                                                                                                                            | `quickfix` code action                              |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | `J25001`                                                  | add no node; readability treats the missing module as read, so dependent access checks stay silent                                                  | add to the module path or correct the name          |
 | `J25002`                                                  | terminate the requires walk using a visited set and report the cyclic edge                                                                          | not recorded                                        |

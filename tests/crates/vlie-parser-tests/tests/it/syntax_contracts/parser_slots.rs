@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_syntax::parser::{AstNode, SyntaxNode, support::{Slot, slot_children}};
+    use vlie_syntax::parser::{
+        AstNode, SyntaxNode,
+        support::{Slot, slot_children},
+    };
     use vlie_syntax_kind::SyntaxKind;
 
     struct NameRef(SyntaxNode);

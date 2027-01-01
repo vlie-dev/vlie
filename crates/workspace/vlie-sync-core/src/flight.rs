@@ -173,4 +173,3 @@ pub fn tells_of_build_files(err: &SyncError) -> bool {
             | SyncError::WrapperNotExecutable { .. }
     )
 }
-

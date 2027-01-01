@@ -29,24 +29,24 @@ use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 use vlie_vfs::Vfs;
 
 pub use self::indexing::Index;
-use vlie_lsp_workspace_indexing::{ClasspathResult, PublishedRoot, Scanned, WorkspaceSharing};
 use crate::bridge::Client;
 use crate::delivery;
-use vlie_lsp_delivery::Delivery;
-use vlie_lsp_editor_state::document_text::{file_language, language_of};
 use crate::guard::Update;
-use vlie_lsp_editor_state::poison::DocumentChange;
 use crate::position::Encoding;
 use crate::registration;
-use vlie_lsp_protocol::registration::Registrations;
 use crate::router::Router;
 use crate::uri;
 use crate::window;
-use vlie_lsp_delivery::window::{Progress, ProgressReady, Window};
 use crate::workspace::EditorSettings;
+use vlie_lsp_delivery::Delivery;
+use vlie_lsp_delivery::window::{Progress, ProgressReady, Window};
+use vlie_lsp_editor_state::document_text::{file_language, language_of};
+use vlie_lsp_editor_state::poison::DocumentChange;
+use vlie_lsp_editor_state::working_set::WorkingSets;
+use vlie_lsp_protocol::registration::Registrations;
 pub use vlie_lsp_protocol::scan_hold::ScanHold;
 pub use vlie_lsp_protocol::uri_mapper::{OpenDocument, UriMapper};
-use vlie_lsp_editor_state::working_set::WorkingSets;
+use vlie_lsp_workspace_indexing::{ClasspathResult, PublishedRoot, Scanned, WorkspaceSharing};
 
 pub mod indexing;
 pub mod membership;
@@ -395,7 +395,10 @@ impl ServerState {
 
     /// Offer and compute code actions with `codeActions` instead of the built-in
     /// providers.
-    pub fn set_code_action_registry(&mut self, fixes: vlie_ide_code_actions::code_actions::CodeActionRegistry) {
+    pub fn set_code_action_registry(
+        &mut self,
+        fixes: vlie_ide_code_actions::code_actions::CodeActionRegistry,
+    ) {
         self.fixes = fixes;
     }
 
@@ -617,8 +620,12 @@ impl ServerState {
         }
         // Every feature above `Lexical` is advertised here or registered at
         // its level, as the client's dynamic registration decides (ADR-0432).
-        let kinds: Vec<_> = self.fixes.offered_kinds().into_iter()
-            .map(vlie_ide_edit::code_action_api::CodeActionKind::as_str).collect();
+        let kinds: Vec<_> = self
+            .fixes
+            .offered_kinds()
+            .into_iter()
+            .map(vlie_ide_edit::code_action_api::CodeActionKind::as_str)
+            .collect();
         self.registrations
             .initialize(&kinds, self.client.filter(), &mut capabilities);
 
@@ -735,7 +742,9 @@ pub fn edit_context(state: &ServerState) -> crate::edits::EditContext {
 /// Computes the shown diagnostics handle for `uri` against `state`.
 pub fn shown_of(state: &ServerState, uri: &gen_lsp_types::Uri) -> crate::diagnostics::Shown {
     let views = match crate::document::locate(state, uri) {
-        vlie_lsp_editor_state::document::Located::File(file) => crate::delivery::delivered_views(state, file),
+        vlie_lsp_editor_state::document::Located::File(file) => {
+            crate::delivery::delivered_views(state, file)
+        }
         _ => Vec::new(),
     };
     crate::diagnostics::Shown::new(views, state.delivery.rendering, state.uri_mapper())

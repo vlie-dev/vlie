@@ -328,4 +328,3 @@ pub fn parse_vlie_line(line: &str) -> Result<Option<ToolDiagnostic>> {
         .collect();
     Ok(Some(parsed))
 }
-

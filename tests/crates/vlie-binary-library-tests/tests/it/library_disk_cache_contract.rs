@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use smol_str::SmolStr;
 use std::path::Path;
 use std::sync::Arc;
+use tempfile::TempDir;
 use vlie_binary_archives::JarClassIndex;
 use vlie_binary_declarations::ClassStub;
 use vlie_library_index::{disk_cache::*, queries::INDEX_SCHEMA_VERSION};
 use vlie_store::Table;
-use smol_str::SmolStr;
-use tempfile::TempDir;
 
 fn write_class_stub_to_cache(
     jar_hash: [u8; 16],
@@ -23,9 +23,7 @@ fn write_class_stub_to_cache(
 /// cache format and a matching fingerprint.
 #[test]
 fn wire_snapshot() {
-    use vlie_binary_declarations::class_stub::{
-        KotlinClassInfo, MemberKind, MemberStub, TypeRef,
-    };
+    use vlie_binary_declarations::class_stub::{KotlinClassInfo, MemberKind, MemberStub, TypeRef};
     let mut stub = ClassStub::new("pkg.LongClassName".into());
     stub.superclass = Some(TypeRef::Single("java.lang.Object".into()));
     stub.interfaces
@@ -62,9 +60,7 @@ fn wire_snapshot() {
 
 #[test]
 fn an_archive_index_locates_the_complete_annotated_stub() {
-    let bytes = include_bytes!(
-        "../fixtures/nullability/Contested.class"
-    );
+    let bytes = include_bytes!("../fixtures/nullability/Contested.class");
     let stub = vlie_class_file::parse_class_from_bytes(bytes).unwrap();
     let hash = *vlie_core::ContentHash::of_bytes(bytes).as_bytes();
     let dir = default_cache_dir(None);
@@ -186,7 +182,9 @@ fn replacing_an_archive_preserves_other_paths_and_evicts_all_releases() {
                     )?;
                     w.put(
                         Table::DeclIndex,
-                        &vlie_library_index::symbol_cache::archive_symbols_key(&hash, release, None),
+                        &vlie_library_index::symbol_cache::archive_symbols_key(
+                            &hash, release, None,
+                        ),
                         &vlie_library_index::library_symbols::LibrarySymbolIndex::default(),
                     )
                 })
@@ -208,7 +206,9 @@ fn replacing_an_archive_preserves_other_paths_and_evicts_all_releases() {
                 store
                     .get::<vlie_library_index::library_symbols::LibrarySymbolIndex>(
                         Table::DeclIndex,
-                        &vlie_library_index::symbol_cache::archive_symbols_key(&hash, release, None),
+                        &vlie_library_index::symbol_cache::archive_symbols_key(
+                            &hash, release, None
+                        ),
                     )
                     .is_some(),
                 stub
@@ -354,8 +354,7 @@ fn invalidate_stale_cache_removes_old() {
     let _lease = open_library_store(cache_dir).unwrap();
     let (kept, dropped) = ([1u8; 16], [2u8; 16]);
 
-    write_class_stub_to_cache(kept, "A", &ClassStub::new(SmolStr::from("A")), cache_dir)
-        .unwrap();
+    write_class_stub_to_cache(kept, "A", &ClassStub::new(SmolStr::from("A")), cache_dir).unwrap();
     write_class_stub_to_cache(dropped, "B", &ClassStub::new(SmolStr::from("B")), cache_dir)
         .unwrap();
 

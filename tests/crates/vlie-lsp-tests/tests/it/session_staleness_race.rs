@@ -135,8 +135,7 @@ async fn a_running_check_is_dropped_once_its_origin_changes() {
                         Some("hold scan") => state.set_scan_hold(held_scan.clone()),
                         Some("folders") => state.folder_generation += 1,
                         Some("untrust") => {
-                            state.client_trust =
-                                vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
+                            state.client_trust = vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
                         }
                         _ => state.workspace.watch.invalidate(),
                     }

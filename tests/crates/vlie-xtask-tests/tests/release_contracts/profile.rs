@@ -4,7 +4,6 @@
 mod cases {
     use vlie_xtask_release::pgo::profile::*;
 
-
     #[test]
     fn each_scenario_gets_the_weight_that_makes_it_count_the_same() {
         assert_eq!(weights(&[9000, 300, 2000]), [1, 30, 5]);

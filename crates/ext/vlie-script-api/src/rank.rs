@@ -386,4 +386,3 @@ impl Index {
         matches
     }
 }
-

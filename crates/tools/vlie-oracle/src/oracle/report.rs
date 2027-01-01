@@ -362,7 +362,9 @@ pub fn print_summary(report: &Report) {
     writeln!(
         std::io::stdout(),
         "position: {} paired, {} compiler only, {} Vlie only",
-        s.position_paired, s.position_compiler_only, s.position_vlie_only
+        s.position_paired,
+        s.position_compiler_only,
+        s.position_vlie_only
     )
     .expect("writing oracle output");
     writeln!(
@@ -403,7 +405,14 @@ pub fn print_failed_runs(failed_runs: &[FailedRun]) {
     )
     .expect("writing oracle output");
     for run in failed_runs {
-        writeln!(std::io::stdout(), "  {} ({}): {}", run.bundle, run.tool, run.reason).expect("writing oracle output");
+        writeln!(
+            std::io::stdout(),
+            "  {} ({}): {}",
+            run.bundle,
+            run.tool,
+            run.reason
+        )
+        .expect("writing oracle output");
     }
 }
 
@@ -628,4 +637,3 @@ fn highest(reported: &[Reported]) -> Level {
         Level::Warning
     }
 }
-

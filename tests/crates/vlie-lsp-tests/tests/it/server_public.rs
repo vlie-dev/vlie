@@ -35,8 +35,14 @@ fn core_router(state: ServerState) -> Router<ServerState> {
     router
 }
 
-async fn initialize(router: &mut Router<ServerState>, params: serde_json::Value) -> InitializeResult {
-    let request = serde_json::from_value(serde_json::json!({"id": 1, "method": "initialize", "params": params})).unwrap();
+async fn initialize(
+    router: &mut Router<ServerState>,
+    params: serde_json::Value,
+) -> InitializeResult {
+    let request = serde_json::from_value(
+        serde_json::json!({"id": 1, "method": "initialize", "params": params}),
+    )
+    .unwrap();
     serde_json::from_value(router.call(request).await.unwrap()).unwrap()
 }
 
@@ -166,7 +172,9 @@ async fn the_same_text_again_records_no_breach() {
     }
     // A write would have waited on the held snapshots for good, so the
     // changes returning shows they wrote nothing.
-    let source = state.source_file(state.open_document(path).unwrap().file).unwrap();
+    let source = state
+        .source_file(state.open_document(path).unwrap().file)
+        .unwrap();
     assert!(
         source.reparse_base(&state.workspace.db).is_none(),
         "the same slice recorded a reparse base"
@@ -176,7 +184,6 @@ async fn the_same_text_again_records_no_breach() {
     assert_eq!(next.breaches_in_window, 1, "the same text breached");
     drop(held);
 }
-
 
 /// REQ-1007: cold indexing and background usage collection leave unopened
 /// Java and Kotlin bodies unparsed, including when writing the cold store.
@@ -234,10 +241,15 @@ async fn background_usage_collection_runs_no_full_parses() {
             .await;
     });
     let mut wire = Wire::over(client_io);
-    wire.send_request(1, "initialize", serde_json::json!({
-        "rootUri": uri::from_path(root.path()).0,
-        "capabilities": {},
-    })).await;
+    wire.send_request(
+        1,
+        "initialize",
+        serde_json::json!({
+            "rootUri": uri::from_path(root.path()).0,
+            "capabilities": {},
+        }),
+    )
+    .await;
     let initialized = wire.response(1).await;
     assert!(initialized.get("result").is_some(), "{initialized}");
     wire.notify("initialized", serde_json::json!({})).await;
@@ -257,7 +269,6 @@ async fn background_usage_collection_runs_no_full_parses() {
     drop(wire);
     task.abort();
 }
-
 
 /// REQ-9959: a process that serves other sessions goes on after this one's
 /// end, so the queries it left running are cancelled.
@@ -425,10 +436,7 @@ async fn explicit_workspace_folder_selection_takes_precedence_over_legacy_roots(
     });
     let mut router = core_router(closed_state());
     initialize(&mut router, params).await;
-    assert_eq!(
-        router.state().roots,
-        vec![root.path().to_path_buf()]
-    );
+    assert_eq!(router.state().roots, vec![root.path().to_path_buf()]);
 }
 
 /// Reloading and tearing down an LSP `ServerState` releases workspace store
@@ -500,7 +508,14 @@ async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_lease
         .set_library_cache_lease(Some(Arc::new(lib_lease2)));
     assert!(lib_weak2.upgrade().is_some());
     let mut router = core_router(state);
-    drop(router.call(serde_json::from_value(serde_json::json!({"id": 2, "method": "shutdown", "params": null})).unwrap()));
+    drop(
+        router.call(
+            serde_json::from_value(
+                serde_json::json!({"id": 2, "method": "shutdown", "params": null}),
+            )
+            .unwrap(),
+        ),
+    );
     drop(router);
     assert!(
         lib_weak2.upgrade().is_none(),

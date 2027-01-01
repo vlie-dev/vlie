@@ -501,4 +501,3 @@ fn classify_line_level(
     };
     Some(LevelVerdict::compare(d.level, vlie_level))
 }
-

@@ -191,7 +191,15 @@ pub fn sample(
     sample_mode(client, uri, text, positions, private, short_uri, false)
 }
 
-pub(super) fn sample_mode(client: &mut Client, uri: &str, text: &str, positions: usize, private: &[Pos], short_uri: Option<&str>, checks_only: bool) -> Result<Sampled> {
+pub(super) fn sample_mode(
+    client: &mut Client,
+    uri: &str,
+    text: &str,
+    positions: usize,
+    private: &[Pos],
+    short_uri: Option<&str>,
+    checks_only: bool,
+) -> Result<Sampled> {
     // Each identifier's byte offset, for the request that names a word, and
     // its protocol position.
     let at: Vec<(usize, Value)> = identifiers(text, positions)
@@ -271,10 +279,16 @@ pub(super) fn sample_mode(client: &mut Client, uri: &str, text: &str, positions:
             }
             // A workspace answer is a list a user waits on whole, so it's
             // timed to its last byte (REQ-3932).
-            let took = if checks_only { std::time::Duration::ZERO } else { match class {
-                Class::PrivateReferences | Class::Workspace | Class::Formatting => response.to_last_byte(),
-                _ => response.latency(),
-            }};
+            let took = if checks_only {
+                std::time::Duration::ZERO
+            } else {
+                match class {
+                    Class::PrivateReferences | Class::Workspace | Class::Formatting => {
+                        response.to_last_byte()
+                    }
+                    _ => response.latency(),
+                }
+            };
             sampled.keep(
                 (name, class),
                 took.as_secs_f64(),

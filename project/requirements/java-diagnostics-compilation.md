@@ -1013,7 +1013,8 @@ the ingestion boundary.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_collect.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_collect.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_collection.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_exchange.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_kit.rs,

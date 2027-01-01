@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use std::{path::{Path, PathBuf}, time::Duration};
     use rustc_hash::FxHashMap;
+    use std::{
+        path::{Path, PathBuf},
+        time::Duration,
+    };
     use vlie_sync_core::{SyncOptions, capture::CaptureKit};
 
     /// Asks for the kit of `home` as the init script does.
@@ -112,7 +115,12 @@ mod cases {
         let started = tmp.path().join("started");
         vlie_test_support::write_executable(
             slow.join("bin/javac"),
-            format!("#!/bin/sh\necho $$ > '{}.tmp'\nmv '{}.tmp' '{}'\nexec sleep 100\n", started.display(), started.display(), started.display()),
+            format!(
+                "#!/bin/sh\necho $$ > '{}.tmp'\nmv '{}.tmp' '{}'\nexec sleep 100\n",
+                started.display(),
+                started.display(),
+                started.display()
+            ),
         )
         .unwrap();
         let kit = kit_in(tmp.path().join("capture"));
@@ -126,7 +134,9 @@ mod cases {
         });
         let pid = std::fs::read_to_string(&started).unwrap();
         let alive = std::process::Command::new("kill")
-            .args(["-0", pid.trim()]).output().unwrap();
+            .args(["-0", pid.trim()])
+            .output()
+            .unwrap();
         assert!(!alive.status.success(), "plugin process {pid} still runs");
         // The build's end is no reason a compile ran uncaptured.
         assert!(

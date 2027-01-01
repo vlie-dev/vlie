@@ -1,16 +1,24 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_salsa::TestDb;
 use vlie_core::Language;
+use vlie_salsa::TestDb;
 
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 
 #[test]
 fn target_identity_unifies_windows_verbatim_ordinary_and_drive_cases() {
     let mut db = TestDb::new();
-    db.add_file_at(r"\\?\C:/Users/alice/src/RenameMe.java", "class RenameMe {}", Language::Java);
-    db.add_file_at(r"\\?\UNC\server\share/src/App.java", "class App {}", Language::Java);
+    db.add_file_at(
+        r"\\?\C:/Users/alice/src/RenameMe.java",
+        "class RenameMe {}",
+        Language::Java,
+    );
+    db.add_file_at(
+        r"\\?\UNC\server\share/src/App.java",
+        "class App {}",
+        Language::Java,
+    );
     db.seal_workspace();
     for spelling in [
         r"\\?\C:\Users\alice\src\RenameMe.java",
@@ -21,7 +29,13 @@ fn target_identity_unifies_windows_verbatim_ordinary_and_drive_cases() {
     ] {
         let mut tx = RefactoringTransaction::new("collision");
         tx.creates.push((spelling.into(), "class A {}".into()));
-        assert!(matches!(tx.validate(db.db()), Err(TransactionError::InvalidTarget(_))), "{spelling}");
+        assert!(
+            matches!(
+                tx.validate(db.db()),
+                Err(TransactionError::InvalidTarget(_))
+            ),
+            "{spelling}"
+        );
     }
     let mut tx = RefactoringTransaction::new("distinct");
     tx.creates.push(("src/A.java".into(), "class A {}".into()));

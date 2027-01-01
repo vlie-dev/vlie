@@ -9,10 +9,13 @@ fn urls_end_where_the_address_does() {
     let urls = |text: &str| {
         let source = format!("// {text}\nclass A {{}}");
         let (db, file) = TestDb::single_java(&source);
-        document_links(db.db(), &SyntaxDocument::File(file)).into_iter().filter_map(|(range, target)| match target {
-            LinkTarget::Url(url) => Some((usize::from(range.start()) - 3, url.to_string())),
-            _ => None,
-        }).collect::<Vec<_>>()
+        document_links(db.db(), &SyntaxDocument::File(file))
+            .into_iter()
+            .filter_map(|(range, target)| match target {
+                LinkTarget::Url(url) => Some((usize::from(range.start()) - 3, url.to_string())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
     };
     let text = "// see https://example.com/a?b=1, and (http://x.org/p).";
     let found: Vec<String> = urls(text).into_iter().map(|(_, u)| u).collect();
@@ -24,5 +27,8 @@ fn urls_end_where_the_address_does() {
         .map(|(_, u)| u)
         .collect();
     assert_eq!(escaped, ["http://x.org/a", "https://y.org"]);
-    assert_eq!(urls("http http:/ httpshttp://a.b"), [(17, "http://a.b".to_owned())]);
+    assert_eq!(
+        urls("http http:/ httpshttp://a.b"),
+        [(17, "http://a.b".to_owned())]
+    );
 }

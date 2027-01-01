@@ -525,4 +525,3 @@ pub fn collect_runs(
     }
     valid
 }
-

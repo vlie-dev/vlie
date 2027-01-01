@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) mod cases {
-    use vlie_xtask_verify::verify::graph::WorkspaceGraph;
     use std::collections::BTreeSet;
+    use vlie_xtask_verify::verify::graph::WorkspaceGraph;
     use vlie_xtask_verify::verify::scope::ChangeScope;
     use vlie_xtask_verify::verify::selection::*;
 

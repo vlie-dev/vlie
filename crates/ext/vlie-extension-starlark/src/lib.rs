@@ -101,4 +101,3 @@ pub fn bundled() -> &'static [Extension] {
 pub fn bundled_named(name: &str) -> Option<&'static Extension> {
     bundled().iter().find(|e| e.name() == name)
 }
-

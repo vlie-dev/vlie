@@ -7,8 +7,8 @@ mod cases {
 
     use regex::Regex;
 
-    use vlie_xtask::ci::caches::*;
     use anyhow::{Context as _, Result};
+    use vlie_xtask::ci::caches::*;
     use vlie_xtask_core::workspace::workspace_root;
 
     fn cache(id: u64, key: &str, reference: &str, day: u32) -> Cache {

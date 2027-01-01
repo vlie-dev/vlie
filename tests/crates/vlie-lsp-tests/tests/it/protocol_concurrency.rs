@@ -56,11 +56,16 @@ fn finished_requests_release_their_registrations() {
     });
     let ongoing = Ongoing::default();
     let mut service = ConcurrencyLayer::from_ongoing(ongoing.clone()).layer(router);
-    let request = |id| serde_json::from_value(json!({"id": id, "method": "test/hold", "params": null})).unwrap();
+    let request = |id| {
+        serde_json::from_value(json!({"id": id, "method": "test/hold", "params": null})).unwrap()
+    };
 
     drop(service.call(request(0)));
     let (_, capacity) = ongoing.registration_load();
-    assert!(capacity > 0, "a completed request discarded its small allocation");
+    assert!(
+        capacity > 0,
+        "a completed request discarded its small allocation"
+    );
     for id in 1..16 {
         drop(service.call(request(id)));
         assert_eq!(ongoing.registration_load().1, capacity, "request {id}");
@@ -71,7 +76,10 @@ fn finished_requests_release_their_registrations() {
     }
     assert_eq!(ongoing.registration_load().0, 1_000);
     let first = live.pop().unwrap();
-    let registration = last.lock().clone().expect("the request has a cancellation handle");
+    let registration = last
+        .lock()
+        .clone()
+        .expect("the request has a cancellation handle");
     let id = async_lsp::RequestId::Number(999);
     assert!(ongoing.cancel(&id));
     assert!(registration.is_aborted());

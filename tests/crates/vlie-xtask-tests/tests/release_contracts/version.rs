@@ -4,7 +4,6 @@
 mod cases {
     use vlie_xtask_release::release::version::*;
 
-
     #[test]
     fn release_metadata() {
         for text in [

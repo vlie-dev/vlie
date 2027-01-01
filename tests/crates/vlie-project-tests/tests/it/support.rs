@@ -202,15 +202,25 @@ pub(crate) fn spawn_reporting<T: Send + 'static>(
 
 /// Wait for a build's actual lock queue to contain `requests` requests,
 /// checking that the latest request hasn't returned while the lock is held.
-pub(crate) fn still_waiting(root: &Path, requests: usize, hears: &std::sync::mpsc::Receiver<()>) -> bool {
+pub(crate) fn still_waiting(
+    root: &Path,
+    requests: usize,
+    hears: &std::sync::mpsc::Receiver<()>,
+) -> bool {
     let lock = vlie_sync_core::run::LockFile::open(root).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if !matches!(hears.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
             return false;
         }
-        if lock.queued_requests() >= requests { return true; }
-        assert!(Instant::now() < deadline, "sync did not queue at {}", root.display());
+        if lock.queued_requests() >= requests {
+            return true;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sync did not queue at {}",
+            root.display()
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }

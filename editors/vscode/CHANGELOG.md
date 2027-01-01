@@ -59,8 +59,8 @@ All notable changes to the Vlie extension are listed here.
 - The import fix in Kotlin offers top-level functions, properties and
   extensions.
 - Type hierarchy and go to implementation include local classes.
-- Code actions that need a newer language level than the project's are no
-  longer offered.
+- Code actions that need a newer language level than the project's are
+  no longer offered.
 - Creating a file no longer starts an endless loop of requests.
 - Find usages and code lenses are much faster in large projects.
 - On Windows, the modules and dependencies of Maven projects are found.

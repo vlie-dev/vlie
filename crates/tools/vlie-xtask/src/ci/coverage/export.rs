@@ -37,8 +37,17 @@ pub const CODE: u64 = 0;
 /// The path of `file` from `root`, with `/`, or `None` for a file outside.
 fn relative(root: &Path, file: &str) -> Option<String> {
     let file = Path::new(file);
-    let path = if file.is_absolute() { file.strip_prefix(root).ok()? } else { file };
-    if path.components().any(|component| !matches!(component, std::path::Component::Normal(_))) { return None; }
+    let path = if file.is_absolute() {
+        file.strip_prefix(root).ok()?
+    } else {
+        file
+    };
+    if path
+        .components()
+        .any(|component| !matches!(component, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
     Some(path.to_string_lossy().replace('\\', "/"))
 }
 
@@ -96,4 +105,3 @@ pub fn read(root: &Path, json: &[u8], lcov: &str) -> Result<Files> {
     }
     Ok(files)
 }
-

@@ -45,12 +45,12 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
 
 - **Import-map model by-products**: Every code is emitted while
   `build_file_import_map`
-  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`) builds
-  `FileImportMap` for the `file_import_map` Salsa query, and surfaced
-  through `resolution_diagnostics`. Import diagnostics are emitted
-  during `build_file_import_map` rather than in a separate post-map
-  analysis so imports are never resolved twice (`REQ-2905`), and
-  recording failures into `FileImportMap::diagnostics` allows the
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`)
+  builds `FileImportMap` for the `file_import_map` Salsa query, and
+  surfaced through `resolution_diagnostics`. Import diagnostics are
+  emitted during `build_file_import_map` rather than in a separate
+  post-map analysis so imports are never resolved twice (`REQ-2905`),
+  and recording failures into `FileImportMap::diagnostics` allows the
   remaining imports and all body resolution to continue. Every import
   check queries both workspace source and the classpath/module stub
   index so library imports do not produce false `J03001`/`J03002`
@@ -240,7 +240,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code     | Recovery                                                                                                                                     | `quickfix` code action                                    |
+| Code     | Recovery                                                                                                                                     | `quickfix` code action                       |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `J03001` | the import is recorded as `ImportTarget::Unresolved`; its simple name resolves to `ResolvedName::Error` on use                               | auto-import, add dependency, fix name        |
 | `J03002` | the on-demand entry stays as a poison scope; names sought through it resolve to `ResolvedName::Error`                                        | add the dependency or correct the name       |

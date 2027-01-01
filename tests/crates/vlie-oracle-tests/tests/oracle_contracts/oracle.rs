@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::oracle::*;
     use std::{fs, path::Path};
+    use vlie_oracle::oracle::*;
 
     /// The lock sits beside the whole name of the directory it guards, so two
     /// directories whose names differ after a dot don't share one.

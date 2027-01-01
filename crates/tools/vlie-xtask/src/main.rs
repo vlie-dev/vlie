@@ -18,7 +18,7 @@
     reason = "xtask is a command-line binary that reports task diagnostics to stderr"
 )]
 
-use vlie_xtask::{ci, nightly, exit_code};
+use vlie_xtask::{ci, exit_code, nightly};
 
 use std::process::{Command as Process, ExitCode};
 
@@ -220,7 +220,6 @@ fn forward(package: &str, job: &str, forwarded: Forwarded) -> Result<ExitCode> {
     Ok(exit_code(status))
 }
 
-
 fn release_result(result: Result<()>) -> Result<ExitCode> {
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
@@ -230,4 +229,3 @@ fn release_result(result: Result<()>) -> Result<ExitCode> {
         }
     }
 }
-

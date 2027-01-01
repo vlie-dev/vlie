@@ -231,7 +231,14 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
                     "class Changed {}"
                 );
                 assert_eq!(created.len(), 1);
-                assert_eq!(snapshot.lookup_file(file).unwrap().content(&snapshot).as_ref(), "class C {}");
+                assert_eq!(
+                    snapshot
+                        .lookup_file(file)
+                        .unwrap()
+                        .content(&snapshot)
+                        .as_ref(),
+                    "class C {}"
+                );
                 assert!(db.lookup_file(created[0]).is_some());
                 panic!("interrupted trial");
             },
@@ -239,7 +246,14 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
         .unwrap();
     }));
     assert!(result.is_err());
-    assert_eq!(draft.lookup_file(file).unwrap().content(draft.database()).as_ref(), "class C {}");
+    assert_eq!(
+        draft
+            .lookup_file(file)
+            .unwrap()
+            .content(draft.database())
+            .as_ref(),
+        "class C {}"
+    );
     assert!(draft.lookup_file(FileId::new(1)).is_none());
     assert_eq!(draft.workspace().unwrap().files(draft.database()), &members);
     assert_eq!(
@@ -261,7 +275,9 @@ fn semantic_gate_keeps_live_read_handles_through_failure_and_unwind() {
     let call = Arc::new(CallCancellation::default());
     live.set_call(Some(call.clone()));
     let source = live.lookup_file(file).unwrap();
-    let original = vlie_parse_queries::queries::full_cst(&live, source).green().clone();
+    let original = vlie_parse_queries::queries::full_cst(&live, source)
+        .green()
+        .clone();
     let mut tx = RefactoringTransaction::new("introduce a type error");
     replace(&mut tx, &db, file, "1", "true");
     let gate = SemanticGate {
@@ -275,18 +291,32 @@ fn semantic_gate_keeps_live_read_handles_through_failure_and_unwind() {
     assert!(gate.validate_for_write(&db, &tx, || false).is_err());
     let mut rendered = false;
     let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        gate.check_delta(&db, &tx, || false, |trial, _, diagnostics| {
-            rendered = true;
-            assert!(!diagnostics.is_empty());
-            assert!(trial.lookup_file(file).unwrap().content(trial).contains("true"));
-            assert!(source.content(&live).contains("x = 1"));
-            panic!("interrupted diagnostic rendering");
-        })
+        gate.check_delta(
+            &db,
+            &tx,
+            || false,
+            |trial, _, diagnostics| {
+                rendered = true;
+                assert!(!diagnostics.is_empty());
+                assert!(
+                    trial
+                        .lookup_file(file)
+                        .unwrap()
+                        .content(trial)
+                        .contains("true")
+                );
+                assert!(source.content(&live).contains("x = 1"));
+                panic!("interrupted diagnostic rendering");
+            },
+        )
     }));
     assert!(unwind.is_err());
     assert!(rendered);
     assert!(!call.is_cancelled());
-    assert_eq!(vlie_parse_queries::queries::full_cst(&live, source).green(), &original);
+    assert_eq!(
+        vlie_parse_queries::queries::full_cst(&live, source).green(),
+        &original
+    );
     assert!(source.content(&live).contains("x = 1"));
 }
 
@@ -562,8 +592,8 @@ fn semantic_gate_rejects_created_file_escaping_root_through_symlink() {
 /// both gate entry points build one only for an actual trial revision.
 #[test]
 fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
-    use std::sync::Arc;
     use parking_lot::Mutex;
+    use std::sync::Arc;
     use vlie_analysis::Schedule;
     use vlie_salsa::observe_draft_queries;
     use vlie_script_execution::snapshot::StagedTrial;
@@ -586,17 +616,42 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
         jobs: Jobs::Serial,
         deadline: None,
     };
-    let warm = vlie_analysis::diagnostics_for(db.db(), &[source], &Schedule::LongestFirst, Jobs::Serial).unwrap();
-    assert!(warm[0].diagnostics.iter().any(|d| vlie_salsa::diagnostic_level(db.db(), id, d.kind) == vlie_diagnostics::Severity::Error));
+    let warm =
+        vlie_analysis::diagnostics_for(db.db(), &[source], &Schedule::LongestFirst, Jobs::Serial)
+            .unwrap();
+    assert!(
+        warm[0]
+            .diagnostics
+            .iter()
+            .any(|d| vlie_salsa::diagnostic_level(db.db(), id, d.kind)
+                == vlie_diagnostics::Severity::Error)
+    );
     let initial = logs.lock().as_mut().unwrap().drain(..).collect::<Vec<_>>();
-    let type_queries = |events: &[String]| events.iter().filter(|event| event.contains("type_diagnostics(")).count();
-    assert_eq!(type_queries(&initial), 1, "warm-up must execute the diagnostic query");
+    let type_queries = |events: &[String]| {
+        events
+            .iter()
+            .filter(|event| event.contains("type_diagnostics("))
+            .count()
+    };
+    assert_eq!(
+        type_queries(&initial),
+        1,
+        "warm-up must execute the diagnostic query"
+    );
 
     let empty = RefactoringTransaction::new("no changes");
-    let (admitted, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &empty, || false));
+    let (admitted, drafts) =
+        observe_draft_queries(|| gate.validate_for_write(db.db(), &empty, || false));
     assert!(admitted.unwrap().is_empty());
     assert!(drafts.is_empty());
-    let (delta, drafts) = observe_draft_queries(|| gate.check_delta(db.db(), &empty, || false, |_, _, _| panic!("empty delta cannot render errors")));
+    let (delta, drafts) = observe_draft_queries(|| {
+        gate.check_delta(
+            db.db(),
+            &empty,
+            || false,
+            |_, _, _| panic!("empty delta cannot render errors"),
+        )
+    });
     let delta = delta.unwrap();
     assert_eq!(delta.fixed, 0);
     assert!(delta.introduced.is_empty());
@@ -604,10 +659,18 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 
     let mut noop = RefactoringTransaction::new("replace text with itself");
     replace(&mut noop, db.db(), id, "true", "true");
-    let (admitted, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &noop, || false));
+    let (admitted, drafts) =
+        observe_draft_queries(|| gate.validate_for_write(db.db(), &noop, || false));
     assert!(admitted.is_ok());
     assert!(drafts.is_empty());
-    let (delta, drafts) = observe_draft_queries(|| gate.check_delta(db.db(), &noop, || false, |_, _, _| panic!("unchanged delta cannot render errors")));
+    let (delta, drafts) = observe_draft_queries(|| {
+        gate.check_delta(
+            db.db(),
+            &noop,
+            || false,
+            |_, _, _| panic!("unchanged delta cannot render errors"),
+        )
+    });
     let delta = delta.unwrap();
     assert_eq!(delta.fixed, 0);
     assert!(delta.introduced.is_empty());
@@ -615,10 +678,13 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
 
     let mut refused = RefactoringTransaction::new("missing source");
     refused.deletes.push(FileId::new(99));
-    let (error, drafts) = observe_draft_queries(|| gate.validate_for_write(db.db(), &refused, || false));
+    let (error, drafts) =
+        observe_draft_queries(|| gate.validate_for_write(db.db(), &refused, || false));
     assert!(matches!(error, Err(ScriptError::Raised(_))));
     assert!(drafts.is_empty());
-    let (error, drafts) = observe_draft_queries(|| gate.check_delta(db.db(), &refused, || false, |_, _, _| Vec::new()));
+    let (error, drafts) = observe_draft_queries(|| {
+        gate.check_delta(db.db(), &refused, || false, |_, _, _| Vec::new())
+    });
     assert!(matches!(error, Err(ScriptError::Raised(_))));
     assert!(drafts.is_empty());
     let mut fix = RefactoringTransaction::new("repair return type");
@@ -632,16 +698,31 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
         logs.lock().as_mut().unwrap().clear();
         let (_, drafts) = observe_draft_queries(|| {
             if delta {
-                let delta = gate.check_delta(db.db(), &fix, || false, |_, _, _| Vec::new()).unwrap();
+                let delta = gate
+                    .check_delta(db.db(), &fix, || false, |_, _, _| Vec::new())
+                    .unwrap();
                 assert_eq!(delta.fixed, 1);
                 assert!(delta.introduced.is_empty());
             } else {
-                assert!(!gate.validate_for_write(db.db(), &fix, || false).unwrap().is_empty());
+                assert!(
+                    !gate
+                        .validate_for_write(db.db(), &fix, || false)
+                        .unwrap()
+                        .is_empty()
+                );
             }
         });
         assert_eq!(drafts.len(), 1, "one trial for delta={delta}");
-        assert_eq!(type_queries(&drafts[0]), 1, "only the post-edit diagnostics execute in the draft");
-        assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0, "before-state diagnostics are warm");
+        assert_eq!(
+            type_queries(&drafts[0]),
+            1,
+            "only the post-edit diagnostics execute in the draft"
+        );
+        assert_eq!(
+            type_queries(logs.lock().as_ref().unwrap()),
+            0,
+            "before-state diagnostics are warm"
+        );
         assert_eq!(source.content(db.db()).as_ref(), original);
     }
 
@@ -654,22 +735,66 @@ fn semantic_gate_reuses_warm_diagnostics_and_creates_only_trial_drafts() {
                 text: Arc::from("class C { int f() { return 1; } }"),
             }];
             let mut draft = AnalysisDraft::from_workspace(db.db());
-            let (trial_vfs, _) = stage_temporary_sources(&mut draft, &vfs, gate.layout, &sources).unwrap();
+            let (trial_vfs, _) =
+                stage_temporary_sources(&mut draft, &vfs, gate.layout, &sources).unwrap();
             let trial_source = draft.lookup_file(id).unwrap();
-            let reports = vlie_analysis::diagnostics_for(draft.database(), &[trial_source], &Schedule::LongestFirst, Jobs::Serial).unwrap();
-            assert!(!reports[0].diagnostics.iter().any(|d| vlie_salsa::diagnostic_level(draft.database(), id, d.kind) == vlie_diagnostics::Severity::Error));
-            let trial = StagedTrial { db: draft, vfs: Arc::new(trial_vfs), sources };
+            let reports = vlie_analysis::diagnostics_for(
+                draft.database(),
+                &[trial_source],
+                &Schedule::LongestFirst,
+                Jobs::Serial,
+            )
+            .unwrap();
+            assert!(
+                !reports[0]
+                    .diagnostics
+                    .iter()
+                    .any(
+                        |d| vlie_salsa::diagnostic_level(draft.database(), id, d.kind)
+                            == vlie_diagnostics::Severity::Error
+                    )
+            );
+            let trial = StagedTrial {
+                db: draft,
+                vfs: Arc::new(trial_vfs),
+                sources,
+            };
             if delta {
-                let delta = gate.check_delta_with_trial(db.db(), &fix, Some(trial), || false, |_, _, _| Vec::new()).unwrap();
+                let delta = gate
+                    .check_delta_with_trial(
+                        db.db(),
+                        &fix,
+                        Some(trial),
+                        || false,
+                        |_, _, _| Vec::new(),
+                    )
+                    .unwrap();
                 assert_eq!(delta.fixed, 1);
                 assert!(delta.introduced.is_empty());
             } else {
-                assert!(!gate.validate_for_write_with_trial(db.db(), &fix, Some(trial), || false).unwrap().is_empty());
+                assert!(
+                    !gate
+                        .validate_for_write_with_trial(db.db(), &fix, Some(trial), || false)
+                        .unwrap()
+                        .is_empty()
+                );
             }
         });
-        assert_eq!(drafts.len(), 1, "the already-read trial is reused for delta={delta}");
-        assert_eq!(type_queries(&drafts[0]), 1, "warm trial diagnostics are reused");
-        assert_eq!(type_queries(logs.lock().as_ref().unwrap()), 0, "warm before-state diagnostics are reused");
+        assert_eq!(
+            drafts.len(),
+            1,
+            "the already-read trial is reused for delta={delta}"
+        );
+        assert_eq!(
+            type_queries(&drafts[0]),
+            1,
+            "warm trial diagnostics are reused"
+        );
+        assert_eq!(
+            type_queries(logs.lock().as_ref().unwrap()),
+            0,
+            "warm before-state diagnostics are reused"
+        );
         assert_eq!(source.content(db.db()).as_ref(), original);
     }
 }

@@ -26,12 +26,12 @@ use vlie_ide_symbol_queries::{Destination, HierarchyItem};
 use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
-use vlie_lsp_editor_state::document::Document;
 use crate::executor::{on_document, on_snapshot};
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::symbol_kind;
+use vlie_lsp_editor_state::document::Document;
 
 /// The payload an item carries so a later request finds its symbol again
 /// (ADR-0456): its `SymbolId`, or a local or anonymous class's selection in

@@ -10,8 +10,8 @@ use vlie::cli::OutputFormat;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 
 use super::*;
-use vlied_engine::workspace_session::editor::next_wave;
 use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure};
+use vlied_engine::workspace_session::editor::next_wave;
 
 const A: &str = "package p; public class A { public static int value() { return 1; } }";
 
@@ -153,7 +153,10 @@ fn wait_for_evaluation(state: &vlie_lsp_session::server::ServerState) {
     let snapshot = state.snapshot();
     let deadline = Instant::now() + PATIENCE;
     while snapshot.outstanding_snapshots() > 1 {
-        assert!(Instant::now() < deadline, "the evaluator releases its snapshot");
+        assert!(
+            Instant::now() < deadline,
+            "the evaluator releases its snapshot"
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -403,7 +406,13 @@ fn check_beside(turn: impl FnOnce(&Arc<SessionEndpoint>, &Path)) {
                 .spawn_scoped(scope, check)
                 .unwrap()
         };
-        let snapshot = next_wave(&editor.endpoint, &root, &Arc::default(), editor.revision(&root)).unwrap();
+        let snapshot = next_wave(
+            &editor.endpoint,
+            &root,
+            &Arc::default(),
+            editor.revision(&root),
+        )
+        .unwrap();
         let beside = spawn();
         turn(&editor.endpoint, &root);
         salsa::Database::unwind_if_revision_cancelled(&snapshot);
@@ -447,9 +456,14 @@ fn readers_survive_two_turns(turn: impl Fn(&Arc<SessionEndpoint>, &Path)) {
     let a = root.join("p/A.java");
     let mut editor = Editor::open(&[&root]);
     let endpoint = Arc::clone(&editor.endpoint);
-    let read = || endpoint.call(root.clone(), &Arc::default(), |state| {
-        state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
-    }).unwrap().unwrap();
+    let read = || {
+        endpoint
+            .call(root.clone(), &Arc::default(), |state| {
+                state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+            })
+            .unwrap()
+            .unwrap()
+    };
     let before = read();
     turn(&endpoint, &root);
     salsa::Database::unwind_if_revision_cancelled(&before.db);
@@ -549,7 +563,9 @@ fn staged_reads_take_a_turn_that_leaves_the_workspace_as_it_was() {
 fn a_staging_run_beside_a_gate_completes_once() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
-    let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || gate(&editor.endpoint, &root));
+    let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || {
+        gate(&editor.endpoint, &root)
+    });
     assert_eq!(sources, [RunSource::Editor]);
     assert_eq!(output.output.result.unwrap().text, CHECKED);
 }

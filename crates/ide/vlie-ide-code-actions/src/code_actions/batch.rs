@@ -15,15 +15,15 @@ use vlie_core::{ContentHash, FileId};
 use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_salsa::{AnalysisDraft, Db, SourceFile, VlieDatabase};
 
-use vlie_ide_edit::diagnostic_correspondence::{Change, Finding, introduced, resolved_count};
 use super::diagnostic::{Site, site_edits};
 use super::{
-    CodeActionKind, CodeActionData, CodeActionProvider, SourceContext, actions_of, indices,
-    diagnostic_code_action_allowed,
+    CodeActionData, CodeActionKind, CodeActionProvider, SourceContext, actions_of,
+    diagnostic_code_action_allowed, indices,
 };
 use crate::formatting::{FormatOptions, ImportLayout};
 use crate::imports::ImportBlock;
 use crate::transaction::{RefactoringTransaction, TextEdit, TransactionError, apply};
+use vlie_ide_edit::diagnostic_correspondence::{Change, Finding, introduced, resolved_count};
 
 /// Default maximum number of fixpoint passes in [`FixpointOptions`].
 const DEFAULT_MAX_ROUNDS: usize = 8;
@@ -416,7 +416,8 @@ pub(super) fn run_fixpoint_with(
     let mut rounds = 0usize;
 
     while rounds < options.max_rounds {
-        let mut candidates = collect_pass_candidates(registry, draft.as_deref().unwrap_or(workspace), &states);
+        let mut candidates =
+            collect_pass_candidates(registry, draft.as_deref().unwrap_or(workspace), &states);
         if candidates.is_empty() {
             break;
         }
@@ -764,4 +765,3 @@ fn finding(file: usize, diagnostic: &Diagnostic) -> Finding {
         range: diagnostic.range,
     }
 }
-

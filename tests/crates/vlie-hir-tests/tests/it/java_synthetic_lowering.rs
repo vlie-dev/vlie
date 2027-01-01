@@ -11,8 +11,8 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_hir_lower_java::lower_java::driver::run_stmt_or_expr;
 use crate::synthetic_lowering::{raw, with_ctx};
+use vlie_hir_lower_java::lower_java::driver::run_stmt_or_expr;
 use vlie_hir_model::{Expr, FunctionLoc, Literal, LiteralKind, Pat, Stmt};
 
 #[test]

@@ -830,7 +830,12 @@ pub fn save(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: 
 
 /// Send `willSaveWaitUntil` for `doc`, time it to its answer, and apply
 /// the edits it returns through `didChange`.
-pub fn will_save_edits(session: &mut Session<'_>, spec: &'static Spec, round: usize, doc: &mut Doc) {
+pub fn will_save_edits(
+    session: &mut Session<'_>,
+    spec: &'static Spec,
+    round: usize,
+    doc: &mut Doc,
+) {
     let response = session.request(
         "textDocument/willSaveWaitUntil",
         json!({"textDocument": {"uri": doc.uri}, "reason": 1}),
@@ -1397,7 +1402,11 @@ pub struct Watch {
 
 impl Watch {
     /// A diagnostic check for a URI and optional expected document version.
-    pub fn new(uri: String, version: Option<i32>, check: impl Fn(&Value) -> bool + 'static) -> Self {
+    pub fn new(
+        uri: String,
+        version: Option<i32>,
+        check: impl Fn(&Value) -> bool + 'static,
+    ) -> Self {
         Self {
             uri,
             version,
@@ -1557,7 +1566,11 @@ fn next_push(
 
 /// One pull of `uri`'s diagnostics, answered within `limit`: the report, or
 /// `None` when the server asked to be asked again.
-pub fn pull(session: &mut Session<'_>, uri: &str, limit: Duration) -> Result<Option<Value>, Outcome> {
+pub fn pull(
+    session: &mut Session<'_>,
+    uri: &str,
+    limit: Duration,
+) -> Result<Option<Value>, Outcome> {
     let response = session
         .client
         .request(

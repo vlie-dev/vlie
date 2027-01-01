@@ -44,14 +44,18 @@ impl Forwarding {
         ends_on_interrupt: bool,
         reports_broken_pipe: bool,
     ) -> Self {
-        Self { method, reads_input, ends_on_interrupt, reports_broken_pipe }
+        Self {
+            method,
+            reads_input,
+            ends_on_interrupt,
+            reports_broken_pipe,
+        }
     }
 
     /// Whether this command consumes standard input.
     pub fn reads_input(&self) -> bool {
         self.reads_input
     }
-
 
     /// How `cli` goes through a daemon, or `None` for a command that runs
     /// without one: the caller opted out, or it does too little to need one.

@@ -217,9 +217,11 @@ fn subject_components<'db>(
         match ty.kind(db) {
             TypeKind::Intersection(parts) => {
                 let nonnull = nonnull
-                    || parts
-                        .iter()
-                        .any(|&part| vlie_inference_flow_attribution::refinements_facts::type_excludes_null(db, view, part));
+                    || parts.iter().any(|&part| {
+                        vlie_inference_flow_attribution::refinements_facts::type_excludes_null(
+                            db, view, part,
+                        )
+                    });
                 let implied = implied_parts(db, view, parts, nonnull);
                 let own = implied.iter().filter(|&&implied| !implied).count() == 1;
                 pending.extend(parts.iter().zip(implied).map(|(&part, implied)| {
@@ -490,11 +492,9 @@ fn when_literal_case<'db>(
     expr: ExprId<'db>,
 ) -> Option<WhenCase<'db>> {
     // Any expression of the type `Nothing?` names `null`.
-    if infer
-        .expr_types
-        .get(expr)
-        .is_some_and(|ty| vlie_inference_flow_attribution::refinements_conditions::is_null_only_type(db, ty))
-    {
+    if infer.expr_types.get(expr).is_some_and(|ty| {
+        vlie_inference_flow_attribution::refinements_conditions::is_null_only_type(db, ty)
+    }) {
         return Some(WhenCase::Null);
     }
     let resolution = infer

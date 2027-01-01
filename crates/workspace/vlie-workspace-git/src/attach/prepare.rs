@@ -38,7 +38,9 @@ pub struct PreparedAttach {
 
 impl PreparedAttach {
     /// Whether preparation selected the fast sibling rebase path.
-    pub fn is_fast(&self) -> bool { matches!(self.body, PreparedBody::Fast(_)) }
+    pub fn is_fast(&self) -> bool {
+        matches!(self.body, PreparedBody::Fast(_))
+    }
 
     /// Fingerprint of the project model captured during preparation.
     #[must_use]

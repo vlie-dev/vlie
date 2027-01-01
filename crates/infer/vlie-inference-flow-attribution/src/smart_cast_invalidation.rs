@@ -24,7 +24,9 @@ pub fn alias_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     value: ExprId<'db>,
 ) {
     let read = crate::refinements_facts::place_read(&ctx.bwsm.body, value);
-    if !vlie_inference_contract_attribution_kotlin::narrow_places::is_stable_sink::<Walk>(ctx, value) {
+    if !vlie_inference_contract_attribution_kotlin::narrow_places::is_stable_sink::<Walk>(
+        ctx, value,
+    ) {
         return;
     }
     let Some(source) =
@@ -37,13 +39,17 @@ pub fn alias_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if !matches!(
         target,
         NarrowTarget::Local(_) | NarrowTarget::Captured { .. }
-    ) || vlie_inference_contract_attribution_kotlin::narrow_places::root_binding(ctx, target).is_some_and(
-        |(owner, binding)| {
-            vlie_inference_candidate_preparation::value_member_lookup::local_property_instability(ctx, owner, binding, value)
-                .is_some()
-        },
-    ) || source.is_within(target)
-        || vlie_inference_contract_attribution_kotlin::narrow_places::identity_unstable(ctx, read, &source)
+    ) || vlie_inference_contract_attribution_kotlin::narrow_places::root_binding(ctx, target)
+        .is_some_and(|(owner, binding)| {
+            vlie_inference_candidate_preparation::value_member_lookup::local_property_instability(
+                ctx, owner, binding, value,
+            )
+            .is_some()
+        })
+        || source.is_within(target)
+        || vlie_inference_contract_attribution_kotlin::narrow_places::identity_unstable(
+            ctx, read, &source,
+        )
     {
         return;
     }
@@ -191,9 +197,10 @@ pub fn clear_narrowings_for_target<'db, Walk: vlie_inference_context::ExprWalk<'
     ctx: &mut InferenceContext<'db>,
     target: ExprId<'db>,
 ) {
-    if let Some(key) = vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<
-        Walk,
-    >(ctx, target)
+    if let Some(key) =
+        vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<Walk>(
+            ctx, target,
+        )
     {
         ctx.refinements.clear_target(&key);
     }
@@ -212,7 +219,10 @@ pub fn extension_accepts_nullable_receiver<'db>(
     if let Some(function) =
         vlie_inference_context::state::Candidate::extension_function(ctx, extension, site)
     {
-        return vlie_inference_candidate_preparation::delegate_extension_probe::extension_result(ctx, &function, actual).is_some();
+        return vlie_inference_candidate_preparation::delegate_extension_probe::extension_result(
+            ctx, &function, actual,
+        )
+        .is_some();
     }
     if let Some((receiver_ref, imports)) =
         vlie_inference_receiver_lookup::call_site::declared_extension_receiver(ctx, extension)

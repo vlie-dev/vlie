@@ -19,4 +19,3 @@ pub fn exit_code(status: ExitStatus) -> ExitCode {
     let code = status.code().or(signal.map(|signal| 128 + signal));
     ExitCode::from(code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
 }
-

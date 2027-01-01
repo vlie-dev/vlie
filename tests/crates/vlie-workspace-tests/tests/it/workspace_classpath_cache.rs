@@ -1,13 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use super::workspace_bootstrap_fixture::{java_module, module_with_roots, project};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vlie_salsa::{Db, FileId, JarEntry, ClasspathInput};
-use vlie_vfs::{Vfs, FileLanguage};
-use vlie_workspace::{bootstrap_workspace, bootstrap::{*, classpath::*, model::resolve_synced_modules, platform::platform_view, archives::compute_file_hash}};
-use super::workspace_bootstrap_fixture::{java_module, module_with_roots, project};
 use vlie_salsa::VlieDatabase;
+use vlie_salsa::{ClasspathInput, Db, FileId, JarEntry};
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::{
+    bootstrap::{
+        archives::compute_file_hash, classpath::*, model::resolve_synced_modules,
+        platform::platform_view, *,
+    },
+    bootstrap_workspace,
+};
 
 #[test]
 fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
@@ -235,7 +241,10 @@ fn an_unreadable_toolchain_image_falls_back_to_the_detected_jdk() {
             "the detected JDK's view at 11 is missing from the classpath"
         );
         let [ClasspathWarning::UnreadableToolchain(warning)] = scan.warnings() else {
-            panic!("one warning for the toolchain JDK, got {:?}", scan.warnings());
+            panic!(
+                "one warning for the toolchain JDK, got {:?}",
+                scan.warnings()
+            );
         };
         assert_eq!(warning.home, home);
         assert!(warning.reason.contains(reason), "{warning}");
@@ -467,7 +476,9 @@ fn scan_classpath_deduplicates_missing_archives_preserving_first_seen_order() {
     .unwrap();
 
     let scan = scan_classpath(&[root_a.path().to_path_buf(), root_b.path().to_path_buf()]);
-    let unresolved: Vec<PathBuf> = scan.into_warnings().into_iter()
+    let unresolved: Vec<PathBuf> = scan
+        .into_warnings()
+        .into_iter()
         .filter_map(|w| match w {
             ClasspathWarning::UnresolvedArchive(vlie_sync_core::UnresolvedArchive::NotFound {
                 path,

@@ -12,7 +12,8 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
@@ -113,7 +114,8 @@ The classpath-incomplete suppression MUST apply identically to
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,

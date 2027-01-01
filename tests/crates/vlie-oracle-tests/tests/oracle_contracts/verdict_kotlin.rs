@@ -4,11 +4,11 @@
 mod cases {
     use vlie_fixtures::split_multi_file_fixture;
 
-    use vlie_oracle::verdict::kotlin::*;
     use std::fs;
     use std::path::Path;
     use vlie_core::Language;
     use vlie_fixtures::inferred_types::CompilerTypeRow;
+    use vlie_oracle::verdict::kotlin::*;
 
     #[test]
     fn missing_package_part_index_is_materialized_from_embedded_metadata() {

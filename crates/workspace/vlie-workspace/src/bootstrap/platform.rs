@@ -53,7 +53,10 @@ pub struct PlatformCache {
 impl PlatformCache {
     /// Use a known host JDK feature for a platform selection pass.
     pub fn with_host_feature(feature: Option<u32>) -> Self {
-        Self { detected_feature: Some(feature), ..Self::default() }
+        Self {
+            detected_feature: Some(feature),
+            ..Self::default()
+        }
     }
 
     pub(super) fn detected_feature(&mut self) -> Option<u32> {

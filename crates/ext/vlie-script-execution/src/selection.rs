@@ -3,11 +3,11 @@
 
 //! Compiled file selection and workspace-relative glob matching for a script run.
 
+use crate::run::{Run, refuse};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use smol_str::SmolStr;
 use vlie_extension_abi::FilePrecondition;
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
-use crate::run::{Run, refuse};
 
 /// The globs a script gives, matched against workspace paths. A `*` stays
 /// in its directory and `**` crosses them, as in a shell.
@@ -54,11 +54,7 @@ impl Selection {
 
 /// The workspace's files `globs` matches (or all files when `globs` is `None`),
 /// in path order. A file several compilations read is listed once.
-pub fn matching_files(
-    run: &Run,
-    db: &VlieDatabase,
-    globs: Option<&GlobSet>,
-) -> Vec<SourceFile> {
+pub fn matching_files(run: &Run, db: &VlieDatabase, globs: Option<&GlobSet>) -> Vec<SourceFile> {
     let Some(workspace) = db.workspace() else {
         return Vec::new();
     };
@@ -78,4 +74,3 @@ pub fn matching_files(
     found.sort_by(|a, b| a.path(db).cmp(b.path(db)));
     found
 }
-

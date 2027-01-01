@@ -7,13 +7,13 @@ use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_diagnostics::{DiagnosticKind, Severity};
 
+use vlie_salsa::CallCancellation;
 use vlie_vfs::Vfs;
 use vlied_check::check::*;
-use vlied_engine::{run_check, run_check_scoped};
-use vlie_salsa::{CallCancellation};
 use vlied_check::{CheckScope, open_store};
+use vlied_engine::WorkspaceSession;
+use vlied_engine::{run_check, run_check_scoped};
 use vlied_output::{FileDiagnostic, version};
-use vlied_engine::{WorkspaceSession};
 
 fn sample_check_timings(jobs: usize) -> CheckTimings {
     use std::time::Duration;

@@ -35,12 +35,7 @@ fn user_config_dir_uses_userprofile_on_windows_when_home_unset() {
     let profile = std::env::temp_dir().join("profile");
     for home in [None, Some(OsStr::new("")), Some(OsStr::new("relative"))] {
         assert_eq!(
-            resolve_user_config_dir(
-                None,
-                home,
-                Some(profile.as_os_str()),
-                HomePlatform::Windows
-            ),
+            resolve_user_config_dir(None, home, Some(profile.as_os_str()), HomePlatform::Windows),
             Some(profile.join(".config").join("vlie"))
         );
         assert_eq!(

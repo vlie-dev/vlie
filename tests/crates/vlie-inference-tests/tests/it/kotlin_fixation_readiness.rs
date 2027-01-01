@@ -5,12 +5,14 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 use vlie_type_model::{InferVarFlavour, IntegerConstant, TypeArg};
 
-use vlie_salsa::Db;
-use vlie_type_model::{InferVarId, Nullability, Type, TypeKind};
-use vlie_inference_constraints_kotlin::readiness::{fixation_readiness, contains_integer_literal, has_proper_declared_upper_bound};
-use vlie_inference_constraints_kotlin::KotlinPolicy;
 use vlie_inference_constraints::bounds::{Bound, BoundSource};
 use vlie_inference_constraints::{InferencePolicy, InferenceSession};
+use vlie_inference_constraints_kotlin::KotlinPolicy;
+use vlie_inference_constraints_kotlin::readiness::{
+    contains_integer_literal, fixation_readiness, has_proper_declared_upper_bound,
+};
+use vlie_salsa::Db;
+use vlie_type_model::{InferVarId, Nullability, Type, TypeKind};
 
 fn named<'db>(db: &'db dyn Db, name: &str, nullability: Nullability) -> Type<'db> {
     let base = TypeId::new(db, DeclOrigin::Error, FqName::from_segments("p", &[name]));

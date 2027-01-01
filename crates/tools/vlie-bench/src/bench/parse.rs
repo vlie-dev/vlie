@@ -5,9 +5,9 @@
 //! analysis around it. `--mode compare` times the full and the diet parse of the
 //! same in-memory files in alternating, paired iterations.
 
-use std::io::Write as _;
 use std::fs;
 use std::hint::black_box;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -137,7 +137,10 @@ impl SourceFiles {
     /// Creates a source corpus from named, already loaded UTF-8 texts.
     pub fn from_entries(entries: Vec<(String, String)>) -> Self {
         let total_bytes = entries.iter().map(|(_, text)| text.len() as u64).sum();
-        Self { entries, total_bytes }
+        Self {
+            entries,
+            total_bytes,
+        }
     }
 
     fn load(dir: &Path, extensions: &[&str]) -> Result<Self> {
@@ -169,7 +172,12 @@ impl SourceFiles {
                     entries.push((name, content));
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-                    writeln!(std::io::stderr(), "  warning: skipping non-UTF8 file: {}", path.display()).expect("failed printing to stderr");
+                    writeln!(
+                        std::io::stderr(),
+                        "  warning: skipping non-UTF8 file: {}",
+                        path.display()
+                    )
+                    .expect("failed printing to stderr");
                 }
                 Err(error) => {
                     return Err(error).with_context(|| format!("reading {}", path.display()));
@@ -206,14 +214,16 @@ fn print_iteration(label: &str, i: usize, elapsed: Duration, total_mb: f64, file
     let ms = secs * 1000.0;
     let throughput = per_sec(total_mb, secs);
     let files_per_sec = per_sec(file_count as f64, secs);
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "  {label} {i}: {ms:.1} ms  ({throughput:.1} MB/s, {files_per_sec:.0} files/s)",
         label = label,
         i = i,
         ms = ms,
         throughput = throughput,
         files_per_sec = files_per_sec,
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 }
 
 /// Times one pass of `mode` over every file.
@@ -282,19 +292,39 @@ pub fn compute_stats(
 
 fn print_summary(stats: &BenchStats, total_bytes: u64) {
     let median_secs = stats.median.as_secs_f64();
-    writeln!(std::io::stdout(), "\n--- Summary (vlie {} parser) ---", stats.parser_name).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "  Files:      {}", stats.file_count).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
+        "\n--- Summary (vlie {} parser) ---",
+        stats.parser_name
+    )
+    .expect("failed printing to stdout");
+    writeln!(std::io::stdout(), "  Files:      {}", stats.file_count)
+        .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
         "  Total size: {:.2} MB ({total_bytes} bytes)",
         stats.total_mb
-    ).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "  Best:       {:.1} ms", stats.best.as_secs_f64() * 1000.0).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "  Median:     {:.1} ms", median_secs * 1000.0).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    )
+    .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "  Best:       {:.1} ms",
+        stats.best.as_secs_f64() * 1000.0
+    )
+    .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "  Median:     {:.1} ms",
+        median_secs * 1000.0
+    )
+    .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
         "  Throughput: {:.1} MB/s  ({:.0} files/s)",
         per_sec(stats.total_mb, median_secs),
         per_sec(stats.file_count as f64, median_secs)
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 }
 
 /// How many times faster `diet` is than `full`, by median: above 1.0 the diet parse wins.
@@ -303,18 +333,31 @@ pub fn diet_speedup(full: &BenchStats, diet: &BenchStats) -> f64 {
 }
 
 fn print_comparison(full: &BenchStats, diet: &BenchStats) {
-    writeln!(std::io::stdout(), "\n--- Comparison (median, diet vs full) ---").expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
+        "\n--- Comparison (median, diet vs full) ---"
+    )
+    .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
         "  full: {:.1} ms  ({:.1} MB/s)",
         full.median.as_secs_f64() * 1000.0,
         per_sec(full.total_mb, full.median.as_secs_f64())
-    ).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), 
+    )
+    .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
         "  diet: {:.1} ms  ({:.1} MB/s)",
         diet.median.as_secs_f64() * 1000.0,
         per_sec(diet.total_mb, diet.median.as_secs_f64())
-    ).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "  full / diet: {:.2}x", diet_speedup(full, diet)).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "  full / diet: {:.2}x",
+        diet_speedup(full, diet)
+    )
+    .expect("failed printing to stdout");
 }
 
 pub fn run(args: ParseArgs) -> Result<()> {
@@ -335,24 +378,35 @@ pub fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
 
     let conditions = Conditions::current(&probe::own_profile(), None, false);
     writeln!(std::io::stdout(), "{}", conditions.describe()).expect("failed printing to stdout");
-    writeln!(std::io::stdout(), "Loading files from: {}", corpus_dir.display()).expect("failed printing to stdout");
+    writeln!(
+        std::io::stdout(),
+        "Loading files from: {}",
+        corpus_dir.display()
+    )
+    .expect("failed printing to stdout");
     let sources = SourceFiles::load(&corpus_dir, language.extensions())?;
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "Loaded {} files ({:.2} MB, {} bytes) into memory.",
         sources.len(),
         sources.total_mb(),
         sources.total_bytes
-    ).expect("failed printing to stdout");
+    )
+    .expect("failed printing to stdout");
 
     if sources.len() == 0 {
         bail!("no source files found in {}", corpus_dir.display());
     }
 
     let modes = args.mode.parse_modes();
-    writeln!(std::io::stdout(), 
+    writeln!(
+        std::io::stdout(),
         "Running {} warmup + {} measured iterations ({:?})...\n",
-        args.warmup, args.iterations, args.mode
-    ).expect("failed printing to stdout");
+        args.warmup,
+        args.iterations,
+        args.mode
+    )
+    .expect("failed printing to stdout");
 
     run_passes(&sources, &language, modes, args.warmup, "warmup");
     writeln!(std::io::stdout()).expect("failed printing to stdout");
@@ -387,7 +441,8 @@ pub fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
         .map(|d| compute_stats(d, &sources, language.display_name()))
         .collect();
     for (mode, stats) in modes.iter().zip(&stats) {
-        writeln!(std::io::stdout(), "\n[{} parse]", mode_label(*mode)).expect("failed printing to stdout");
+        writeln!(std::io::stdout(), "\n[{} parse]", mode_label(*mode))
+            .expect("failed printing to stdout");
         print_summary(stats, sources.total_bytes);
     }
     if let [full, diet] = stats.as_slice() {

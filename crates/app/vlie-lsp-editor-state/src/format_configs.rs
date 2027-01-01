@@ -56,7 +56,9 @@ impl NoticeRegistry {
 
     /// Paths of the configurations whose daemon tables were ignored.
     pub fn ignored_paths(&self) -> impl Iterator<Item = &PathBuf> + '_ {
-        self.0.iter().filter_map(|(path, notice)| notice.ignored.then_some(path))
+        self.0
+            .iter()
+            .filter_map(|(path, notice)| notice.ignored.then_some(path))
     }
 }
 
@@ -72,12 +74,7 @@ impl WorkspaceFormats {
 
     /// Forget notices for configuration files that have disappeared.
     pub fn clear_missing(&self) {
-        let paths: Vec<_> = self
-            .warned
-            .lock()
-            .ignored_paths()
-            .cloned()
-            .collect();
+        let paths: Vec<_> = self.warned.lock().ignored_paths().cloned().collect();
         for path in paths {
             let order = self.configs.observation_order();
             if !path.is_file() {

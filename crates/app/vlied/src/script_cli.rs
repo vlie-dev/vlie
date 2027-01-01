@@ -18,8 +18,10 @@ use vlie_salsa::Db;
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
-use vlied_script_commands::script::{ScriptCall, ScriptLookupError, ScriptWorkspace, evaluation_result};
 use vlied_edit_commands::transaction::write_batch;
+use vlied_script_commands::script::{
+    ScriptCall, ScriptLookupError, ScriptWorkspace, evaluation_result,
+};
 
 use crate::project_cli::{
     SyncReporting, ensure_model_current, report_failure, report_sync_failure, resolve_dir,
@@ -46,12 +48,7 @@ pub struct Options<'a> {
 }
 
 /// Runs the script `name` names, a packaged one or a file.
-pub fn run(
-    name: &str,
-    args: &[(String, String)],
-    target: &Target,
-    options: Options<'_>,
-) -> i32 {
+pub fn run(name: &str, args: &[(String, String)], target: &Target, options: Options<'_>) -> i32 {
     let root = resolve_dir(target.root.clone());
     match prepare_run(name, &root, Path::new("."))
         .and_then(|script| configure(script, &root, target, options))
@@ -91,7 +88,8 @@ pub fn prepare_run(name: &str, root: &Path, directory: &Path) -> Result<Script, 
     if path.extension().is_some_and(|e| e == SCRIPT_EXTENSION) {
         script_file(root, path, directory)
     } else {
-        vlied_script_commands::script::packaged(root, name, warn).map_err(|e: ScriptLookupError| report_failure(e))
+        vlied_script_commands::script::packaged(root, name, warn)
+            .map_err(|e: ScriptLookupError| report_failure(e))
     }
 }
 
@@ -341,8 +339,12 @@ pub fn finish_transform(
         ScriptError::Raised(crate::project_cli::format_error_chain(error))
     };
     if options.apply {
-        let batch = vlied_edit_commands::transaction::to_write_batch_with_reader(db, tx, &vfs.disk_reader())
-            .map_err(|error| raised(&error))?;
+        let batch = vlied_edit_commands::transaction::to_write_batch_with_reader(
+            db,
+            tx,
+            &vfs.disk_reader(),
+        )
+        .map_err(|error| raised(&error))?;
         let write_options = WriteOptions {
             allow_dirty,
             ..WriteOptions::default()
@@ -459,7 +461,10 @@ pub fn report_output(output: RunOutput, rendered: Option<String>, options: Optio
         }
         if let Some(introduced) = value["tx"]["diagnostics_delta"]["introduced"].as_array() {
             for diagnostic in introduced {
-                report(format_args!("{}", vlied_output::output::text_of_json(diagnostic)));
+                report(format_args!(
+                    "{}",
+                    vlied_output::output::text_of_json(diagnostic)
+                ));
             }
         }
         if value["truncated"] == true {

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_maven::ant::*;
     use std::path::Path;
+    use vlie_sync_maven::ant::*;
     use vlie_sync_maven::toolchain::JarArtifact;
 
     #[test]

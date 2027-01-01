@@ -314,11 +314,12 @@ fn parameter_name(ty: &TypeRef, before: &[Param]) -> SmolStr {
         }
         _ => String::new(),
     };
-    let base = if base.is_empty() || vlie_ide_symbol_queries::identifier::kotlin_quoted(&base).is_some() {
-        "value".to_owned()
-    } else {
-        base
-    };
+    let base =
+        if base.is_empty() || vlie_ide_symbol_queries::identifier::kotlin_quoted(&base).is_some() {
+            "value".to_owned()
+        } else {
+            base
+        };
     let mut name = base.clone();
     let mut next = 2;
     while before.iter().any(|p| p.name.as_str() == name) {

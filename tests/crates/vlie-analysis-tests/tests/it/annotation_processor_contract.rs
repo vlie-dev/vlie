@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
+use vlie_analysis_compilation::processing::*;
 use vlie_binary_declarations::{ClassStub, TypeRef};
 use vlie_declaration_index::ClassViewKey;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::JavacOptions;
-use vlie_analysis_compilation::processing::*;
 
 /// A compilation's service providers are those of the archives it reads,
 /// in its order: `main` never reads the archive only `test` lists, and

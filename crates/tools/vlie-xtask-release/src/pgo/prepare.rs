@@ -185,4 +185,3 @@ fn succeeds(name: &str, pause: Duration, prepare: impl Fn(&str) -> Result<()>) -
     }
     false
 }
-

@@ -246,10 +246,8 @@ async fn a_client_that_does_not_read_stops_the_session() {
     for id in 0..SENT {
         peer.request(id, "test/text", SIZE);
     }
-    peer.until("the queue reaches its limit", |peer| {
-        at_limit(&peer.client)
-    })
-    .await;
+    peer.until("the queue reaches its limit", |peer| at_limit(&peer.client))
+        .await;
     let handled = MAX_QUEUED_BYTES / SIZE + 1;
     peer.until("the session reads ahead", |peer| {
         peer.written.load(Ordering::SeqCst) >= handled + MAX_READ_AHEAD - 1
@@ -321,8 +319,10 @@ async fn cancellation_passes_the_requests_that_wait() {
 async fn cancellation_reaches_a_request_behind_blocked_output() {
     let mut peer = Peer::start();
     peer.request(1, "test/hold", Value::Null);
-    peer.until("the request runs", |peer| peer.client.ongoing().registration_load().0 == 1)
-        .await;
+    peer.until("the request runs", |peer| {
+        peer.client.ongoing().registration_load().0 == 1
+    })
+    .await;
     peer.block_output().await;
     peer.request(4, "test/text", 1);
     peer.mark(1);
@@ -553,6 +553,9 @@ async fn abandoned_requests_are_forgotten() {
         assert_eq!(request["method"], "test/ask");
     }
     peer.send(&json!({"jsonrpc": "2.0", "id": 3, "result": true}));
-    let answer = tokio::time::timeout(PATIENCE, answered).await.unwrap().unwrap();
+    let answer = tokio::time::timeout(PATIENCE, answered)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(matches!(answer, Ok(Value::Bool(true))));
 }

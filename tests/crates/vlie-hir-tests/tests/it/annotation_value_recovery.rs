@@ -5,10 +5,10 @@ use rowan::GreenNodeBuilder;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_hir_model::lower::annotations::collect_java_exprs;
-use vlie_hir_queries::lower_annotation_values;
 use crate::synthetic_lowering::{raw, with_ctx};
+use vlie_hir_model::lower::annotations::collect_java_exprs;
 use vlie_hir_model::{Expr, Stmt};
+use vlie_hir_queries::lower_annotation_values;
 
 #[test]
 fn malformed_java_annotation_keeps_error_node_and_skips_statement_child() {

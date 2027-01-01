@@ -187,4 +187,3 @@ pub fn level_of(text: &str) -> Option<Level> {
         None
     }
 }
-

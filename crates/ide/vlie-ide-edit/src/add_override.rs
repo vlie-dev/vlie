@@ -14,7 +14,7 @@ use vlie_parse_queries::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, SourceFile, VlieDatabase, WellKnownAnnotation};
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::fixes::{CodeActionKind, CodeActionData, CodeActionProvider, LanguageLevel};
+use crate::fixes::{CodeActionData, CodeActionKind, CodeActionProvider, LanguageLevel};
 use crate::formatting::FormatOptions;
 use crate::navigation;
 use crate::refactor::types::scope::NameScope;

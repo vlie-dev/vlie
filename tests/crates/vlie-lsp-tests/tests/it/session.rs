@@ -2239,11 +2239,13 @@ async fn syntax_requests_answer_while_a_peer_holds_the_library_writer() {
             break;
         }
     }
-    let folds = client.request(
-        2,
-        "textDocument/foldingRange",
-        json!({"textDocument": {"uri": uri}}),
-    ).await;
+    let folds = client
+        .request(
+            2,
+            "textDocument/foldingRange",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
     release.send(()).unwrap();
     holder.join().unwrap().unwrap();
     assert!(

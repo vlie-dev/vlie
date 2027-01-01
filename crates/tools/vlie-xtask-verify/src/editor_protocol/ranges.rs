@@ -185,7 +185,10 @@ pub const RANGES: &[WireSource] = &[
         legacy: "crates/vlie-service/src/fixes.rs",
         ranges: &[
             same("static PROVIDERS", "\n];"),
-            same("impl CodeActionProvider for OrganizeImports", "fn languages"),
+            same(
+                "impl CodeActionProvider for OrganizeImports",
+                "fn languages",
+            ),
             same("impl CodeActionProvider for FixAll", "fn languages"),
         ],
     },
@@ -197,7 +200,10 @@ pub const RANGES: &[WireSource] = &[
     WireSource {
         path: "crates/ide/vlie-ide-edit/src/add_override.rs",
         legacy: "crates/vlie-service/src/add_override.rs",
-        ranges: &[same("impl CodeActionProvider for AddOverride", "fn languages")],
+        ranges: &[same(
+            "impl CodeActionProvider for AddOverride",
+            "fn languages",
+        )],
     },
     WireSource {
         path: "crates/ide/vlie-ide-decorations/src/lenses.rs",

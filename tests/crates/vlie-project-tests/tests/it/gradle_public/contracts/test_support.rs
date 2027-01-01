@@ -122,4 +122,3 @@ pub(super) fn configure_test_gradle_command(cmd: &mut Command, project_dir: &Pat
             "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
         ]);
 }
-

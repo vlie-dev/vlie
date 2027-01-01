@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::PathBuf;
-use vlie_workspace::bootstrap::{platform::*, archives::after_boot_companions};
 use super::workspace_bootstrap_fixture::{java_module, project};
+use std::path::PathBuf;
+use vlie_workspace::bootstrap::{archives::after_boot_companions, platform::*};
 
 #[test]
 fn missing_toolchain_image_is_reported() {

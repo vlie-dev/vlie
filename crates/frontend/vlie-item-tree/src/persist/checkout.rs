@@ -166,7 +166,8 @@ impl PersistedReader for CheckoutReader {
 }
 
 fn identity_below(worktree: &str, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
-    let compilation = compilation.map(|id| (relative_path_below(worktree, &id.module), id.name.as_str()));
+    let compilation =
+        compilation.map(|id| (relative_path_below(worktree, &id.module), id.name.as_str()));
     vlie_store::path_identity(compilation, relative_path_below(worktree, path))
 }
 

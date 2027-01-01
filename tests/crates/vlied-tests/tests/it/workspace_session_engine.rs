@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use vlied_check::SharingContext;
 use vlied_engine::workspace_session::{QueryResult, RunSource, WorkspaceSession};
-use vlied_check::{SharingContext};
 
 #[cfg(unix)]
 #[test]

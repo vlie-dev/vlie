@@ -329,7 +329,8 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
         })
         .map(Path::to_path_buf);
     if std::env::var_os("VLIE_TEST_EXACT_ARCHIVE").is_some() {
-        let profile_dir = profile_dir.expect("the test archive executable has no Cargo profile directory");
+        let profile_dir =
+            profile_dir.expect("the test archive executable has no Cargo profile directory");
         return archived_workspace_binary(&profile_dir, bin);
     }
     let profile_dir = profile_dir.unwrap_or_else(|| workspace.join("target").join("debug"));
@@ -342,7 +343,11 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
 /// try to build it on the replay runner.
 fn archived_workspace_binary(profile_dir: &Path, bin: &str) -> PathBuf {
     let path = profile_dir.join(format!("{bin}{}", std::env::consts::EXE_SUFFIX));
-    assert!(path.is_file(), "the test archive has no executable at {}", path.display());
+    assert!(
+        path.is_file(),
+        "the test archive has no executable at {}",
+        path.display()
+    );
     path
 }
 
@@ -471,7 +476,10 @@ exit 1
         }
         fs::write(profile.join(&name), b"archive executable").unwrap();
         let output = std::process::Command::new(probe)
-            .args(["--exact", "tests::an_exact_archive_uses_its_external_executable"])
+            .args([
+                "--exact",
+                "tests::an_exact_archive_uses_its_external_executable",
+            ])
             .env(CHILD, "1")
             .env("VLIE_TEST_EXACT_ARCHIVE", "1")
             .env("CARGO", directory.path().join("no-cargo"))
@@ -482,7 +490,10 @@ exit 1
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
     }
 
     #[test]

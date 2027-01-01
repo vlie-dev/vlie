@@ -306,4 +306,3 @@ fn run_container_smoke(draft: &Draft, image: &str, xtask: &Path) -> Result<()> {
     ensure!(status.success(), "the installer failed in {image}");
     Ok(())
 }
-

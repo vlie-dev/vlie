@@ -12,9 +12,9 @@ use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationV
 use vlie_core::KotlinVersion;
 use vlie_salsa::TestDb;
 
+use vlie_declaration_index::decl_provider::kotlin_api::*;
 use vlie_item_tree::Item;
 use vlie_item_tree::queries::{file_header, item_tree};
-use vlie_declaration_index::decl_provider::kotlin_api::*;
 
 #[test]
 fn binary_since_kotlin_combines_annotations_and_hidden_version_requirements() {

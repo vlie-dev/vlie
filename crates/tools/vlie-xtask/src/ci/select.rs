@@ -184,7 +184,11 @@ pub(crate) fn run(args: &SelectArgs) -> Result<()> {
         Err(error) => Err(anyhow!("{error:#}")),
     };
     let scope = detected.unwrap_or_else(|error| {
-        writeln!(std::io::stdout(), "::warning::every check runs, as the change is unknown: {error:#}").expect("writing task output");
+        writeln!(
+            std::io::stdout(),
+            "::warning::every check runs, as the change is unknown: {error:#}"
+        )
+        .expect("writing task output");
         ChangeScope::classify(&graph, Vec::new(), false)
     });
     let selection = Selection::new(args.event, &scope, queue_run.is_some());
@@ -255,7 +259,11 @@ fn queue_run(commit: &str) -> Option<String> {
         })
     });
     found.unwrap_or_else(|error| {
-        writeln!(std::io::stdout(), "::warning::the merge queue run is unknown: {error:#}").expect("writing task output");
+        writeln!(
+            std::io::stdout(),
+            "::warning::the merge queue run is unknown: {error:#}"
+        )
+        .expect("writing task output");
         None
     })
 }
@@ -283,4 +291,3 @@ pub fn passed_run(
     }
     Ok(None)
 }
-

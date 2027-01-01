@@ -139,7 +139,10 @@ impl GradleInitScript {
         let schema = parse_project_config_version(&root.join(PROJECT_MODEL_PATH))?;
         let init_template = fs::read_to_string(root.join(INIT_SCRIPT_PATH))
             .with_context(|| format!("reading {INIT_SCRIPT_PATH}"))?;
-        Ok(Self { schema, source: init_template.replace("@SCHEMA@", &schema.to_string()) })
+        Ok(Self {
+            schema,
+            source: init_template.replace("@SCHEMA@", &schema.to_string()),
+        })
     }
 }
 

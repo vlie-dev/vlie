@@ -25,8 +25,8 @@ use gen_lsp_types::Uri;
 use vlie_vfs::Vfs;
 
 use crate::bridge::Client;
-use vlie_lsp_delivery::refresh;
 use crate::server::ServerState;
+use vlie_lsp_delivery::refresh;
 use vlie_lsp_editor_state::poison::DocumentChange;
 
 /// The VFS identity of the file `uri` names.

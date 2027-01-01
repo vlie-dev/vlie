@@ -809,4 +809,3 @@ impl<'a> ReactorIndex<'a> {
         Some((index, is_test.then(|| "test".to_string())))
     }
 }
-

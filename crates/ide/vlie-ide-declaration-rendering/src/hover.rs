@@ -28,10 +28,10 @@ use vlie_declaration_index::ClassViewKey;
 
 use crate::navigation::{def_location, symbol_at, symbol_view, type_decl, use_at};
 use crate::render::{kotlin_identifier, library_signature};
-use documentation::{DocLinks, documentation};
-pub use documentation::{doc_token, node_documentation};
 #[cfg(feature = "test-utils")]
 pub use documentation::take_documentation_work;
+use documentation::{DocLinks, documentation};
+pub use documentation::{doc_token, node_documentation};
 
 /// What hover shows for one name.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -73,16 +73,17 @@ ordering, `vlie-ide-edit` wrappers, `vlie fmt` CLI behavior, and
 
 In a confined daemon worker, the formatter reads each resolved file for
 editing through `Vfs::read_for_edit`, which authorizes the opened file
-handle under the workspace grant (SPC-0140). The formatter sends each workspace's changed files to `vlie-workspace-writes`
-with their original decoded hashes and encodings. Its atomic transaction
-refuses a stale file, an unsaved editor buffer, a symlink or a special
-file before replacing sources, and records recovery data and rolls back
-on failure. Explicit formatting is allowed on an uncommitted file.
-File, directory and glob operands are examined and walked through
-authorized handles, so a linked operand or glob prefix is refused.
-Configuration discovery, owning-project discovery, `.gitignore` and
-`.editorconfig` traversal stop at the attached workspace root. Confined
-workers refuse `--changed-since` because it executes Git (`SPC-0755`).
+handle under the workspace grant (SPC-0140). The formatter sends each
+workspace's changed files to `vlie-workspace-writes` with their original
+decoded hashes and encodings. Its atomic transaction refuses a stale
+file, an unsaved editor buffer, a symlink or a special file before
+replacing sources, and records recovery data and rolls back on failure.
+Explicit formatting is allowed on an uncommitted file. File, directory
+and glob operands are examined and walked through authorized handles, so
+a linked operand or glob prefix is refused. Configuration discovery,
+owning-project discovery, `.gitignore` and `.editorconfig` traversal
+stop at the attached workspace root. Confined workers refuse
+`--changed-since` because it executes Git (`SPC-0755`).
 
 - **Strictly outside Salsa (`SPC-0110`)**:
   `crates/syntax/vlie-formatter` depends only on `vlie-core`,
@@ -353,11 +354,11 @@ script host obtains these options from its embedding `Analysis` and uses
 import edits (SPC-0350). `tx.format` formats the staged source through
 `vlie_ide_edit::formatting::format_text`, using the same resolved
 options, and returns it in the merged edit set. Generated code-action
-edits (`quickfix` code actions, add-import, organize imports, Fix all, and
-completion imports) follow the same resolved settings: `vlie-lsp`
-resolves them for the target file and passes them to `compute_code_action` and
-`import_transaction`, which keep formatting configuration file reads in
-`vlie-lsp`.
+edits (`quickfix` code actions, add-import, organize imports, Fix all,
+and completion imports) follow the same resolved settings: `vlie-lsp`
+resolves them for the target file and passes them to
+`compute_code_action` and `import_transaction`, which keep formatting
+configuration file reads in `vlie-lsp`.
 
 Whole-document formatting applies the three common whitespace settings
 after canonical layout. All default to true. False

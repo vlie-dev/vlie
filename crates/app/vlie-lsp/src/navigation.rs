@@ -21,11 +21,11 @@ use vlie_ide_symbol_queries::Destination;
 use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
-use vlie_lsp_editor_state::document::Document;
 use crate::executor::{on_document, on_snapshot, on_snapshot_to_completion};
 use crate::partial::PartialSender;
 use crate::router::Router;
 use crate::server::{ServerState, UriMapper};
+use vlie_lsp_editor_state::document::Document;
 
 /// Targets as the client takes them: links from the name the request was
 /// made on, with the whole declaration, for a client that declares
@@ -223,7 +223,10 @@ pub struct Partial {
 impl Partial {
     /// A shared partial stream, retaining locations accepted by the client.
     pub fn new(sender: PartialSender) -> Self {
-        Self { sender, sent: Arc::default() }
+        Self {
+            sender,
+            sent: Arc::default(),
+        }
     }
 
     /// Send locations the client has not received yet.

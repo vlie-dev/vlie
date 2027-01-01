@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use gen_lsp_types::Diagnostic as LspDiagnostic;
-use vlie_lsp_protocol::diagnostics::FileReport;
 use vlie_lsp_delivery::descriptors::Descriptors;
+use vlie_lsp_protocol::diagnostics::FileReport;
 
 #[cfg(unix)]
 #[test]

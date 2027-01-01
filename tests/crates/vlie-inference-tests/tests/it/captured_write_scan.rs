@@ -8,7 +8,9 @@ use vlie_salsa::TestDb;
 
 use rowan::TextSize;
 use vlie_hir_queries::{FunctionLoc, InnerClass};
-use vlie_inference_context::refinements::writes::{DelayedArgument, MemberPlacement, compute_captured_mutated_locals, delayed_arguments};
+use vlie_inference_context::refinements::writes::{
+    DelayedArgument, MemberPlacement, compute_captured_mutated_locals, delayed_arguments,
+};
 
 fn nested_try_finally_kotlin(depth: usize) -> String {
     let mut inner = String::from("x = 1");
@@ -36,8 +38,7 @@ fn later_writes_record_exact_routes_and_skip_on_budget_exhaustion() {
         .iter()
         .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
         .expect("lambda");
-    let reached =
-        graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
+    let reached = graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
     assert!(!reached.is_budget_exhausted());
     let captured = compute_captured_mutated_locals(db, func, &bwsm);
     assert!(
@@ -60,8 +61,7 @@ fn later_writes_record_exact_routes_and_skip_on_budget_exhaustion() {
         .iter()
         .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
         .expect("lambda");
-    let reached =
-        graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
+    let reached = graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
     assert!(
         reached.is_budget_exhausted(),
         "17-deep try/finally must exhaust reachability budget"

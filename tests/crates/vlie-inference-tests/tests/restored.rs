@@ -20,8 +20,8 @@ mod prelude {
     pub use vlie_inference_constraints::InferenceSession;
     pub use vlie_inference_context::context::InferenceContext;
     pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
-    pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
     pub use vlie_inference_expression_disambiguation::callable_ref_candidates::CallableKind;
+    pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
     pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
@@ -91,14 +91,14 @@ mod infer_compat {
         pub use vlie_inference_context::state::*;
         pub use vlie_inference_context::utils::*;
         pub use vlie_inference_diagnostics::lint;
+        pub use vlie_inference_expression_disambiguation::branches;
+        pub use vlie_inference_expression_disambiguation::integer_literal;
         pub use vlie_inference_flow_attribution::when_facts;
         pub use vlie_inference_member_attribution::class_ref;
         pub use vlie_inference_receiver_lookup::implicit_parameter_types as implicit_it;
         pub use vlie_inference_receiver_lookup::nullable_inference;
         pub use vlie_inference_receiver_lookup::receiver_bounds;
         pub use vlie_inference_receiver_lookup::receiver_scope as receivers;
-        pub use vlie_inference_expression_disambiguation::branches;
-        pub use vlie_inference_expression_disambiguation::integer_literal;
 
         pub mod assign_plugin {
             pub use vlie_inference_context::utils::binary_annotation_matches_in_view;
@@ -144,10 +144,10 @@ mod infer_compat {
                 capture_java_type, capture_kotlin_type, declaring_method_type_param_owner,
                 enclosing_owner_type_id, rigid_type_param_owners,
             };
+            pub use vlie_inference_member_attribution::member_access_and_type_resolution::implicit_self_type_args_for_owner;
             pub use vlie_inference_type_lookup::body_scope_type_lookup::{
                 own_type_param_owner, project_invocation_captures, upward_projection,
             };
-            pub use vlie_inference_member_attribution::member_access_and_type_resolution::implicit_self_type_args_for_owner;
         }
 
         pub mod solve {
@@ -161,7 +161,7 @@ mod infer_compat {
         }
 
         pub mod kotlin_call {
-                pub use vlie_inference_candidate_mapping::kotlin_call_candidate as candidate;
+            pub use vlie_inference_candidate_mapping::kotlin_call_candidate as candidate;
         }
     }
 }

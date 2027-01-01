@@ -3,8 +3,8 @@
 
 //! Declarations of the workspace script API.
 
-use vlie_extension_starlark::Stability;
 use crate::{LIMIT, Method, PAGED, PLAIN, Param, Pass, Type, field, record};
+use vlie_extension_starlark::Stability;
 
 /// The declaration of `workspace`.
 pub const WORKSPACE: Type = Type {
@@ -259,4 +259,3 @@ pub(crate) const FILE_MOVE: Type = record(
         field("new_name", "str", "Its new file name."),
     ],
 );
-

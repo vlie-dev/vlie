@@ -11,7 +11,9 @@ use vlie_binary_declarations::kotlin_model::{
 use vlie_salsa::TestDb;
 
 use vlie_declaration_index::ClassViewKey;
-use vlie_declarations_kotlin::type_aliases::{lower_kotlin_type, AliasError, ExpandedAliasType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_NODES};
+use vlie_declarations_kotlin::type_aliases::{
+    AliasError, ExpandedAliasType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_NODES, lower_kotlin_type,
+};
 use vlie_item_tree::{Name, TypeRef};
 use vlie_type_model::Nullability;
 
@@ -64,14 +66,7 @@ fn library_metadata_inner_class_alias_preserves_outer_type() {
         annotations: Vec::new(),
     }];
 
-    let lowered = lower_kotlin_type(
-        db.db(),
-        view,
-        file,
-        outer_id,
-        &alias_params,
-        &inner_kt,
-    );
+    let lowered = lower_kotlin_type(db.db(), view, file, outer_id, &alias_params, &inner_kt);
     match lowered.as_ref() {
         ExpandedAliasType::Class {
             type_id,
@@ -204,8 +199,7 @@ fn library_metadata_context_params_absent_alias_and_budget_propagation() {
         classifier: KotlinClassifier::TypeAlias(SmolStr::new_static("missing.NoSuchAlias")),
         ..KotlinType::class("")
     };
-    let lowered_missing =
-        lower_kotlin_type(db.db(), view, file, ctx_id, &[], &missing_alias);
+    let lowered_missing = lower_kotlin_type(db.db(), view, file, ctx_id, &[], &missing_alias);
     assert_eq!(lowered_missing.error_kind(), Some(AliasError::Unresolved));
 
     // 3. Budget exhaustion inside a deeply nested metadata `KotlinType`
@@ -220,8 +214,7 @@ fn library_metadata_context_params_absent_alias_and_budget_propagation() {
         arguments: wide_args,
         ..KotlinType::class("lib.Ret")
     };
-    let lowered_oversized =
-        lower_kotlin_type(db.db(), view, file, ctx_id, &[], &oversized_kt);
+    let lowered_oversized = lower_kotlin_type(db.db(), view, file, ctx_id, &[], &oversized_kt);
     assert_eq!(
         lowered_oversized.error_kind(),
         Some(AliasError::LimitExceeded)
@@ -254,8 +247,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
     // 1. Target top-level class with literal `$`: `p/Foo$Bar`.
     let mut top_kt = KotlinType::class("p.Foo$Bar");
     top_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Foo$Bar")));
-    let lowered_top =
-        lower_kotlin_type(db.db(), view, file, outer_1, &[], &top_kt);
+    let lowered_top = lower_kotlin_type(db.db(), view, file, outer_1, &[], &top_kt);
     assert!(matches!(
         lowered_top.as_ref(),
         ExpandedAliasType::Class { type_id, .. } if *type_id == foo_bar
@@ -264,8 +256,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
     // 2. Target nested class with literal `$` in both segments: `p/Outer$1.Inner$2`.
     let mut nested_kt = KotlinType::class("p.Outer$1$Inner$2");
     nested_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Outer$1.Inner$2")));
-    let lowered_nested =
-        lower_kotlin_type(db.db(), view, file, outer_1, &[], &nested_kt);
+    let lowered_nested = lower_kotlin_type(db.db(), view, file, outer_1, &[], &nested_kt);
     assert!(matches!(
         lowered_nested.as_ref(),
         ExpandedAliasType::Class { type_id, .. } if *type_id == inner_2
@@ -274,8 +265,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
     // 3. Unresolved class with literal `$` preserves exact segments in fallback FQN.
     let mut unresolved_kt = KotlinType::class("p.Missing$1$Sub$2");
     unresolved_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Missing$1.Sub$2")));
-    let lowered_unresolved =
-        lower_kotlin_type(db.db(), view, file, outer_1, &[], &unresolved_kt);
+    let lowered_unresolved = lower_kotlin_type(db.db(), view, file, outer_1, &[], &unresolved_kt);
     match lowered_unresolved.as_ref() {
         ExpandedAliasType::Class { type_id, .. } => {
             let fqn = type_id.fqn(db.db());
@@ -291,8 +281,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
         raw_class_id: Some(Box::new(SmolStr::new_static("p/Alias$1"))),
         ..KotlinType::class("")
     };
-    let lowered_top_alias =
-        lower_kotlin_type(db.db(), view, file, outer_1, &[], &top_alias_kt);
+    let lowered_top_alias = lower_kotlin_type(db.db(), view, file, outer_1, &[], &top_alias_kt);
     assert!(matches!(
         lowered_top_alias.as_ref(),
         ExpandedAliasType::Class { type_id, .. } if *type_id == inner_2
@@ -301,8 +290,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
     // 5. Chaining to nested member typealias with literal `$`: `p/Outer$1.Alias$2`.
     top_alias_kt.classifier = KotlinClassifier::TypeAlias(SmolStr::new_static("p.Outer$1$Alias$2"));
     top_alias_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Outer$1.Alias$2")));
-    let lowered_nested_alias =
-        lower_kotlin_type(db.db(), view, file, outer_1, &[], &top_alias_kt);
+    let lowered_nested_alias = lower_kotlin_type(db.db(), view, file, outer_1, &[], &top_alias_kt);
     assert!(matches!(
         lowered_nested_alias.as_ref(),
         ExpandedAliasType::Class { type_id, .. } if *type_id == foo_bar

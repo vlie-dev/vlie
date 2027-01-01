@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_formatter::{comments::Comments, cst::{is_significant_token, next_token_of}};
+    use vlie_core::Language;
+    use vlie_formatter::{
+        comments::Comments,
+        cst::{is_significant_token, next_token_of},
+    };
     use vlie_syntax::SyntaxNode;
     use vlie_syntax_kind::SyntaxKind;
-    use vlie_core::Language;
 
     fn parse(source: &str) -> SyntaxNode {
         vlie_formatter::parse_cst("A.java", source, Language::Java)
@@ -33,17 +36,26 @@ mod cases {
         let comments = Comments::from_root(&root);
         let class = first(&root, SyntaxKind::CLASS_DECL);
         assert_eq!(
-            comments.leading_comments(&class).map(|c| c.text()).collect::<Vec<_>>(),
+            comments
+                .leading_comments(&class)
+                .map(|c| c.text())
+                .collect::<Vec<_>>(),
             ["// header", "/* block */"]
         );
         let local = first(&root, SyntaxKind::LOCAL_VAR_DECL);
         assert_eq!(
-            comments.trailing_comments(&local).map(|c| c.text()).collect::<Vec<_>>(),
+            comments
+                .trailing_comments(&local)
+                .map(|c| c.text())
+                .collect::<Vec<_>>(),
             ["// on x"]
         );
         let empty = first(&root, SyntaxKind::BLOCK);
         assert_eq!(
-            comments.dangling_comments(&empty).map(|c| c.text()).collect::<Vec<_>>(),
+            comments
+                .dangling_comments(&empty)
+                .map(|c| c.text())
+                .collect::<Vec<_>>(),
             ["// empty"]
         );
         assert_eq!(
@@ -68,7 +80,10 @@ mod cases {
             .and_then(|list| list.first_child())
             .expect("the call has an argument");
         assert_eq!(
-            comments.leading_comments(&argument).map(|c| c.text()).collect::<Vec<_>>(),
+            comments
+                .leading_comments(&argument)
+                .map(|c| c.text())
+                .collect::<Vec<_>>(),
             ["/* name */"]
         );
         let word = first(&root, SyntaxKind::BREAK_STMT)

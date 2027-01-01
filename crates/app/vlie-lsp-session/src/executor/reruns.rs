@@ -19,16 +19,16 @@ use std::sync::Arc;
 use async_lsp::{ErrorCode, ResponseError};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
-use vlie_lsp_execution::{Lease, Resume, Work};
 use super::{CancelHandle, Run, Started, start_prepared};
 use crate::bridge::Client;
 use crate::router::Router;
 use crate::server::ServerState;
-use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
+use vlie_lsp_execution::{Lease, Resume, Work};
 use vlie_lsp_scheduling::retry::{Rerun, with_reruns};
+use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
 
-use vlie_lsp_execution::deferred::{IndexState, Parked};
 use vlie_lsp_execution::deferred;
+use vlie_lsp_execution::deferred::{IndexState, Parked};
 
 /// The concrete session's deferred work.
 pub type SnapshotWanted = deferred::SnapshotWanted<ServerState>;
@@ -40,7 +40,10 @@ pub fn deliver_snapshot(state: &mut ServerState, wanted: SnapshotWanted) {
     if !wanted.current(&identity) {
         return;
     }
-    if wanted.waits(state.workspace.rebuilds.index(), state.workspace.membership.discovery_pending()) {
+    if wanted.waits(
+        state.workspace.rebuilds.index(),
+        state.workspace.membership.discovery_pending(),
+    ) {
         state.workspace.rebuilds.park(Parked {
             owner: state.connection_id,
             client: state.client.clone(),
@@ -68,7 +71,10 @@ pub fn resume_waiting(state: &mut ServerState) {
         if !parked.wanted.is_pending() {
             continue;
         }
-        if parked.wanted.waits(state.workspace.rebuilds.index(), state.workspace.membership.discovery_pending()) {
+        if parked.wanted.waits(
+            state.workspace.rebuilds.index(),
+            state.workspace.membership.discovery_pending(),
+        ) {
             state.workspace.rebuilds.park(parked);
         } else if parked.owner == state.connection_id {
             deliver_snapshot(state, parked.wanted);
@@ -101,7 +107,9 @@ impl ServerState {
 
     /// Capture the current workspace revision for the scheduling policy.
     pub fn snapshot_version(&self) -> SnapshotVersion {
-        self.workspace.rebuilds.version(self.workspace.internal_changes, self.workspace.db_mutations)
+        self.workspace
+            .rebuilds
+            .version(self.workspace.internal_changes, self.workspace.db_mutations)
     }
 }
 
@@ -288,8 +296,7 @@ where
     let cancelled = CancelOnDrop(cancel.clone());
     let prepare = Arc::new(prepare);
     let version = state.snapshot_version();
-    let waits = (reruns.waits_for_index()
-        && state.workspace.rebuilds.is_building())
+    let waits = (reruns.waits_for_index() && state.workspace.rebuilds.is_building())
         || (reruns.waits_for_membership() && state.workspace.membership.discovery_pending());
     let permit = background.as_ref().and_then(|pool| {
         if waits {
@@ -299,7 +306,12 @@ where
         }
     });
     let route = SnapshotRoute::new(state);
-    let resume = Resume::new(state.client.clone(), state.workspace.rebuilds.identity(), reruns, version);
+    let resume = Resume::new(
+        state.client.clone(),
+        state.workspace.rebuilds.identity(),
+        reruns,
+        version,
+    );
     let first = if reruns.waits_for_index()
         && let IndexState::Failed { code, message } = state.workspace.rebuilds.index()
     {
@@ -336,7 +348,15 @@ where
                 }
             }
         };
-        let ended = with_reruns(first, version, reruns, permit, || Some(resume.latest()), fresh).await;
+        let ended = with_reruns(
+            first,
+            version,
+            reruns,
+            permit,
+            || Some(resume.latest()),
+            fresh,
+        )
+        .await;
         // Every run has exited; there is no queued or active work to cancel.
         cancelled.0 = None;
         ended

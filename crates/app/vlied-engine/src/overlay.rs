@@ -3,11 +3,11 @@
 
 //! Retained-session entry points for independent proposed-text checks.
 
+use crate::WorkspaceSession;
 use std::path::PathBuf;
 use std::sync::Arc;
 use vlied_check::{CheckError, CheckOutcome, CheckRequest};
 use vlied_script_commands::overlay::{OverlayContext, check_overlays_with_filter};
-use crate::WorkspaceSession;
 
 impl WorkspaceSession {
     /// Check proposed source buffers in a private, disk-based workspace. The

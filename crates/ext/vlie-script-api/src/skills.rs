@@ -46,7 +46,9 @@ pub fn embedded_catalog() -> &'static Catalog {
 impl Catalog {
     /// Iterates the section path and its original contents.
     pub fn sections(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.sections.iter().map(|section| (section.path.as_str(), section.body))
+        self.sections
+            .iter()
+            .map(|section| (section.path.as_str(), section.body))
     }
 
     /// Build a catalog from validated skill files.
@@ -290,4 +292,3 @@ impl Catalog {
             .map(|section| json!(section.body))
     }
 }
-

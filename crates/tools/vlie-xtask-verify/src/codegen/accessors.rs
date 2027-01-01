@@ -539,4 +539,3 @@ fn is_single(kind: &str, elements: &[Element]) -> bool {
                 .all(|other| are_exclusive(element, other))
     })
 }
-

@@ -42,9 +42,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Owning modules | `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs` (shared reporting and plain labelled messages), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/workspace/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/base/vlie-runtime/src/filesystem/publish.rs` (`publish_workspace_file`, atomic file replacement relative to one opened parent directory). `crates/app/vlied`: `crates/app/vlied-output/src/output/baseline.rs` (`suppress_baseline`), `crates/app/vlied-output/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/app/vlied-output/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/app/vlied-output/src/output/gitlab.rs` (GitLab Code Quality), `crates/app/vlied-output/src/agent.rs` (`format_agent`), `crates/app/vlied-check/src/diagnostics.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`, re-exported from `crates/app/vlied/src/lib.rs`), and `crates/app/vlied/src/command.rs`. |
 
 ## Scope
@@ -251,8 +251,8 @@ reported list that runs before the formatter:
   that passes the filter, listed or not (`REQ-0670`). The counts of
   `--count-severities` precede `--min-severity` and the limit
   (`SPC-0750`).
-- A kept diagnostic is unchanged, its JSON `codeActions` included. SARIF rules
-  cover the listed results.
+- A kept diagnostic is unchanged, its JSON `codeActions` included. SARIF
+  rules cover the listed results.
 - When the limit cuts, one line goes to stderr, `--quiet` included
   (`REQ-0730`):
   `vlie: 350 more diagnostics in 28 files not shown; pass --limit 0 or narrow the paths`,
@@ -355,21 +355,23 @@ One compact JSON object per line (`format_json` in
   has none. The category is the one in the javac of the compilation that
   reports it: `J33056` and `J33057` are in `classfile` from javac 27 on,
   and `always` before it.
-- `codeActions` contains one object per validated `quickfix` code action (`REQ-9801`). Each
-  has an `id`, the stable identifier of the kind of fix (`REQ-0732`,
-  `SPC-0370`), a `title`, and an `edit` containing a `WorkspaceEdit`
-  with file URI keys and UTF-16 `TextEdit` ranges. The edit text is laid
-  out with the format settings of the file it edits, resolved from the
-  explicit `--config` file, else the nearest `.vlie.toml` or user
-  configuration, and `.editorconfig`, as `vlie fmt` does (`REQ-3313`,
-  `REQ-8853`). An empty array indicates no applicable fix.
-- JSON resolves the reported diagnostics' `quickfix` code actions together within
-  each compilation file view (`SPC-0370`). The service reuses identical
-  fixes and shares validation of independent sites. Workspace edit
-  conversion shares the file's URI and line index. Each diagnostic
-  carries its own fix entries. If any analyzed view of the physical file
-  is partial or capped, no view of that file offers `quickfix` code actions. The
-  rule also applies across separate check waves.
+- `codeActions` contains one object per validated `quickfix` code action
+  (`REQ-9801`). Each has an `id`, the stable identifier of the kind of
+  fix (`REQ-0732`, `SPC-0370`), a `title`, and an `edit` containing a
+  `WorkspaceEdit` with file URI keys and UTF-16 `TextEdit` ranges. The
+  edit text is laid out with the format settings of the file it edits,
+  resolved from the explicit `--config` file, else the nearest
+  `.vlie.toml` or user configuration, and `.editorconfig`, as `vlie fmt`
+  does (`REQ-3313`, `REQ-8853`). An empty array indicates no applicable
+  fix.
+- JSON resolves the reported diagnostics' `quickfix` code actions
+  together within each compilation file view (`SPC-0370`). The service
+  reuses identical fixes and shares validation of independent sites.
+  Workspace edit conversion shares the file's URI and line index. Each
+  diagnostic carries its own fix entries. If any analyzed view of the
+  physical file is partial or capped, no view of that file offers
+  `quickfix` code actions. The rule also applies across separate check
+  waves.
 - `reportedAt` (optional): 0-indexed `{ line, character }`, included
   only when a Java diagnostic's `reported_at` differs from
   `range.start`.
@@ -381,17 +383,17 @@ result holds. The session carries it unchanged in
 `structuredContent.diagnostics` and presents the line of the `text`
 format (`output::text_of_json`) in a corresponding content block. The
 script's own result, which the first block holds, shows a diagnostic
-without `codeActions` (`SPC-0330`). Its output bound retains or omits each
-pair as a unit (`REQ-0746`, `SPC-0750`). When an editor holds a file of
-the workspace unsaved, the diagnostics of that file carry `text_source`,
-`overlay` or `disk`, and the last content block holds one line
-`{"file": ..., "text_source": ...}` for each such file, a file without
-diagnostics included (`REQ-0767`). The output bound never omits or cuts
-that block: it omits other items first, and a bound too small for the
-block makes the result an error. An oversized script value does not
-discard fitting provenance. When the metadata and required provenance
-cannot fit together, the tool and the shared evaluation both report an
-error.
+without `codeActions` (`SPC-0330`). Its output bound retains or omits
+each pair as a unit (`REQ-0746`, `SPC-0750`). When an editor holds a
+file of the workspace unsaved, the diagnostics of that file carry
+`text_source`, `overlay` or `disk`, and the last content block holds one
+line `{"file": ..., "text_source": ...}` for each such file, a file
+without diagnostics included (`REQ-0767`). The output bound never omits
+or cuts that block: it omits other items first, and a bound too small
+for the block makes the result an error. An oversized script value does
+not discard fitting provenance. When the metadata and required
+provenance cannot fit together, the tool and the shared evaluation both
+report an error.
 
 Daemon-hosted CLI commits from `vlie run` and `vlie eval` report each
 file whose editor text differs from disk on stderr as
@@ -483,12 +485,13 @@ document has the following structure.
   `"warning"`, and both `information` and `hint` → `"note"`.
 - **Structural verification**: SARIF 2.1.0 output is validated
   structurally by parsing with `serde_json` and pinning exact object
-  field sets in `tests/crates/vlied-tests/tests/it/output_formats.rs` and
-  `tests/crates/vlie-tests/tests/it/smoke.rs` (asserting on `$schema`, `version`, deduplicated
-  `rules`, `ruleId`, `partialFingerprints`, `level`, `message`, `tags`,
-  `module`, `relatedLocations`, and 1-indexed `locations`) rather than
-  validating against a vendored SARIF JSON Schema via a `jsonschema`
-  crate, avoiding an extra workspace dependency solely for tests. The
+  field sets in `tests/crates/vlied-tests/tests/it/output_formats.rs`
+  and `tests/crates/vlie-tests/tests/it/smoke.rs` (asserting on
+  `$schema`, `version`, deduplicated `rules`, `ruleId`,
+  `partialFingerprints`, `level`, `message`, `tags`, `module`,
+  `relatedLocations`, and 1-indexed `locations`) rather than validating
+  against a vendored SARIF JSON Schema via a `jsonschema` crate,
+  avoiding an extra workspace dependency solely for tests. The
   structural tests guard only the fields they assert, so they do not
   cover the schema outside them.
 
@@ -528,8 +531,8 @@ preceding `sync_started` record. A cached failure from an earlier sync
 does not launch a build tool and emits its plain-text warning on stderr.
 
 Each diagnostic line includes `schema_version` (`1`), `file`, `range`
-(0-indexed), `severity`, `code`, `message`, `codeActions`, optional `module`,
-and four agent-context fields (all CST byte ranges encoded as
+(0-indexed), `severity`, `code`, `message`, `codeActions`, optional
+`module`, and four agent-context fields (all CST byte ranges encoded as
 `[start, end]`). `partial_ast`, `enclosing_scope` and `recovery` are
 null when the diagnostic range lies outside the tree:
 
@@ -643,6 +646,7 @@ return structured non-zero exit statuses and actionable error messages
 rather than panicking. When any compilation view of a source file has a
 partial diagnostic report, every output format appends
 `[partial analysis]` to the file’s diagnostic messages. This applies to
-regular checks and watch batches. Partial files omit the `quickfix` code actions of
-`text`, `json`, and `agent` and use `null` for the agent format’s
-CST-derived fields. Those enrichments can revisit a failed dependency.
+regular checks and watch batches. Partial files omit the `quickfix` code
+actions of `text`, `json`, and `agent` and use `null` for the agent
+format’s CST-derived fields. Those enrichments can revisit a failed
+dependency.

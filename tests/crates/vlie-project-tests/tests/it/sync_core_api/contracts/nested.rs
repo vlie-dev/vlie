@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_core::nested::paths::normalize_rel_path;
     use vlie_project_model::wrapper::BuildSystem;
-    use vlie_sync_core::{ProjectConfig, nested::{nested_builds, referenced_unpackaged_modules}};
     use vlie_sync_core::config::{CompilationConfig, ModuleConfig, SourceRootConfig};
+    use vlie_sync_core::nested::paths::normalize_rel_path;
+    use vlie_sync_core::{
+        ProjectConfig,
+        nested::{nested_builds, referenced_unpackaged_modules},
+    };
 
     fn config(build_system: &str) -> ProjectConfig {
         ProjectConfig {

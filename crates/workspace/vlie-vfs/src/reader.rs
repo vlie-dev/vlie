@@ -50,10 +50,14 @@ pub struct SourceEncodings {
 
 impl SourceEncodings {
     /// Number of registered path spellings.
-    pub fn len(&self) -> usize { self.roots.len() }
+    pub fn len(&self) -> usize {
+        self.roots.len()
+    }
 
     /// Whether there are any registered encodings.
-    pub fn is_empty(&self) -> bool { self.roots.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.roots.is_empty()
+    }
 
     /// Registers every root of `roots` with its encoding, a root already
     /// registered taking the new one, copying the map only when a reader

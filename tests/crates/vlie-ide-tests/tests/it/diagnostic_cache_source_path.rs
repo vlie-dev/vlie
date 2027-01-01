@@ -82,12 +82,8 @@ fn source_path_miss_invalidates_second_file_in_both_directions() {
     for report in &reports {
         cache.insert_report(db.db(), report, AvailabilityLevel::FullSemantic);
     }
-    assert!(
-        vlie_analysis::has_source_path_miss(db.db(), second)
-    );
-    assert!(
-        !vlie_analysis::has_source_path_miss(db.db(), other)
-    );
+    assert!(vlie_analysis::has_source_path_miss(db.db(), second));
+    assert!(!vlie_analysis::has_source_path_miss(db.db(), other));
 
     // Direction 1: body edit removes First's reference to p.A.
     let before = cache.surface_of(first_id).unwrap().clone();

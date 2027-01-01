@@ -1124,7 +1124,10 @@ fn a_writer_that_waits_two_seconds_runs_read_only() {
     let refused = store
         .write(|w| w.put(Table::ItemTree, &1_u32.to_be_bytes(), &value_for(1)))
         .unwrap_err();
-    assert_eq!(Duration::from_millis(wait.load(std::sync::atomic::Ordering::Relaxed)), LOCK_WAIT);
+    assert_eq!(
+        Duration::from_millis(wait.load(std::sync::atomic::Ordering::Relaxed)),
+        LOCK_WAIT
+    );
     let vlie_store::StoreError::ReadOnly { holder: named } = refused else {
         panic!("expected a read-only refusal, got {refused:?}");
     };
@@ -1141,7 +1144,10 @@ fn a_writer_that_waits_two_seconds_runs_read_only() {
             .write(|w| w.put(Table::ItemTree, &2_u32.to_be_bytes(), &value_for(2)))
             .is_err()
     );
-    assert_eq!(Duration::from_millis(wait.load(std::sync::atomic::Ordering::Relaxed)), Duration::ZERO);
+    assert_eq!(
+        Duration::from_millis(wait.load(std::sync::atomic::Ordering::Relaxed)),
+        Duration::ZERO
+    );
 
     // The holder leaves, and the next write takes the lock.
     holder.kill().unwrap();
@@ -1171,7 +1177,10 @@ fn the_lock_of_a_dead_process_is_taken_at_once() {
     holder.wait().unwrap();
 
     let locks = vlie_store::lock::WriteLocks::open(&vlie_store::format_path(dir.path())).unwrap();
-    assert!(locks.acquire(Duration::ZERO).is_ok(), "the dead holder's lock is immediately available");
+    assert!(
+        locks.acquire(Duration::ZERO).is_ok(),
+        "the dead holder's lock is immediately available"
+    );
     let store = Store::shared(dir.path()).unwrap();
     store
         .write(|w| w.put(Table::ItemTree, &5_u32.to_be_bytes(), &value_for(5)))

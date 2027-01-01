@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_oracle::jdk::*;
     use std::fs;
+    use vlie_oracle::jdk::*;
 
     #[test]
     fn the_version_comes_from_javac_dash_version() {

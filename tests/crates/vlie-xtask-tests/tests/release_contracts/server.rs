@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask_release::release::server::*;
-    use std::{ffi::OsStr, time::{Duration, Instant}};
     use anyhow::{Context as _, Result};
     use serde_json::json;
+    use std::{
+        ffi::OsStr,
+        time::{Duration, Instant},
+    };
+    use vlie_xtask_release::release::server::*;
 
     /// Spawn an inline POSIX shell stub directly through `/bin/sh -c`,
     /// avoiding temporary executable files and Linux `ETXTBSY` races.
@@ -146,7 +149,13 @@ mod cases {
             let ready = directory.path().join("ready");
             let release = directory.path().join("release");
             let done = directory.path().join("done");
-            let holder = format!("(touch '{}'; while [ -d '{}' ] && [ ! -f '{}' ]; do sleep 0.01; done; touch '{}') &\nexit 0", ready.display(), directory.path().display(), release.display(), done.display());
+            let holder = format!(
+                "(touch '{}'; while [ -d '{}' ] && [ ! -f '{}' ]; do sleep 0.01; done; touch '{}') &\nexit 0",
+                ready.display(),
+                directory.path().display(),
+                release.display(),
+                done.display()
+            );
             let server = spawn_sh(&holder, Framing::ContentLength, Duration::from_secs(5))?;
             let deadline = Instant::now() + Duration::from_secs(5);
             while !ready.exists() {
@@ -154,7 +163,11 @@ mod cases {
                 std::thread::sleep(Duration::from_millis(5));
             }
             // The descendant still owns stdout, and only the test can release it.
-            if finish { server.finish()?; } else { drop(server); }
+            if finish {
+                server.finish()?;
+            } else {
+                drop(server);
+            }
             assert!(!done.exists());
             std::fs::write(&release, "release")?;
             let deadline = Instant::now() + Duration::from_secs(5);

@@ -139,7 +139,9 @@ fn relay_retries_interrupted_reads_and_reports_other_read_errors() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vlied.log");
     let mut log = RotatingLog::open(&path).unwrap();
-    let error = log.copy_from(InterruptedThenFailed { step: 0 }).unwrap_err();
+    let error = log
+        .copy_from(InterruptedThenFailed { step: 0 })
+        .unwrap_err();
     assert_eq!(error.to_string(), "relay read failed");
     assert_eq!(read(&path), "ok\n");
 }

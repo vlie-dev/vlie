@@ -6,13 +6,20 @@ mod cases {
 
     use std::collections::{BTreeMap, BTreeSet};
 
+    use serde_json::Value;
+    use std::path::PathBuf;
     use vlie_xtask::ci::coverage::combine::{CrateReport, Gold, Merged, Slice, Unit, UnitCrate};
     use vlie_xtask::ci::coverage::model::{FileCoverage, Files};
     use vlie_xtask::ci::coverage::reuse::*;
-    use std::path::PathBuf;
-    use serde_json::Value;
-    use vlie_xtask::ci::{exact_build::{Current, newest_of}, coverage::{source::Counted, combine::{Report, read_report}, render}};
-    use vlie_xtask_verify::verify::coverage_plan::{self, Plan, Mode};
+    use vlie_xtask::ci::{
+        coverage::{
+            combine::{Report, read_report},
+            render,
+            source::Counted,
+        },
+        exact_build::{Current, newest_of},
+    };
+    use vlie_xtask_verify::verify::coverage_plan::{self, Mode, Plan};
 
     fn artifact(id: u64, expired: bool) -> Value {
         json!({
@@ -136,9 +143,12 @@ mod cases {
         ["all", "kind:diagnostics", "language:java"]
             .into_iter()
             .map(|division| {
-                (division.to_owned(), BTreeSet::from([
-                    "diagnostics:java:tests/diagnostics/java/Example.java".to_owned(),
-                ]))
+                (
+                    division.to_owned(),
+                    BTreeSet::from([
+                        "diagnostics:java:tests/diagnostics/java/Example.java".to_owned()
+                    ]),
+                )
             })
             .collect()
     }
@@ -181,10 +191,10 @@ mod cases {
                 tools: BTreeSet::new(),
                 filter: String::new(),
                 partition: String::new(),
-            archive: String::new(),
-            test_ids: Default::default(),
-            gold_fixtures: Vec::new(),
-            edits: String::new(),
+                archive: String::new(),
+                test_ids: Default::default(),
+                gold_fixtures: Vec::new(),
+                edits: String::new(),
                 save_cache: false,
             }],
             crates: BTreeMap::from([("a".to_owned(), info), ("t".to_owned(), tools)]),
@@ -269,7 +279,10 @@ mod cases {
         ] {
             let (_checkout, plan, counted, out) = reports();
             std::fs::remove_file(out.join(name)).expect(name);
-            assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err(), "{name}");
+            assert!(
+                ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err(),
+                "{name}"
+            );
         }
         let (_checkout, plan, counted, out) = reports();
         std::fs::write(out.join("unit.lcov"), "SF:other.rs\n").expect("a file");
@@ -285,7 +298,8 @@ mod cases {
             change(&mut report);
             let text = serde_json::to_string(&report).expect("JSON");
             std::fs::write(out.join("report.json"), text).expect("a file");
-            let error = ensure_restorable(&out, &plan, &counted, &gold_inventory()).expect_err("a part");
+            let error =
+                ensure_restorable(&out, &plan, &counted, &gold_inventory()).expect_err("a part");
             assert!(error.to_string().contains("of a part"), "{error}");
         }
         let (_checkout, plan, counted, out) = reports();
@@ -299,7 +313,11 @@ mod cases {
         let (_checkout, plan, counted, out) = reports();
         let mut report = read_report(&out).expect("read").expect("a report");
         report.gold_inputs.clear();
-        std::fs::write(out.join("report.json"), serde_json::to_string(&report).unwrap()).unwrap();
+        std::fs::write(
+            out.join("report.json"),
+            serde_json::to_string(&report).unwrap(),
+        )
+        .unwrap();
         assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err());
     }
 

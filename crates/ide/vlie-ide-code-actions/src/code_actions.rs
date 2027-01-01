@@ -20,16 +20,16 @@ use vlie_salsa::{SourceFile, VlieDatabase};
 mod batch;
 mod builtin;
 mod compute;
+mod diagnostic;
 mod import;
 mod organize;
 mod qualify;
-mod diagnostic;
 mod registry;
 
 pub use vlie_ide_edit::code_action_api::{
-    ActionAnchor, CodeActionKind, Answers, CodeAction, CodeActionData, CodeActionProvider, LanguageLevel, OptionKind,
-    CodeActionContext, RefactoringOption, check_identifier, checked, lowered_expr_in_file, options,
-    supports,
+    ActionAnchor, Answers, CodeAction, CodeActionContext, CodeActionData, CodeActionKind,
+    CodeActionProvider, LanguageLevel, OptionKind, RefactoringOption, check_identifier, checked,
+    lowered_expr_in_file, options, supports,
 };
 
 pub use batch::{
@@ -39,9 +39,9 @@ pub use batch::{
 use builtin::{AddImport, RemoveImport};
 pub use compute::{compute_code_action, compute_code_action_with_options};
 use compute::{compute_with, diagnostic_code_action_allowed, quick_owner};
+pub use diagnostic::{ResolvedCodeAction, resolve_diagnostic_code_actions};
 pub use organize::organized_text;
 use organize::{missing_imports, removable_imports};
-pub use diagnostic::{ResolvedCodeAction, resolve_diagnostic_code_actions};
 pub use registry::{CodeActionRegistry, Listing, code_actions, code_actions_with_options};
 use registry::{SourceContext, actions_of, quick_actions};
 

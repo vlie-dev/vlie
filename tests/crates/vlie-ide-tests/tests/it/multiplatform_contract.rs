@@ -21,13 +21,13 @@ use vlie_ide_symbol_queries::implementation::implementation;
 use vlie_ide_symbol_queries::moniker::{MonikerKind, moniker};
 use vlie_ide_symbol_queries::references::find_references;
 use {
+    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
+    vlie_ide_edit::code_action_api::CodeActionKind,
+};
+use {
     vlie_ide_declaration_rendering::documentation_targets::document_link_destination,
     vlie_ide_navigation_targets::structure_links::document_links,
     vlie_ide_symbol_queries::structure::highlights,
-};
-use {
-    vlie_ide_edit::code_action_api::CodeActionKind,
-    vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
 };
 use {
     vlie_ide_navigation_targets::navigation_ext::definition,
@@ -396,7 +396,8 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
         .filter(|action| action.id == "add-override")
         .collect();
         assert_eq!(actions.len(), 1, "{set}");
-        let fix = compute_code_action(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
+        let fix =
+            compute_code_action(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
         let fixed = vlie_ide_edit::transaction::apply(text, &fix.file_edits[0].edits);
         assert!(
             fixed.contains("@Override\npublic void run() {}"),

@@ -96,7 +96,6 @@ pub fn parse_method_descriptor(desc: &str) -> Option<MethodDescriptor> {
     }
 }
 
-
 /// Split a JVM internal class name (`a/b/Outer$Inner`) into `(package, class)`.
 fn split_internal_name(cls: &str) -> (&str, &str) {
     cls.rsplit_once('/').unwrap_or(("", cls))

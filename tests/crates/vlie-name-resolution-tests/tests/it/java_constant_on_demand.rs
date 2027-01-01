@@ -4,10 +4,10 @@
 use vlie_hir_queries::{BinaryOp, Binding, Body, Expr, Pat, Stmt};
 use vlie_salsa::TestDb;
 
-use vlie_name_resolution::{WrittenFacts, file_import_map};
-use vlie_name_resolution::constant::OnDemandConstants;
 use vlie_hir_queries::{ExprId, FunctionLoc, function_body};
 use vlie_item_tree::TypeRef;
+use vlie_name_resolution::constant::OnDemandConstants;
+use vlie_name_resolution::{WrittenFacts, file_import_map};
 use vlie_type_model::constant::Constant;
 
 #[test]
@@ -34,8 +34,7 @@ fn folds_ten_thousand_left_nested_string_operands() {
         });
     }
     let fim = file_import_map(db, sf);
-    let mut evaluator =
-        OnDemandConstants::with_facts(db, func, &bwsm, &fim, &WrittenFacts);
+    let mut evaluator = OnDemandConstants::with_facts(db, func, &bwsm, &fim, &WrittenFacts);
     assert_eq!(
         evaluator.eval(root),
         Some(Constant::String("a".repeat(10_000).into()))
@@ -92,8 +91,7 @@ fn a_local_that_reads_itself_is_not_constant() {
     };
 
     let fim = file_import_map(db, sf);
-    let mut evaluator =
-        OnDemandConstants::with_facts(db, func, &bwsm, &fim, &WrittenFacts);
+    let mut evaluator = OnDemandConstants::with_facts(db, func, &bwsm, &fim, &WrittenFacts);
     assert_eq!(evaluator.eval(initializer), None);
     assert_eq!(evaluator.eval(local), None);
     assert_eq!(evaluator.eval(one), Some(Constant::Int(1)));
@@ -117,7 +115,6 @@ fn folds_a_chain_of_ten_thousand_final_locals() {
     }
 
     let fim = file_import_map(db, sf);
-    let mut evaluator =
-        OnDemandConstants::with_facts(db, func, &bwsm, &fim, &WrittenFacts);
+    let mut evaluator = OnDemandConstants::with_facts(db, func, &bwsm, &fim, &WrittenFacts);
     assert_eq!(evaluator.eval(value), Some(Constant::Int(1)));
 }

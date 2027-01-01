@@ -11,7 +11,9 @@ use vlie_type_model::{InferTy, InferVarId, Type, TypeKind};
 
 use vlie_inference_constraints::{Bound, BoundSource};
 use vlie_inference_context::context::{Expected, InferenceContext};
-use vlie_inference_context::expression_walk::{PostStep, Step, push_post, sched_child_with_expected};
+use vlie_inference_context::expression_walk::{
+    PostStep, Step, push_post, sched_child_with_expected,
+};
 use vlie_inference_context::state::Candidate;
 use vlie_inference_context::utils::type_contains_any_postponed;
 use vlie_inference_flow_attribution::loop_control_facts::register_kotlin_lambda_args;
@@ -488,9 +490,12 @@ fn settle_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         vlie_inference_call_selection::unstable_smartcast::settle_iterable(ctx, receiver);
         return;
     }
-    vlie_inference_call_selection::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
-        let arg_tys: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
-        vlie_inference_call_selection::unstable_smartcast::search(ctx, args, &arg_tys, |arg_tys| {
+    vlie_inference_call_selection::unstable_smartcast::settle_receiver(
+        ctx,
+        receiver,
+        |ctx, declared| {
+            let arg_tys: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
+            vlie_inference_call_selection::unstable_smartcast::search(ctx, args, &arg_tys, |arg_tys| {
             let call = vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
@@ -503,7 +508,8 @@ fn settle_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 .then_some(())
         })
         .is_some()
-    });
+        },
+    );
 }
 
 /// Complete a Kotlin call by attributing one ready atom at a time. Each atom
@@ -551,8 +557,9 @@ pub fn complete_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         no_known_args: &vec![None; args.len()],
     };
     let callee = callee::<Walk>(ctx, &site, receiver_ty);
-    let declared = vlie_inference_call_selection::unstable_smartcast::declared_members(ctx, args, &known)
-        .filter(|declared| callee.takes::<Walk>(ctx, expr_id, args, declared));
+    let declared =
+        vlie_inference_call_selection::unstable_smartcast::declared_members(ctx, args, &known)
+            .filter(|declared| callee.takes::<Walk>(ctx, expr_id, args, declared));
     let known = declared.as_ref().unwrap_or(&known);
     let targets = callee.expected::<Walk>(ctx, expr_id, args, known);
     let disagreements = callee.disagreements::<Walk>(ctx, expr_id, args, known);

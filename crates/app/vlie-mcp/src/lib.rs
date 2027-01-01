@@ -77,8 +77,8 @@
 
 pub mod notify;
 mod protocol;
-pub mod result;
 pub mod rate_limits;
+pub mod result;
 mod session;
 
 use std::path::{Path, PathBuf};

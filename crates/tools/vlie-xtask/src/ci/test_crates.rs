@@ -42,7 +42,8 @@ pub(crate) fn run(args: &TestCratesArgs) -> Result<ExitCode> {
             .context("running cargo-nextest")?;
         writeln!(std::io::stdout(), "::endgroup::").expect("writing task output");
         if !status.success() {
-            writeln!(std::io::stdout(), "::error::the tests of {krate} failed").expect("writing task output");
+            writeln!(std::io::stdout(), "::error::the tests of {krate} failed")
+                .expect("writing task output");
             failed.push(krate);
         }
     }
@@ -84,4 +85,3 @@ pub fn command(root: &Path, args: &TestCratesArgs, krate: &str) -> Command {
     }
     command
 }
-

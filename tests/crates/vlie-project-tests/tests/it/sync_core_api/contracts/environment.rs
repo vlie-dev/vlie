@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_core::SyncEnvironment;
     #[cfg(unix)]
     use std::{path::Path, time::Duration};
+    use vlie_sync_core::SyncEnvironment;
 
     #[cfg(unix)]
     fn environment(variables: &[(&str, &str)]) -> SyncEnvironment {

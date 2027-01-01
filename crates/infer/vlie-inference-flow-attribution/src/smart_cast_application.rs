@@ -14,13 +14,13 @@ use vlie_type_model::{InferTy, Nullability, Type};
 use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_candidate_preparation::value_member_lookup::local_property_instability;
-use vlie_inference_type_lookup::body_scope_type_lookup::member_property_stability;
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_inference_member_attribution::member_access_and_type_resolution::implicit_receiver_for_owner;
 use vlie_inference_type_attribution::member_type_projection::CalleeCast;
 use vlie_inference_type_attribution::member_type_projection::note_smart_cast;
 use vlie_inference_type_attribution::member_type_projection::record_local_smartcast;
+use vlie_inference_type_lookup::body_scope_type_lookup::member_property_stability;
 
 /// The demand on a local read is the same when the local is captured by a
 /// class member. A binding representing a property gets property stability.
@@ -245,35 +245,32 @@ pub fn member_callee_cast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         Expr::Call { method_name, .. } => method_name.clone(),
         _ => SmolStr::default(),
     };
-    let stability =
-        match (on, &ctx.bwsm.body.exprs[call]) {
-            (
-                vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn::Written,
-                Expr::Call {
-                    receiver: Some(recv),
-                    ..
-                },
-            ) => {
-                vlie_inference_contract_attribution_kotlin::narrow_places::receiver_chain_stability::<
-                    Walk,
-                >(ctx, *recv, owner, member_index, &callee_name)
-            }
-            _ => match member_property_stability(
-                ctx,
-                owner,
-                member_index,
-                implicit_receiver_for_owner(ctx, owner),
-            ) {
-                Some(Ok(())) => ChainStability::Stable {
-                    is_kotlin_property: true,
-                },
-                Some(Err(kind)) => ChainStability::Unstable {
-                    kind,
-                    property_name: callee_name,
-                },
-                None => ChainStability::Untrackable,
+    let stability = match (on, &ctx.bwsm.body.exprs[call]) {
+        (
+            vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn::Written,
+            Expr::Call {
+                receiver: Some(recv),
+                ..
             },
-        };
+        ) => vlie_inference_contract_attribution_kotlin::narrow_places::receiver_chain_stability::<
+            Walk,
+        >(ctx, *recv, owner, member_index, &callee_name),
+        _ => match member_property_stability(
+            ctx,
+            owner,
+            member_index,
+            implicit_receiver_for_owner(ctx, owner),
+        ) {
+            Some(Ok(())) => ChainStability::Stable {
+                is_kotlin_property: true,
+            },
+            Some(Err(kind)) => ChainStability::Unstable {
+                kind,
+                property_name: callee_name,
+            },
+            None => ChainStability::Untrackable,
+        },
+    };
     match stability {
         ChainStability::Stable {
             is_kotlin_property: true,

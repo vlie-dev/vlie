@@ -17,7 +17,6 @@ use super::Host;
 use super::REFUSED;
 use super::UNHEALTHY;
 use super::entry::Entry;
-use crate::daemon_target::EntryDaemon;
 use super::entry::McpState;
 use super::format_error_chain;
 use super::named;
@@ -26,6 +25,7 @@ use crate::agents;
 use crate::agents::Scope;
 use crate::cli::AgentScope;
 use crate::cli::AgentTarget;
+use crate::daemon_target::EntryDaemon;
 use crate::skills;
 use crate::skills::SkillsStatus;
 

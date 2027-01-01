@@ -182,4 +182,3 @@ pub fn notes(tag: &str, commit: &str, failed: &Failures, url: &str) -> String {
     );
     text
 }
-

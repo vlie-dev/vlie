@@ -4,10 +4,10 @@
 mod cases {
     use serde_json::json;
 
-    use vlie_xtask_release::release::readiness::*;
-    use std::fs;
     use serde_json::Value;
+    use std::fs;
     use vlie_xtask_core::workspace::workspace_root;
+    use vlie_xtask_release::release::readiness::*;
 
     fn run(id: u64, event: &str, branch: &str, commit: &str, conclusion: &str) -> Value {
         json!({

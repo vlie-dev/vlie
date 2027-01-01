@@ -3,9 +3,9 @@
 
 //! Command-line entry point for the conformance oracle and verdict runner.
 
-use vlie_oracle::{oracle, verdict};
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use vlie_oracle::{oracle, verdict};
 
 #[derive(Parser)]
 #[command(

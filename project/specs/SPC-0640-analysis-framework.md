@@ -268,21 +268,22 @@ stack), `semantic_diagnostics` (Rowan `descendants` cursor), and
 non-recursive, as are expression typing
 (`crates/infer/vlie-inference-bodies/src/worklist_walk.rs`) and
 import-map construction
-(`crates/frontend/vlie-declaration-resolution/src/import_map.rs`). The Java
-checked-exception diagnostic walk inside inference uses a task stack for
-HIR traversal and for handler, catch, and lambda scopes, and its
-collection of each `try` body's thrown set uses another (`SPC-0650`).
-The jump-diagnostics walker inside `vlie-cfg-queries::kotlin_jumps` uses
-a task worklist with `vlie_hir_queries::each_child` for ordinary HIR
-children and explicit frame entry, frame exit, and jump-check tasks
-(SPC-0620). CFG construction in `builder.rs` drives Java and Kotlin HIR
-lowering with one task worklist for expressions, statements, and their
-continuations (SPC-0620). It uses explicit pattern worklists in
-`collect_pat_bindings` and `pat_is_irrefutable`. The binding walk visits
-patterns in source order and takes the bindings of the first `Or`
-alternative. The Java capture collector uses a task worklist for HIR
-visits and lambda and guard frames, with a separate operand worklist for
-guard bindings. JPMS exported API signature traversal in
+(`crates/frontend/vlie-declaration-resolution/src/import_map.rs`). The
+Java checked-exception diagnostic walk inside inference uses a task
+stack for HIR traversal and for handler, catch, and lambda scopes, and
+its collection of each `try` body's thrown set uses another
+(`SPC-0650`). The jump-diagnostics walker inside
+`vlie-cfg-queries::kotlin_jumps` uses a task worklist with
+`vlie_hir_queries::each_child` for ordinary HIR children and explicit
+frame entry, frame exit, and jump-check tasks (SPC-0620). CFG
+construction in `builder.rs` drives Java and Kotlin HIR lowering with
+one task worklist for expressions, statements, and their continuations
+(SPC-0620). It uses explicit pattern worklists in `collect_pat_bindings`
+and `pat_is_irrefutable`. The binding walk visits patterns in source
+order and takes the bindings of the first `Or` alternative. The Java
+capture collector uses a task worklist for HIR visits and lambda and
+guard frames, with a separate operand worklist for guard bindings. JPMS
+exported API signature traversal in
 `module_graph/exports_leaks/type_syntax.rs` uses explicit worklists for
 nested class qualifiers, generic arguments, wildcard bounds, and array
 element types, visiting nested type arguments before the enclosing name.

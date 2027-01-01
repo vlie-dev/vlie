@@ -17,8 +17,8 @@ use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{RestoreOutcome, WriteError, WriteOptions, WriteOutcome};
 use {
-    vlie_ide_edit::code_action_api::{CodeActionKind, CodeAction},
     vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
+    vlie_ide_edit::code_action_api::{CodeAction, CodeActionKind},
 };
 
 use crate::output::line_col_utf16;
@@ -471,8 +471,14 @@ pub fn select_view_action(
         match target {
             FixTarget::File(_) => {
                 if best.is_none()
-                    && let Some(action) =
-                        find_file_action(db, view.sf, &shown_diags, &layout, code_action_id, offered)
+                    && let Some(action) = find_file_action(
+                        db,
+                        view.sf,
+                        &shown_diags,
+                        &layout,
+                        code_action_id,
+                        offered,
+                    )
                 {
                     return Some((view.sf, action, options));
                 }
@@ -564,7 +570,12 @@ fn find_file_action(
         None,
         &[],
         shown,
-        &|kind| matches!(kind, CodeActionKind::OrganizeImports | CodeActionKind::FixAll),
+        &|kind| {
+            matches!(
+                kind,
+                CodeActionKind::OrganizeImports | CodeActionKind::FixAll
+            )
+        },
         layout,
     );
     for action in &actions {

@@ -8,10 +8,10 @@ use std::future::Future;
 use std::io;
 use std::time::Duration;
 
+use crate::daemon::{self, CALL_ID, Call, Method, Outcome};
 use serde_json::{Value, json, value::RawValue};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
-use crate::daemon::{self, CALL_ID, Call, Method, Outcome};
 use vlie_ipc::jsonrpc::{Envelope, Frame, FrameDecoder, INTERNAL_ERROR, Rejection, encode};
 use vlie_ipc::{Channel, Message, StreamKind};
 
@@ -56,7 +56,8 @@ const INPUT_END: Message = Message::StreamEnd {
 };
 
 /// The host opens input after the daemon grants its first credit.
-pub type InputReader = dyn Fn(Option<watch::Sender<Option<Instant>>>) -> mpsc::Receiver<Vec<u8>> + Send + Sync;
+pub type InputReader =
+    dyn Fn(Option<watch::Sender<Option<Instant>>>) -> mpsc::Receiver<Vec<u8>> + Send + Sync;
 
 /// The resources shared across the original and replacement connections.
 pub struct Conversation<'a> {
@@ -379,7 +380,10 @@ impl Bridge {
     ///
     /// # Errors
     /// Returns an error if the output sink closes.
-    pub async fn retire_server(&mut self, output: &mpsc::Sender<Chunk>) -> Result<(), vlie_ipc::Error> {
+    pub async fn retire_server(
+        &mut self,
+        output: &mpsc::Sender<Chunk>,
+    ) -> Result<(), vlie_ipc::Error> {
         for (id, _) in std::mem::take(&mut self.server_requests) {
             self.send_editor(
                 &json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":id}}),

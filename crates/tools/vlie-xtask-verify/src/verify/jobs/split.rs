@@ -3,9 +3,9 @@
 
 //! A subject job's test selection and tool prerequisites.
 
-use std::collections::{BTreeMap, BTreeSet};
-use serde::Serialize;
 use super::TestTool;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A job that runs the tests of some crates.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -27,4 +27,3 @@ pub struct CrateJob {
     #[serde(default)]
     pub test_ids: BTreeMap<String, BTreeSet<String>>,
 }
-

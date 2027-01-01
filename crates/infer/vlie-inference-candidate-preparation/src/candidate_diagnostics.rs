@@ -78,7 +78,10 @@ pub trait ReceiverSelectionOps<'db>: Sized {
     /// is typed only for recovery (JLS 15.12.2).
     fn diagnosed(
         ctx: &mut InferenceContext<'db>,
-        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<'_, 'db>,
+        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<
+            '_,
+            'db,
+        >,
         site: Type<'db>,
         candidates: &[ResolvedName<'db>],
         selection: CallSelection<'db>,
@@ -91,7 +94,10 @@ impl<'db> ReceiverSelectionOps<'db> for vlie_inference_context::state::ReceiverS
     /// is typed only for recovery (JLS 15.12.2).
     fn diagnosed(
         ctx: &mut InferenceContext<'db>,
-        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<'_, 'db>,
+        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<
+            '_,
+            'db,
+        >,
         site: Type<'db>,
         candidates: &[ResolvedName<'db>],
         selection: CallSelection<'db>,

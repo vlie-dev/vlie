@@ -13,16 +13,16 @@ use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-pub use vlie_inference_receiver_lookup::operator_candidate_shapes::is_unknown;
 pub use vlie_inference_expression_disambiguation::operator_argument_types::argument_types;
+pub use vlie_inference_receiver_lookup::operator_candidate_shapes::is_unknown;
 
 use vlie_inference_call_selection::kotlin_call_diagnostics::KotlinChoice;
 use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::state::Applicability;
 use vlie_inference_context::state::CallCandidates;
 use vlie_inference_context::state::Candidate;
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 
 use vlie_inference_candidate_mapping::extension_operator_cache_key::extension_cache_key;
 use vlie_inference_candidate_mapping::operator_extension_lookup::is_operator;
@@ -511,8 +511,11 @@ impl<'a, 'db> Search<'a, 'db> {
         &self,
         candidate: &Candidate<'db>,
     ) -> bool {
-        vlie_inference_callback_attribution::method_reference_attribution::potentially_applicable(self.ctx, candidate, self.call.args)
-            && self.applies::<Walk>(candidate)
+        vlie_inference_callback_attribution::method_reference_attribution::potentially_applicable(
+            self.ctx,
+            candidate,
+            self.call.args,
+        ) && self.applies::<Walk>(candidate)
     }
 
     /// Whether the extension `name` takes the call's arguments on a value of
@@ -844,15 +847,18 @@ impl<'db> Selected<'db> {
                     call.expr_id,
                     &candidate.name,
                 );
-                let result = vlie_inference_call_completion::call_result_completion::type_selected_member::<Walk>(
-                    ctx,
-                    call.expr_id,
-                    &candidate,
-                    call.arg_tys,
-                    call.args,
-                    call.type_args,
-                    Some(site),
-                );
+                let result =
+                    vlie_inference_call_completion::call_result_completion::type_selected_member::<
+                        Walk,
+                    >(
+                        ctx,
+                        call.expr_id,
+                        &candidate,
+                        call.arg_tys,
+                        call.args,
+                        call.type_args,
+                        Some(site),
+                    );
                 match result {
                     Some(InferTy::Resolved(ty)) => InferTy::Resolved(
                         vlie_inference_context::context::substitute_enclosing(ctx.db, outer, ty),

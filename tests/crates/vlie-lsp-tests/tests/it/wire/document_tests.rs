@@ -14,9 +14,9 @@ use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 use vlie_salsa::{Db, VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 
+use vlie_ide_declaration_rendering::library::extracted_document_path;
 use vlie_lsp_protocol::position::Encoding;
 use vlie_lsp_protocol::uri;
-use vlie_ide_declaration_rendering::library::extracted_document_path;
 use vlie_lsp_session::server::ServerState;
 
 fn close(state: &mut ServerState, uri: gen_lsp_types::Uri) {

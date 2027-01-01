@@ -3,7 +3,7 @@
 
 mod cases {
     use serde_json::json;
-    use vlie_script_api::skills::{Catalog, read, extract, embedded_catalog};
+    use vlie_script_api::skills::{Catalog, embedded_catalog, extract, read};
 
     #[test]
     fn skill_prompt_relevance() {
@@ -12,10 +12,7 @@ mod cases {
         let mut total = 0;
         let mut missed = Vec::new();
         let mut least_expected_score = f64::INFINITY;
-        for line in
-            include_str!("../../skill-prompts.tsv")
-                .lines()
-        {
+        for line in include_str!("../../skill-prompts.tsv").lines() {
             let mut fields = line.splitn(3, '\t');
             let skill = fields.next().unwrap();
             let section = fields.next().unwrap();
@@ -44,11 +41,7 @@ mod cases {
         }
         let mut strongest_unrelated_score: f64 = 0.0;
         let mut unrelated_count = 0;
-        for prompt in include_str!(
-            "../../unrelated-skill-prompts.txt"
-        )
-        .lines()
-        {
+        for prompt in include_str!("../../unrelated-skill-prompts.txt").lines() {
             let unrelated = read(None, Some(prompt)).unwrap();
             unrelated_count += 1;
             for hit in unrelated.as_array().unwrap() {
@@ -126,10 +119,7 @@ mod cases {
             assert_eq!(read(None, Some(prompt)).unwrap(), json!([]));
         }
         for section in embedded_catalog().sections() {
-            assert_eq!(
-                read(Some(section.0), None).unwrap(),
-                json!(section.1)
-            );
+            assert_eq!(read(Some(section.0), None).unwrap(), json!(section.1));
         }
         assert!(read(Some("workspace/skills/evil"), None).is_none());
     }

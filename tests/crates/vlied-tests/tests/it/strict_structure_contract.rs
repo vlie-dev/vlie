@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlied_check::{strict::*, CheckError};
 use vlie_vfs::Vfs;
+use vlied_check::{CheckError, strict::*};
 
 #[test]
 fn strict_check_reports_injected_arena_violation_in_each_language() {

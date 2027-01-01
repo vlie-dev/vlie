@@ -9,8 +9,8 @@ use std::io::{self, ErrorKind, Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use same_file::Handle;
 use crate::daemon::{self, Control, ControlReply, LOG_KEPT};
+use same_file::Handle;
 use vlie_ipc::Endpoint;
 
 use super::{ask, connect};
@@ -85,7 +85,6 @@ impl<'a> Reader<'a> {
     pub fn bytes_read(&self) -> usize {
         self.bytes_read
     }
-
 
     /// Start a reader for the named daemon log.
     pub fn new(path: &'a Path) -> Self {

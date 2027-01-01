@@ -17,8 +17,8 @@
 //! copies repeat each other's packages, so cross-module name resolution is
 //! less varied than in a real monorepo, which ADR-0435 accepts.
 
-use std::io::Write as _;
 use std::io::ErrorKind;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -62,10 +62,20 @@ pub fn run(args: &WorkspaceBenchArgs) -> Result<()> {
 
     let marker = out.join(".vlie/project.json");
     if marker.exists() {
-        writeln!(std::io::stderr(), "Reusing the workspace at {}", out.display()).expect("failed printing to stderr");
+        writeln!(
+            std::io::stderr(),
+            "Reusing the workspace at {}",
+            out.display()
+        )
+        .expect("failed printing to stderr");
     } else {
         let files = assemble(&corpus, &out, args.files)?;
-        writeln!(std::io::stderr(), "Assembled {files} source files at {}", out.display()).expect("failed printing to stderr");
+        writeln!(
+            std::io::stderr(),
+            "Assembled {files} source files at {}",
+            out.display()
+        )
+        .expect("failed printing to stderr");
     }
     if args.assemble_only {
         return Ok(());

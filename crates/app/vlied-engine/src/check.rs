@@ -3,13 +3,16 @@
 
 //! Single-pass and retained-session entry points for the check command.
 
+use crate::{WorkspaceSession, relativize, workspace_session};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_vfs::Vfs;
-use vlied_check::{CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, Measure, Surroundings, LoadedCheckContext, check_snapshot, run_loaded_check};
 use vlied_check::load::{LoadOptions, Sources, load_ref_overlay, run_cancellable_load};
-use crate::{WorkspaceSession, relativize, workspace_session};
+use vlied_check::{
+    CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, LoadedCheckContext,
+    Measure, Surroundings, check_snapshot, run_loaded_check,
+};
 
 /// Bootstraps a Salsa workspace at `project_dir` and runs the full diagnostic
 /// catalog (every pipeline stage, via [`vlie_analysis::all_diagnostics`]) over
@@ -228,10 +231,9 @@ impl WorkspaceSession {
         let mut fallback_sources = Vec::new();
         if let Some(editor) = &self.editor {
             let result = loop {
-                match workspace_session::editor::snapshot_result(
-                    self.cancellation.as_ref(),
-                    || self.check_editor(request),
-                ) {
+                match workspace_session::editor::snapshot_result(self.cancellation.as_ref(), || {
+                    self.check_editor(request)
+                }) {
                     Err(CheckError::Editor(error)) if error.can_retry() => {}
                     result => break result,
                 }

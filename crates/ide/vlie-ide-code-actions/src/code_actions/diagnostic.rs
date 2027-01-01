@@ -18,7 +18,8 @@ use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use super::import::{ImportCandidate, import_candidates};
 use super::qualify::NameUse;
 use super::{
-    CodeActionKind, CodeActionData, LanguageLevel, PROVIDERS, CodeActionContext, quick_actions, supports,
+    CodeActionContext, CodeActionData, CodeActionKind, LanguageLevel, PROVIDERS, quick_actions,
+    supports,
 };
 use crate::formatting::FormatOptions;
 use crate::imports::{ImportBlock, declares_top_level};

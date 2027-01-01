@@ -231,13 +231,13 @@ dropped.
 | The package version is `API_VERSION`                                                   | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                    |
 | The world's host functions are a pinned list, with no export                           | `tests/crates/vlie-extension-abi-tests/tests/it/wit.rs`                    |
 | Same major and older minor accepted; newer minor or other major refused                | `crates/ext/vlie-extension-abi/src/version.rs`                             |
-| A change under `wit/` selects the `vlie-extension-abi` and `vlie-extension-wasm` tests | `tests/crates/vlie-xtask-tests/tests/verify_contracts/scope.rs`                 |
-| Engine settings, store freshness, fuel accounting, limits, and cancellation            | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`                              |
-| Forbidden imports, tampered binaries, and the reviewed linker                          | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`                              |
+| A change under `wit/` selects the `vlie-extension-abi` and `vlie-extension-wasm` tests | `tests/crates/vlie-xtask-tests/tests/verify_contracts/scope.rs`            |
+| Engine settings, store freshness, fuel accounting, limits, and cancellation            | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
+| Forbidden imports, tampered binaries, and the reviewed linker                          | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
 | Every semantic import checks cancellation and returns no answer when unavailable       | `crates/ext/vlie-extension-wasm/src/imports.rs`                            |
 | Failed packs produce warnings while other extensions continue                          | `tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs` |
-| Second load of a cached pack deserializes without recompiling                          | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`                              |
-| Changing an engine setting or `wasmtime` version misses the cache                      | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`                              |
-| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back     | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`                              |
-| Unsafe or unwritable cache directories fail closed to source compilation               | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`                              |
-| Concurrent cache loads never observe partial files                                     | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`                              |
+| Second load of a cached pack deserializes without recompiling                          | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
+| Changing an engine setting or `wasmtime` version misses the cache                      | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
+| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back     | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
+| Unsafe or unwritable cache directories fail closed to source compilation               | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |
+| Concurrent cache loads never observe partial files                                     | `tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`      |

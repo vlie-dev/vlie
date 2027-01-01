@@ -416,7 +416,8 @@ three or more times in 60 seconds.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/document_sync.rs]
 
@@ -529,7 +530,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs]
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs]
 
 The server SHOULD compute diagnostics 200 ms after the last edit to a
 file, so rapid edits produce a single publish.
@@ -574,7 +576,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_request_contracts.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_request_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -593,7 +596,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_indexing_percentage.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_indexing_percentage.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_indexing_wire.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
@@ -782,7 +786,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_request_contracts.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_request_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs]
 
 The LSP server MUST answer `-32802 ServerCancelled` only for a request
@@ -892,7 +897,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs]
 
 When a client supports the non-deprecated form of a structure, the LSP
@@ -1117,7 +1123,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_workspace_pull.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/handler_workspace_pull.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_navigation.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/partial_tests.rs,
@@ -1229,7 +1236,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_save.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
@@ -1414,7 +1422,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/document_link_address_boundaries.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/document_link_address_boundaries.rs,
   tests/crates/vlie-ide-tests/tests/it/view_document_links.rs]
 
 `textDocument/documentLink` MUST return a link for every `http` or
@@ -1492,7 +1501,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/selection_trailing_trivia.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/selection_trailing_trivia.rs,
   tests/crates/vlie-ide-tests/tests/it/core_selection.rs]
 
 `textDocument/selectionRange` MUST return, for each requested position,
@@ -1651,7 +1661,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs]
@@ -1669,7 +1680,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_workspace_pull.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
@@ -1689,7 +1701,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_delivery_save.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs]
@@ -1732,7 +1745,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -1769,7 +1783,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
 
 `textDocument/prepareRename` MUST return the identifier's range and
@@ -1815,7 +1830,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs]
 
 When the client supports `workspace/configuration`, the LSP server MUST
@@ -1834,7 +1850,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs]
 
 When the client sends `workspace/didChangeConfiguration`, the LSP server
@@ -1910,7 +1927,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
@@ -2121,7 +2139,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
@@ -2194,8 +2213,8 @@ keystroke, so an edit's cost has to stay with the documents it affects.
   .github/workflows/lsp-budgets.yml]
 
 Document symbol, folding range, selection range, document link, linked
-editing range and on-type formatting requests SHOULD each answer within 20
-ms at p95 for a document of up to 5,000 lines.
+editing range and on-type formatting requests SHOULD each answer within
+20 ms at p95 for a document of up to 5,000 lines.
 
 These requests read only the open document's syntax, so nothing but the
 document's own size can justify a slower answer. The 20 ms budget is the
@@ -2216,8 +2235,8 @@ default I chose.
 Once the server is at full semantic availability, definition, type
 definition, declaration, implementation, document highlight, inlay hint,
 code action, prepare rename, inline value, code lens and document
-diagnostic requests SHOULD each answer within 50 ms at p95 for a document
-of up to 5,000 lines.
+diagnostic requests SHOULD each answer within 50 ms at p95 for a
+document of up to 5,000 lines.
 
 The record already sets 50 ms as the goal for a warm interactive
 response. These requests answer about one document, so each has to meet
@@ -2229,7 +2248,8 @@ that goal on its own.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
+- tests:
+  [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
   tests/crates/vlie-runtime-tests/tests/scheduler.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
@@ -2703,8 +2723,8 @@ and range sent—and MUST NOT be offered for any diagnostic disabled by
 configuration.
 
 Computing code actions directly from unfiltered analysis diagnostics
-would surface `quickfix` code actions for diagnostics the user explicitly turned off
-or whose published severity and range differ.
+would surface `quickfix` code actions for diagnostics the user
+explicitly turned off or whose published severity and range differ.
 
 LSP 3.18 sections:
 [textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
@@ -2715,7 +2735,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -2840,9 +2861,9 @@ tested in both languages, unless one language has no corresponding
 construct.
 
 Both languages share the same user-facing capabilities, so diagnostics,
-`quickfix` code actions (such as removing unused imports and adding missing
-imports), navigation, and refactoring features MUST maintain parity and
-test coverage across Java and Kotlin.
+`quickfix` code actions (such as removing unused imports and adding
+missing imports), navigation, and refactoring features MUST maintain
+parity and test coverage across Java and Kotlin.
 
 LSP 3.18 sections:
 [language features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#languageFeatures).
@@ -2888,7 +2909,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
@@ -2923,8 +2945,8 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs]
 
 When a client supports preferred code actions, the LSP server MUST mark
-a `quickfix` code action `isPreferred` exactly when it is the only fix its diagnostic
-offers.
+a `quickfix` code action `isPreferred` exactly when it is the only fix
+its diagnostic offers.
 
 An editor applies the preferred fix from one keystroke, so marking one
 of two import candidates would pick a package for the user. A
@@ -3065,10 +3087,10 @@ and it names no `only` kinds, the LSP server MUST leave out source
 actions.
 
 An editor sends that request each time the cursor stops, to decide
-whether to show a light bulb, and shows `quickfix` and `refactor.*` code actions
-there, leaving out `source.*` actions, so organize imports and fix-all would be
-computed for nothing on every move. A request that names a kind, such as
-`source.organizeImports` on save, still gets it.
+whether to show a light bulb, and shows `quickfix` and `refactor.*` code
+actions there, leaving out `source.*` actions, so organize imports and
+fix-all would be computed for nothing on every move. A request that
+names a kind, such as `source.organizeImports` on save, still gets it.
 
 LSP 3.18 sections:
 [textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
@@ -3360,7 +3382,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,

@@ -4,7 +4,6 @@
 mod cases {
     use vlie_sync_maven::reactor::*;
 
-
     fn listed(xml: &str) -> Vec<String> {
         listed_modules(roxmltree::Document::parse(xml).unwrap().root_element())
     }

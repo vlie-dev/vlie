@@ -211,7 +211,11 @@ impl<'d> JvmNames<'d> {
     ///
     /// # Errors
     /// Returns an error for malformed or oversized string-table records.
-    pub fn parse_with_budget(types: &[u8], strings: &'d [String], bytes: usize) -> Result<Self, ProtoError> {
+    pub fn parse_with_budget(
+        types: &[u8],
+        strings: &'d [String],
+        bytes: usize,
+    ) -> Result<Self, ProtoError> {
         let mut records = Vec::new();
         let mut by_index = Vec::new();
         let mut r = Reader::new(types);
@@ -245,7 +249,9 @@ impl<'d> JvmNames<'d> {
     }
 
     /// Bytes charged to the current name-resolution budget.
-    pub fn resolved_bytes(&self) -> usize { self.resolved.borrow().bytes }
+    pub fn resolved_bytes(&self) -> usize {
+        self.resolved.borrow().bytes
+    }
 
     fn resolve(&self, key: NameKey) -> Option<SmolStr> {
         {
@@ -615,7 +621,7 @@ mod fragment;
 pub mod reconcile;
 pub(crate) use fragment::fragment_members;
 pub use reconcile::DiscardedJvmMethod;
+pub use reconcile::jvm_accessor_names;
 pub(crate) use reconcile::{
     append_enum_entries, is_hidden_deprecated, stub_modality, type_nullability,
 };
-pub use reconcile::jvm_accessor_names;

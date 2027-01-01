@@ -310,13 +310,19 @@ pub(crate) fn is_kotlin_builtin_named(package: &str, name: &str) -> bool {
 
 impl Builtin {
     /// Number of interfaces modeled for this builtin.
-    pub fn interface_count(&self) -> usize { self.interfaces.len() }
+    pub fn interface_count(&self) -> usize {
+        self.interfaces.len()
+    }
 }
 
 /// The builtins of every modeled package, including function classes.
 pub fn builtin_descriptors() -> impl Iterator<Item = (&'static str, &'static Builtin)> {
-    PACKAGES.iter().flat_map(|&(package, builtins)| builtins.iter().map(move |builtin| (package, builtin)))
-        .chain(FUNCTION_CLASSES.iter().flat_map(|&(_, package, builtins)| builtins.iter().map(move |builtin| (package, builtin))))
+    PACKAGES
+        .iter()
+        .flat_map(|&(package, builtins)| builtins.iter().map(move |builtin| (package, builtin)))
+        .chain(FUNCTION_CLASSES.iter().flat_map(|&(_, package, builtins)| {
+            builtins.iter().map(move |builtin| (package, builtin))
+        }))
 }
 
 /// Every `(package, simple_name)` of the Kotlin builtins modeled without a

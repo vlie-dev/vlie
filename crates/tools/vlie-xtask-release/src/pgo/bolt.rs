@@ -200,4 +200,3 @@ fn make_executable(binary: &Path) -> Result<()> {
 fn make_executable(_binary: &Path) -> Result<()> {
     anyhow::bail!("BOLT runs on Linux")
 }
-

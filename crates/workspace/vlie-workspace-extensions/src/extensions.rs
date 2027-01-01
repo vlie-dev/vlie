@@ -557,10 +557,16 @@ pub struct ConfigNames {
 
 impl ConfigNames {
     /// Register configuration filenames and their optional import keywords.
-    pub fn from_keywords(keywords: BTreeMap<SmolStr, Option<SmolStr>>) -> Self { Self { keywords } }
+    pub fn from_keywords(keywords: BTreeMap<SmolStr, Option<SmolStr>>) -> Self {
+        Self { keywords }
+    }
 
     /// The import keyword a registered configuration uses.
-    pub fn import_keyword(&self, name: &str) -> Option<&str> { self.keywords.get(name).and_then(|keyword| keyword.as_deref()) }
+    pub fn import_keyword(&self, name: &str) -> Option<&str> {
+        self.keywords
+            .get(name)
+            .and_then(|keyword| keyword.as_deref())
+    }
 
     fn insert_keyword(
         keywords: &mut BTreeMap<SmolStr, Option<SmolStr>>,

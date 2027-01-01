@@ -37,9 +37,7 @@ use self::java::{
     prefix_names_type, push_requires_canonical, report_uncompletable_owner, resolve_import_path,
     resolve_static_member,
 };
-use self::kotlin::{
-    is_object_decl, names_another_classifier, operator_renamed_on_import,
-};
+use self::kotlin::{is_object_decl, names_another_classifier, operator_renamed_on_import};
 
 /// Per-file import resolution result (Layer 1 of name resolution).
 ///

@@ -81,7 +81,9 @@ fn counts(figures: Figures) -> [Count; 3] {
 
 fn comparable_figures(now: Figures, then: Figures) -> bool {
     let pairs = counts(now).into_iter().zip(counts(then));
-    pairs.clone().any(|(now, then)| now.total > 0 && then.total > 0)
+    pairs
+        .clone()
+        .any(|(now, then)| now.total > 0 && then.total > 0)
         && pairs.into_iter().all(|(now, then)| {
             (now.total == 0) == (then.total == 0)
                 && now.covered <= now.total
@@ -103,21 +105,31 @@ fn evidence_pair<'a>(
     then: Option<&'a Report>,
     name: &str,
 ) -> std::result::Result<(&'a CrateEvidence, &'a CrateEvidence), Unavailable> {
-    let then = then.filter(|then| then.schema == SCHEMA && then.mode == Mode::Full)
+    let then = then
+        .filter(|then| then.schema == SCHEMA && then.mode == Mode::Full)
         .ok_or(Unavailable::NoBaseline)?;
     if now.schema != SCHEMA {
         return Err(Unavailable::UnknownTests);
     }
-    let current = now.comparison_crates.get(name).ok_or(Unavailable::UnknownTests)?;
+    let current = now
+        .comparison_crates
+        .get(name)
+        .ok_or(Unavailable::UnknownTests)?;
     let Some(baseline) = then.comparison_crates.get(name) else {
         if then.unit.crates.contains_key(name) || then.unit.test_crates.contains_key(name) {
             return Err(Unavailable::UnknownTests);
         }
-        return Err(if then.comparison_crates.values().any(|old| old.dir == current.dir) {
-            Unavailable::MovedOrRenamed
-        } else {
-            Unavailable::NewCrate
-        });
+        return Err(
+            if then
+                .comparison_crates
+                .values()
+                .any(|old| old.dir == current.dir)
+            {
+                Unavailable::MovedOrRenamed
+            } else {
+                Unavailable::NewCrate
+            },
+        );
     };
     if current.dir != baseline.dir {
         return Err(Unavailable::MovedOrRenamed);
@@ -136,9 +148,14 @@ fn evidence_pair<'a>(
 
 /// The comparable, unit-only reports of a particular crate. These figures
 /// omit the inventory that only a gold runner instruments.
-pub fn unit_reports<'a>(now: &'a Report, then: Option<&'a Report>, name: &str)
-    -> Option<(&'a CrateReport, &'a CrateReport)> {
-    evidence_pair(now, then, name).ok().map(|(now, then)| (&now.report, &then.report))
+pub fn unit_reports<'a>(
+    now: &'a Report,
+    then: Option<&'a Report>,
+    name: &str,
+) -> Option<(&'a CrateReport, &'a CrateReport)> {
+    evidence_pair(now, then, name)
+        .ok()
+        .map(|(now, then)| (&now.report, &then.report))
 }
 
 /// The product's unit-test result. Tool/test crate figures remain separately
@@ -155,14 +172,19 @@ pub fn compare(now: &Report, then: Option<&Report>) -> Comparison {
         };
         comparison.current.add(current);
         comparison.baseline.add(baseline);
-        comparison.comparable.insert(name.clone(), (current, baseline));
+        comparison
+            .comparable
+            .insert(name.clone(), (current, baseline));
         for (now, then) in counts(current).into_iter().zip(counts(baseline)) {
             let order = compare_count(now, then);
             comparison.fell |= order.is_lt();
             comparison.rose |= order.is_gt();
         }
     }
-    for (now, then) in counts(comparison.current).into_iter().zip(counts(comparison.baseline)) {
+    for (now, then) in counts(comparison.current)
+        .into_iter()
+        .zip(counts(comparison.baseline))
+    {
         let order = compare_count(now, then);
         comparison.fell |= order.is_lt();
         comparison.rose |= order.is_gt();
@@ -198,28 +220,42 @@ impl Comparison {
             }
             let now_percent = now.covered as f64 * 100.0 / now.total as f64;
             let then_percent = then.covered as f64 * 100.0 / then.total as f64;
-            Some(format!("{name} {now_percent:.2}% ({:+.2} pp)", now_percent - then_percent))
+            Some(format!(
+                "{name} {now_percent:.2}% ({:+.2} pp)",
+                now_percent - then_percent
+            ))
         };
-        let metrics = ["lines", "regions", "functions"].into_iter()
+        let metrics = ["lines", "regions", "functions"]
+            .into_iter()
             .zip(counts(self.current).into_iter().zip(counts(self.baseline)))
             .filter_map(|(name, (now, then))| metric(name, now, then))
-            .collect::<Vec<_>>().join(", ");
+            .collect::<Vec<_>>()
+            .join(", ");
         let total = self.comparable.len() + self.unavailable.len();
-        format!("Coverage {status}: {metrics} ({}/{total} crates comparable)", self.comparable.len())
+        format!(
+            "Coverage {status}: {metrics} ({}/{total} crates comparable)",
+            self.comparable.len()
+        )
     }
 }
 
 /// Exact fixture sets and crate identity must match before displaying a gold
 /// before figure. Old reports without fixture identities remain readable.
 pub fn gold_comparable(now: &Report, then: &Report, division: &str) -> bool {
-    now.schema == SCHEMA && then.schema == SCHEMA
-        && now.gold_inputs.get(division).is_some_and(|ids| !ids.is_empty() && then.gold_inputs.get(division) == Some(ids))
+    now.schema == SCHEMA
+        && then.schema == SCHEMA
+        && now
+            .gold_inputs
+            .get(division)
+            .is_some_and(|ids| !ids.is_empty() && then.gold_inputs.get(division) == Some(ids))
 }
 
 /// Whether a crate keeps the same name and directory in two reports.
 pub fn same_crate(now: &Report, then: &Report, name: &str) -> bool {
     now.comparison_crates.get(name).is_some_and(|evidence| {
-        then.comparison_crates.get(name).is_some_and(|old| old.dir == evidence.dir)
+        then.comparison_crates
+            .get(name)
+            .is_some_and(|old| old.dir == evidence.dir)
     })
 }
 
@@ -240,12 +276,16 @@ pub struct CompareArgs {
 }
 
 pub fn run(args: &CompareArgs) -> Result<()> {
-    let read = |folder: &std::path::Path| read_report(folder).unwrap_or_else(|error| {
-        let _ = writeln!(std::io::stdout(), "::warning::coverage reports: {error:#}");
-        None
-    });
+    let read = |folder: &std::path::Path| {
+        read_report(folder).unwrap_or_else(|error| {
+            let _ = writeln!(std::io::stdout(), "::warning::coverage reports: {error:#}");
+            None
+        })
+    };
     let now = read(&args.report);
     let then = args.baseline.as_deref().and_then(read);
-    let comparison = now.as_ref().map_or_else(Comparison::default, |now| compare(now, then.as_ref()));
+    let comparison = now
+        .as_ref()
+        .map_or_else(Comparison::default, |now| compare(now, then.as_ref()));
     publish(&comparison)
 }

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_sync_maven::extras::*;
     use std::path::{Path, PathBuf};
     use vlie_sync_maven::compiler::JavaLevel;
+    use vlie_sync_maven::extras::*;
 
     #[test]
     fn parses_java21_extra_execution_and_custom_generated_dir() {

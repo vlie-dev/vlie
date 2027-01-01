@@ -440,4 +440,3 @@ pub fn dependency_config(
         direct: true,
     })
 }
-

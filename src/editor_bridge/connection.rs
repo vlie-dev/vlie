@@ -5,16 +5,16 @@
 
 use std::collections::VecDeque;
 
+use crate::daemon::{CALL_ID, CHUNK, Method};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
-use crate::daemon::{CALL_ID, CHUNK, Method};
 use vlie_ipc::jsonrpc::FrameDecoder;
 use vlie_ipc::{Message, Sender, StreamKind};
 
 use super::Chunk;
-use crate::editor_replay::frame;
 use super::{REPLAY_TIMEOUT, RETRY_LIMIT, RETRY_WINDOW};
+use crate::editor_replay::frame;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 /// The stages of initializing a replacement and carrying live traffic.

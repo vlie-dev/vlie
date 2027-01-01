@@ -78,10 +78,7 @@ fn jdk_modules_for_resolved_archive<'db>(
 /// compilation's `--release` or `PlatformArchive` selects: the workspace's
 /// graph itself when that is the workspace's default JDK, else its project
 /// modules, shared without cloning, beside that archive's modules.
-pub fn graph_with_jdk(
-    db: &dyn Db,
-    archive: Option<vlie_salsa::JarId<'_>>,
-) -> Arc<ModuleGraph> {
+pub fn graph_with_jdk(db: &dyn Db, archive: Option<vlie_salsa::JarId<'_>>) -> Arc<ModuleGraph> {
     let base = module_graph(db);
     if archive == vlie_library_index::jdk_module_archive_for_release(db, None) {
         return base;

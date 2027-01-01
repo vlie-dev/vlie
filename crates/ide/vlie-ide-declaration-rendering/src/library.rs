@@ -475,7 +475,6 @@ fn symbol_of<'db>(id: vlie_hir_queries::MemberId<'db>, member: &MemberStub) -> D
     }
 }
 
-
 /// Where `kind` is declared: its source declaration, or else its
 /// declaration in the document of the library class's copy the compilation
 /// of `from`, the requesting file, reads (ADR-0571).

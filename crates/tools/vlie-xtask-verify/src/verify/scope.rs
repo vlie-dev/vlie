@@ -184,9 +184,12 @@ fn is_tooling(path: &str) -> bool {
 /// the clients to the names the server sends, and the pages to the clients.
 pub fn test_readers(path: &str) -> &'static [&'static str] {
     match path {
-        "editors/emacs/vlie.el" | "editors/neovim/lua/vlie/highlights.lua" => {
-            &["vlie-ide-semantic-tokens", "vlie-ide-tests", "vlie-xtask", "vlie-xtask-tests"]
-        }
+        "editors/emacs/vlie.el" | "editors/neovim/lua/vlie/highlights.lua" => &[
+            "vlie-ide-semantic-tokens",
+            "vlie-ide-tests",
+            "vlie-xtask",
+            "vlie-xtask-tests",
+        ],
         "editors/sublime/LSP-vlie.sublime-settings"
         | "editors/vim/coc-vlie/src/highlights.ts"
         | "editors/vscode/package.json"
@@ -210,9 +213,13 @@ pub fn test_readers(path: &str) -> &'static [&'static str] {
         | "editors/zed/languages/kotlin/tasks.json"
         | "grammars/tree-sitter/pins.toml"
         | "guide/src/SUMMARY.md"
-        | "guide/src/supported-platforms.md" => &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"],
+        | "guide/src/supported-platforms.md" => {
+            &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"]
+        }
         // The guide has one page for each client, and names it.
-        _ if path.starts_with("guide/src/editors/") => &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"],
+        _ if path.starts_with("guide/src/editors/") => {
+            &["vlie-xtask", "vlie-xtask-guide", "vlie-xtask-tests"]
+        }
         _ if path.starts_with("editors/")
             && path.ends_with("/README.md")
             && path.matches('/').count() == 2 =>
@@ -682,4 +689,3 @@ fn diagnostic_theme_filter(path: &str) -> Option<String> {
     let theme = parts.next()?;
     Some(format!("tests/diagnostics/{lang}/{theme}/"))
 }
-

@@ -25,9 +25,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                          |
+| Field                   | Value                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Implemented**                                                                                                                                                                            |
 | Owning crates / modules | `crates/ide/vlie-ide-semantic-tokens/src/lib.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-protocol/src/registration.rs`, `crates/app/vlie-lsp-delivery/src/refresh.rs` |
 
 The service returns no tokens at `Lexical`. Full, delta and range

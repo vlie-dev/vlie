@@ -60,7 +60,10 @@ impl<'db> CallCandidate<'db> {
     pub fn applies<Walk: vlie_inference_context::ExprWalk<'db>>(
         &self,
         ctx: &InferenceContext<'db>,
-        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<'_, 'db>,
+        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<
+            '_,
+            'db,
+        >,
         receiver: Type<'db>,
     ) -> bool {
         match self {
@@ -107,7 +110,10 @@ impl<'db> CallCandidate<'db> {
     pub fn invoke<Walk: vlie_inference_context::ExprWalk<'db>>(
         &self,
         ctx: &mut InferenceContext<'db>,
-        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<'_, 'db>,
+        call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<
+            '_,
+            'db,
+        >,
         receiver: Type<'db>,
         fallback: vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback,
     ) -> Option<InferTy<'db>> {

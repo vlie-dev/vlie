@@ -20,11 +20,11 @@ use vlie_analysis::DriverEvent;
 use vlie_ide_diagnostic_reports::Demand;
 
 use super::Wire;
+use vlie_lsp_delivery::Target;
 use vlie_lsp_protocol::router::Router;
 use vlie_lsp_protocol::uri;
 use vlie_lsp_scheduling::priority::Budget;
 use vlie_lsp_scheduling::revisions::Reruns;
-use vlie_lsp_delivery::Target;
 use vlie_lsp_session::delivery::{batch, delivered_views};
 use vlie_lsp_session::executor::{on_job, spawn_resuming_job};
 use vlie_lsp_session::idle::test_utils::{Logs, log_queries};

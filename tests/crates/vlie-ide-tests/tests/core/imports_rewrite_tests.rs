@@ -14,8 +14,8 @@ use vlie_salsa::{AvailabilityLevel, Language, SourceFile, TestDb};
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
 use {
-    vlie_ide_edit::code_action_api::{CodeActionKind, CodeAction},
     vlie_ide_code_actions::code_actions::{code_actions, compute_code_action},
+    vlie_ide_edit::code_action_api::{CodeAction, CodeActionKind},
 };
 
 /// A workspace whose first file is `main`, at `m/Main.java`.

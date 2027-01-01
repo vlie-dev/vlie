@@ -35,8 +35,7 @@ pub use hierarchy::{
 };
 pub use import_map::{
     FileImportMap, StaticImport, declaring_file_name, file_import_map, import_map_with,
-    members_imported_from, resolution_diagnostics, static_imports,
-    uncompletable_prefix,
+    members_imported_from, resolution_diagnostics, static_imports, uncompletable_prefix,
 };
 pub use receivers::{
     MemberUse, bound_offers_member, class_inherits_member_type, class_on_path, dsl_markers_of,

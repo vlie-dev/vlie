@@ -10,7 +10,7 @@ use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 
 use super::qualify::NameUse;
-use super::{CodeActionData, CodeActionProvider, CodeActionContext};
+use super::{CodeActionContext, CodeActionData, CodeActionProvider};
 
 /// Import a type an unresolved name names (REQ-8770), in Java and Kotlin.
 pub(super) struct AddImport;
@@ -56,7 +56,8 @@ impl CodeActionProvider for AddImport {
             return Vec::new();
         };
         let (db, file) = context.file();
-        let choices = super::diagnostic::diagnostic_code_action_choices(context, diagnostic, name).into_owned();
+        let choices = super::diagnostic::diagnostic_code_action_choices(context, diagnostic, name)
+            .into_owned();
         // Read only where a candidate has to be qualified.
         let site = LazyCell::new(|| NameUse::find(context.root(), diagnostic.range, name));
         choices

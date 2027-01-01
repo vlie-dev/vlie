@@ -14,7 +14,7 @@ states: [REQ-8975, REQ-8976, REQ-8977, REQ-8978, REQ-8979, REQ-8980]
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme metadata                | Theme `54` (`Category::SimplifiableLibraryCalls`), slug `simplifiable-library-calls`, directory `54-simplifiable-library-calls`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                      |
 | Implemented codes (`kind.rs`) | `6` (`J54001 TemporaryObjectOnStringParse`: `REQ-8975`; `J54002 TemporaryObjectOnToString`: `REQ-8976`; `J54003 ManualPrimitiveHashCode`: `REQ-8977`; `J54004 HashOfHashCode`: `REQ-8978`; `J54005 DoubleDateComparison`: `REQ-8979`; `J54006 ManualHashCombination`: `REQ-8980`), `3` gold fixtures each |
-| Emitting crates               | `vlie-analysis` (`crates/analysis/vlie-analysis-hir-java/src/java/library_calls/mod.rs`, matching through `crates/analysis/vlie-analysis-hir-java/src/java/jdk_methods.rs`); the `quickfix` code action in `vlie-ide-edit` (`replace_text.rs`)                                                                         |
+| Emitting crates               | `vlie-analysis` (`crates/analysis/vlie-analysis-hir-java/src/java/library_calls/mod.rs`, matching through `crates/analysis/vlie-analysis-hir-java/src/java/jdk_methods.rs`); the `quickfix` code action in `vlie-ide-edit` (`replace_text.rs`)                                                            |
 
 ## Scope
 
@@ -79,20 +79,20 @@ own switch per body (`REQ-3915`).
 
 ### The rewrite
 
-Each diagnostic carries its `quickfix` code action as a `TextReplacement`
-(`SPC-0230`): the range, the text, the title and the types the text
-names by their simple names. The `ReplaceText` provider writes such a
-type in full (`java.lang.Integer`, `java.util.Objects`) where an import,
-a class of the file, a type parameter or a variable in scope takes the
-simple name, and otherwise by its simple name, importing a type outside
-`java.lang` unless an import already brings it in. It offers no fix
-where the first segment of the full name means a type or a variable (JLS
-6.4.2). It puts a space between the new text and an identifier character
-next to the range, so a rewrite never fuses with the token before or
-after it. `Fix all` applies the imports of its rewrites as one
-insertion. The provider offers it as the only fix of the diagnostic
-(`SPC-0370`). Analyzing a rewritten source reports neither the code nor
-an error.
+Each diagnostic carries its `quickfix` code action as a
+`TextReplacement` (`SPC-0230`): the range, the text, the title and the
+types the text names by their simple names. The `ReplaceText` provider
+writes such a type in full (`java.lang.Integer`, `java.util.Objects`)
+where an import, a class of the file, a type parameter or a variable in
+scope takes the simple name, and otherwise by its simple name, importing
+a type outside `java.lang` unless an import already brings it in. It
+offers no fix where the first segment of the full name means a type or a
+variable (JLS 6.4.2). It puts a space between the new text and an
+identifier character next to the range, so a rewrite never fuses with
+the token before or after it. `Fix all` applies the imports of its
+rewrites as one insertion. The provider offers it as the only fix of the
+diagnostic (`SPC-0370`). Analyzing a rewritten source reports neither
+the code nor an error.
 
 ### J54001 TemporaryObjectOnStringParse
 

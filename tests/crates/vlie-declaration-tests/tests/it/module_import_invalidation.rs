@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
+use vlie_declaration_visibility::module_imports::{
+    module_import_packages, workspace_module_descriptors,
+};
 use vlie_salsa::Language;
-use vlie_declaration_visibility::module_imports::{module_import_packages, workspace_module_descriptors};
 use vlie_salsa::TestDb;
 
 #[test]

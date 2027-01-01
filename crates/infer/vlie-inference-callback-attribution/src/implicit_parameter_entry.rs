@@ -12,13 +12,13 @@ use vlie_inference_overload_applicability::functional_descriptors::{
     Descriptor, target_descriptor,
 };
 
-/// The implicit parameter that `it` names somewhere.
-use vlie_inference_type_lookup::implicit_parameter_context::asks_nothing;
 use vlie_inference_receiver_lookup::implicit_parameter_types::MAX_NO_TARGET_DEPTH;
 use vlie_inference_receiver_lookup::implicit_parameter_types::of;
 use vlie_inference_receiver_lookup::implicit_parameter_types::takes_implicit_param;
 use vlie_inference_type_attribution::implicit_parameter_inference::inside;
 use vlie_inference_type_attribution::implicit_parameter_inference::is_open_result;
+/// The implicit parameter that `it` names somewhere.
+use vlie_inference_type_lookup::implicit_parameter_context::asks_nothing;
 
 /// Record what `it` names in the Kotlin lambda `lambda`, which the walk has
 /// reached with its target in `ctx`, and return the lambda's own implicit

@@ -9,7 +9,11 @@ use vlie_diagnostics::diagnostics::keymap::{CompilerKeyMap, Narrowing, split_nar
 #[test]
 fn a_fragment_narrows_a_shared_javac_key() {
     let mut map = CompilerKeyMap::from_entries(&[("prob.found.req", &["J08001"])], &[], &[]);
-    map.add_fragment_codes("prob.found.req", "incompatible.ret.type.in.lambda", &["J08009"]);
+    map.add_fragment_codes(
+        "prob.found.req",
+        "incompatible.ret.type.in.lambda",
+        &["J08009"],
+    );
     let key = "compiler.err.prob.found.req";
     assert_eq!(
         map.codes_narrowed(

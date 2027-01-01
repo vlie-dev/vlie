@@ -9,8 +9,8 @@ use vlie_bench_harness::servers::{
     Description, Import, LaunchContext, Matcher, Milestone, Source, Transport, load_all,
     servers_dir,
 };
-use vlie_test_support as _;
 use vlie_bench_harness_tests::minimal_description;
+use vlie_test_support as _;
 
 const MINIMAL: &str = include_str!("fixtures/minimal_server.toml");
 

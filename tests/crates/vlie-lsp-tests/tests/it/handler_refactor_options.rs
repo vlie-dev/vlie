@@ -16,8 +16,8 @@ use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 use {
-    vlie_ide_edit::code_action_api::{CodeActionKind, CodeActionData, CodeActionProvider},
     vlie_ide_code_actions::code_actions::CodeActionRegistry,
+    vlie_ide_edit::code_action_api::{CodeActionData, CodeActionKind, CodeActionProvider},
 };
 
 use async_lsp::ResponseError;

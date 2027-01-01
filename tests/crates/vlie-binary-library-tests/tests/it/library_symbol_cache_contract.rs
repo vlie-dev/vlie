@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::sync::Arc;
-use vlie_library_index::{symbol_cache::*, library_symbols::LibrarySymbolIndex, queries::INDEX_SCHEMA_VERSION, disk_cache::{CACHE_FORMAT_VERSION, CacheError}};
-use vlie_store::{PublisherLease, Table};
-use vlie_library_index::disk_cache::open_library_store;
 use tempfile::TempDir;
+use vlie_library_index::disk_cache::open_library_store;
+use vlie_library_index::{
+    disk_cache::{CACHE_FORMAT_VERSION, CacheError},
+    library_symbols::LibrarySymbolIndex,
+    queries::INDEX_SCHEMA_VERSION,
+    symbol_cache::*,
+};
+use vlie_store::{PublisherLease, Table};
 
 /// REQ-3526: a stored symbol index of another layout would decode into
 /// wrong data, so its layout is pinned: a change to an entry, a kind or
@@ -83,7 +88,10 @@ fn a_key_follows_every_layout_input() {
     assert!(references.starts_with(&[1; 16]));
     assert_ne!(references, key);
     assert!(key.starts_with(&[1; 16]));
-    assert_ne!(key, vlie_library_index::disk_cache::archive_index_key(&[1; 16], Some(8)));
+    assert_ne!(
+        key,
+        vlie_library_index::disk_cache::archive_index_key(&[1; 16], Some(8))
+    );
 }
 
 /// REQ-3526: the layout of stored class references is pinned as the

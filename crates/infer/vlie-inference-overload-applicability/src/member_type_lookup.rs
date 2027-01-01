@@ -8,11 +8,11 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_type_lookup::body_scope_type_lookup::resolve_member_type_ref;
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_inference_member_attribution::member_access_and_type_resolution::local_or_anon_member_type;
 use vlie_inference_type_attribution::member_type_projection::top_level_fn_return_type;
+use vlie_inference_type_lookup::body_scope_type_lookup::resolve_member_type_ref;
 
 /// Member type from index.
 pub fn member_type_from_index<'db>(
@@ -160,13 +160,15 @@ pub fn member_type_from_index<'db>(
                 p,
             ) {
                 Some(tr) => Some(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
-                None => vlie_inference_type_lookup::property_type_inference::inferred_property_type(
-                    ctx,
-                    sf,
-                    &loc,
-                    member_index,
-                    p,
-                ),
+                None => {
+                    vlie_inference_type_lookup::property_type_inference::inferred_property_type(
+                        ctx,
+                        sf,
+                        &loc,
+                        member_index,
+                        p,
+                    )
+                }
             };
             InferTy::Resolved(ty.unwrap_or_else(|| Type::new_error(ctx.db)))
         }

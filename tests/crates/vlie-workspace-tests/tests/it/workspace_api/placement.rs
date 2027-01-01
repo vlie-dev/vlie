@@ -88,16 +88,22 @@ fn a_temporary_create_outside_the_roots_is_placed_beside_a_built_file() {
             .clone()
     };
     let before = placed(&db);
-    let (module, built) = with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &create, |db, _, ids| {
-        let modules = db.module_assignments().expect("modules");
-        let build = db.default_build().expect("a synced build");
-        (
-            modules
-                .module_of(db, ids[0])
-                .map(|module| module.to_string()),
-            build.builds(db, ids[0]),
-        )
-    })
+    let (module, built) = with_temporary_sources(
+        &mut vlie_salsa::AnalysisDraft::from_workspace(&db),
+        &vfs,
+        &layout,
+        &create,
+        |db, _, ids| {
+            let modules = db.module_assignments().expect("modules");
+            let build = db.default_build().expect("a synced build");
+            (
+                modules
+                    .module_of(db, ids[0])
+                    .map(|module| module.to_string()),
+                build.builds(db, ids[0]),
+            )
+        },
+    )
     .expect("a trial");
     assert_eq!(module.as_deref(), Some(":app"));
     assert!(built);
@@ -120,8 +126,14 @@ fn a_temporary_create_keeps_the_id_it_is_given() {
             text: Arc::from("class B {}"),
             file: given,
         }];
-        let id = with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &create, |_, _, ids| ids[0])
-            .expect("a trial");
+        let id = with_temporary_sources(
+            &mut vlie_salsa::AnalysisDraft::from_workspace(&db),
+            &vfs,
+            &layout,
+            &create,
+            |_, _, ids| ids[0],
+        )
+        .expect("a trial");
         assert_eq!(*given.get_or_insert(id), id);
     }
 }
@@ -149,8 +161,14 @@ fn a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids() {
             text: Arc::from("class B {}"),
             file: Some(bad),
         }];
-        let err = with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &create, |_, _, _| ())
-            .expect_err("invalid or reserved file id must be rejected");
+        let err = with_temporary_sources(
+            &mut vlie_salsa::AnalysisDraft::from_workspace(&db),
+            &vfs,
+            &layout,
+            &create,
+            |_, _, _| (),
+        )
+        .expect_err("invalid or reserved file id must be rejected");
         assert!(
             matches!(err, TemporarySourceError::InvalidFileId(id) if id == bad),
             "expected InvalidFileId({bad:?}), got {err:?}"
@@ -164,9 +182,14 @@ fn a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids() {
         text: Arc::from("class B {}"),
         file: Some(vlie_salsa::FileId::new(500_000_000)),
     }];
-    let allocated =
-        with_temporary_sources(&mut vlie_salsa::AnalysisDraft::from_workspace(&db), &vfs, &layout, &sparse_create, |_, _, ids| ids[0])
-            .expect("sparse unreserved ID falls back to fresh allocation");
+    let allocated = with_temporary_sources(
+        &mut vlie_salsa::AnalysisDraft::from_workspace(&db),
+        &vfs,
+        &layout,
+        &sparse_create,
+        |_, _, ids| ids[0],
+    )
+    .expect("sparse unreserved ID falls back to fresh allocation");
     assert!(
         allocated.index() < 16,
         "allocator must not advance to unreserved sparse id, got {allocated}"

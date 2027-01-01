@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use vlie_xtask::nightly::track::*;
     use serde_json::json;
     use vlie_xtask::nightly::parts;
+    use vlie_xtask::nightly::track::*;
 
     #[test]
     fn the_text_holds_only_names_of_jobs() {

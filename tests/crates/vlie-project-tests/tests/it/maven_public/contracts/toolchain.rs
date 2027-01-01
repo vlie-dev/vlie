@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
+    use std::path::{Path, PathBuf};
     use vlie_sync_maven::pom::parse_reactor;
     use vlie_sync_maven::toolchain::*;
-    use std::path::{Path, PathBuf};
 
     /// REQ-9985: each compilation takes the `jdkToolchain` of its own
     /// execution, else the compiler plugin's, else the JDK

@@ -180,8 +180,8 @@ async fn declaration_tracking_follows_refresh_capabilities() {
 /// of the window only a changed declaration stales semantic tokens.
 #[tokio::test]
 async fn declaration_refresh_checks_wait_for_the_window() {
-    use vlie_lsp_session::idle::test_utils::log_queries;
     use vlie_ide_symbol_queries::document::SyntaxDocument;
+    use vlie_lsp_session::idle::test_utils::log_queries;
 
     for (path, language, original, declared) in [
         (
@@ -218,8 +218,7 @@ async fn declaration_refresh_checks_wait_for_the_window() {
         let file = state.open[Path::new(path)].file;
         let source = state.workspace.db.lookup_file(file).unwrap();
         let document = SyntaxDocument::File(source);
-        let initial_folds =
-            vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
+        let initial_folds = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
         assert_eq!(initial_folds.len(), 2, "{language}");
         take_due(&mut state);
 
@@ -317,7 +316,10 @@ async fn closing_a_saved_declaration_preserves_its_refresh() {
                 uri: vlie_lsp_session::uri::from_path(Path::new(path)),
             },
         });
-        assert!(state.refresh.pending_declarations().is_empty(), "{language}");
+        assert!(
+            state.refresh.pending_declarations().is_empty(),
+            "{language}"
+        );
         assert!(!state.refresh.tracks_declarations(), "{language}");
         assert!(
             take_due(&mut state).contains(&Feature::SemanticTokens),

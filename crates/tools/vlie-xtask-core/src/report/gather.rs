@@ -561,11 +561,24 @@ impl Gathered {
                     Some(Trial {
                         error: Some(error), ..
                     }) => &format!("failed: {error}"),
-                    Some(trial) if checks_only && !(trial.checks_only
-                        && trial.installed == Some(true) && trial.trusted == Some(true)
-                        && trial.sync_accept_event.is_some() && trial.sync_start_event.is_some()
-                        && trial.first_syntax_event.zip(trial.sync_end_event).is_some_and(|(syntax, sync)| syntax < sync)
-                        && trial.sync_end_event.zip(trial.first_correct_semantic_event).is_some_and(|(sync, semantic)| sync < semantic)) => "has missing or out-of-order first-use events",
+                    Some(trial)
+                        if checks_only
+                            && !(trial.checks_only
+                                && trial.installed == Some(true)
+                                && trial.trusted == Some(true)
+                                && trial.sync_accept_event.is_some()
+                                && trial.sync_start_event.is_some()
+                                && trial
+                                    .first_syntax_event
+                                    .zip(trial.sync_end_event)
+                                    .is_some_and(|(syntax, sync)| syntax < sync)
+                                && trial
+                                    .sync_end_event
+                                    .zip(trial.first_correct_semantic_event)
+                                    .is_some_and(|(sync, semantic)| sync < semantic)) =>
+                    {
+                        "has missing or out-of-order first-use events"
+                    }
                     Some(_) => continue,
                 };
                 let message = format!("the {cache} first use of {project} {problem}");
@@ -574,7 +587,8 @@ impl Gathered {
             }
         }
         let projects: Vec<Project> = trials
-            .iter().filter(|_| !checks_only)
+            .iter()
+            .filter(|_| !checks_only)
             .filter(|trial| trial.cache == "cached" && trial.error.is_none())
             .map(|trial| Project {
                 name: format!("{} ({})", trial.project, trial.cache),

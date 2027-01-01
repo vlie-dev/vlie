@@ -919,8 +919,7 @@ fn model_builder_handles_javac_options_bootclasspath_external_srcs_and_atomic_st
     .unwrap();
 
     let cfg =
-        build_project_config(ws.path(), exec.path(), vec![target], &FxHashSet::default())
-            .unwrap();
+        build_project_config(ws.path(), exec.path(), vec![target], &FxHashSet::default()).unwrap();
     let module = &cfg.modules[0];
     let compiler = module.compiler.as_ref().unwrap();
     assert_eq!(compiler.java_source, Some(11));
@@ -968,9 +967,8 @@ fn model_builder_handles_javac_options_bootclasspath_external_srcs_and_atomic_st
         "generated_srcjars": [{"path": "bazel-out/bad.srcjar", "short_path": "pkg/bad.srcjar", "is_source": false}]
     }))
     .unwrap();
-    let err =
-        build_project_config(ws.path(), exec.path(), vec![broken], &FxHashSet::default())
-            .unwrap_err();
+    let err = build_project_config(ws.path(), exec.path(), vec![broken], &FxHashSet::default())
+        .unwrap_err();
     assert!(matches!(err, SyncError::ParseError(_)), "{err:?}");
     assert!(
         gen_dir.join("_external/ext_repo/Ext.java").is_file(),
@@ -1066,8 +1064,7 @@ fn parses_captured_bazel_8_9_bep_and_target_payloads() {
         .map(|raw| serde_json::from_str(raw).unwrap())
         .collect();
 
-    let cfg = build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
-        .unwrap();
+    let cfg = build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default()).unwrap();
     assert!(cfg.is_complete());
     assert!(cfg.incomplete_compilations().is_empty());
 
@@ -1112,8 +1109,7 @@ fn parses_captured_bazel_8_9_bep_and_target_payloads() {
         .iter()
         .map(|raw| serde_json::from_str(raw).unwrap())
         .collect();
-    let cfg = build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
-        .unwrap();
+    let cfg = build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default()).unwrap();
     assert!(!cfg.is_complete());
     let app = cfg.modules.iter().find(|m| m.id == "//app:app").unwrap();
     assert!(app.compilations[0].classpath_incomplete);
@@ -1507,8 +1503,7 @@ fn configured_kotlin_actions_create_mixed_compilations() {
     let actions = actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
     target.apply_actions(actions.actions_for(&target));
     let config =
-        build_project_config(root, &exec, vec![target, friend], &FxHashSet::default())
-            .unwrap();
+        build_project_config(root, &exec, vec![target, friend], &FxHashSet::default()).unwrap();
     let module = &config.modules[0];
     assert_eq!(module.compilations.len(), 2);
     let kotlin = &module.compilations[0];
@@ -1844,9 +1839,7 @@ esac
         );
         assert!(!query.contains("deps(//...)"), "{query}");
         let hashes = collect_build_file_hashes(root, None);
-        let full = extract_full(&fake, root, &options, &hashes)
-            .unwrap()
-            .config;
+        let full = extract_full(&fake, root, &options, &hashes).unwrap().config;
         assert_eq!(
             serde_json::to_value(&incremental).unwrap(),
             serde_json::to_value(full).unwrap()
@@ -1877,10 +1870,10 @@ esac
     );
 }
 
-#[cfg(unix)]
-mod incremental_tests;
 mod actions_tests;
 mod impact_tests;
+#[cfg(unix)]
+mod incremental_tests;
 
 /// Android application providers can merge away compilation metadata.
 /// The resolved actions supply that data, including Kotlin worker inputs.
@@ -2241,8 +2234,7 @@ fn android_target_without_javac_action_is_incomplete() {
         .unwrap();
         target.apply_actions(graph.actions_for(&target));
         assert!(target.actions_incomplete(), "{label}");
-        let config =
-            build_project_config(root, root, vec![target], &FxHashSet::default()).unwrap();
+        let config = build_project_config(root, root, vec![target], &FxHashSet::default()).unwrap();
         let compilation = &config.modules[0].compilations[0];
         assert!(compilation.classpath_incomplete, "{label}");
         assert!(compilation.generated_sources_incomplete, "{label}");
@@ -2281,8 +2273,7 @@ fn kapt_jars_map_to_compilation_or_archive() {
     let graph = actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
     library.apply_actions(graph.actions_for(&library));
     let config =
-        build_project_config(root, root, vec![library, consumer], &FxHashSet::default())
-            .unwrap();
+        build_project_config(root, root, vec![library, consumer], &FxHashSet::default()).unwrap();
     let classpath = &config.modules[1].compilations[0].classpath;
     assert_eq!(classpath.len(), 2);
     assert_eq!(

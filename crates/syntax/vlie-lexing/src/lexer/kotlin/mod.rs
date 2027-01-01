@@ -674,4 +674,3 @@ pub(crate) fn is_horizontal_whitespace(c: char) -> bool {
 
 mod number;
 mod string;
-

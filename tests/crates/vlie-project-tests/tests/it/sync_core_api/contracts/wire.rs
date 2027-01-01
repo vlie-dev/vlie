@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::Path;
-use vlie_sync_core::{ProjectConfig, ClasspathItem, DependencyRef, ModuleDepConfig};
+use vlie_core::TargetPlatform;
 use vlie_sync_core::config::{
     CompilationConfig, DependencyConfig, ModuleConfig, ModuleCoordinates, SourceRootConfig,
 };
-use vlie_core::TargetPlatform;
+use vlie_sync_core::{ClasspathItem, DependencyRef, ModuleDepConfig, ProjectConfig};
 
 /// Wire the nested Maven build whose modules in `outer` have the ids under
 /// `rel`, which in these models no outer module has.

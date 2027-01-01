@@ -7,13 +7,13 @@ use vlie_test_support as _;
 
 mod archived_coordinates;
 mod processes;
-mod store_observations;
 mod reclaim;
+mod reclaim_steps_contract;
 mod references;
 mod store_behavior;
-mod table_keys;
+mod store_internals_contract;
 #[cfg(unix)]
 mod store_mapping_faults;
+mod store_observations;
+mod table_keys;
 mod writer_lock_contract;
-mod store_internals_contract;
-mod reclaim_steps_contract;

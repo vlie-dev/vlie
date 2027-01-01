@@ -454,7 +454,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 ## Failure paths
 
-| Code                                 | Recovery                                                                                                  | `quickfix` code action                                            |
+| Code                                 | Recovery                                                                                                  | `quickfix` code action                               |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | `J05001`                             | keep the first declaration as the canonical binding; poison the duplicate but resolve its members locally | rename the type or move it to a matching file        |
 | `J05002`                             | bind the first declaration; poison the second while resolving its members                                 | rename one type                                      |

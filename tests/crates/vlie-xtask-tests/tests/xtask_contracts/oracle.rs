@@ -7,21 +7,24 @@ mod cases {
     fn inventory() -> Vec<Shard> {
         [("kotlin", 8), ("mixed", 2)]
             .into_iter()
-            .flat_map(|(suite, count)| (1..=count).map(move |index| {
-                let tag = format!("{suite}-{index}-of-{count}");
-                Shard {
-                    suite: suite.to_owned(),
-                    shard: "1/1".to_owned(),
-                    name: format!("{suite}: tests/{index}/resolve"),
-                    only: format!("{tag}.json"),
-                    tag,
-                }
-            }))
+            .flat_map(|(suite, count)| {
+                (1..=count).map(move |index| {
+                    let tag = format!("{suite}-{index}-of-{count}");
+                    Shard {
+                        suite: suite.to_owned(),
+                        shard: "1/1".to_owned(),
+                        name: format!("{suite}: tests/{index}/resolve"),
+                        only: format!("{tag}.json"),
+                        tag,
+                    }
+                })
+            })
             .collect()
     }
 
     fn tags(suite: Suite, subpath: &str) -> Vec<String> {
-        matrix(suite, subpath, &inventory()).unwrap()
+        matrix(suite, subpath, &inventory())
+            .unwrap()
             .into_iter()
             .map(|shard| shard.tag)
             .collect()
@@ -53,7 +56,8 @@ mod cases {
 
     #[test]
     fn an_entry_has_the_keys_that_the_workflow_reads() {
-        let entry = serde_json::to_string(&matrix(Suite::Mixed, "", &inventory()).unwrap()[1]).unwrap();
+        let entry =
+            serde_json::to_string(&matrix(Suite::Mixed, "", &inventory()).unwrap()[1]).unwrap();
         assert_eq!(
             entry,
             r#"{"suite":"mixed","shard":"1/1","tag":"mixed-2-of-2","name":"mixed: tests/2/resolve","only":"mixed-2-of-2.json"}"#

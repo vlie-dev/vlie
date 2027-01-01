@@ -41,10 +41,7 @@ fn variant(
 }
 
 fn swept(units: &[BuildUnit], cutoff: SystemTime) -> Vec<&Path> {
-    stale(units, cutoff)
-        .iter()
-        .map(|u| u.path())
-        .collect()
+    stale(units, cutoff).iter().map(|u| u.path()).collect()
 }
 
 /// A variant whose fingerprint was read recently counts as used, and one
@@ -115,11 +112,21 @@ fn a_removed_unit_leaves_nothing_behind() {
     let target = scratch("remove");
     let debug = target.path().join("debug");
     let unit = variant(&debug, "a", "1", "lib-a", "liba.rlib", days_ago(40));
-    units(&debug).into_iter().find(|candidate| candidate.path() == unit).unwrap().remove().unwrap();
+    units(&debug)
+        .into_iter()
+        .find(|candidate| candidate.path() == unit)
+        .unwrap()
+        .remove()
+        .unwrap();
     assert!(!unit.exists());
     let bare = debug.join("build").join("b").join("2");
     std::fs::create_dir_all(&bare).unwrap();
-    units(&debug).into_iter().find(|candidate| candidate.path() == bare).unwrap().remove().unwrap();
+    units(&debug)
+        .into_iter()
+        .find(|candidate| candidate.path() == bare)
+        .unwrap()
+        .remove()
+        .unwrap();
     assert!(!bare.exists());
 }
 

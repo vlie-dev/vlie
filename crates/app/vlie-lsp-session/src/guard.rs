@@ -52,7 +52,6 @@ pub enum Update {
     UsageCounts,
     /// A memo sweep, which cancels every snapshot as a write does.
     Sweep,
-
 }
 
 impl Update {

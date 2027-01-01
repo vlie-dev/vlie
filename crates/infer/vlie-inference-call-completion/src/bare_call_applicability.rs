@@ -10,31 +10,29 @@ use vlie_type_model::{InferTy, Type, TypeKind};
 use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
-use vlie_inference_candidate_mapping::kotlin_call_priority::{
-    by_priority, has_low_priority,
-};
-use vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn;
+use vlie_inference_candidate_mapping::kotlin_call_priority::{by_priority, has_low_priority};
 use vlie_inference_context::state::Candidate;
-use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
+use vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::lexical_receiver_tower::ScopedReceiver;
 
+use vlie_inference_candidate_mapping::bare_candidate_mapping::candidates_for_bare;
+use vlie_inference_candidate_mapping::bare_candidate_mapping::function_value_forms;
+use vlie_inference_candidate_mapping::bare_candidate_mapping::functions_first;
+use vlie_inference_candidate_mapping::bare_candidate_mapping::map_candidate_for_shape;
 /// Declarations of one name in one layer.
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::Callees;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::in_call_scope;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::in_scope;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::is_receiver_supplied;
 use vlie_inference_candidate_preparation::bare_call_receiver_selection::literal_receivers;
-use vlie_inference_candidate_mapping::bare_candidate_mapping::candidates_for_bare;
-use vlie_inference_candidate_mapping::bare_candidate_mapping::function_value_forms;
-use vlie_inference_candidate_mapping::bare_candidate_mapping::functions_first;
-use vlie_inference_candidate_mapping::bare_candidate_mapping::map_candidate_for_shape;
-use vlie_inference_receiver_lookup::bare_call_scope::PropertyCandidates;
-use vlie_inference_receiver_lookup::bare_call_scope::is_local;
 use vlie_inference_expression_disambiguation::bare_call_priority::choose_by_priority;
 use vlie_inference_expression_disambiguation::bare_call_priority::invoke_candidates;
 use vlie_inference_expression_disambiguation::bare_call_priority::mapped_candidates_by_shape;
 use vlie_inference_expression_disambiguation::bare_call_priority::nominal_value_can_invoke;
+use vlie_inference_receiver_lookup::bare_call_scope::PropertyCandidates;
+use vlie_inference_receiver_lookup::bare_call_scope::is_local;
 
 /// Any takes arguments.
 pub fn any_takes_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -181,9 +179,12 @@ pub fn candidates_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let search = |judged: bool| {
         let by_types = has_known
             .then(|| {
-                vlie_inference_call_selection::unstable_smartcast::search_known(ctx, args, known_arg_tys, |known| {
-                    select(Some(known), judged)
-                })
+                vlie_inference_call_selection::unstable_smartcast::search_known(
+                    ctx,
+                    args,
+                    known_arg_tys,
+                    |known| select(Some(known), judged),
+                )
             })
             .flatten();
         by_types.or_else(|| select(None, judged))

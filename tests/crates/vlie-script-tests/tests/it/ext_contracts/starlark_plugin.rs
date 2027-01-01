@@ -139,7 +139,9 @@ fn starlark_host_api_exposes_no_trust_grant_or_sync_capability() {
         text: "a = b".into(),
         imports: Vec::new(),
     });
-    let out = walk.members_within(&cls, vlie_extension_starlark::Budget::default(), || false).unwrap();
+    let out = walk
+        .members_within(&cls, vlie_extension_starlark::Budget::default(), || false)
+        .unwrap();
     let [Fact::Report { message, .. }] = &out.facts[..] else {
         panic!("the walk reports the members it saw: {:?}", out.facts);
     };

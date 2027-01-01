@@ -30,10 +30,7 @@ pub fn artifact_extension(kind: &str) -> &str {
     }
 }
 
-pub fn normalized_classifier<'a>(
-    kind: &str,
-    classifier: Option<&'a str>,
-) -> Option<&'a str> {
+pub fn normalized_classifier<'a>(kind: &str, classifier: Option<&'a str>) -> Option<&'a str> {
     classifier
         .filter(|c| !c.is_empty())
         .or_else(|| (kind == "test-jar").then_some("tests"))
@@ -422,4 +419,3 @@ pub fn extract_unresolvable_full_coordinates(
     }
     bad
 }
-
