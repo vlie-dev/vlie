@@ -229,7 +229,13 @@ fn runs_rust_checks(path: &str) -> bool {
             .is_some_and(|name| {
                 matches!(
                     name,
-                    "ci" | "binaries" | "build-and-test" | "code-checks" | "fuzz" | "nightly"
+                    "ci" | "binaries"
+                        | "build-and-test"
+                        | "code-checks"
+                        | "coverage"
+                        | "fuzz"
+                        | "nightly"
+                        | "test-environment"
                 )
             })
 }
@@ -410,6 +416,15 @@ impl ChangeScope {
             crates.insert(TESTSUITE.to_owned());
         }
         crates
+    }
+
+    /// The crates whose own files changed, or every crate when any can have.
+    pub(crate) fn changed_crates(&self, graph: &WorkspaceGraph) -> BTreeSet<String> {
+        if self.run_all_crates {
+            graph.all_packages.clone()
+        } else {
+            self.changed_crates.clone()
+        }
     }
 
     pub(crate) fn detect(root: &Path, graph: &WorkspaceGraph, base: Option<&str>) -> Result<Self> {

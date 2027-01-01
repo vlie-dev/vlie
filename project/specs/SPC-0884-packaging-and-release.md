@@ -92,8 +92,9 @@ A release runs in two stages with the signed tag between them:
    (`cargo build --locked -p vlie -p vlied -p vlie-xtask`) using the
    shared `.github/actions/setup-release-toolchain` action, with no
    optimization and no signing. It runs the source-only VS Code checks
-   (`mise run //vscode:build`), calls `release-package.yml`, and runs
-   the local installer checks and `release-acceptance.yml` on the
+   (`mise run //vscode:build`), calls `coverage.yml` for the coverage
+   reports of the commit (`SPC-0790`) and `release-package.yml`, and
+   runs the local installer checks and `release-acceptance.yml` on the
    assembled debug distribution. It publishes nothing.
 2. **Tag:** signed and pushed as `v<version>` on that exact `main`
    commit only after preparation passes.
@@ -423,8 +424,8 @@ commits publishes nothing.
 - `decide` runs `mise run nightly:decide`
   (`crates/vlie-xtask/src/nightly/decide.rs`) after every part and the
   report. The parts `corpora`, `oracle`, `lsp-budgets`, `kotlin-probes`,
-  `first-use`, `memory` and `fuzz` may fail, be cancelled or time out.
-  Every other part has to pass. `MAY_FAIL` in
+  `first-use`, `memory`, `fuzz` and `coverage` may fail, be cancelled or
+  time out. Every other part has to pass. `MAY_FAIL` in
   `crates/vlie-xtask/src/nightly/parts.rs` is the only list of these
   parts, and without an entry every part has to pass. The memory budgets
   are a workflow of their own, `memory.yml`, so a failed test in

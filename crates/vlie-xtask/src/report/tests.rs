@@ -778,3 +778,31 @@ fn a_run_that_can_not_be_read_has_a_report_that_says_so() {
         "{findings:?}"
     );
 }
+
+/// A coverage job that passed must have left reports with figures, in every
+/// pipeline that runs it.
+#[test]
+fn the_coverage_report_is_required_and_read() {
+    let passed = json!({"coverage": "success"});
+    let of_coverage = |report: &Report| {
+        let findings = report.findings.iter();
+        findings.filter(|f| f.section == Section::Coverage).count()
+    };
+    for pipeline in [Pipeline::Ci, Pipeline::Nightly, Pipeline::Prepare] {
+        let (report, _) = Artifacts::new().report(pipeline, &passed);
+        assert_eq!(of_coverage(&report), 1, "{pipeline:?}: missing");
+        for (file, text) in [("brief.md", ""), ("report.json", "{}")] {
+            let artifacts = Artifacts::new().with_text("coverage-report", file, text);
+            let (report, _) = artifacts.report(pipeline, &passed);
+            assert_eq!(of_coverage(&report), 1, "{pipeline:?}: {file}");
+        }
+        let brief = "## Test coverage\n\nFigures.\n";
+        let artifacts = Artifacts::new().with_text("coverage-report", "brief.md", brief);
+        let (report, _) = artifacts.report(pipeline, &passed);
+        assert_eq!(of_coverage(&report), 0, "{pipeline:?}");
+        assert!(markdown::render(&report).ends_with(brief), "{pipeline:?}");
+    }
+    let skipped = json!({"coverage": "skipped"});
+    let (report, _) = Artifacts::new().report(Pipeline::Ci, &skipped);
+    assert_eq!(of_coverage(&report), 0);
+}

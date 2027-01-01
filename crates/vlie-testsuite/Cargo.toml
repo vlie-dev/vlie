@@ -9,6 +9,8 @@ description = "Theme-organized gold test suite for the Vlie platform — full-pi
 publish.workspace = true
 
 [package.metadata.vlie]
+# Tools for tests, which the coverage of the product doesn't count.
+test-crate = true
 test-tools = ["jdk"]
 
 [lints]

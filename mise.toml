@@ -72,6 +72,8 @@ gradle = "9.9.3"
 maven = "3.10.2"
 bazel = "8.9.0"
 "github:nextest-rs/nextest" = { version = "0.9.145", version_prefix = "cargo-nextest-" }
+# Measures the coverage of CI's reports.
+"github:taiki-e/cargo-llvm-cov" = "0.9.4"
 # Keeps the compiler's results between the debug builds of CI.
 sccache = "0.23.0"
 # The workflow lint, and the shell checker it runs on `run:` scripts.
@@ -481,6 +483,10 @@ description = "Minimize the corpus of a fuzz target"
 [tasks."ci:oracle-matrix"]
 run = "{{vars.xtask}} ci oracle-matrix"
 description = "List the shards of a compiler oracle run"
+
+[tasks."ci:coverage"]
+run = "{{vars.xtask}} ci coverage"
+description = "Measure and report what the unit tests and the gold fixtures cover"
 
 [tasks."ci:report"]
 run = "{{vars.xtask}} ci report"

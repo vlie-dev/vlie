@@ -1283,7 +1283,9 @@ section, the jobs in `failed` that the failures come from, the `jobs`
 with their results, the `artifacts` with whether each was read, missing,
 skipped or malformed, the sizes of `vlie` and `vlied` per platform in
 `binaries`, `cache` when a job recorded its cache use, `sections`, and
-`performance`. `sections` holds what the parts of the run found:
+`performance`. When the run has the artifact `coverage-report`,
+`coverage` holds its short Markdown, which `summary.md` ends with
+(`SPC-0790`). `sections` holds what the parts of the run found:
 `corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`, `memory`,
 `references`, `first-use`, `pgo-compare`, `build-info`, `signing` and
 `attestation`. A part that gave nothing is absent. The figures of

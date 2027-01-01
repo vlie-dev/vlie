@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-01
 states:
   [
     REQ-0518,
@@ -58,6 +58,7 @@ states:
     REQ-9441,
     REQ-9442,
     REQ-9443,
+    REQ-9969,
     REQ-9444,
     REQ-9445,
     REQ-9464,
@@ -364,12 +365,13 @@ crates or fixtures is kept by hand.
   `runner` holds `cargo-nextest`, `jdk` the default JDK and the Kotlin
   libraries, and `gold` the JDKs of the explicit releases that fixtures
   name. A key holds the lock files and `tests/oracle/reference.toml`, so
-  a cache lasts until a pin moves. The `prepare` job looks each of them
-  up, and fills the ones that are missing with
-  `cargo xtask ci prepare-env`. It leaves out `gold` when the run has no
-  gold fixture, no `layers` job and no crate that names `gold`.
-  `.github/actions/setup-test-environment` restores in a test job only
-  the layers its tests read, and sets the variables that name them.
+  a cache lasts until a pin moves. `test-environment.yml` looks each of
+  them up, and fills the ones that are missing with
+  `cargo xtask ci prepare-env`. A CI or nightly run calls it once, and
+  the tests and the coverage need it. A run of either workflow on its
+  own, and the release preparation, call it too.
+  `.github/actions/setup-test-environment` restores in a job only the
+  layers its tests read, and sets the variables that name them.
 - **Tools of a crate** — a crate names what else its tests start, as
   `test-tools` under `[package.metadata.vlie]` in its manifest, and only
   its job installs that. `jdk` and `gold` name the layers of the test
@@ -384,6 +386,78 @@ crates or fixtures is kept by hand.
   from the ones the run selected. It fails when one of them fails or is
   cancelled, and when a selected one was skipped, as after a failed
   build.
+
+### Coverage reports
+
+`cargo xtask ci coverage` (`crates/vlie-xtask/src/ci/coverage.rs`)
+reports what the unit tests cover and what the gold fixtures cover, as
+two reports that are never added up. `coverage.yml` runs it with the
+`cargo-llvm-cov` that `mise.toml` pins. The figures are lines, regions
+and functions for the workspace, each crate and each module, where a
+module is a source file. Branches aren't measured, because the pinned
+stable compiler can't measure them.
+
+- **What is counted** — both reports have the same product code: what
+  either kind of build instrumented, and each function that only the
+  sources show, such as one of a module no binary links or a generic one
+  that nothing instantiates, with the lines of its body, none covered.
+  `.config/coverage.toml` lists the files that are left out, each with
+  its reason. Every item that only a test build compiles is left out
+  too, and so is the file of a module that such an item declares. The
+  crates and their folders come from the workspace. A crate with the
+  tools for tests says `test-crate = true` under
+  `[package.metadata.vlie]`.
+- **Unit tests** — a crate's figure is what the tests of its own
+  libraries and binaries reach, never what a fixture, an integration
+  test or the tests of another crate reach. The time of those tests
+  stands beside it. The tool crates have a section of their own and no
+  part in the total, and module tables, an LCOV file and pages of their
+  own. Integration tests are in neither report, which names the number
+  of them in each measured crate, as their test programs list them. A
+  crate with tests must leave their number and time.
+- **Gold fixtures** — the product code that the fixtures of
+  `tests/diagnostics/`, `tests/layers/` and `tests/pipeline/` reach, in
+  total, for each of these kinds and for Java and Kotlin, each by crate
+  and module. It lists the modules of the analysis crates, those that
+  the gold runners render fixtures with, that no fixture reaches.
+- **Jobs** — `plan` derives them from the workspace and the gold trees:
+  one job for the unit tests of the crates whose tests run no build, one
+  for each other crate, and a job for each kind and language of
+  fixtures, split at 150 fixtures into at most eight (`layers` isn't
+  split). Each `measure` job writes parts that hold every instrumented
+  line, region and function and which of them ran, and `combine` merges
+  them as the union.
+- **Failures** — `combine` fails when the plan isn't of the checkout,
+  when a planned part is missing, as it names, even when no part
+  arrived, there twice, of another commit or unreadable, when a part
+  lacks a kind of figure, ran code that it doesn't list or has a file
+  that isn't its own, when a full run plans no unit or no gold job, and
+  when a crate that has code has no figure. The run report of CI, the
+  nightly run and the release preparation fails when the coverage jobs
+  passed and left no report with figures.
+- **Comparison** — a pull request measures the unit tests of the crates
+  it changes, and names the changed lines that no unit test reaches.
+  Every figure of every crate, module, kind and language stands beside
+  the earlier one. A change is compared with the reports of the nearest
+  ancestor on `main` of its first parent, and a night with those of the
+  night before. A lower figure is said at the top of the report and
+  fails nothing.
+- **Where** — `ci.yml` measures a pull request that changes Rust, every
+  merge group and every manual run. A push to `main` takes the reports
+  of its merge group, found by an artifact named after the Git tree,
+  from a run of the same commit that the exact build would trust too.
+  When there is none, because the group was cancelled or is still
+  running, or its reports aren't whole, the push measures itself. The
+  release preparation does the same, and the nightly run always
+  measures.
+- **No waiting** — the required check `CI` doesn't need the coverage
+  jobs.
+- **Form** — the figures are on the summary page of the run, and the
+  report of a CI, nightly or preparation run holds them without the
+  tables by module. The artifact `coverage-report` has `report.json`,
+  the Markdown, `unit.lcov`, `tools.lcov`, `gold.lcov` and pages to
+  browse. The instrumented build stays on its runner, and has a compiler
+  cache of its own. Nothing is sent to another service.
 
 ## Applied quick fixes
 

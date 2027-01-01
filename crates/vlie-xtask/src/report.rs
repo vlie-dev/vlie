@@ -192,6 +192,7 @@ fn build(
         cache: gathered.cache,
         sections: gathered.sections,
         performance,
+        coverage: gathered.coverage,
     };
     (report, snapshot)
 }

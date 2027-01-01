@@ -57,7 +57,7 @@ pub(crate) struct TestJobsArgs {
 /// A tool only some crates' tests start, which their jobs install.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub(super) enum TestTool {
+pub(crate) enum TestTool {
     /// The Android fixture of the Bazel tests, built ahead of them.
     Android,
     Bazel,
@@ -81,7 +81,7 @@ pub(super) enum TestTool {
 
 impl TestTool {
     /// Whether tests that start it run builds, which take minutes.
-    pub(super) fn is_build_tool(self) -> bool {
+    pub(crate) fn is_build_tool(self) -> bool {
         match self {
             Self::Android | Self::Bazel | Self::Gradle | Self::Gradle5 | Self::Maven => true,
             Self::Gold | Self::Jdk | Self::Jdk11 | Self::Kotlinc | Self::Rust => false,
@@ -89,7 +89,7 @@ impl TestTool {
     }
 
     /// The name of its pin in the root `mise.toml`, for one that has a pin.
-    fn mise(self) -> Option<&'static str> {
+    pub(crate) fn mise(self) -> Option<&'static str> {
         match self {
             Self::Bazel => Some("bazel"),
             Self::Gradle => Some("gradle"),
@@ -102,7 +102,7 @@ impl TestTool {
     }
 
     /// The name of its pin in `tests/toolchains/sync/mise.toml`.
-    fn sync_toolchain(self) -> Option<&'static str> {
+    pub(crate) fn sync_toolchain(self) -> Option<&'static str> {
         match self {
             Self::Gradle5 => Some("gradle"),
             Self::Jdk11 => Some("java"),
@@ -280,17 +280,6 @@ impl Selected {
             layers: true,
         })
     }
-
-    /// Whether a job reads the JDKs of the javac releases: a fixture of either
-    /// gold tree can name one.
-    fn reads_gold_jdks(&self) -> bool {
-        !self.fixtures.is_empty()
-            || self.layers
-            || self
-                .crates
-                .iter()
-                .any(|krate| krate.tools.contains(&TestTool::Gold))
-    }
 }
 
 /// Prints the jobs as `name=value` lines for `GITHUB_OUTPUT`.
@@ -339,8 +328,7 @@ pub(crate) fn plan(args: &TestJobsArgs) -> Result<String> {
 
     let gold: Vec<_> = gold.iter().map(|(name, _)| name).collect();
     Ok(format!(
-        "gold-jdks={}\ngold={}\nlayers={}\nedits={}\ncrates={}\n",
-        selected.reads_gold_jdks(),
+        "gold={}\nlayers={}\nedits={}\ncrates={}\n",
         serde_json::to_string(&gold)?,
         selected.layers,
         edits.as_env(),
@@ -529,30 +517,6 @@ pub(super) mod tests {
                 "{krate}"
             );
         }
-    }
-
-    #[test]
-    fn the_jdks_of_the_javac_releases_are_prepared_for_whoever_reads_them() {
-        let (root, graph) = workspace();
-        let list = listing(&graph);
-        let reads = |file: &str| {
-            Selected::for_change(&root, &list, &graph, scope(&graph, &[file]), "")
-                .expect("tests")
-                .reads_gold_jdks()
-        };
-        assert!(reads("tests/layers/hir/java/A.java"));
-        assert!(reads("crates/vlie-gold/src/lib.rs"));
-        assert!(!reads("crates/vlie-config/src/lib.rs"));
-        let alone = Selected {
-            crates: tested_crates(
-                &list,
-                &graph,
-                Some(&BTreeSet::from(["vlie-gold".to_owned()])),
-            ),
-            fixtures: BTreeSet::new(),
-            layers: false,
-        };
-        assert!(alone.reads_gold_jdks());
     }
 
     #[test]

@@ -12,13 +12,15 @@ use serde::Deserialize;
 use crate::report;
 
 /// The parts of `nightly.yml` that a published build may have failed: the
-/// comparisons with the compilers, the performance measurements and the fuzzing.
+/// comparisons with the compilers, the performance measurements, the coverage
+/// reports and the fuzzing.
 /// Every other part has to pass. The report fails for each of these too, and
 /// counts as in [`failures`].
 ///
 /// Without an entry, a build is published only when every part passed.
 pub(super) const MAY_FAIL: &[&str] = &[
     "corpora",
+    "coverage",
     "first-use",
     "fuzz",
     "kotlin-probes",

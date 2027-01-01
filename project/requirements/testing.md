@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2026-12-31
+revised: 2027-01-01
 ---
 
 # Testing requirements
@@ -1047,17 +1047,44 @@ run finds the panics and hangs that generated well-formed input doesn't.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-01
 - verification: judgement
 - verifier: person
 
-A mutation run over the inference, flow and resolution crates and a
-line-coverage run over the analysis crates MUST be reported locally once
-per phase of a conformance branch, outside every CI gate.
+A mutation run over the inference, flow and resolution crates MUST be
+reported locally once per phase of a conformance branch, outside every
+CI gate.
 
-A surviving mutant shows a check that checks nothing, and an uncovered
-branch shows where no fixture reaches, but both runs take too long and
-judge too coarsely to fail a pull request.
+A surviving mutant shows a check that checks nothing, but the run takes
+too long and judges too coarsely to fail a pull request. `REQ-9969`
+states how coverage is reported.
+
+## REQ-9969
+
+- class: functional
+- status: approved
+- revised: 2027-01-01
+- verification: behavioural
+- tests: [crates/vlie-xtask/src/ci/coverage/combine.rs,
+  crates/vlie-xtask/src/ci/coverage/plan.rs,
+  crates/vlie-xtask/src/ci/coverage/render.rs,
+  crates/vlie-xtask/src/ci/coverage/reuse.rs,
+  crates/vlie-xtask/src/ci/coverage/source.rs,
+  crates/vlie-xtask/src/report/tests.rs,
+  crates/vlie-xtask/tests/it/coverage_commands.rs,
+  crates/vlie-xtask/tests/it/workflow_rules.rs]
+
+CI MUST report the line, region and function coverage of the unit tests
+and of the gold fixtures as two reports that are never added up. The
+merge queue, each commit on `main`, the nightly run and the release
+preparation have both, and a pull request has the unit tests of the
+crates it changes with the changed lines that none of them reaches. A
+lower figure MUST NOT fail a build or hold up a merge. A report that
+can't be made, or that lacks a figure, MUST fail its job.
+
+The unit tests are meant to reach the whole product by themselves, and
+only a figure that no fixture adds to shows how far they are, while a
+missing figure must not look like a good one.
 
 ## REQ-9444
 
