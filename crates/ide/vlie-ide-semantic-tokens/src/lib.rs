@@ -14,6 +14,12 @@
 //! unresolved name keeps its lexical class, or none (REQ-8809). Last, the
 //! names inference narrowed by a smart cast, and those whose value may be
 //! null, are marked (REQ-9946).
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | No semantic token spans a declaration or overlaps another, in a malformed file too. | a pure data structure or algorithm | REQ-1382 | `tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs::a_token_never_spans_a_declaration` |
 
 use std::cmp::Ordering;
 

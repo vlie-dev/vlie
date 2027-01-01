@@ -8,6 +8,17 @@
 //! IDE editing primitives: validated refactoring transactions, formatting,
 //! on-type formatting, import editing, member-stub generation, override
 //! annotation insertion, type syntax writing, and code-action contracts.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Ordering an import block never drops code or a comment, nor hands a comment to another import. | a pure data structure or algorithm | REQ-9931 | `tests/crates/vlie-ide-tests/tests/it/edit_imports.rs::a_comment_after_the_last_import_stops_organize` |
+//! | An import that moves takes the comment on its line along. | a pure data structure or algorithm | REQ-1442 | `tests/crates/vlie-ide-tests/tests/it/edit_imports.rs::a_repathed_import_takes_its_comment_along` |
+//! | An added import leaves each comment of the block with its import. | a pure data structure or algorithm | REQ-9934 | `tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs::an_added_import_leaves_each_comment_with_its_import` |
+//! | Transaction target reservation unifies Windows verbatim, ordinary, and drive-case spellings while keeping relative paths distinct. | a pure data structure or algorithm | REQ-9919 | `crates/ide/vlie-ide-edit/src/transaction/targets.rs::validate_targets_handles_windows_verbatim_moves_and_cross_spelling_collisions` |
+//! | A transaction with two entries for one file is refused. | a pure data structure or algorithm | REQ-9919 | `tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs::two_entries_of_one_file_are_refused` |
+//! | An override stub writes the inherited signature as the overriding class and its language read it. | a pure data structure or algorithm | REQ-8774 | `tests/crates/vlie-ide-tests/tests/core/member_stub_tests.rs::a_method_type_parameter_does_not_capture_a_type_argument` |
 
 #[cfg(test)]
 use vlie_test_support as _;

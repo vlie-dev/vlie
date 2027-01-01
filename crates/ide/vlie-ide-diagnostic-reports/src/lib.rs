@@ -13,6 +13,14 @@
 //! [`DiagnosticScope`] names those files, and a front end takes the files it
 //! picks from the scope, so a file outside it can't reach the full-CST
 //! queries by accident.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Merged diagnostics retain the winning view's fixes. | a pure data structure or algorithm | REQ-3200 | `tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs::merging_preserves_the_most_severe_views_payload` |
+//! | The severity floor applies after rule and origin resolution. | configuration, project-model or command-line parsing | REQ-3200 | `tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs::reporting_applies_the_floor_after_the_override` |
+//! | A partial report is never retained, so the next request computes it again. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_contract.rs::partial_report_is_not_cached_and_evicts_prior_entry` |
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Inlay hints, inline values, code lenses, and document colors.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | A picked color changes the values alone and keeps names, comments and layout. | a pure data structure or algorithm | REQ-9845 | `tests/crates/vlie-ide-tests/tests/it/view_colors.rs::a_presentation_keeps_what_stands_between_the_arguments` |
 
 #[cfg(test)]
 use vlie_test_support as _;

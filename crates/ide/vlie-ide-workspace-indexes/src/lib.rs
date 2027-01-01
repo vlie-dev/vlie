@@ -3,6 +3,13 @@
 
 //! Shared persisted content and usage index roster and IDE memo
 //! capacity policy.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Validating a workspace's stored usage lists stays within its time budget. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-tests/tests/scale.rs::stored_usages_are_validated_without_a_walk_per_file` |
+//! | Idle memo flushes evict per-file usages and confirmed reference queries. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-tests/tests/core/usages_tests.rs::memo_flush_evicts_file_usages_and_confirmed_references` |
 
 /// Every per-file index the workspace store holds (ADR-0452), which `vlie
 /// check` and the language server both load on start and write back, so a

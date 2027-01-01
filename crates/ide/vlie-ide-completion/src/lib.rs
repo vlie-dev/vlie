@@ -3,6 +3,13 @@
 
 //! Code completion, override insertion, and inline suggestions
 //! (SPC-0300).
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Schema completion and definition use the typed generated property and its source anchor. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-ide-tests/tests/it/dataframe.rs::dataframe_schema_column_completion_and_navigation` |
+//! | Cursor recovery within a method agrees with a full placeholder parse. | a pure data structure or algorithm | REQ-8758 | `crates/ide/vlie-ide-completion/src/completion/cursor.rs::marker_splice_matches_whole_cursor_parse` |
 
 #[cfg(test)]
 use vlie_test_support as _;
