@@ -18,9 +18,6 @@
 //! | A renamed Java field may hide another field only where no use changes its meaning. | a pure data structure or algorithm | REQ-1452 | `tests/crates/vlie-ide-tests/tests/it/rename_public.rs::a_field_hides_an_inherited_one_only_where_no_use_changes` |
 //! | Rename validates primary identifiers before accessor checks, supports Windows path separators, and handles nested scope shadowing. | a pure data structure or algorithm | REQ-1440, REQ-1452 | `tests/crates/vlie-ide-tests/tests/it/rename_public.rs::invalid_name_rejected_before_accessor_override_check` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod file_moves;
 pub mod rename;
 

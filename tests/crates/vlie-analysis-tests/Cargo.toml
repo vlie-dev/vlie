@@ -28,7 +28,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["sync"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis", features = ["test-utils"] }
 vlie-analysis-declarations-java = { path = "../../../crates/analysis/vlie-analysis-declarations-java", features = ["test-utils"] }
 vlie-analysis-hir-java = { path = "../../../crates/analysis/vlie-analysis-hir-java", features = ["test-utils"] }
 vlie-analysis-compilation = { path = "../../../crates/analysis/vlie-analysis-compilation", features = ["test-utils"] }
@@ -61,7 +61,7 @@ vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["analysis"] }
-vlie-analysis-suppression = { path = "../../../crates/analysis/vlie-analysis-suppression" }
+vlie-analysis-suppression = { path = "../../../crates/analysis/vlie-analysis-suppression", features = ["test-utils"] }
 
 vlie-analysis-declarations-kotlin = { path = "../../../crates/analysis/vlie-analysis-declarations-kotlin", features = ["test-utils"] }
 

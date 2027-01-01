@@ -11,7 +11,7 @@
 
 pub mod call;
 pub mod conflicts;
-mod declaration;
+pub mod declaration;
 mod default_check;
 mod defaults;
 pub mod doc;
@@ -20,8 +20,7 @@ pub mod effects;
 pub mod hoist;
 pub mod list;
 mod rewrite;
-#[cfg(test)]
-mod tests;
+
 
 use rowan::TextRange;
 use smol_str::SmolStr;

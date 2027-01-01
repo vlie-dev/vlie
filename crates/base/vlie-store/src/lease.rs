@@ -19,7 +19,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,7 +36,7 @@ pub(crate) const PUBLISHERS_DIR: &str = "publishers";
 
 /// Whether `name` is a recognized per-process file inside `publishers/`,
 /// including temporary `t-*.lock` files staged during store open.
-pub(crate) fn is_publisher_lease_file(name: &str) -> bool {
+pub fn is_publisher_lease_file(name: &str) -> bool {
     (name.starts_with("p-") || name.starts_with("t-"))
         && (name.ends_with(".lock") || name.ends_with(".seq"))
 }
@@ -51,9 +51,9 @@ pub enum LeaseKind {
 }
 
 /// Snapshot of active typed leases currently held on a [`Store`].
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct LeaseCounts {
+pub struct LeaseCounts {
     /// Active [`LeaseKind::Session`] leases.
     pub sessions: usize,
     /// Active [`LeaseKind::Worktree`] leases.
@@ -64,7 +64,7 @@ pub(crate) struct LeaseCounts {
     pub publishers: usize,
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 #[derive(Default)]
 pub(crate) struct LeaseCounters {
     sessions: AtomicUsize,
@@ -73,7 +73,7 @@ pub(crate) struct LeaseCounters {
     publishers: AtomicUsize,
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 impl LeaseCounters {
     pub(crate) fn snapshot(&self) -> LeaseCounts {
         LeaseCounts {
@@ -132,8 +132,8 @@ impl Store {
 
     /// Snapshot of active typed leases currently held on this environment in
     /// this process.
-    #[cfg(test)]
-    pub(crate) fn lease_counts(&self) -> LeaseCounts {
+    #[cfg(feature = "test-utils")]
+    pub fn lease_counts(&self) -> LeaseCounts {
         self.leases.snapshot()
     }
 
@@ -180,8 +180,8 @@ impl Store {
     }
 
     /// Number of `retired:` archive markers currently recorded in `meta`.
-    #[cfg(test)]
-    pub(crate) fn retired_archive_count(&self) -> Result<usize, StoreError> {
+    #[cfg(feature = "test-utils")]
+    pub fn retired_archive_count(&self) -> Result<usize, StoreError> {
         self.read(|txn| self.count_retired_archives(txn))
     }
 }
@@ -195,7 +195,7 @@ pub struct StoreLease {
 
 impl StoreLease {
     pub(crate) fn new(store: Arc<Store>, kind: LeaseKind) -> Self {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         store.leases.acquire(kind);
         Self { store, kind }
     }
@@ -233,7 +233,7 @@ impl Clone for StoreLease {
 
 impl Drop for StoreLease {
     fn drop(&mut self) {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         self.store.leases.release(self.kind);
     }
 }
@@ -246,7 +246,7 @@ pub struct ReaderLease {
 
 impl ReaderLease {
     pub(crate) fn new(store: Arc<Store>) -> Self {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         store.leases.readers.fetch_add(1, Ordering::Relaxed);
         Self { store }
     }
@@ -265,7 +265,7 @@ impl Clone for ReaderLease {
 
 impl Drop for ReaderLease {
     fn drop(&mut self) {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         self.store.leases.readers.fetch_sub(1, Ordering::Relaxed);
     }
 }
@@ -274,7 +274,7 @@ static INSTANCE_NONCE: AtomicU64 = AtomicU64::new(1);
 
 /// Encode a peer minimum sequence with its bitwise complement so a peer
 /// reading the 16-byte record without locking can detect any torn write.
-pub(crate) fn encode_seq_record(seq: u64) -> [u8; 16] {
+pub fn encode_seq_record(seq: u64) -> [u8; 16] {
     let mut record = [0u8; 16];
     record[..8].copy_from_slice(&seq.to_le_bytes());
     record[8..].copy_from_slice(&(!seq).to_le_bytes());
@@ -299,7 +299,7 @@ fn write_seq_record(file: &mut File, seq: u64) -> std::io::Result<()> {
 
 /// In-process publisher lease state plus this open environment's crash-safe
 /// cross-process epoch files under `publishers/`.
-pub(crate) struct PublisherRegistry {
+pub struct PublisherRegistry {
     publishers_dir: PathBuf,
     prefix: String,
     lock_path: PathBuf,
@@ -316,7 +316,7 @@ struct PublisherState {
 }
 
 impl PublisherRegistry {
-    pub(crate) fn open(dir: &Path) -> Result<Self, StoreError> {
+    pub fn open(dir: &Path) -> Result<Self, StoreError> {
         let publishers_dir = dir.join(PUBLISHERS_DIR);
         std::fs::create_dir_all(&publishers_dir)?;
         let pid = std::process::id();
@@ -448,7 +448,7 @@ impl PublisherRegistry {
 
     /// Release and remove this open environment's publisher files during
     /// `Store::drop` after LMDB has closed.
-    pub(crate) fn release_files(&self) {
+    pub fn release_files(&self) {
         let mut state = self.state.lock();
         if let Some(seq_file) = state.seq_file.as_mut() {
             let _ = write_seq_record(seq_file, u64::MAX);
@@ -486,7 +486,7 @@ impl PublisherRegistry {
         local_min.min(peer_min)
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     pub(crate) fn publishers_dir(&self) -> &Path {
         &self.publishers_dir
     }
@@ -552,7 +552,7 @@ fn scan_peer_publishers(dir: &Path, own_prefix: &str) -> u64 {
 pub struct PublisherLease {
     store: Arc<Store>,
     id: u64,
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     started_seq: u64,
 }
 
@@ -580,12 +580,12 @@ impl PublisherLease {
         store.publishers.finish_registration(id, started_seq)?;
         guard.armed = false;
         drop(guard);
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         store.leases.publishers.fetch_add(1, Ordering::Relaxed);
         Ok(Self {
             store,
             id,
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             started_seq,
         })
     }
@@ -597,8 +597,8 @@ impl PublisherLease {
 
     /// The store's committed archive retirement sequence when this publisher
     /// began.
-    #[cfg(test)]
-    pub(crate) fn started_sequence(&self) -> u64 {
+    #[cfg(feature = "test-utils")]
+    pub fn started_sequence(&self) -> u64 {
         self.started_seq
     }
 
@@ -633,7 +633,7 @@ impl PublisherLease {
 impl Drop for PublisherLease {
     fn drop(&mut self) {
         self.store.publishers.unregister(self.id);
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         self.store.leases.publishers.fetch_sub(1, Ordering::Relaxed);
     }
 }

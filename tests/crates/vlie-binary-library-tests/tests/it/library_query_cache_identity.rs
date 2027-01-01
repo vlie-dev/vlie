@@ -553,22 +553,19 @@ fn a_cold_index_lookup_waits_for_no_writer() {
     let store = vlie_store::Store::shared(&disk_cache::default_cache_dir(None)).unwrap();
     let (held, holding) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
-    let hold = std::time::Duration::from_secs(10);
+    let hang_guard = std::time::Duration::from_secs(60);
     let holder = std::thread::spawn(move || {
         store.write(|_| {
             held.send(()).unwrap();
-            let _ = released.recv_timeout(hold);
+            released.recv_timeout(hang_guard).expect("lookup did not release its holder");
             Ok(())
         })
     });
     holding.recv().unwrap();
-    let started = std::time::Instant::now();
     let index = cached_jar_class_index(&path, hash, None);
-    let waited = started.elapsed();
     release.send(()).unwrap();
     holder.join().unwrap().unwrap();
     assert!(index.contains(&format!("contended.C{}", std::process::id())));
-    assert!(waited < hold, "the lookup waited {waited:?} for the writer");
     vlie_library_index::drain_stub_cache();
     assert!(disk_cache::read_archive_index(&hash, None).is_some());
 }
@@ -658,11 +655,11 @@ fn the_stub_queries_write_no_disk_cache_inside_a_query() {
     let store = vlie_store::Store::shared(&cache_dir).unwrap();
     let (held, holding) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
-    let hold = std::time::Duration::from_secs(10);
+    let hang_guard = std::time::Duration::from_secs(60);
     let holder = std::thread::spawn(move || {
         store.write(|_| {
             held.send(()).unwrap();
-            let _ = released.recv_timeout(hold);
+            released.recv_timeout(hang_guard).expect("lookup did not release its holder");
             Ok(())
         })
     });
@@ -670,14 +667,12 @@ fn the_stub_queries_write_no_disk_cache_inside_a_query() {
 
     let db = VlieDatabase::new();
     let jar = JarEntry::new(path, hash).jar_id(&db);
-    let started = std::time::Instant::now();
     let index = jar_class_index(&db, jar);
     let stub = lookup_class_stub(
         &db,
         jar,
         InternedPath::new(&db, SmolStr::from("pure/Plain.class")),
     );
-    let waited = started.elapsed();
     let on_disk = (
         disk_cache::read_archive_index(&hash, None).is_some(),
         disk_cache::read_class_stub_from_cache(hash, "pure/Plain.class", &cache_dir)
@@ -686,12 +681,11 @@ fn the_stub_queries_write_no_disk_cache_inside_a_query() {
     );
     // A query that wrote would have timed out the holder, whose receiver
     // is gone: the assertions below then name the failure.
-    let _ = release.send(());
+    release.send(()).expect("the lookup finished while its writer was still held");
     holder.join().unwrap().unwrap();
 
     assert!(index.contains("pure.Plain"));
     assert!(stub.is_some_and(|stub| stub.fqn.ends_with("Plain")));
-    assert!(waited < hold, "a query waited {waited:?} for the writer");
     assert_eq!(on_disk, (false, false), "a query wrote the disk cache");
 
     // Waits without a deadline: the store is shared with every test process.

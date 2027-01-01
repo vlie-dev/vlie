@@ -14,9 +14,6 @@
 /// Every per-file index the workspace store holds (ADR-0452), which `vlie
 /// check` and the language server both load on start and write back, so a
 /// warm start of either reads what the other wrote.
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub fn workspace_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 8] {
     let [a, b, c, d, e, f, g] = content_indexes();
     [

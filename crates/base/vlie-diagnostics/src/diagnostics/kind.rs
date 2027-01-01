@@ -47,13 +47,14 @@ use super::severity::Severity;
 /// `Variant = "code" => counterpart, "message" [, theme = C] [, level = L [=> L2 @ "F"]]
 /// [, tag = T] [, lint = "category" [mandatory]] [, default = off]
 /// [, doclint = "group"] [, stage = S] [, suppress = [Tool: "name", ...]] [, params = ["name": Type, ...]];` entries.
+#[cfg_attr(feature = "test-utils", macro_export)]
 macro_rules! diagnostics {
     (@stage) => { None };
     (@stage $stage:ident) => { Some(JavacStage::$stage) };
     (@suppress) => { &[] };
     (@suppress $( $tool:ident : $name:literal ),+ $(,)?) => {
-        &[ $( $crate::diagnostics::SuppressionName {
-            tool: $crate::diagnostics::SuppressionTool::$tool,
+        &[ $( $crate::SuppressionName {
+            tool: $crate::SuppressionTool::$tool,
             name: $name,
         } ),+ ]
     };
@@ -139,7 +140,7 @@ macro_rules! diagnostics {
                         return $crate::Category::$theme;
                     }
                 )? )*
-                $crate::diagnostics::meta::assigned_category(self.code())
+                $crate::assigned_category(self.code())
             }
 
             /// Returns the variant name (e.g., `"JUnexpectedChar"`).
@@ -238,7 +239,7 @@ macro_rules! diagnostics {
 
             /// Returns the declared Vlie and foreign-tool suppression names for
             /// this diagnostic, in declaration order (REQ-3415, REQ-7140).
-            pub fn suppression_names(self) -> &'static [$crate::diagnostics::SuppressionName] {
+            pub fn suppression_names(self) -> &'static [$crate::SuppressionName] {
                 match self {
                     $( DiagnosticKind::$variant =>
                         diagnostics!(@suppress $($($sup_tool : $sup_name),+)?), )*
@@ -258,11 +259,6 @@ macro_rules! diagnostics {
         }
     };
 }
-
-// The tests build small tables of their own with the same macro, to show what
-// a descriptor field does and doesn't change.
-#[cfg(test)]
-pub(super) use diagnostics;
 
 diagnostics! {
     // ════════════════════════════════════════════════════════════

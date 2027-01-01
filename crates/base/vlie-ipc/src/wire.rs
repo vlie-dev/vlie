@@ -15,7 +15,7 @@ use crate::{Error, Stream as Io, Token};
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 /// The maximum payload in either direction before admission.
-pub(crate) const MAX_HELLO: usize = 4 * 1024;
+pub const MAX_HELLO: usize = 4 * 1024;
 
 /// An inclusive range of IPC protocol versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +32,7 @@ impl VersionRange {
     }
 
     /// The highest version both ranges hold.
-    fn common(self, other: Self) -> Option<u32> {
+    pub fn common(self, other: Self) -> Option<u32> {
         let highest = self.max.min(other.max);
         (highest >= self.min.max(other.min)).then_some(highest)
     }
@@ -47,7 +47,7 @@ impl std::fmt::Display for VersionRange {
 /// The first frame of a connection. Its layout, and that of [`Handshake`], never changes, because
 /// peers read them before they have agreed on a version.
 #[derive(Serialize, Deserialize)]
-pub(crate) struct Hello {
+pub struct Hello {
     build_id: String,
     versions: VersionRange,
     /// Empty where the transport authenticates the peer.
@@ -55,7 +55,7 @@ pub(crate) struct Hello {
 }
 
 impl Hello {
-    pub(crate) fn new(build_id: &str, versions: VersionRange, token: &str) -> Self {
+    pub fn new(build_id: &str, versions: VersionRange, token: &str) -> Self {
         Self {
             build_id: build_id.to_owned(),
             versions,
@@ -65,7 +65,7 @@ impl Hello {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Handshake {
+pub enum Handshake {
     /// Admitted, at this version.
     Accept(u32),
     Refuse(Refusal),
@@ -81,10 +81,10 @@ pub enum Refusal {
 }
 
 /// What a listener asks of a [`Hello`].
-pub(crate) struct Expected<'a> {
-    pub(crate) build_id: Option<&'a str>,
-    pub(crate) token: Option<&'a Token>,
-    pub(crate) versions: VersionRange,
+pub struct Expected<'a> {
+    pub build_id: Option<&'a str>,
+    pub token: Option<&'a Token>,
+    pub versions: VersionRange,
 }
 
 /// The direction or destination of a bridged byte stream.
@@ -153,7 +153,7 @@ type Frames = Framed<Box<dyn Io>, LengthDelimitedCodec>;
 pub struct Channel(Frames, u32);
 
 impl Channel {
-    pub(crate) async fn connect(stream: Box<dyn Io>, hello: &Hello) -> Result<Self, Error> {
+    pub async fn connect(stream: Box<dyn Io>, hello: &Hello) -> Result<Self, Error> {
         let mut frames = framed(stream);
         frames.codec_mut().set_max_frame_length(MAX_HELLO);
         if hello.build_id.len().saturating_add(hello.token.len()) > MAX_HELLO {
@@ -182,7 +182,7 @@ impl Channel {
         }
     }
 
-    pub(crate) async fn accept(
+    pub async fn accept(
         stream: Box<dyn Io>,
         expected: &Expected<'_>,
     ) -> Result<Self, Error> {
@@ -272,13 +272,13 @@ impl Receiver {
     }
 }
 
-pub(crate) fn framed<T: AsyncRead + AsyncWrite>(stream: T) -> Framed<T, LengthDelimitedCodec> {
+pub fn framed<T: AsyncRead + AsyncWrite>(stream: T) -> Framed<T, LengthDelimitedCodec> {
     LengthDelimitedCodec::builder()
         .max_frame_length(MAX_FRAME)
         .new_framed(stream)
 }
 
-pub(crate) async fn send<T: Serialize, S: Sink<Bytes, Error = std::io::Error> + Unpin>(
+pub async fn send<T: Serialize, S: Sink<Bytes, Error = std::io::Error> + Unpin>(
     sink: &mut S,
     message: &T,
 ) -> Result<(), Error> {
@@ -287,7 +287,7 @@ pub(crate) async fn send<T: Serialize, S: Sink<Bytes, Error = std::io::Error> + 
     Ok(())
 }
 
-pub(crate) async fn receive<
+pub async fn receive<
     T: DeserializeOwned,
     S: Stream<Item = std::io::Result<bytes::BytesMut>> + Unpin,
 >(
@@ -301,159 +301,4 @@ pub(crate) async fn receive<
         return Err(Error::InvalidFrame);
     }
     Ok(Some(message))
-}
-
-#[cfg(test)]
-mod tests {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
-
-    use super::*;
-
-    #[test]
-    fn version_ranges_share_their_highest_common_version() {
-        let range = |min, max| VersionRange { min, max };
-        for (a, b, common) in [
-            (range(2, 2), range(2, 2), Some(2)),
-            (range(2, 4), range(3, 9), Some(4)),
-            (range(3, 9), range(2, 4), Some(4)),
-            (range(2, 3), range(4, 5), None),
-            (range(4, 5), range(2, 3), None),
-        ] {
-            assert_eq!(a.common(b), common, "{a} and {b}");
-        }
-    }
-
-    #[tokio::test]
-    async fn clients_bound_both_handshake_frames() {
-        use futures_util::poll;
-        use std::{pin::pin, task::Poll};
-        let versions = VersionRange { min: 9, max: 9 };
-        for size in [MAX_HELLO, MAX_HELLO + 1] {
-            let oversized = Hello::new(&"x".repeat(size), versions, "");
-            let (local, mut peer) = duplex(MAX_HELLO * 2);
-            let server = async {
-                let mut prefix = [0; 4];
-                if peer.read_exact(&mut prefix).await.is_ok() {
-                    send(&mut framed(peer), &Handshake::Accept(9))
-                        .await
-                        .unwrap();
-                    Some(prefix)
-                } else {
-                    None
-                }
-            };
-            let (client, observed) =
-                tokio::join!(Channel::connect(Box::new(local), &oversized), server);
-            let Err(Error::Io(error)) = client else {
-                panic!("oversized Hello must fail");
-            };
-            if size > MAX_HELLO {
-                assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-                assert_eq!(error.to_string(), "the IPC Hello exceeds 4 KiB");
-            }
-            assert_eq!(observed, None);
-        }
-
-        let (local, peer) = duplex(MAX_HELLO * 2);
-        let hello = Hello::new("build", versions, "");
-        let mut client = pin!(Channel::connect(Box::new(local), &hello));
-        assert!(poll!(&mut client).is_pending());
-        let mut frames = framed(peer);
-        receive::<Hello, _>(&mut frames).await.unwrap().unwrap();
-        // Only the oversize length prefix is needed for immediate rejection.
-        frames
-            .get_mut()
-            .write_all(&u32::try_from(MAX_HELLO + 1).unwrap().to_be_bytes())
-            .await
-            .unwrap();
-        assert!(matches!(poll!(&mut client), Poll::Ready(Err(Error::Io(_)))));
-
-        let (local, peer) = duplex(MAX_HELLO * 2);
-        let message = Message::Response {
-            id: 8,
-            payload: vec![0; MAX_HELLO],
-        };
-        let server = async {
-            let mut frames = framed(peer);
-            receive::<Hello, _>(&mut frames).await.unwrap().unwrap();
-            send(&mut frames, &Handshake::Accept(9)).await.unwrap();
-            send(&mut frames, &message).await.unwrap();
-        };
-        let client = async {
-            let mut channel = Channel::connect(Box::new(local), &hello).await.unwrap();
-            assert_eq!(channel.receive().await.unwrap(), Some(message.clone()));
-        };
-        tokio::join!(client, server);
-    }
-
-    /// Any local process may connect, so any bytes at all are messages, then
-    /// the end or an error: never a panic, before the handshake or after it.
-    #[tokio::test]
-    async fn any_bytes_are_messages_or_an_error() {
-        // A linear congruential generator, seeded so that a failure repeats.
-        let mut state = 9441_u64;
-        let mut random = |below: usize| {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            usize::try_from(state >> 33).unwrap() % below
-        };
-        let versions = VersionRange { min: 1, max: 3 };
-        let expected = Expected {
-            build_id: Some("build"),
-            token: None,
-            versions,
-        };
-        let messages = [
-            Message::Request {
-                id: 1,
-                method: "check".into(),
-                payload: vec![1, 2, 3],
-            },
-            Message::Stream {
-                id: 1,
-                kind: StreamKind::Stdin,
-                bytes: b"class A {}".to_vec(),
-            },
-            Message::StreamEnd {
-                id: 1,
-                kind: StreamKind::Stdin,
-            },
-        ];
-        let frame = |body: Vec<u8>| {
-            let length = u32::try_from(body.len()).unwrap().to_be_bytes();
-            [&length[..], &body].concat()
-        };
-        let hello = frame(postcard::to_allocvec(&Hello::new("build", versions, "")).unwrap());
-        let stream: Vec<u8> = messages
-            .iter()
-            .flat_map(|message| frame(postcard::to_allocvec(message).unwrap()))
-            .collect();
-        for _ in 0..2000 {
-            let mut bytes = if random(2) == 0 {
-                [&hello[..], &stream].concat()
-            } else {
-                stream.clone()
-            };
-            for _ in 0..random(4) {
-                let at = random(bytes.len());
-                match random(3) {
-                    0 => bytes[at] = u8::try_from(random(256)).unwrap(),
-                    1 => bytes[at] = [0, 0x7F, 0x80, 0xFF][random(4)],
-                    _ => bytes.truncate(at + 1),
-                }
-            }
-            for admitted in [false, true] {
-                let (local, mut peer) = duplex(1024);
-                peer.write_all(&bytes).await.unwrap();
-                drop(peer);
-                if admitted {
-                    let mut frames = framed(local);
-                    while let Ok(Some(_)) = receive::<Message, _>(&mut frames).await {}
-                } else if let Ok(mut channel) = Channel::accept(Box::new(local), &expected).await {
-                    while let Ok(Some(_)) = channel.receive().await {}
-                }
-            }
-        }
-    }
 }

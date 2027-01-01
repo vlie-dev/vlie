@@ -20,7 +20,7 @@ use crate::navigation::{def_target, symbol_at, symbol_view, type_decl, unnamed_c
 
 /// The deepest type converted. A deeper part is `Other`, so an inferred type
 /// that nests without end can't exhaust the stack.
-const MAX_DEPTH: u32 = 64;
+pub const MAX_DEPTH: u32 = 64;
 
 /// The type of `symbol`: a type itself, a constructor's class, what a
 /// function returns, and a field's, property's, local's or enum constant's

@@ -26,6 +26,7 @@ vlie-diagnostics = { path = "../vlie-diagnostics" }
 xxhash-rust = { workspace = true }
 
 [features]
+test-utils = []
 ## Count and attribute allocations. Off by default: the counters cost about
 ## 2.7% on paths entered tens of millions of times per run.
 alloc-stats = []

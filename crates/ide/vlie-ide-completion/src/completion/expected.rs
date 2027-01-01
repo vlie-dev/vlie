@@ -201,7 +201,7 @@ pub(super) fn expected_type<'db>(
     expected_from_cursor(access, &CursorSyntax::original(root, at), at)
 }
 
-pub(super) fn expected_from_cursor<'db>(
+pub fn expected_from_cursor<'db>(
     access: &Access<'db>,
     cursor: &CursorSyntax,
     at: TextSize,

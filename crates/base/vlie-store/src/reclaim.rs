@@ -38,15 +38,15 @@ const RECLAIM_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long a process that started a scheduled pass keeps the others from
 /// starting one, after which it counts as dead.
-const RECLAIM_LEASE: Duration = Duration::from_secs(60 * 60);
+pub const RECLAIM_LEASE: Duration = Duration::from_secs(60 * 60);
 
 /// Maximum candidates processed in one reclaim step (both in memory and in
 /// each write transaction), so a peer never waits for the whole pass.
-const RECLAIM_BATCH: usize = 4096;
+pub const RECLAIM_BATCH: usize = 4096;
 
 /// Maximum keys inspected in one read step as a multiple of the step size,
 /// bounding read-transaction duration even across mostly live tables.
-const SCAN_LIMIT_MULTIPLIER: usize = 16;
+pub const SCAN_LIMIT_MULTIPLIER: usize = 16;
 
 /// The bytes of a table's version in front of each of its keys.
 const VERSION_LEN: usize = 4;
@@ -55,9 +55,9 @@ const VERSION_LEN: usize = 4;
 const CHECKOUT_KEY_LEN: usize = META_CHECKOUT.len() + 16;
 
 /// The meta key naming the time of the last complete pass.
-const META_RECLAIMED: &[u8] = b"reclaimed";
+pub const META_RECLAIMED: &[u8] = b"reclaimed";
 /// The meta key naming the time a scheduled pass started that hasn't ended.
-const META_RECLAIMING: &[u8] = b"reclaiming";
+pub const META_RECLAIMING: &[u8] = b"reclaiming";
 
 /// Drop from a stored value what only checkouts outside the given ones
 /// claimed, and return what is left, or `None` when nothing is.
@@ -69,13 +69,13 @@ pub type RetireClaims = fn(&[u8], &FxHashSet<CheckoutId>) -> Result<Option<Vec<u
 
 /// When a pass started, and how old it lets unreferenced content get.
 #[derive(Copy, Clone)]
-struct Limit {
-    started: u64,
-    age: u64,
+pub struct Limit {
+    pub started: u64,
+    pub age: u64,
 }
 
 impl Limit {
-    fn new(age: Duration) -> Self {
+    pub fn new(age: Duration) -> Self {
         Self {
             started: now(),
             age: millis(age),
@@ -103,41 +103,41 @@ enum Claimed {
 }
 
 /// Bounded result of one gone-checkout read step.
-struct GoneCheckoutStep {
-    gone: Vec<CheckoutId>,
-    next_cursor: Option<Vec<u8>>,
-    exhausted: bool,
-    #[cfg(test)]
-    scanned: usize,
+pub struct GoneCheckoutStep {
+    pub gone: Vec<CheckoutId>,
+    pub next_cursor: Option<Vec<u8>>,
+    pub exhausted: bool,
+    #[cfg(feature = "test-utils")]
+    pub scanned: usize,
 }
 
 /// Bounded result of one table read step.
-struct TableStep {
-    unreferenced: Vec<Vec<u8>>,
-    reduced: Vec<Vec<u8>>,
-    saw_untimed: bool,
-    next_cursor: Option<Vec<u8>>,
-    exhausted: bool,
-    #[cfg(test)]
-    scanned: usize,
+pub struct TableStep {
+    pub unreferenced: Vec<Vec<u8>>,
+    pub reduced: Vec<Vec<u8>>,
+    pub saw_untimed: bool,
+    pub next_cursor: Option<Vec<u8>>,
+    pub exhausted: bool,
+    #[cfg(feature = "test-utils")]
+    pub scanned: usize,
 }
 
 /// Bounded result of one stale-touch read step.
-struct TouchStep {
-    stale: Vec<[u8; 16]>,
-    next_cursor: Option<Vec<u8>>,
-    exhausted: bool,
-    #[cfg(test)]
-    scanned: usize,
+pub struct TouchStep {
+    pub stale: Vec<[u8; 16]>,
+    pub next_cursor: Option<Vec<u8>>,
+    pub exhausted: bool,
+    #[cfg(feature = "test-utils")]
+    pub scanned: usize,
 }
 
 /// Bounded result of one untimed-entry read step.
-struct UntimedStep {
-    untimed: FxHashSet<[u8; 16]>,
-    next_cursor: Option<Vec<u8>>,
-    exhausted: bool,
-    #[cfg(test)]
-    scanned: usize,
+pub struct UntimedStep {
+    pub untimed: FxHashSet<[u8; 16]>,
+    pub next_cursor: Option<Vec<u8>>,
+    pub exhausted: bool,
+    #[cfg(feature = "test-utils")]
+    pub scanned: usize,
 }
 
 impl Store {
@@ -171,7 +171,7 @@ impl Store {
         self.reclaim_core(Limit::new(limit), RECLAIM_BATCH)
     }
 
-    fn reclaim_core(&self, limit: Limit, step_size: usize) -> Result<usize, StoreError> {
+    pub fn reclaim_core(&self, limit: Limit, step_size: usize) -> Result<usize, StoreError> {
         let step_size = step_size.max(1);
         let mut checkout_cursor: Option<Vec<u8>> = None;
         loop {
@@ -341,7 +341,7 @@ impl Store {
 
     /// Run `pass` if a scheduled pass is due and no other caller, in this
     /// process or another, has one running.
-    fn run_if_due<R>(
+    pub fn run_if_due<R>(
         &self,
         pass: impl FnOnce() -> Result<R, StoreError>,
     ) -> Result<Option<R>, StoreError> {
@@ -396,7 +396,7 @@ impl Store {
     /// Scan at most `step_size` gone checkouts from `META_CHECKOUT` starting
     /// strictly after `after`, inspecting at most `step_size * SCAN_LIMIT_MULTIPLIER`
     /// records so memory and read duration stay bounded regardless of checkout count.
-    fn scan_gone_checkouts_step(
+    pub fn scan_gone_checkouts_step(
         &self,
         txn: &RoTxn<'_>,
         after: Option<&[u8]>,
@@ -432,7 +432,7 @@ impl Store {
             gone,
             next_cursor: last_key,
             exhausted,
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             scanned,
         })
     }
@@ -441,7 +441,7 @@ impl Store {
     /// an active write transaction, rechecking absence first and deleting the
     /// checkout record only when no references remain. Returns `Ok(true)` if
     /// more references remain for subsequent batches.
-    fn release_checkout_batch(
+    pub(crate) fn release_checkout_batch(
         &self,
         writer: &mut Writer<'_, '_>,
         checkout: &CheckoutId,
@@ -475,7 +475,7 @@ impl Store {
     /// `step_size` if its directory is gone. A checkout that came back since
     /// the caller looked keeps its remaining references: each write transaction
     /// rechecks the checkout record and directory before mutating anything.
-    fn release_if_gone(&self, checkout: &CheckoutId, step_size: usize) -> Result<(), StoreError> {
+    pub fn release_if_gone(&self, checkout: &CheckoutId, step_size: usize) -> Result<(), StoreError> {
         loop {
             let more =
                 self.write(|writer| self.release_checkout_batch(writer, checkout, step_size))?;
@@ -488,7 +488,7 @@ impl Store {
 
     /// Scan at most `step_size` expired or reducible candidates from `table`
     /// starting strictly after `after`.
-    fn scan_table_step(
+    pub fn scan_table_step(
         &self,
         txn: &RoTxn<'_>,
         table: Table,
@@ -548,14 +548,14 @@ impl Store {
             saw_untimed,
             next_cursor: last_key,
             exhausted,
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             scanned,
         })
     }
 
     /// Transaction body for one table reclaim step: rechecks ownership via
     /// `cref:` and touch timestamps before deleting or reducing each key.
-    fn apply_table_step_in_txn(
+    pub fn apply_table_step_in_txn(
         &self,
         writer: &mut Writer<'_, '_>,
         table: Table,
@@ -586,7 +586,7 @@ impl Store {
 
     /// Recheck ownership and touch timestamps in one write transaction for a
     /// single table step's candidates and apply removals and claim reductions.
-    fn apply_table_step(
+    pub fn apply_table_step(
         &self,
         table: Table,
         unreferenced: &[Vec<u8>],
@@ -600,7 +600,7 @@ impl Store {
 
     /// Scan at most `step_size` expired unreferenced `touch:` records starting
     /// strictly after `after`.
-    fn scan_stale_touch_step(
+    pub fn scan_stale_touch_step(
         &self,
         txn: &RoTxn<'_>,
         after: Option<&[u8]>,
@@ -635,7 +635,7 @@ impl Store {
             stale,
             next_cursor: last_key,
             exhausted,
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             scanned,
         })
     }
@@ -659,13 +659,13 @@ impl Store {
 
     /// Recheck live references and touch timestamps in one write transaction
     /// and delete stale `touch:` keys from one bounded step.
-    fn apply_stale_touch_step(&self, stale: &[[u8; 16]], limit: Limit) -> Result<(), StoreError> {
+    pub fn apply_stale_touch_step(&self, stale: &[[u8; 16]], limit: Limit) -> Result<(), StoreError> {
         self.write(|writer| self.apply_stale_touch_step_in_txn(writer, stale, limit))
     }
 
     /// Scan at most `step_size` distinct unreferenced content hashes lacking a
     /// `touch:` record in `table`, starting strictly after `after`.
-    fn scan_untimed_step(
+    pub fn scan_untimed_step(
         &self,
         txn: &RoTxn<'_>,
         table: Table,
@@ -703,7 +703,7 @@ impl Store {
             untimed,
             next_cursor: last_key,
             exhausted,
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             scanned,
         })
     }
@@ -726,7 +726,7 @@ impl Store {
 
     /// Stamp `touch:` timestamps for untimed content hashes from one bounded
     /// step, rechecking inside the write transaction.
-    fn apply_untimed_step(
+    pub fn apply_untimed_step(
         &self,
         untimed: &FxHashSet<[u8; 16]>,
         limit: Limit,
@@ -796,6 +796,3 @@ fn gone_since(record: &[u8]) -> Option<u64> {
     let root: PathBuf = vlie_core::path_from_bytes(root);
     (!root.try_exists().unwrap_or(true)).then(|| u64::from_le_bytes(*seen))
 }
-
-#[cfg(test)]
-mod tests;

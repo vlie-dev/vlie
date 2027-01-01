@@ -35,7 +35,7 @@ static REGISTRY_CV: Condvar = Condvar::new();
 
 /// Holds an exclusive `Entry::Busy` slot in the registry until disarmed or
 /// dropped, guaranteeing failed or unwinding opens leave no entry behind.
-pub(crate) struct BusyGuard {
+pub struct BusyGuard {
     path: PathBuf,
     active: bool,
 }
@@ -195,8 +195,8 @@ pub(crate) fn finish_close(path: &Path) {
     REGISTRY_CV.notify_all();
 }
 
-#[cfg(test)]
-pub(crate) fn enter_busy_for_test(key: PathBuf) -> BusyGuard {
+#[cfg(feature = "test-utils")]
+pub fn enter_busy_for_test(key: PathBuf) -> BusyGuard {
     let mut registry = REGISTRY.lock();
     loop {
         if !registry.contains_key(&key) {

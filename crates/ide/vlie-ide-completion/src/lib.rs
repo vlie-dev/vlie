@@ -9,10 +9,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Schema completion and definition use the typed generated property and its source anchor. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-ide-tests/tests/it/dataframe.rs::dataframe_schema_column_completion_and_navigation` |
-//! | Cursor recovery within a method agrees with a full placeholder parse. | a pure data structure or algorithm | REQ-8758 | `crates/ide/vlie-ide-completion/src/completion/cursor.rs::marker_splice_matches_whole_cursor_parse` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | Cursor recovery within a method agrees with a full placeholder parse. | a pure data structure or algorithm | REQ-8758 | `tests/crates/vlie-ide-tests/tests/it/completion_cursor_parse_contract.rs::marker_splice_matches_whole_cursor_parse` |
 
 pub mod completion;
 

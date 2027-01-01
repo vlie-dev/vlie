@@ -11,6 +11,9 @@ description = "Per-user local daemon endpoints, wire protocol (SPC-0755), and JS
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 bytes = "1"
 futures-util = { version = "0.3", features = ["sink"] }

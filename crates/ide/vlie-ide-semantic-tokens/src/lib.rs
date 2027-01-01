@@ -21,9 +21,6 @@
 //! | :-- | :-- | :-- | :-- |
 //! | No semantic token spans a declaration or overlaps another, in a malformed file too. | a pure data structure or algorithm | REQ-1382 | `tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs::a_token_never_spans_a_declaration` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 use std::cmp::Ordering;
 
 use rowan::{NodeOrToken, TextRange};

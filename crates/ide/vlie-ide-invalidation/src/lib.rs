@@ -31,9 +31,6 @@
 //! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-ide-tests/tests/it/dependency_condensation.rs::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
 //! | Outer SAM type-parameter widening respects lexical shadowing and chained enclosing bounds. | a pure data structure or algorithm | REQ-0734 | `tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs::widening_respects_shadowed_and_chained_enclosing_sam_bounds` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod declarations;
 pub mod dependencies;
 pub mod dependents;

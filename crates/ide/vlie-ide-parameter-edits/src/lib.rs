@@ -3,9 +3,6 @@
 
 //! Parameter removal, reordering, and default parameter edits.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod change_signature;
 pub mod helpers;
 

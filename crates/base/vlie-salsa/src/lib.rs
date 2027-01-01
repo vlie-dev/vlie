@@ -39,7 +39,7 @@
 //! | Deletion clears the old input, reparse base, persisted reader, and shared handle before recreation registers a fresh input. | incremental recomputation | REQ-1097 | `tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs::deletion_clears_the_old_handle_before_recreation` |
 //! | `VfsChange::writes` reports true only when a change mutates database state. | incremental recomputation | — | `tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs::a_change_writes_only_what_differs` |
 //! | `VfsChange`'s `Debug` representation redacts source text to its byte length. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs::vfs_change_debug_redacts_source_text_to_length` |
-//! | Entering an independent scheduler lane clears any inherited call cancellation. | concurrency or cancellation | REQ-0788 | `cancellation::tests::entering_an_independent_scheduler_lane_clears_the_call` |
+//! | Entering an independent scheduler lane clears any inherited call cancellation. | concurrency or cancellation | REQ-0788 | `tests/crates/vlie-salsa-tests/tests/it/cancellation_scope_contract.rs::entering_an_independent_scheduler_lane_clears_the_call` |
 //! | A cancelled call interrupts all cloned and rebuilt handles without affecting unrelated databases. | concurrency or cancellation | REQ-0788 | `tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
 //! | Attaching a database after cancellation interrupts it immediately, and `finish` clears registered tokens. | concurrency or cancellation | REQ-0788 | `tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs::attach_after_cancel_cancels_immediately_and_finish_clears_tokens` |
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `tests/crates/vlie-salsa-tests/tests/it/declaring.rs::skips_declaring_files_until_a_compilation_refines_another` |
@@ -57,19 +57,19 @@
 //! | Conventional generated directories are matched only below the workspace root. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-salsa-tests/tests/it/inputs.rs::generated_directories_are_matched_below_the_workspace_root` |
 //! | `enable_all` turns every configurable check on over a restrictive configuration. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-salsa-tests/tests/it/inputs.rs::enable_all_turns_every_configurable_check_on_over_a_restrictive_config` |
 //! | `ClassOutputDirectory`, `is_test_source`, `is_source_path_file`, `compact_profile_of`, `CompilerOptions`, `JarEntry`, and placement inputs answer per compilation. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-salsa-tests/tests/it/inputs.rs::class_output_directory_and_helper_queries` |
-//! | The file diagnostic gate respects disabled rules, severity overrides, and the lint predicate. | configuration, project-model or command-line parsing | REQ-3915 | `tests::check_enabled_at_respects_config_and_lint_predicate` |
+//! | The file diagnostic gate respects disabled rules, severity overrides, and the lint predicate. | configuration, project-model or command-line parsing | REQ-3915 | `tests/crates/vlie-salsa-tests/tests/it/diagnostic_policy_contract.rs::check_enabled_at_respects_config_and_lint_predicate` |
 //! | `compilation_level` and `check_enabled` follow javac `-Xlint`/`-nowarn` and kotlinc `-Wextra` flags. | configuration, project-model or command-line parsing | REQ-3915 | `tests/crates/vlie-salsa-tests/tests/it/database_queries.rs::compilation_level_and_check_enabled_follow_compiler_flags` |
 //! | `javac_reads_class_file` distinguishes bytecode and cross-compilation sources from same-compilation sources. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/database_queries.rs::javac_reads_class_file_distinguishes_bytecode_same_and_cross_compilation` |
 //! | `memo_usage` reports Salsa memo, byte, and struct counts across queries. | pure data structure or algorithm | REQ-3914 | `tests/crates/vlie-salsa-tests/tests/it/database_queries.rs::memo_usage_counts_salsa_structs_and_memos` |
 //! | Folder diagnostic configuration picks the deepest matching workspace folder, ignores empty roots, and falls back to the first. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-salsa-tests/tests/it/database_queries.rs::folder_config_selection_picks_deepest_folder_and_falls_back_to_first` |
-//! | `diagnostic_level`, `resolve_target_versions`, `source_origin`, `is_generated_path`, and `AvailabilityLevel::from_u8` handle feature gates and out-of-range bytes. | configuration, project-model or command-line parsing | — | `tests::diagnostic_level_and_resolve_target_versions_and_availability_fallback` |
+//! | `diagnostic_level`, `resolve_target_versions`, `source_origin`, `is_generated_path`, and `AvailabilityLevel::from_u8` handle feature gates and out-of-range bytes. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-salsa-tests/tests/it/diagnostic_policy_contract.rs::diagnostic_level_and_resolve_target_versions_and_availability_fallback` |
 //! | `FqName::display` omits a leading dot for the default package. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/core_types.rs::fq_name_display_omits_leading_dot_for_default_package` |
 //! | `FqName` handles heap-allocated long segments and `DeclOrigin` distinguishes every variant. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/core_types.rs::fq_name_handles_long_segments_and_decl_origin_distinguishes_variants` |
 //! | Interned handles (`Name`, `InternedPath`, `JarId`, `TypeId`) deduplicate by identity and release/source-set keys. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/interned.rs::interned_handles_deduplicate_by_identity` |
 //! | Every well-known type and annotation name maps back to its variant uniquely. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/well_known.rs::every_well_known_name_maps_back_to_its_variant` |
 //! | `FqName` and `TypeId` match well-known types and annotations across package and nested paths. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/well_known.rs::fq_name_and_type_id_match_well_known_types_and_annotations` |
 //! | Baseline matching normalizes paths, tracks per-file counts, and stabilizes volatile sync/workspace messages. | pure data structure or algorithm | — | `tests/crates/vlie-diagnostics-tests/tests/it/baseline.rs::baseline_counts_normalize_paths_and_stabilize_volatile_messages` |
-//! | Observational slow-parse timings are shared across clones, preserved across rebuilds, and cleared on file removal. | pure data structure or algorithm | — | `parse_observations::tests::parse_observations_records_slow_parses_and_survives_fast_reparse` |
+//! | Observational slow-parse timings are shared across clones, preserved across rebuilds, and cleared on file removal. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/parse_observation_contract.rs::parse_observations_records_slow_parses_and_survives_fast_reparse` |
 //! | `DeclOrigin::in_declaring_file` rewrites every source-bearing origin variant to its declaring file. | pure data structure or algorithm | REQ-2547 | `tests/crates/vlie-salsa-tests/tests/it/declaring.rs::decl_origin_in_declaring_file_rewrites_every_source_variant` |
 //! | KMP refinement ancestors are transitive and exclude non-refining compilations. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/refinement.rs::ancestors_are_transitive_and_plain_compilations_stay_out` |
 //! | A reader is covered by the shared source sets compiled for all of its targets. | pure data structure or algorithm | — | `tests/crates/vlie-salsa-tests/tests/it/refinement.rs::a_reader_is_covered_by_the_shared_sets_compiled_for_all_its_targets` |
@@ -96,9 +96,6 @@
 //! | A hand-written `PartialEq` is found however its header is written, and a bound or another type's comparison is not. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::a_hand_written_partial_eq_is_found_however_its_header_is_written` |
 //! | Every hand-written `impl PartialEq` across the workspace is listed in `REVIEWED` with no stale entries. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::hand_written_partial_eq_impls_are_reviewed` |
 //! | Every `SalsaValue` opt-out carries a standalone `// SAFETY:` blocker comment and `vlie-common` stays free of `salsa`. | pure data structure or algorithm | REQ-1040 | `tests/it/salsa_value_guard.rs::every_salsa_value_opt_out_names_its_blocker` |
-
-#[cfg(test)]
-use vlie_test_support as _;
 
 use std::path::Path;
 
@@ -127,7 +124,7 @@ pub use vlie_compiler_options::{
     Profile, is_java_name,
 };
 pub use vlie_core::TargetPlatform;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub mod test_db;
 mod text_source;
 mod vfs_bridge;
@@ -154,7 +151,7 @@ pub use parse_observations::FullParseObservations;
 pub use refinement::Refinement;
 pub use rule_params::{RuleParams, rule_params, rule_params_for_code};
 pub use salsa::{Cancelled, Durability};
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub use test_db::TestDb;
 pub use text_source::{LazyText, LazyTextError, SourceText, TextLoad, TextLoader};
 pub use vfs_bridge::{VfsChange, apply_vfs_changes};
@@ -589,7 +586,8 @@ pub fn compilation_level_by(
 
 /// [`check_enabled`] for a file whose configuration, provenance and compiler
 /// options the closures read, each only where it decides.
-fn check_enabled_at(
+/// Decide whether a diagnostic should run, using the supplied configuration and lint policy.
+pub fn check_enabled_at(
     db: &dyn Db,
     config: impl FnOnce() -> Option<FileDiagnosticsConfig>,
     kind: vlie_diagnostics::DiagnosticKind,
@@ -748,135 +746,5 @@ impl AvailabilityLevel {
     /// The byte that stores this level.
     pub fn as_u8(self) -> u8 {
         self as u8
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
-    use std::sync::Arc;
-
-    use salsa::Setter as _;
-    use vlie_core::{JavaVersion, KotlinVersion, TargetVersions};
-    use vlie_diagnostics::DiagnosticKind;
-
-    use super::*;
-
-    #[test]
-    fn check_enabled_at_respects_config_and_lint_predicate() {
-        let mut db = TestDb::new();
-        let (_, file) = db.add_file_at("/ws/A.java", "class A {}", Language::Java);
-        let kind = DiagnosticKind::UnusedImport;
-        let hard = DiagnosticKind::TypeMismatch;
-        let enabled = |db: &dyn Db, kind, lint| {
-            check_enabled_at(
-                db,
-                || diagnostics_config_for_file(db, file),
-                kind,
-                diagnostic_level(db, file, kind),
-                || source_origin(db, file),
-                || lint,
-            )
-        };
-
-        // Without config, non-configurable always runs; configurable defers to lint_on.
-        assert!(enabled(db.db(), hard, false));
-        assert!(enabled(db.db(), kind, true));
-        assert!(!enabled(db.db(), kind, false));
-
-        // Disabling the rule turns it off even when lint_on returns true.
-        let cfg = DiagnosticsConfig::builder(
-            BTreeSet::from([kind.code().to_string()]),
-            BTreeSet::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            true,
-            None,
-            None,
-        )
-        .new(db.db());
-        db.db_mut().set_diagnostics_config(cfg);
-        assert!(!enabled(db.db(), kind, true));
-
-        // An explicit rule severity override enables it even when lint_on is false.
-        cfg.set_disabled_rules(db.db_mut()).to(BTreeSet::new());
-        cfg.set_severity_overrides(db.db_mut()).to(BTreeMap::from([(
-            kind.code().to_string(),
-            Severity::Warning,
-        )]));
-        assert!(enabled(db.db(), kind, false));
-    }
-
-    #[test]
-    fn diagnostic_level_and_resolve_target_versions_and_availability_fallback() {
-        let mut db = TestDb::new();
-        let (_, file) = db.add_kotlin("fun f() {}");
-
-        let default_versions = resolve_target_versions(db.db(), file);
-        assert_eq!(default_versions, TargetVersions::default());
-
-        let lv = LanguageVersions::new(
-            db.db(),
-            BTreeMap::from([(
-                file,
-                TargetVersions {
-                    java: JavaVersion(17),
-                    kotlin: KotlinVersion::V2_0,
-                    ..TargetVersions::default()
-                },
-            )]),
-            TargetVersions::default(),
-        );
-        db.db_mut().set_language_versions(lv);
-        let resolved = resolve_target_versions(db.db(), file);
-        assert_eq!(resolved.java, JavaVersion(17));
-        assert_eq!(resolved.kotlin, KotlinVersion::V2_0);
-
-        // Kotlinc options override kotlin version and language features.
-        let comp = CompilationId {
-            module: "m".into(),
-            name: "main".into(),
-        };
-        let fc = FileCompilations::new(
-            db.db(),
-            BTreeMap::from([(file, comp.clone())]),
-            BTreeMap::from([(
-                comp,
-                Compilation {
-                    kotlinc: Some(Arc::new(KotlincOptions::parse(&[
-                        "-language-version=2.2".to_string(),
-                        "-XXLanguage:+ForbidParenthesizedLhsInAssignments".to_string(),
-                    ]))),
-                    ..Default::default()
-                },
-            )]),
-        );
-        db.db_mut().set_file_compilations(fc);
-        let resolved = resolve_target_versions(db.db(), file);
-        assert_eq!(resolved.kotlin, KotlinVersion::V2_2);
-        assert_eq!(
-            diagnostic_level(db.db(), file, DiagnosticKind::KWrappedLhsInAssignment),
-            Severity::Error
-        );
-        assert_eq!(
-            diagnostic_level(db.db(), file, DiagnosticKind::TypeMismatch),
-            Severity::Error
-        );
-        assert_eq!(source_origin(db.db(), file), SourceOrigin::Written);
-        assert_eq!(
-            source_origin(db.db(), FileId::new(999)),
-            SourceOrigin::Written
-        );
-        assert!(is_generated_path(
-            db.db(),
-            "target/generated-sources/A.java"
-        ));
-        assert!(!is_generated_path(db.db(), "src/main/java/A.java"));
-
-        // Unknown availability bytes saturate to FullSemantic without panicking.
-        assert_eq!(
-            AvailabilityLevel::from_u8(99),
-            AvailabilityLevel::FullSemantic
-        );
     }
 }

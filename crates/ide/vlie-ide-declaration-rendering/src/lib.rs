@@ -10,16 +10,13 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Unfinished documentation markup is read to its end and keeps its text. | a pure data structure or algorithm | REQ-8768 | `tests/crates/vlie-ide-tests/tests/it/view_documentation.rs::unfinished_markup_ends` |
-//! | The searches for the end of markup read a comment a bounded number of times. | a pure data structure or algorithm | REQ-8768 | `crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs::malformed_markup_is_read_a_bounded_number_of_times` |
-//! | An archive's source file is read no further than the limit. | an error path that no source file can reach | REQ-9874 | `crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs::an_endless_source_file_is_not_read` |
+//! | The searches for the end of markup read a comment a bounded number of times. | a pure data structure or algorithm | REQ-8768 | `tests/crates/vlie-ide-tests/tests/it/documentation_markup_work_contract.rs::malformed_markup_is_read_a_bounded_number_of_times` |
+//! | An archive's source file is read no further than the limit. | an error path that no source file can reach | REQ-9874 | `tests/crates/vlie-ide-tests/tests/it/library_rendering_contract.rs::an_endless_source_file_is_not_read` |
 //! | Replacing a library source attachment refreshes the documentation. | incremental recomputation | REQ-8490 | `tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs::kotlin_facade_reads_source_file_and_attachment_changes` |
 //! | A nested metadata alias has a location, target and deprecation annotation. | bytecode decoding | REQ-9920 | `tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs::a_nested_library_type_alias_has_a_location_and_target` |
 //! | A match in a library source names the document that shows the matched file, or none. | a pure data structure or algorithm | REQ-9874 | `tests/crates/vlie-ide-tests/tests/it/view_library_sources.rs::a_search_names_the_document_that_shows_the_matched_file` |
-//! | A cancelled request stops between the entries of an archive. | concurrency or cancellation | REQ-9874 | `crates/ide/vlie-ide-declaration-rendering/src/library/source_tests.rs::a_cancelled_search_for_nested_classes_stops` |
-//! | A rendered name is one its language can write, and leads back to its class. | bytecode decoding | REQ-9874 | `crates/ide/vlie-ide-declaration-rendering/src/library/name_tests.rs::a_nested_class_named_by_a_keyword_is_rendered_and_located` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | A cancelled request stops between the entries of an archive. | concurrency or cancellation | REQ-9874 | `tests/crates/vlie-ide-tests/tests/it/library_rendering_contract/source_scan.rs::a_cancelled_search_for_nested_classes_stops` |
+//! | A rendered name is one its language can write, and leads back to its class. | bytecode decoding | REQ-9874 | `tests/crates/vlie-ide-tests/tests/it/library_rendering_contract/names.rs::a_nested_class_named_by_a_keyword_is_rendered_and_located` |
 
 pub mod api_types;
 pub mod documentation_targets;

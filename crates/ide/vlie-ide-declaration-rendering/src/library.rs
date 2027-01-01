@@ -31,13 +31,13 @@ use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, TypeId};
 
 mod docs;
-mod facade;
+pub mod facade;
 mod matching;
-mod parameters;
+pub mod parameters;
 mod positions;
-mod render;
+pub mod render;
 mod search;
-mod sources;
+pub mod sources;
 pub use docs::{library_documentation, set_memo_capacity};
 use matching::Declarations;
 pub use parameters::{set_parameter_memo_capacity, source_parameter_names};
@@ -231,7 +231,7 @@ fn open_document(
 /// The document of the top-level class `binary_name`, dotted, whose stub is
 /// `stub`, and its parsed form, when the source archive of `entry` has a file
 /// that declares the class.
-fn source_document(
+pub fn source_document(
     db: &dyn Db,
     entry: &vlie_salsa::JarEntry,
     class_path: &str,
@@ -259,7 +259,7 @@ const MAX_NESTING: usize = 64;
 /// in binary-name order and so after the class around it. A class whose name
 /// or that of a class around it `language` can't write, as an anonymous or
 /// local class's, which starts with a digit, is left out.
-fn nested_classes(
+pub fn nested_classes(
     db: &dyn Db,
     jar_index: u32,
     index: &vlie_binary_archives::JarClassIndex,
@@ -303,12 +303,12 @@ fn nested_classes(
 
 /// The ranges of the declaration of `fqn`, or of `member` in it, in the
 /// document's text.
-fn locate(
+pub fn locate(
     parsed: &Parsed,
     fqn: &FqName,
     member: Option<&MemberStub>,
 ) -> Option<(TextRange, TextRange)> {
-    let class = vlie_declaration_index::class_item_for_fqn(&parsed.tree, fqn)?;
+    let class = vlie_declaration_index::class_item_for_fqn(parsed.tree(), fqn)?;
     let ast_id = match member {
         None => class.ast_id,
         Some(member) => Declarations::of_class(class, parsed.from_source, parsed.language)
@@ -321,7 +321,7 @@ fn locate(
 /// A library document parsed: its syntax tree, its item tree and its
 /// declaration nodes, which both a symbol's position and the symbol at a
 /// position are read from.
-struct Parsed {
+pub struct Parsed {
     root: SyntaxNode,
     tree: vlie_item_tree::ItemTree,
     nodes: Vec<SyntaxNode>,
@@ -330,7 +330,7 @@ struct Parsed {
 }
 
 impl Parsed {
-    fn of(document: &LibraryDocument) -> Self {
+    pub fn of(document: &LibraryDocument) -> Self {
         let (tree, root) = crate::document::library_declarations(document);
         let nodes = vlie_item_tree::declaration_nodes(&root, document.language);
         Parsed {
@@ -340,6 +340,11 @@ impl Parsed {
             from_source: document.from_source,
             language: document.language,
         }
+    }
+
+    /// The item tree of this parsed library document.
+    pub fn tree(&self) -> &vlie_item_tree::ItemTree {
+        &self.tree
     }
 
     /// The range of the declaration `ast_id` and of its name.
@@ -470,12 +475,6 @@ fn symbol_of<'db>(id: vlie_hir_queries::MemberId<'db>, member: &MemberStub) -> D
     }
 }
 
-#[cfg(test)]
-mod name_tests;
-#[cfg(test)]
-mod source_tests;
-#[cfg(test)]
-mod tests;
 
 /// Where `kind` is declared: its source declaration, or else its
 /// declaration in the document of the library class's copy the compilation

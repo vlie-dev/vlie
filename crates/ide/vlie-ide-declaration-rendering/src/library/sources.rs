@@ -269,7 +269,7 @@ fn source_language(name: &str) -> Option<Language> {
 /// a workspace file can be or can't be read. A file in another encoding than
 /// UTF-8 keeps its declarations and loses only the characters that encoding
 /// writes otherwise.
-pub(super) fn read_source(file: impl Read) -> Option<String> {
+pub fn read_source(file: impl Read) -> Option<String> {
     let mut bytes = Vec::new();
     file.take(MAX_SOURCE_SIZE + 1)
         .read_to_end(&mut bytes)

@@ -47,48 +47,45 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Explicit maintenance preserves retained versions and refuses a live mapping. | concurrency or cancellation | REQ-8620 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_compacts_and_preserves_retained_versions` |
 //! | Inspection and compaction do not create a missing store. | error path | REQ-8622 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_missing_creates_nothing` |
-//! | Inspection and compaction report a held writer and preserve corrupt stores. | concurrency or cancellation | REQ-8622 | `tests::maintenance_reports_held_writer_and_corruption` |
+//! | Inspection and compaction report a held writer and preserve corrupt stores. | concurrency or cancellation | REQ-8622 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::maintenance_reports_held_writer_and_corruption` |
 //! | Header-corrupt and empty data files report corruption and can be cleared. | error path | REQ-8622 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_handles_header_corrupt_and_empty_data_files` |
 //! | Inspection quarantines a truncated live mapping. | error path | REQ-8632 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_quarantines_truncated_live_mapping` |
 //! | Store file totals exclude symbolic links. | error path | REQ-8620 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_skips_symlinks_in_file_totals` |
 //! | Clear and compact preserve a peer's mapped environment. | concurrency or cancellation | REQ-8622 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_respects_a_peer_recovery_lease` |
 //! | Clearing a closed store removes all retained versions. | pure data structure or algorithm | REQ-8620 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::maintenance_clear_respects_live_mapping_and_removes_all_versions` |
-//! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
-//! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
-//! | Inaccessible B-tree and metadata pages abort the read and mark the store corrupt. | concurrency or error path | REQ-8632 | `sys::tests::inaccessible_pages_abort_btree_and_metadata_reads` |
-//! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `sys::tests::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
-//! | Malformed version metadata quarantines the store before pruning. | error path | REQ-1162 | `tests::review_malformed_version_record_quarantines_store_before_pruning` |
+//! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
+//! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `tests/crates/vlie-store-tests/tests/it/reclaim_steps_contract.rs::reclaim_removes_only_old_entries_no_checkout_references` |
+//! | Inaccessible B-tree and metadata pages abort the read and mark the store corrupt. | concurrency or error path | REQ-8632 | `tests/crates/vlie-store-tests/tests/it/store_mapping_faults.rs::inaccessible_pages_abort_btree_and_metadata_reads` |
+//! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `tests/crates/vlie-store-tests/tests/it/store_mapping_faults.rs::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
+//! | Malformed version metadata quarantines the store before pruning. | error path | REQ-1162 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::review_malformed_version_record_quarantines_store_before_pruning` |
 //! | Prefix retention and deletion preserve adjacent keys and other versions. | pure data structure or algorithm | REQ-1162 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::review_prefix_retention_keeps_adjacent_matching_keys_and_other_versions` |
-//! | Independent directories can open while another directory is busy. | concurrency or cancellation | REQ-9899 | `tests::review_store_open_is_independent_of_another_directory` |
-//! | A finished read releases its slot while its thread is still alive. | concurrency or cancellation | REQ-9899 | `tests::sequential_reads_on_different_threads_reuse_one_reader_slot` |
+//! | Independent directories can open while another directory is busy. | concurrency or cancellation | REQ-9899 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::review_store_open_is_independent_of_another_directory` |
+//! | A finished read releases its slot while its thread is still alive. | concurrency or cancellation | REQ-9899 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::sequential_reads_on_different_threads_reuse_one_reader_slot` |
 //! | A semantic decoding failure quarantines the store after byte validation. | error path | REQ-8628 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::review_deserialization_failure_after_bytecheck_quarantines_store` |
-//! | A map cannot overflow its address space while growing. | error path | REQ-9899 | `tests::review_map_growth_fails_when_capacity_cannot_double` |
+//! | A map cannot overflow its address space while growing. | error path | REQ-9899 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::review_map_growth_fails_when_capacity_cannot_double` |
 //! | A persisted reserved or invalid file ID quarantines the store and recovers on reopen. | error path | REQ-8628 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::corrupted_persisted_file_id_quarantines_and_recovers_on_reopen` |
-//! | Worktree and configuration churn keeps open environments bounded by live leases. | concurrency or cancellation | REQ-6223 | `tests::worktree_and_configuration_churn_keeps_open_environments_bounded_by_live_leases` |
-//! | Concurrent live readers and other format versions survive idle handle retirement. | concurrency or cancellation | REQ-0772, REQ-9899 | `tests::concurrent_live_readers_and_other_format_versions_survive_idle_handle_retirement` |
+//! | Worktree and configuration churn keeps open environments bounded by live leases. | concurrency or cancellation | REQ-6223 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::worktree_and_configuration_churn_keeps_open_environments_bounded_by_live_leases` |
+//! | Concurrent live readers and other format versions survive idle handle retirement. | concurrency or cancellation | REQ-0772, REQ-9899 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::concurrent_live_readers_and_other_format_versions_survive_idle_handle_retirement` |
 //! | Concurrent last-drop, reopen, and inspect calls serialize cleanly without deadlock or duplicate opens. | concurrency or cancellation | REQ-9899 | `tests/crates/vlie-store-tests/tests/it/store_behavior.rs::concurrent_last_drop_reopen_and_inspect_never_deadlock_or_duplicate` |
-//! | Failed opens and failed writes leave no lease or registry entry behind. | error path | REQ-9899 | `tests::failed_open_and_failed_write_leave_no_lease_behind` |
+//! | Failed opens and failed writes leave no lease or registry entry behind. | error path | REQ-9899 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::failed_open_and_failed_write_leave_no_lease_behind` |
 //! | Confined workers refuse persistent store opens and maintenance before touching request paths. | error path | REQ-6222 | `tests/confined_store.rs::confined_worker_refuses_store_access_before_touching_paths` |
-//! | Delayed publishers keep retired content rejected until their leases end and markers prune. | concurrency or cancellation | REQ-1155 | `tests::delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease_ends` |
-//! | A publisher registering between archive-retirement scan and commit sees the retirement both in process and across processes. | concurrency or cancellation | REQ-1155 | `tests::publisher_registering_between_update_archives_scan_and_commit_sees_retirement` |
-//! | Staging a new environment's publisher lock prevents concurrent peer scans from unlinking a live opener. | concurrency or cancellation | REQ-1155 | `tests::publisher_registry_open_racing_peer_scans_never_loses_liveness_lock` |
-//! | Malformed retirement sequence and marker metadata fail as corrupt. | error path | REQ-1155 | `tests::malformed_retirement_metadata_fails_as_corrupt` |
-//! | Archive retirement markers stay bounded across repeated retirement and publication. | pure data structure or algorithm | REQ-1155 | `tests::retirement_markers_stay_bounded_across_repeated_retirement_and_publication` |
-//! | Reclaim bounds per-step scanned keys, candidates, and write mutations over many live and stale entries. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_bounds_step_batch_and_transaction_size_across_many_candidates` |
-//! | Ownership take-up between stale-touch read and write preserves the touch record. | concurrency or cancellation | REQ-6223 | `reclaim::tests::stale_touch_taken_up_between_read_and_write_stays` |
-//! | Malformed reference values in a gone checkout fail cleanly instead of spinning. | error path | REQ-6223 | `reclaim::tests::malformed_ref_value_in_gone_checkout_fails_instead_of_spinning` |
-//! | A failed reclaim step rolls back partial mutations, leaves the store consistent, and lets the next pass finish. | error path | REQ-6223 | `reclaim::tests::failed_reclaim_step_leaves_store_consistent_and_next_pass_finishes` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | Delayed publishers keep retired content rejected until their leases end and markers prune. | concurrency or cancellation | REQ-1155 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease_ends` |
+//! | A publisher registering between archive-retirement scan and commit sees the retirement both in process and across processes. | concurrency or cancellation | REQ-1155 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::publisher_registering_between_update_archives_scan_and_commit_sees_retirement` |
+//! | Staging a new environment's publisher lock prevents concurrent peer scans from unlinking a live opener. | concurrency or cancellation | REQ-1155 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::publisher_registry_open_racing_peer_scans_never_loses_liveness_lock` |
+//! | Malformed retirement sequence and marker metadata fail as corrupt. | error path | REQ-1155 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::malformed_retirement_metadata_fails_as_corrupt` |
+//! | Archive retirement markers stay bounded across repeated retirement and publication. | pure data structure or algorithm | REQ-1155 | `tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs::retirement_markers_stay_bounded_across_repeated_retirement_and_publication` |
+//! | Reclaim bounds per-step scanned keys, candidates, and write mutations over many live and stale entries. | pure data structure or algorithm | REQ-6223 | `tests/crates/vlie-store-tests/tests/it/reclaim_steps_contract.rs::reclaim_bounds_step_batch_and_transaction_size_across_many_candidates` |
+//! | Ownership take-up between stale-touch read and write preserves the touch record. | concurrency or cancellation | REQ-6223 | `tests/crates/vlie-store-tests/tests/it/reclaim_steps_contract.rs::stale_touch_taken_up_between_read_and_write_stays` |
+//! | Malformed reference values in a gone checkout fail cleanly instead of spinning. | error path | REQ-6223 | `tests/crates/vlie-store-tests/tests/it/reclaim_steps_contract.rs::malformed_ref_value_in_gone_checkout_fails_instead_of_spinning` |
+//! | A failed reclaim step rolls back partial mutations, leaves the store consistent, and lets the next pass finish. | error path | REQ-6223 | `tests/crates/vlie-store-tests/tests/it/reclaim_steps_contract.rs::failed_reclaim_step_leaves_store_consistent_and_next_pass_finishes` |
 
 mod format_version;
 mod lease;
-mod lock;
+pub mod lock;
 mod maintenance;
 mod open;
 mod read;
-mod reclaim;
+pub mod reclaim;
 mod references;
 mod registry;
 mod retention;
@@ -102,7 +99,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use self::lease::LeaseCounters;
 use self::lease::{PublisherRegistry, RecoveryLease};
 use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
@@ -129,7 +126,8 @@ type Tables<'env> = [Db<'env>; Table::ALL.len()];
 
 pub use format_version::STORE_FORMAT_VERSION;
 
-fn format_path(dir: &Path) -> PathBuf {
+/// The current physical format directory beneath a store root.
+pub fn format_path(dir: &Path) -> PathBuf {
     dir.join(format!("format-{STORE_FORMAT_VERSION}"))
 }
 
@@ -156,7 +154,7 @@ const CHECKSUM_LEN: usize = 8;
 
 /// The meta key prefix recording when each version of a table was last
 /// declared: `used:<table>:` then the version's four big-endian bytes.
-const META_USED: &str = "used:";
+pub const META_USED: &str = "used:";
 
 /// Why a store operation failed.
 #[derive(Debug, thiserror::Error)]
@@ -227,7 +225,7 @@ pub struct Store {
     /// How the reclaim pass drops claims from each table that records them.
     retire: [OnceLock<RetireClaims>; Table::ALL.len()],
     /// Active typed leases held on this environment in this process.
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     leases: LeaseCounters,
     /// Active archive publisher leases and retirement sequence tracking.
     publishers: PublisherRegistry,
@@ -359,7 +357,8 @@ impl Store {
             .collect()
     }
 
-    fn compact(&self) -> Result<(), StoreError> {
+    /// Reclaim obsolete entries in this live store.
+    pub fn compact(&self) -> Result<(), StoreError> {
         self.env().clear_stale_readers()?;
         self.write(|writer| {
             for table in Table::ALL {
@@ -632,6 +631,8 @@ impl Store {
         } else {
             WRITE_LOCK_TIMEOUT
         };
+        #[cfg(feature = "test-utils")]
+        test_utils::LAST_WRITE_WAIT.set(wait);
         match self.write_lock.acquire(wait) {
             Ok(held) => {
                 self.read_only.store(false, Ordering::Relaxed);
@@ -687,7 +688,8 @@ impl Store {
         })
     }
 
-    fn read<R>(
+    /// Run work within a guarded read transaction.
+    pub fn read<R>(
         &self,
         f: impl FnOnce(&heed::RoTxn<'_>) -> Result<R, StoreError>,
     ) -> Result<R, StoreError> {
@@ -767,7 +769,7 @@ impl Store {
 }
 
 /// A map that cannot double reports the same capacity error as LMDB.
-fn doubled_map_size(size: usize) -> Result<usize, StoreError> {
+pub fn doubled_map_size(size: usize) -> Result<usize, StoreError> {
     size.checked_mul(2)
         .ok_or(StoreError::Lmdb(heed::Error::Mdb(heed::MdbError::MapFull)))
 }
@@ -779,5 +781,5 @@ fn frame(payload: &[u8]) -> Vec<u8> {
     framed
 }
 
-#[cfg(test)]
-mod tests;
+#[cfg(feature = "test-utils")]
+pub mod test_utils;

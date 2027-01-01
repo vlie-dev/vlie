@@ -35,6 +35,8 @@ mod splice;
 mod targets;
 mod validation;
 pub use file_edits::FileEdits;
+#[cfg(feature = "test-utils")]
+pub use file_edits::VISITED;
 pub use placeholder::Placeholder;
 pub use splice::{Layout, Splice};
 pub use validation::FileValidator;
@@ -188,7 +190,8 @@ pub enum AdmitError {
 
 /// The origin of the library document `document` names: a source document is
 /// a library file, a rendered stub a decompiled one.
-fn library_origin(document: Option<&LibraryDocument>) -> RefusedOrigin {
+/// Classify a library document by whether it has original source.
+pub fn library_origin(document: Option<&LibraryDocument>) -> RefusedOrigin {
     match document {
         Some(document) if !document.from_source => RefusedOrigin::Decompiled,
         _ => RefusedOrigin::Library,
@@ -229,7 +232,8 @@ pub fn admit(db: &dyn Db, tx: &RefactoringTransaction) -> Result<(), AdmitError>
     admit_with_root(db, tx, &extracted_root())
 }
 
-fn admit_with_root(
+/// Validate edit origins against an explicit extracted-library root.
+pub fn admit_with_root(
     db: &dyn Db,
     tx: &RefactoringTransaction,
     library_root: &Path,
@@ -429,66 +433,4 @@ fn checked_apply(text: &str, edits: &[TextEdit]) -> Option<String> {
     }
     out.push_str(text.get(from..)?);
     Some(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_core::Language;
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    #[test]
-    fn admit_refuses_the_extracted_copy_of_a_library_document() {
-        let root = Path::new("/cache/vlie/library");
-        let copy = "/cache/vlie/library/00/java/util/Map.java";
-        let mut db = TestDb::new();
-        let (_, file) = db.add_file_at(copy, "interface Map {}", Language::Java);
-        let (_, written) = db.add_file_at("/w/src/A.java", "class A {}", Language::Java);
-        db.seal_workspace();
-        let mut edit = RefactoringTransaction::new("edit");
-        edit.insert(db.db(), file, TextSize::from(0), " ").unwrap();
-        let mut delete = RefactoringTransaction::new("delete");
-        delete.deletes.push(file);
-        let mut moved = RefactoringTransaction::new("move");
-        moved.move_file(file, "Other.java");
-        let mut create = RefactoringTransaction::new("create");
-        create
-            .creates
-            .push((copy.into(), "interface Map {}".into()));
-        for tx in [edit, delete, moved, create] {
-            assert_eq!(
-                admit_with_root(db.db(), &tx, root),
-                Err(AdmitError::NotWritten {
-                    path: copy.into(),
-                    origin: RefusedOrigin::Library,
-                }),
-                "{}",
-                tx.label
-            );
-        }
-        let mut tx = RefactoringTransaction::new("edit");
-        tx.insert(db.db(), written, TextSize::from(0), " ").unwrap();
-        assert_eq!(admit_with_root(db.db(), &tx, root), Ok(()));
-    }
-
-    #[test]
-    fn a_source_document_is_library_and_a_rendered_stub_is_decompiled() {
-        let document = |from_source| LibraryDocument {
-            archive: "00".into(),
-            binary_name: "p/Box".into(),
-            language: Language::Java,
-            text: "class Box {}".into(),
-            from_source,
-        };
-        assert_eq!(
-            library_origin(Some(&document(true))),
-            RefusedOrigin::Library
-        );
-        assert_eq!(
-            library_origin(Some(&document(false))),
-            RefusedOrigin::Decompiled
-        );
-        assert_eq!(library_origin(None), RefusedOrigin::Library);
-    }
 }

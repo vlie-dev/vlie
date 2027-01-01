@@ -24,7 +24,7 @@ pub fn javac_default_lint(category: &str, release: vlie_core::JavaVersion, previ
 }
 
 /// The theme recorded when the code was allocated.
-pub(super) fn assigned_category(code: &str) -> Category {
+pub fn assigned_category(code: &str) -> Category {
     let mm: u8 = code[1..3]
         .parse()
         .unwrap_or_else(|e| unreachable!("code {code} has non-numeric MM digits: {e}"));

@@ -21,6 +21,8 @@ use vlie_syntax_kind::SyntaxKind;
 mod annotations;
 mod comments;
 mod xml;
+#[cfg(feature = "test-utils")]
+pub use xml::TAG_BYTES_SCANNED;
 
 use annotations::Annotations;
 use comments::Comments;

@@ -16,3 +16,10 @@ mod unix_endpoint_permissions;
 mod windows_endpoint_permissions;
 mod wire_fixture;
 mod wire_public_frames;
+mod raw_handshake_contract;
+mod wire_admission_contract;
+#[cfg(unix)]
+mod unix_transport_contract;
+#[cfg(windows)]
+mod windows_transport_contract;
+mod frame_work_contract;

@@ -28,7 +28,7 @@ use crate::workspace_symbols::FileSymbol;
 /// types, the imported ones, and every other workspace and classpath type
 /// with the import it needs, as far as `wanted` asks for it and the ranking
 /// can keep it.
-pub(super) fn types(
+pub fn types(
     db: &dyn Db,
     file: SourceFile,
     kotlin: bool,

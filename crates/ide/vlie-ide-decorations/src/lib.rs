@@ -9,9 +9,6 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A picked color changes the values alone and keeps names, comments and layout. | a pure data structure or algorithm | REQ-9845 | `tests/crates/vlie-ide-tests/tests/it/view_colors.rs::a_presentation_keeps_what_stands_between_the_arguments` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod colors;
 pub mod inlay_hints;
 pub mod inline_values;

@@ -54,7 +54,8 @@ impl<K: Eq + Hash, V> ArchiveMemo<K, V> {
         }
     }
 
-    fn lease(&self, key: K) -> Lease<'_, K, V> {
+    /// Hold a memo slot while using it, preventing eviction.
+    pub fn lease(&self, key: K) -> Lease<'_, K, V> {
         let slot = {
             let mut slots = self.slots.lock();
             if let Some(slot) = slots.to_back(&key) {
@@ -98,7 +99,12 @@ impl<K: Eq + Hash, V> ArchiveMemo<K, V> {
         V: Clone,
     {
         let lease = self.lease(key);
-        lease.slot.get_or_init_if(build, retain)
+        lease.get_or_init_if(build, retain)
+    }
+
+    /// Current number of slots, including active slots.
+    pub fn slot_count(&self) -> usize {
+        self.slots.lock().len()
     }
 
     fn trim(&self) {
@@ -124,11 +130,27 @@ impl<K: Eq + Hash, V> ArchiveMemo<K, V> {
     }
 }
 
-struct Lease<'a, K: Eq + Hash, V> {
+/// An active memo slot that releases its capacity allowance on drop.
+pub struct Lease<'a, K: Eq + Hash, V> {
     // Fields drop in declaration order. The cleanup must see the slot
     // without the lease's reference, including when multiple callers unwind.
     slot: Arc<Slot<V>>,
     _cleanup: Cleanup<'a, K, V>,
+}
+
+impl<K: Eq + Hash, V> Lease<'_, K, V> {
+    /// Whether this lease and another own the same memo slot.
+    pub fn shares_slot_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.slot, &other.slot)
+    }
+
+    /// Build or retrieve the value held by this lease.
+    pub fn get_or_init_if(&self, build: impl FnOnce() -> V, retain: impl FnOnce(&V) -> bool) -> V
+    where
+        V: Clone,
+    {
+        self.slot.get_or_init_if(build, retain)
+    }
 }
 
 struct Cleanup<'a, K: Eq + Hash, V>(&'a ArchiveMemo<K, V>);
@@ -136,105 +158,5 @@ struct Cleanup<'a, K: Eq + Hash, V>(&'a ArchiveMemo<K, V>);
 impl<K: Eq + Hash, V> Drop for Cleanup<'_, K, V> {
     fn drop(&mut self) {
         self.0.trim();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn archive_memo_evicts_the_oldest_idle_slot() {
-        #[derive(PartialEq, Eq, Hash)]
-        struct Key(u32);
-
-        let memo = ArchiveMemo::new(2);
-        let lookup = |id| memo.get_or_init(Key(id), || Arc::new(id));
-        let first = lookup(1);
-        let second = lookup(2);
-        assert!(Arc::ptr_eq(&first, &lookup(1)));
-        lookup(3);
-        assert!(Arc::ptr_eq(&first, &lookup(1)));
-        assert!(!Arc::ptr_eq(&second, &lookup(2)));
-
-        // Make the oldest slot active. Eviction must skip it and
-        // remove the next idle entry without cloning either key.
-        let pinned = memo.lease(Key(1));
-        let idle = lookup(2);
-        lookup(3);
-        assert!(Arc::ptr_eq(&first, &lookup(1)));
-        assert!(!Arc::ptr_eq(&idle, &lookup(2)));
-        drop(pinned);
-        assert_eq!(memo.slots.lock().len(), 2);
-    }
-
-    #[test]
-    fn archive_memo_preserves_active_slots_at_capacity() {
-        let memo: ArchiveMemo<u32, u32> = ArchiveMemo::new(1);
-        let active = memo.lease(1);
-        let other = memo.lease(2);
-        assert_eq!(memo.slots.lock().len(), 2);
-        let same = memo.lease(1);
-        assert!(Arc::ptr_eq(&active.slot, &same.slot));
-        drop(other);
-        assert_eq!(memo.slots.lock().len(), 1);
-        assert!(Arc::ptr_eq(&active.slot, &memo.lease(1).slot));
-        drop(same);
-        drop(active);
-        assert_eq!(memo.slots.lock().len(), 1);
-    }
-
-    #[test]
-    fn archive_memo_shares_concurrent_misses_under_eviction_pressure() {
-        use std::sync::Barrier;
-        let memo: ArchiveMemo<u32, Arc<u32>> = ArchiveMemo::new(1);
-        let started = Barrier::new(2);
-        let joined = Barrier::new(2);
-        std::thread::scope(|scope| {
-            let first = scope.spawn(|| {
-                memo.get_or_init(1, || {
-                    started.wait();
-                    joined.wait();
-                    Arc::new(7)
-                })
-            });
-            started.wait();
-            let other = memo.lease(2);
-            let same = scope.spawn(|| {
-                let lease = memo.lease(1);
-                joined.wait();
-                lease
-                    .slot
-                    .get_or_init_if(|| panic!("duplicate archive build"), |_| true)
-            });
-            assert!(Arc::ptr_eq(&first.join().unwrap(), &same.join().unwrap()));
-            drop(other);
-        });
-        assert_eq!(memo.slots.lock().len(), 1);
-    }
-
-    #[test]
-    fn archive_memo_does_not_share_another_callers_transient_result() {
-        let memo = ArchiveMemo::new(1);
-        // Another caller still holds its slot after building a transient
-        // value. It must not be visible to the next caller of the key.
-        let first = memo.lease(1);
-        assert_eq!(first.slot.get_or_init_if(|| 2, |_| false), 2);
-        assert_eq!(memo.get_or_init_if(1, || 3, |value| *value == 3), 3);
-        assert_eq!(memo.get_or_init(1, || 4), 3);
-    }
-
-    #[test]
-    fn archive_memo_unwind_releases_the_capacity_allowance() {
-        let memo = ArchiveMemo::new(1);
-        let active = memo.lease(1);
-        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            memo.get_or_init(2, || -> u32 { panic!("archive read unwound") });
-        }));
-        assert!(failed.is_err());
-        assert_eq!(memo.slots.lock().len(), 1);
-        assert_eq!(memo.get_or_init(2, || 2), 2);
-        drop(active);
-        assert_eq!(memo.slots.lock().len(), 1);
     }
 }

@@ -14,7 +14,7 @@ use super::ranking::{by_rank, name_score};
 use super::{CompletionItem, CompletionKind, Completions, simple_item};
 
 /// What the token holding the cursor makes of it.
-pub(super) enum CursorToken {
+pub enum CursorToken {
     /// Code, whose context the tokens before the cursor give.
     Code,
     /// Text the user writes, a string or a comment, where no name completes
@@ -68,7 +68,7 @@ pub(super) const INLINE_TAGS: &[&str] = &[
 /// and ends after it, or ends at it while still open, such as a line comment
 /// or a string missing its closing quote. A cursor at a token's start is
 /// before it, so the token ending there is the one asked about.
-pub(super) fn cursor_token(
+pub fn cursor_token(
     root: &SyntaxNode,
     offset: TextSize,
     lexed: &TokenSnapshot,
@@ -211,7 +211,7 @@ pub(super) fn is_word_token(token: &SyntaxToken) -> bool {
 }
 
 /// The word characters before the cursor and their range.
-pub(super) fn typed_prefix(root: &SyntaxNode, offset: TextSize) -> (String, TextRange) {
+pub fn typed_prefix(root: &SyntaxNode, offset: TextSize) -> (String, TextRange) {
     match vlie_parse_queries::positioning::token_at_offset(root, offset).left_biased() {
         Some(token) if is_word_token(&token) && token.text_range().start() < offset => {
             let start = token.text_range().start();

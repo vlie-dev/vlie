@@ -102,27 +102,7 @@ fn sync_parent(parent: &Path) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn directory_sync_unsupported(error: &io::Error) -> bool {
+/// Whether a platform does not support syncing this directory.
+pub fn directory_sync_unsupported(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP))
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn atomic_directory_sync_only_ignores_unsupported_errors() {
-        assert!(directory_sync_unsupported(&io::Error::from_raw_os_error(
-            libc::EINVAL
-        )));
-        assert!(directory_sync_unsupported(&io::Error::from_raw_os_error(
-            libc::ENOTSUP
-        )));
-        assert!(!directory_sync_unsupported(&io::Error::from_raw_os_error(
-            libc::EIO
-        )));
-        assert!(!directory_sync_unsupported(&io::Error::from_raw_os_error(
-            libc::EACCES
-        )));
-    }
 }

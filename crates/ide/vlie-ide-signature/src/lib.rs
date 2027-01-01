@@ -7,9 +7,6 @@
 //! Signature help (SPC-0310): the overloads of the call around the cursor
 //! and the parameter the cursor is at.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_binary_declarations::KotlinValueParam;

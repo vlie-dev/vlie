@@ -159,6 +159,12 @@ struct Done {
 }
 
 impl OncePerContext {
+    /// Number of recorded live or recently ended contexts.
+    #[cfg(feature = "test-utils")]
+    pub fn test_context_count(&self) -> usize {
+        self.0.lock().contexts.len()
+    }
+
     /// Whether this is the first call in the calling thread's context.
     pub fn is_first(&self) -> bool {
         let mut done = self.0.lock();
@@ -172,27 +178,5 @@ impl OncePerContext {
         done.contexts.retain(|known| known.strong_count() > 0);
         done.contexts.push(context);
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_context_is_first_once() {
-        let once = OncePerContext::default();
-        let (one, other) = (Context::new(Arc::new(1_u32)), Context::new(Arc::new(1_u32)));
-        for context in [&one, &other] {
-            let _entered = context.clone().enter();
-            assert!(once.is_first());
-            assert!(!once.is_first());
-        }
-        assert!(once.is_first(), "outside them");
-        assert!(!once.is_first());
-        drop(one);
-        let _entered = Context::new(Arc::new(3_u32)).enter();
-        assert!(once.is_first());
-        assert_eq!(once.0.lock().contexts.len(), 2, "one that ended is dropped");
     }
 }

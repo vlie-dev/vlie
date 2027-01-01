@@ -16,9 +16,10 @@ use crate::archive_memo::ArchiveMemo;
 use crate::cancellation;
 use crate::filesystem::{self, DirectoryEntry, EntryKind};
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static ARCHIVE_HASH_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Number of archive content reads on this thread.
+    pub static ARCHIVE_HASH_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Stream the file at `path` through xxHash3.
@@ -114,7 +115,7 @@ pub fn hash_open_archive_cached(file: &mut std::fs::File) -> io::Result<ContentH
     let started = SystemTime::now();
     let stamp = FileStamp::of(&file.metadata()?);
     let mut hash_file = || {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         ARCHIVE_HASH_READS.set(ARCHIVE_HASH_READS.get() + 1);
         let hash = ContentHash::of_archive_reader(file)?;
         if stamp != FileStamp::of(&file.metadata()?) {
@@ -208,23 +209,4 @@ fn walk_class_directory(
         hasher.update(hash.as_bytes());
     }
     Ok((ContentHash::from_xxh3_128(hasher.digest128()), entries))
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settled_archive_digest_is_shared_by_the_scan_and_open_readers() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settled.jar");
-        std::fs::write(&path, b"a settled archive").unwrap();
-        std::thread::sleep(FileStamp::SETTLE + std::time::Duration::from_millis(100));
-        ARCHIVE_HASH_READS.set(0);
-        let scanned = hash_classpath_entry_cached(&path).unwrap();
-        let mut open = std::fs::File::open(&path).unwrap();
-        assert_eq!(hash_open_archive_cached(&mut open).unwrap(), scanned);
-        assert_eq!(hash_classpath_entry_cached(&path).unwrap(), scanned);
-        assert_eq!(ARCHIVE_HASH_READS.get(), 1);
-    }
 }

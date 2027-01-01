@@ -11,3 +11,8 @@ mod reclaim;
 mod references;
 mod store_behavior;
 mod table_keys;
+#[cfg(unix)]
+mod store_mapping_faults;
+mod writer_lock_contract;
+mod store_internals_contract;
+mod reclaim_steps_contract;

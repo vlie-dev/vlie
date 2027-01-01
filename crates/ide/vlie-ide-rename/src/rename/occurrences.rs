@@ -8,7 +8,7 @@ use super::*;
 
 /// Limit textual matches to files that already participate in the semantic
 /// rename. For a local, require the binding to be visible in the expression.
-pub(super) fn text_occurrences<'db>(
+pub fn text_occurrences<'db>(
     db: &'db dyn Db,
     source: SourceFile,
     symbol: &DefKind<'db>,

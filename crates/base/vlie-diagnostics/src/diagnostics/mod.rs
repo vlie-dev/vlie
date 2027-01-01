@@ -19,14 +19,13 @@ mod category;
 mod descriptor;
 mod diagnostic;
 mod groups;
-mod keymap;
+/// Compiler diagnostic key parsing.
+pub mod keymap;
 mod kind;
 mod meta;
 mod path_lints;
 mod severity;
 mod suppression_index;
-#[cfg(test)]
-mod tests;
 
 pub use category::{Category, ThemeKind};
 pub use descriptor::{
@@ -44,3 +43,5 @@ pub use meta::javac_default_lint;
 pub use path_lints::{InvalidGlob, LevelTable, PathGlobs, PathLints, PathOverride, PathSettings};
 pub use severity::{DecidingTier, Severity, SeverityDecision, SeverityOverrides, SourceOrigin};
 pub use suppression_index::SuppressionIndex;
+
+pub use meta::assigned_category;

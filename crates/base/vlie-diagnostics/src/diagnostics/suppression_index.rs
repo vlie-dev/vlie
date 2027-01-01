@@ -40,7 +40,7 @@ impl SuppressionIndex {
         )
     }
 
-    pub(crate) fn build_from(
+    pub fn build_from(
         entries: impl IntoIterator<Item = (DiagnosticKind, &'static [SuppressionName])>,
     ) -> Self {
         let mut by_name: BTreeMap<SmolStr, Vec<(DiagnosticKind, SuppressionTool)>> =

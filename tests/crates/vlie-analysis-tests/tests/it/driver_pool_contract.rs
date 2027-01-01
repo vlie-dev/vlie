@@ -113,11 +113,19 @@ fn shared_pass_interrupt_does_not_run_another_session() {
     let sibling = Arc::new(parking_lot::Mutex::new(sibling));
     let (leaving, left) = mpsc::channel();
     let (ended, finished) = mpsc::channel();
+    let (joining, joined) = mpsc::channel();
+    let sibling_released = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    let coordinator_id = Arc::new(parking_lot::Mutex::new(None));
+    let done_for_pass = done.clone();
+    let coordinator_for_pass = coordinator_id.clone();
     let pass = scheduler.submit(Lane::Batch, move || {
         let _permit = permit;
         interrupted.scoped(|| {
             let db = TestDb::new();
             let coordinator = std::thread::current().id();
+            *coordinator_for_pass.lock() = Some(coordinator);
+            vlie_analysis::driver::pool::test_observe_join(move || joining.send(()).unwrap());
             let result = fan_out(
                 db.db(),
                 Jobs::pool(2),
@@ -138,6 +146,7 @@ fn shared_pass_interrupt_does_not_run_another_session() {
                 },
                 |_, _: ()| {},
             );
+            done_for_pass.store(true, std::sync::atomic::Ordering::Release);
             ended.send(result).unwrap();
         });
     });
@@ -147,7 +156,12 @@ fn shared_pass_interrupt_does_not_run_another_session() {
     let (unrelated_entered, unrelated_started) = mpsc::channel();
     let (release_other, other) = mpsc::channel::<()>();
     let other_permit = scheduler.background().0.try_acquire_owned().unwrap();
+    let released = sibling_released.clone();
     let unrelated = scheduler.submit(Lane::Background, move || {
+        assert!(released.load(std::sync::atomic::Ordering::Acquire), "unrelated work ran before the sibling was released");
+        if *coordinator_id.lock() == Some(std::thread::current().id()) {
+            assert!(done.load(std::sync::atomic::Ordering::Acquire), "coordinator executed other work during its own join");
+        }
         let _permit = other_permit;
         assert!(!vlie_runtime::cancellation::is_scoped());
         assert!(!VlieDatabase::new().call_cancelled());
@@ -157,11 +171,9 @@ fn shared_pass_interrupt_does_not_run_another_session() {
     });
     call.cancel();
     left.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(
-        unrelated_started
-            .recv_timeout(Duration::from_millis(100))
-            .is_err()
-    );
+    joined.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert!(matches!(unrelated_started.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    sibling_released.store(true, std::sync::atomic::Ordering::Release);
     release_sibling.send(()).unwrap();
     assert_eq!(
         finished.recv_timeout(Duration::from_secs(5)).unwrap(),

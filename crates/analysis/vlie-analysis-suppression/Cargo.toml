@@ -14,6 +14,9 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }

@@ -79,14 +79,13 @@ fn dropping_scanner_handle_terminates_sleeping_thread_promptly() {
 
 #[test]
 fn stop_signals_and_joins_sleeping_thread_promptly() {
-    let (snap_tx, _snap_rx) = mpsc::sync_channel(8);
+    let (snap_tx, snap_rx) = mpsc::sync_channel(8);
     let handle = idle_scanner(snap_tx)
         .with_interval(Duration::from_secs(3600))
         .spawn()
         .unwrap();
-    let start = Instant::now();
     handle.stop();
-    assert!(start.elapsed() < Duration::from_secs(3600));
+    assert!(matches!(snap_rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
 }
 
 /// A triggered scanner waits for its trigger, and stops when its handle

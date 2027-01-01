@@ -25,10 +25,10 @@ use super::super::expression_site;
 use crate::navigation::file_bodies;
 use crate::refactor::change_signature::effects::tokens;
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     /// The members searched for the constants they need.
-    pub(in crate::refactor::extract) static SEARCHES: std::cell::Cell<usize> =
+    pub static SEARCHES: std::cell::Cell<usize> =
         const { std::cell::Cell::new(0) };
 }
 
@@ -140,7 +140,7 @@ struct Needed<'db> {
 impl<'db> Needed<'db> {
     /// Add those of the member around `node`.
     fn collect(&mut self, node: &SyntaxNode) {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         SEARCHES.set(SEARCHES.get() + 1);
         let member = node
             .ancestors()

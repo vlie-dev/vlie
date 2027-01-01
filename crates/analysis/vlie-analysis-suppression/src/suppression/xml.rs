@@ -9,6 +9,12 @@ use smol_str::SmolStr;
 
 use super::{Suppression, SuppressionSource};
 
+#[cfg(feature = "test-utils")]
+thread_local! {
+    /// Byte positions visited while examining tag contents.
+    pub static TAG_BYTES_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Reads the `tools:ignore="Id1,Id2"` attributes of the XML source `text`:
 /// one [`Suppression`] for each element that has one, in source order,
 /// covering its opening `<` through the end of its closing tag, of `/>` when
@@ -128,6 +134,8 @@ fn name_length(text: &str) -> usize {
 fn tag_length(text: &str) -> Option<usize> {
     let mut quote = None;
     for (at, byte) in text.bytes().enumerate() {
+        #[cfg(feature = "test-utils")]
+        TAG_BYTES_SCANNED.set(TAG_BYTES_SCANNED.get() + 1);
         match (quote, byte) {
             (Some(open), _) if byte == open => quote = None,
             (Some(_), _) => {}

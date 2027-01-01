@@ -13,10 +13,10 @@ use tokio::net::{UnixListener, UnixStream};
 use super::{CONNECT_RETRY_DELAY, LocalAddress, LocalListener};
 use crate::{EndpointState, Error};
 
-pub(crate) type Stream = UnixStream;
+pub type Stream = UnixStream;
 
 #[derive(Debug)]
-pub(crate) struct Address {
+pub struct Address {
     path: PathBuf,
     run_dir: PathBuf,
     uid: u32,
@@ -113,7 +113,7 @@ impl Address {
         Ok(Self { path, run_dir, uid })
     }
 
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.path
     }
 
@@ -143,7 +143,7 @@ fn check_length(path: &Path) -> io::Result<()> {
 
 /// Listen on a socket a user named, for the same user only. A socket of this user that no
 /// process listens on is replaced; any other file is left alone.
-pub(crate) async fn listen_at_path(path: &Path) -> io::Result<Listener> {
+pub async fn listen_at_path(path: &Path) -> io::Result<Listener> {
     let uid = geteuid().as_raw();
     let parent = path
         .parent()
@@ -211,7 +211,7 @@ fn lock_named_socket(path: &Path, uid: u32) -> io::Result<fs::File> {
 }
 
 /// Connect to a socket a user named, and check that this user serves it.
-pub(crate) async fn connect_to_path(path: &Path) -> Result<UnixStream, Error> {
+pub async fn connect_to_path(path: &Path) -> Result<UnixStream, Error> {
     check_length(path)?;
     connect_with_uid(path, geteuid().as_raw()).await
 }
@@ -231,11 +231,11 @@ async fn connect_with_uid(path: &Path, uid: u32) -> Result<UnixStream, Error> {
     Ok(stream)
 }
 
-pub(crate) fn listen_at_pipe(_pipe: &str) -> io::Result<Listener> {
+pub fn listen_at_pipe(_pipe: &str) -> io::Result<Listener> {
     Err(super::foreign("npipe://"))
 }
 
-pub(crate) async fn connect_to_pipe(_pipe: &str) -> Result<UnixStream, Error> {
+pub async fn connect_to_pipe(_pipe: &str) -> Result<UnixStream, Error> {
     Err(super::foreign("npipe://").into())
 }
 
@@ -276,7 +276,7 @@ fn identity(path: &Path) -> io::Result<(u64, u64)> {
     Ok((metadata.dev(), metadata.ino()))
 }
 
-pub(crate) struct Listener {
+pub struct Listener {
     socket: UnixListener,
     path: PathBuf,
     /// Which file the listener created at `path`.
@@ -284,6 +284,19 @@ pub(crate) struct Listener {
     uid: u32,
     /// A named listener holds the path lock until its socket is closed.
     _named_lock: Option<fs::File>,
+}
+
+#[cfg(feature = "test-utils")]
+impl Listener {
+    /// Simulate a client presenting a different user identity.
+    pub fn test_flip_peer_uid(&mut self) {
+        self.uid ^= 1;
+    }
+
+    /// Borrow the native listener to control the test backlog.
+    pub fn test_socket(&self) -> &UnixListener {
+        &self.socket
+    }
 }
 
 impl LocalListener for Listener {
@@ -313,74 +326,4 @@ fn verify_uid(stream: &UnixStream, expected: u32) -> io::Result<()> {
         ErrorKind::PermissionDenied,
         "IPC peer UID differs",
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use tempfile::{Builder, TempDir};
-    use tokio::io::AsyncReadExt;
-
-    use super::*;
-
-    fn runtime_parent() -> TempDir {
-        Builder::new()
-            .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir_in("/tmp")
-            .unwrap()
-    }
-
-    #[tokio::test]
-    async fn rejected_peer_gets_no_answer() {
-        let temp = runtime_parent();
-        let address = Address::in_directory("reject", temp.path()).unwrap();
-        let mut listener = address.bind().unwrap();
-        listener.uid ^= 1;
-        let mut client = UnixStream::connect(address.path()).await.unwrap();
-        assert!(matches!(
-            listener.accept().await.unwrap_err(),
-            Error::Peer(error) if error.kind() == ErrorKind::PermissionDenied
-        ));
-        assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn full_backlog_is_live_and_connect_retries() {
-        let temp = runtime_parent();
-        let address = Address::in_directory("backlog", temp.path()).unwrap();
-        let listener = address.bind().unwrap();
-        // On Linux a backlog of zero leaves one pending connection slot.
-        rustix::net::listen(&listener.socket, 0).unwrap();
-        let queued = UnixStream::connect(address.path()).await.unwrap();
-        let error = UnixStream::connect(address.path()).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::WouldBlock);
-        assert_eq!(address.probe().await.unwrap(), EndpointState::Live);
-
-        let mut waiting = std::pin::pin!(address.connect());
-        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
-        let _first = listener.accept().await.unwrap();
-        let _second = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
-            .await
-            .unwrap()
-            .unwrap();
-        drop(queued);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn addressed_socket_retries_a_full_backlog() {
-        let temp = runtime_parent();
-        let path = temp.path().join("addressed.sock");
-        let listener = listen_at_path(&path).await.unwrap();
-        rustix::net::listen(&listener.socket, 0).unwrap();
-        let queued = UnixStream::connect(&path).await.unwrap();
-        let mut waiting = std::pin::pin!(connect_to_path(&path));
-        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
-        let _first = listener.accept().await.unwrap();
-        let _second = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
-            .await
-            .unwrap()
-            .unwrap();
-        drop(queued);
-    }
 }

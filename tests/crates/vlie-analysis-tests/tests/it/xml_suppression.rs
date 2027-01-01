@@ -93,7 +93,8 @@ mod tests {
         let xml = OPEN.repeat(DEPTH);
         let mut db = TestDb::new();
         let (file, _) = db.add_file_at("layout.xml", &xml, Language::Unknown);
-        let started = std::time::Instant::now();
+        use vlie_analysis_suppression::suppression::TAG_BYTES_SCANNED;
+        TAG_BYTES_SCANNED.set(0);
         let found = suppressions(db.db(), file);
         assert_eq!(found.len(), DEPTH);
         assert!(
@@ -101,8 +102,7 @@ mod tests {
                 .iter()
                 .all(|s| usize::from(s.scope.len()) == OPEN.len())
         );
-        // A scan to the end of the text for each element takes minutes.
-        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        assert_eq!(TAG_BYTES_SCANNED.get(), DEPTH * (OPEN.len() - 2));
     }
 
     /// A nested element of the same name closes itself, not the outer one.

@@ -25,13 +25,13 @@ use crate::importable::{ClasspathType, cancellable, classpath_types};
 use crate::symbol::SymbolId;
 
 /// What a list of types is asked for.
-pub(super) struct Wanted<'a> {
+pub struct Wanted<'a> {
     /// How a name matches the typed prefix, or `None` when it doesn't.
-    pub(super) score: &'a dyn Fn(&str) -> Option<i32>,
+    pub score: &'a dyn Fn(&str) -> Option<i32>,
     /// The type expected at the cursor, whose bonus the ranking adds.
-    pub(super) expected: Option<&'a SymbolId>,
+    pub expected: Option<&'a SymbolId>,
     /// The qualified names other candidates stand for already.
-    pub(super) named: &'a FxHashSet<&'a str>,
+    pub named: &'a FxHashSet<&'a str>,
 }
 
 /// The classpath types `wanted` asks for that can rank among the best
@@ -141,38 +141,10 @@ fn used_library_types(db: &dyn Db, stats: CompletionStats) -> Arc<FxHashSet<Smol
 
 /// The name source spells the type with binary name `key` by: `p.Outer.Inner`
 /// for `p/Outer$Inner`.
-fn source_name(key: &str) -> SmolStr {
+pub fn source_name(key: &str) -> SmolStr {
     if key.contains(['/', '$']) {
         key.replace(['/', '$'], ".").into()
     } else {
         key.into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_core::TargetPlatform;
-
-    use super::*;
-
-    /// A binary name reads as `classpath_types` spells the type, and the
-    /// Kotlin name of a mapped type leads to it.
-    #[test]
-    fn a_symbol_key_reads_as_the_source_name() {
-        assert_eq!(source_name("java/util/Map$Entry"), "java.util.Map.Entry");
-        assert_eq!(source_name("Plain"), "Plain");
-        assert_eq!(
-            vlie_declaration_types::jvm_mapped_name(
-                "kotlin.collections.Map.Entry",
-                TargetPlatform::Jvm
-            ),
-            "java.util.Map.Entry"
-        );
-        assert_eq!(
-            SymbolId::library_type_key("java/util/Map@library"),
-            Some("java/util/Map")
-        );
-        assert_eq!(SymbolId::library_type_key("java/util/Map#get():1@x"), None);
-        assert_eq!(SymbolId::library_type_key("p/Mine"), None);
     }
 }

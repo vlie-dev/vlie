@@ -20,9 +20,6 @@
 //! | Default-package library targets emit no leading slash and library-index fallback filters workspace duplicates deterministically. | a pure data structure or algorithm | REQ-0723, REQ-0724 | `tests/crates/vlie-ide-tests/tests/it/target.rs::default_package_target_has_no_leading_slash_form` |
 //! | Expect/actual and definition navigation deduplicate shared targets while preserving order. | a pure data structure or algorithm | REQ-8608, REQ-9834 | `tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs::expect_actual_navigation_deduplicates_shared_source_set_views` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod hierarchy_calls;
 pub mod navigation_ext;
 pub mod structure_links;

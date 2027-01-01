@@ -13,7 +13,7 @@ use vlie_binary_declarations::{
 };
 
 /// The exact member key in its archive and the optional shared usage key.
-pub(super) fn keys(
+pub fn keys(
     stub: &ClassStub,
     owner: &str,
     index: u32,

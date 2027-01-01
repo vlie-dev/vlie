@@ -11,11 +11,11 @@ use vlie_core::FileId;
 
 use super::{FileEdit, TextEdit};
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     /// The entries read or indexed: all of them each time the list is read
     /// as a slice or its index is built again.
-    static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The edits of each file a transaction changes, in the order they were
@@ -36,7 +36,7 @@ impl FileEdits {
     /// Add `entry` at the end. A file that has an entry then has two, which
     /// no valid transaction has; [`FileEdits::join`] keeps one.
     pub fn push(&mut self, entry: FileEdit) {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         VISITED.set(VISITED.get() + 1);
         self.positions
             .entry(entry.file)
@@ -62,7 +62,7 @@ impl FileEdits {
     /// The edits of `file`, or `None` when it has no entry.
     pub fn edits_of_mut(&mut self, file: FileId) -> Option<&mut Vec<TextEdit>> {
         let &at = self.positions.get(&file)?;
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         VISITED.set(VISITED.get() + 1);
         self.entries.get_mut(at).map(|entry| &mut entry.edits)
     }
@@ -91,7 +91,7 @@ impl Deref for FileEdits {
     type Target = [FileEdit];
 
     fn deref(&self) -> &[FileEdit] {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         VISITED.set(VISITED.get() + self.entries.len());
         &self.entries
     }
@@ -128,88 +128,5 @@ impl<'a> IntoIterator for &'a FileEdits {
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use rowan::TextRange;
-    use vlie_core::ContentHash;
-    use vlie_salsa::TestDb;
-
-    use super::*;
-    use crate::transaction::RefactoringTransaction;
-
-    fn files(count: usize) -> (TestDb, Vec<FileId>) {
-        let mut db = TestDb::new();
-        let ids = (0..count)
-            .map(|index| db.add_java(&format!("class A{index} {{}}")).1)
-            .collect();
-        (db, ids)
-    }
-
-    /// An entry of `file` with one insertion at `offset`.
-    fn entry(file: FileId, offset: u32) -> FileEdit {
-        FileEdit {
-            file,
-            content_hash: ContentHash::of("text"),
-            edits: vec![TextEdit {
-                range: TextRange::empty(offset.into()),
-                new_text: " ".into(),
-            }],
-        }
-    }
-
-    /// Each entry's file with the offsets of its edits.
-    fn offsets(edits: &FileEdits) -> Vec<(FileId, Vec<u32>)> {
-        edits
-            .iter()
-            .map(|entry| {
-                let starts = entry.edits.iter().map(|edit| edit.range.start().into());
-                (entry.file, starts.collect())
-            })
-            .collect()
-    }
-
-    /// The entries that `work` visits.
-    fn visited(work: impl FnOnce()) -> usize {
-        let before = VISITED.get();
-        work();
-        VISITED.get() - before
-    }
-
-    #[test]
-    fn edits_in_turn_of_many_files_visit_no_other_entry() {
-        let (db, ids) = files(50);
-        let mut tx = RefactoringTransaction::new("many");
-        for offset in [0, 5] {
-            for &id in &ids {
-                let visits = visited(|| {
-                    tx.edit(db.db(), id, TextRange::empty(offset.into()), " ")
-                        .unwrap();
-                });
-                // A new entry is indexed and then read; one that exists is
-                // found and then read.
-                assert_eq!(visits, 2, "an edit at {offset} of {id:?}");
-            }
-        }
-        assert_eq!(visited(|| assert!(!tx.file_edits.is_empty())), ids.len());
-        let expected: Vec<_> = ids.iter().map(|&id| (id, vec![0, 5])).collect();
-        assert_eq!(offsets(&tx.file_edits), expected);
-        assert!(tx.validate(db.db()).is_ok());
-    }
-
-    #[test]
-    fn joined_entries_of_many_files_visit_no_other_entry() {
-        let (_db, ids) = files(50);
-        let mut edits = FileEdits::default();
-        for (offset, known) in [(0, false), (1, true)] {
-            for &id in &ids {
-                let visits = visited(|| assert_eq!(edits.join(entry(id, offset)), known));
-                assert_eq!(visits, 1, "an entry at {offset} of {id:?}");
-            }
-        }
-        let expected: Vec<_> = ids.iter().map(|&id| (id, vec![0, 1])).collect();
-        assert_eq!(offsets(&edits), expected);
     }
 }

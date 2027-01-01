@@ -7,10 +7,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | An item of a changed parameter or argument list keeps its comments, and the list its lines. | a pure data structure or algorithm | REQ-1442 | `crates/ide/vlie-ide-change-signature/src/signature/list_text.rs::items_keep_their_comments_and_the_list_its_lines` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | An item of a changed parameter or argument list keeps its comments, and the list its lines. | a pure data structure or algorithm | REQ-1442 | `tests/crates/vlie-ide-tests/tests/it/signature_list_text_contract.rs::items_keep_their_comments_and_the_list_its_lines` |
 
 #[path = "signature/mod.rs"]
 pub mod refactor_signature;
@@ -23,23 +20,9 @@ use {
     vlie_source_index::word_filter::may_spell,
 };
 
-/// Internal fixes bridge exposing `code_action_api` and the test-only compute wrapper.
+/// Internal code action API bridge.
 pub(crate) mod fixes {
     pub use vlie_ide_edit::code_action_api::*;
-
-    #[cfg(test)]
-    static PROVIDERS: &[&dyn CodeActionProvider] = &[&crate::refactor_signature::ChangeSignature];
-
-    #[cfg(test)]
-    pub(crate) fn compute_code_action(
-        db: &vlie_salsa::VlieDatabase,
-        file: vlie_salsa::SourceFile,
-        data: &CodeActionData,
-        options: &crate::formatting::FormatOptions,
-    ) -> Result<crate::transaction::RefactoringTransaction, crate::transaction::TransactionError>
-    {
-        compute_refactoring_with_options(PROVIDERS, db, file, data, options, &[])
-    }
 }
 use vlie_ide_rename::rename;
 use vlie_ide_signature as signature;

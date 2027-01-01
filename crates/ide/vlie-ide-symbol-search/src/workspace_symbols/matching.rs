@@ -9,7 +9,7 @@
 /// case-sensitive match a step above its case-insensitive one, and a typo
 /// match last. The abbreviation outranks a prefix because a user who types
 /// `AD` means `AbstractDeserializer`, not `ADMIN` (REQ-1344).
-pub(super) fn score(name: &str, query: &str, lowered: &str) -> u32 {
+pub fn score(name: &str, query: &str, lowered: &str) -> u32 {
     let case = u32::from(name.starts_with(query));
     if name.is_ascii() && query.is_ascii() {
         if name.eq_ignore_ascii_case(lowered) {
@@ -203,7 +203,7 @@ fn abbreviation_matches(name: &str, query: &str) -> bool {
 
 /// `name` split where a capital letter, a digit run or an underscore
 /// starts a new word.
-pub(super) fn humps(name: &str) -> Vec<&str> {
+pub fn humps(name: &str) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
     let mut previous: Option<char> = None;
     let mut start: Option<usize> = None;

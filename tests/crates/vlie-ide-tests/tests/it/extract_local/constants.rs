@@ -172,3 +172,20 @@ fn a_kotlin_operand_keeps_the_type_its_place_gave_it() {
         assert!(edited.contains(declaration), "{value}: {edited}");
     }
 }
+
+/// What a method needs is found once, however many of its expressions are
+/// compared with the extracted one.
+#[test]
+fn many_occurrences_share_one_search_for_constants() {
+    let work = |count: usize| {
+        let uses = "b = 12 + 30;\n".repeat(count);
+        let source = format!("class A {{ void f(byte b) {{\n{uses}}} }}");
+        vlie_ide_extract_local::refactor::extract::SEARCHES.set(0);
+        let options = [("replace_all_occurrences".to_owned(), "true".to_owned())];
+        let edited = extracted(Language::Java, &source, "12 + 30", &options);
+        let edited = edited.unwrap().unwrap();
+        assert_eq!(edited.matches("= value;").count(), count, "{edited}");
+        vlie_ide_extract_local::refactor::extract::SEARCHES.get()
+    };
+    assert_eq!(work(4), work(40));
+}

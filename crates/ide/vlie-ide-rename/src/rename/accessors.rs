@@ -9,7 +9,7 @@ use super::*;
 /// The JavaBean accessors whose entire body reads or writes the selected
 /// field. Inference identifies the field and the parameter, even when they
 /// have the same spelling.
-pub(super) fn field_accessors<'db>(
+pub fn field_accessors<'db>(
     db: &'db dyn Db,
     field: MemberId<'db>,
     new_name: &str,

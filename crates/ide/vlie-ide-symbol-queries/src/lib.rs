@@ -36,9 +36,6 @@
 //! | Typealias usage freshness resolves alias targets in the declaring scope rather than the using file's imports. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-tests/tests/it/usage_freshness.rs::type_alias_dependency_resolves_in_declaring_scope_not_using_scope` |
 //! | Private, internal, nested, and friend Kotlin typealiases narrow reference candidates and keep deterministic reference and usage tie ordering. | a pure data structure or algorithm | REQ-1335 | `tests/crates/vlie-ide-tests/tests/core/references_tests.rs::nested_and_friend_type_alias_visibility_narrows_candidates` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod access;
 pub mod archive;
 pub mod callables;

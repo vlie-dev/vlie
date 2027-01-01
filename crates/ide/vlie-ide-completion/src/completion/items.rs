@@ -17,7 +17,7 @@ use crate::render::{
 };
 use crate::symbol::SymbolId;
 
-pub(super) fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
+pub fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
     CompletionItem {
         label: label.into(),
         kind,
@@ -126,7 +126,7 @@ pub(super) fn parameter_texts<'db>(
 
 /// `name(${1:a}, ${2:b})$0`, or `name()` with no parameters. A parameter
 /// no name is known for shows its type, which says more than a number.
-pub(super) fn method_snippet(
+pub fn method_snippet(
     name: &str,
     params: &[(Option<String>, TypeRef)],
     kotlin: bool,

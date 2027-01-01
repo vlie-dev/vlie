@@ -29,8 +29,6 @@ pub use timing::SearchWork;
 
 pub use visibility::candidate_files;
 pub use vlie_analysis::references::ArchivedReferenceKind;
-#[cfg(test)]
-pub use vlie_analysis::references::CONTEXT_BODIES;
 pub use vlie_analysis::references::file_references_with_contexts;
 pub use vlie_analysis::references::{
     FileReferences, ReferenceKind, UsageContext, ValueNullness, file_references,

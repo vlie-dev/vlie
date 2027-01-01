@@ -114,12 +114,13 @@ pub const MIN_STACK_MIB: usize = 64;
 pub const MAX_STACK_MIB: usize = 4096;
 
 /// Resolved stack size and any warning from an out-of-range `VLIE_STACK_SIZE`.
-struct StackConfig {
-    bytes: usize,
-    warning: Option<String>,
+pub struct StackConfig {
+    pub bytes: usize,
+    pub warning: Option<String>,
 }
 
-fn parse_stack_config(value: Option<&OsStr>) -> StackConfig {
+/// Resolve a stack-size setting and any warning.
+pub fn parse_stack_config(value: Option<&OsStr>) -> StackConfig {
     let value = value.map(OsStr::to_string_lossy);
     let value = value.as_deref();
     match stack_mib(value) {
@@ -164,7 +165,7 @@ pub fn stack_size_warning() -> Option<&'static str> {
 
 /// The stack in MiB that the value of `VLIE_STACK_SIZE` sets, or `None` for
 /// a value it ignores. A returned size always fits in `usize` as bytes.
-fn stack_mib(value: Option<&str>) -> Option<usize> {
+pub fn stack_mib(value: Option<&str>) -> Option<usize> {
     let Some(value) = value else {
         return Some(DEFAULT_STACK_MIB);
     };
@@ -180,35 +181,4 @@ fn stack_mib(value: Option<&str>) -> Option<usize> {
 /// How deep the current thread is, for tests and tracing.
 pub fn current() -> u32 {
     DEPTH.with(Cell::get)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `VLIE_STACK_SIZE` sets the stack in MiB, a missing value keeps the
-    /// default, and a malformed, too small or too large one is ignored.
-    #[test]
-    fn the_stack_size_comes_from_its_variable() {
-        assert_eq!(stack_mib(None), Some(DEFAULT_STACK_MIB));
-        assert_eq!(stack_mib(Some("512")), Some(512));
-        assert_eq!(stack_mib(Some(" 128 ")), Some(128));
-        assert_eq!(stack_mib(Some("4096")), Some(MAX_STACK_MIB));
-        assert_eq!(stack_mib(Some("8")), None);
-        assert_eq!(stack_mib(Some("4097")), None);
-        assert_eq!(stack_mib(Some(&usize::MAX.to_string())), None);
-        assert_eq!(stack_mib(Some("big")), None);
-    }
-
-    #[test]
-    fn invalid_stack_size_records_warning_and_uses_default() {
-        let valid = parse_stack_config(Some(OsStr::new("128")));
-        assert_eq!(valid.bytes, 128 * 1024 * 1024);
-        assert_eq!(valid.warning, None);
-
-        let invalid = parse_stack_config(Some(OsStr::new("8")));
-        assert_eq!(invalid.bytes, DEFAULT_STACK_MIB * 1024 * 1024);
-        let warning = invalid.warning.expect("out-of-range value must warn");
-        assert!(warning.contains("VLIE_STACK_SIZE=8"), "{warning}");
-    }
 }

@@ -30,16 +30,16 @@ const SEEN_PRECISION: Duration = Duration::from_secs(60 * 60);
 
 /// The meta key prefix of a checkout: its id, then as the value the time it
 /// last loaded and its root directory.
-pub(crate) const META_CHECKOUT: &[u8] = b"checkout:";
+pub const META_CHECKOUT: &[u8] = b"checkout:";
 /// The meta key prefix of a reference: the checkout's id and the file's
 /// identity, then as the value the content hash the file holds there.
-pub(crate) const META_REFERENCE: &[u8] = b"ref:";
+pub const META_REFERENCE: &[u8] = b"ref:";
 /// The meta key prefix of the reverse reference index: the content hash, then
 /// the file's identity, then the checkout's id, with an empty value.
 pub(crate) const META_CONTENT_REF: &[u8] = b"cref:";
 /// The meta key prefix of the time a content hash was last taken up or given
 /// up by a checkout.
-pub(crate) const META_TOUCH: &[u8] = b"touch:";
+pub const META_TOUCH: &[u8] = b"touch:";
 
 /// Exact length of a `ref:<checkout:16><identity:16>` key.
 const REFERENCE_KEY_LEN: usize = META_REFERENCE.len() + 32;
@@ -87,18 +87,18 @@ pub struct FileReference {
 }
 
 /// Milliseconds since the epoch, which every time in `meta` is stored as.
-pub(crate) fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, millis)
 }
 
-pub(crate) fn millis(duration: Duration) -> u64 {
+pub fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The time `value` starts with.
-pub(crate) fn time(value: &[u8]) -> Option<u64> {
+pub fn time(value: &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(*value.first_chunk()?))
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn touch_key(content: &[u8; 16]) -> Vec<u8> {
 }
 
 /// The meta key of the record of `checkout`.
-pub(crate) fn checkout_key(checkout: &CheckoutId) -> Vec<u8> {
+pub fn checkout_key(checkout: &CheckoutId) -> Vec<u8> {
     [META_CHECKOUT, checkout].concat()
 }
 
@@ -411,7 +411,7 @@ impl Writer<'_, '_> {
         Ok(())
     }
 
-    pub(crate) fn touched(&self, content: &[u8; 16]) -> Result<Option<u64>, StoreError> {
+    pub fn touched(&self, content: &[u8; 16]) -> Result<Option<u64>, StoreError> {
         let at = self.store.meta().get(self.txn, &touch_key(content))?;
         Ok(at.and_then(time))
     }

@@ -158,32 +158,32 @@ pub struct ChangeSignatureOptions {
 
 /// Declarative metadata for one option of `ChangeSignature`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct SignatureOptionSpec {
+pub struct SignatureOptionSpec {
     /// Stable option key.
-    pub(super) key: SmolStr,
+    pub key: SmolStr,
     /// User-facing prompt label.
-    pub(super) label: String,
+    pub label: String,
     /// Default value taken from the current declaration.
-    pub(super) default: SmolStr,
+    pub default: SmolStr,
 }
 
 /// Snapshot of a Java method or constructor's current signature text.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CurrentSignature {
-    pub(super) is_constructor: bool,
-    pub(super) name: SmolStr,
-    pub(super) return_type: Option<SmolStr>,
-    pub(super) access: AccessModifier,
-    pub(super) params: Vec<CurrentParam>,
-    pub(super) throws: Vec<SmolStr>,
+pub struct CurrentSignature {
+    pub is_constructor: bool,
+    pub name: SmolStr,
+    pub return_type: Option<SmolStr>,
+    pub access: AccessModifier,
+    pub params: Vec<CurrentParam>,
+    pub throws: Vec<SmolStr>,
 }
 
 /// One parameter of a [`CurrentSignature`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CurrentParam {
-    pub(super) ty: SmolStr,
-    pub(super) name: SmolStr,
-    pub(super) is_vararg: bool,
+pub struct CurrentParam {
+    pub ty: SmolStr,
+    pub name: SmolStr,
+    pub is_vararg: bool,
 }
 
 impl CurrentSignature {
@@ -258,7 +258,7 @@ impl ChangeSignatureOptions {
     ///
     /// # Errors
     /// Returns [`Refusal::InvalidOption`] when any key or value is malformed.
-    pub(super) fn from_answers(
+    pub fn from_answers(
         current: &CurrentSignature,
         answers: &BTreeMap<SmolStr, SmolStr>,
     ) -> Result<Self, Refusal> {
@@ -338,8 +338,7 @@ impl ChangeSignatureOptions {
     /// Encodes these options as an option map compatible with the editor
     /// refactoring option channel, round-tripping through [`Self::from_answers`]
     /// against `current`.
-    #[cfg(test)]
-    pub(super) fn to_answers(&self, current: &CurrentSignature) -> BTreeMap<SmolStr, SmolStr> {
+    pub fn to_answers(&self, current: &CurrentSignature) -> BTreeMap<SmolStr, SmolStr> {
         let mut map = BTreeMap::new();
         if let Some(name) = &self.name {
             map.insert(SmolStr::new_static(OPT_NAME), name.clone());

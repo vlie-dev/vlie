@@ -578,15 +578,11 @@ fn process_returns_overlay_immediately_without_waiting_for_disk_batch() {
         content: "class Immediate { int x; }".into(),
     });
 
-    let start = Instant::now();
     let changes = pipeline.process();
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].file, file_id);
     assert_eq!(changes[0].durability, FileDurability::Low);
-    assert!(
-        start.elapsed() < ten_minutes / 2,
-        "the overlay must not wait out the disk batch's window"
-    );
+    assert_eq!(pipeline.drain().len(), 1, "disk batch remains open after overlay delivery");
 }
 
 /// Discovery for a plain directory tree: every source file under `root`.

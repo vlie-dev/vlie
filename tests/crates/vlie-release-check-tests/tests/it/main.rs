@@ -6,3 +6,4 @@
 use vlie_test_support as _;
 
 mod release;
+mod release_notice_policy;

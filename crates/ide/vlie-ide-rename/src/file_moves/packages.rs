@@ -199,17 +199,17 @@ fn leaves(db: &dyn Db, destinations: &Destinations<'_>, class: TypeId<'_>) -> bo
     let DeclOrigin::Source(id) = class.origin(db) else {
         return false;
     };
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     LOOKED_UP.set(LOOKED_UP.get() + 1);
     destinations
         .get(&physical_file(db, id))
         .is_some_and(|package| *package.raw() != *class.fqn(db).package)
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     /// The moves, packages and names read to place a class or a file.
-    pub(super) static LOOKED_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static LOOKED_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A move of files between packages.
@@ -329,7 +329,7 @@ impl<'db> Plan<'_, 'db> {
         let mut leaving: FxHashMap<&SmolStr, FxHashSet<&str>> = FxHashMap::default();
         for (&id, package) in &self.old_packages {
             db.unwind_if_revision_cancelled();
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             LOOKED_UP.set(LOOKED_UP.get() + 1);
             if let Some(file) = db.lookup_file(id) {
                 leaving
@@ -354,7 +354,7 @@ impl<'db> Plan<'_, 'db> {
                 let Some(symbol) = symbol else {
                     continue;
                 };
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 LOOKED_UP.set(LOOKED_UP.get() + 1);
                 if !spelled.contains(filter_word(&name)) {
                     continue;
@@ -440,7 +440,7 @@ impl<'db> Plan<'_, 'db> {
             for package in std::iter::successors(Some(lands.as_str()), |package| {
                 package.rsplit_once('.').map(|(outer, _)| outer)
             }) {
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 LOOKED_UP.set(LOOKED_UP.get() + 1);
                 emptied.remove(package);
             }

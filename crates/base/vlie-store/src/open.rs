@@ -12,7 +12,7 @@ use heed::types::Bytes;
 use heed::{CommitOrAbort, EnvOpenOptions, WithoutTls};
 use parking_lot::RwLock;
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use crate::lease::LeaseCounters;
 use crate::lease::{PublisherRegistry, RecoveryLease};
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
@@ -25,9 +25,8 @@ use crate::{
 ///
 /// The map is address space, not memory: LMDB grows the file as data arrives,
 /// and the operating system pages it in on demand. A write that fills the map
-/// doubles it. Unit tests start at 1 MiB, so growth is tested without
-/// writing a gigabyte.
-pub(crate) const INITIAL_MAP_SIZE: usize = if cfg!(test) { 1 << 20 } else { 1 << 30 };
+/// doubles it.
+pub(crate) const INITIAL_MAP_SIZE: usize = 1 << 30;
 
 /// The meta key naming the store's format.
 const META_FORMAT: &[u8] = b"format";
@@ -172,7 +171,7 @@ impl Store {
             stale_readers,
             versions: std::array::from_fn(|_| AtomicU32::new(0)),
             retire: std::array::from_fn(|_| OnceLock::new()),
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             leases: LeaseCounters::default(),
             publishers,
             registered: AtomicBool::new(false),

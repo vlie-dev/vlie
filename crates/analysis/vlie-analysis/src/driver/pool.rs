@@ -256,6 +256,17 @@ impl SharedPass {
     }
 }
 
+#[cfg(feature = "test-utils")]
+thread_local! {
+    static JOIN_OBSERVER: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = std::cell::RefCell::new(None);
+}
+
+/// Observe the next cancellation join on the caller's thread.
+#[cfg(feature = "test-utils")]
+pub fn test_observe_join(observer: impl FnOnce() + 'static) {
+    JOIN_OBSERVER.with(|slot| *slot.borrow_mut() = Some(Box::new(observer)));
+}
+
 /// Join only this call's workers, including on cancellation and unwind.
 struct Joined {
     stop: Arc<AtomicBool>,
@@ -275,6 +286,12 @@ impl Joined {
 impl Drop for Joined {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        #[cfg(feature = "test-utils")]
+        JOIN_OBSERVER.with(|slot| {
+            if let Some(observer) = slot.borrow_mut().take() {
+                observer();
+            }
+        });
         for worker in self.workers.drain(..) {
             drop(worker.blocking_recv());
         }

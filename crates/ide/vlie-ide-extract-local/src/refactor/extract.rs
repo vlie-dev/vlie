@@ -4,6 +4,8 @@
 //! Range extraction and revalidation of the original expression.
 
 mod java;
+#[cfg(feature = "test-utils")]
+pub use java::SEARCHES;
 mod kotlin;
 
 use rowan::TextRange;
@@ -631,6 +633,3 @@ fn compute(
     }
     tx.validate(db)
 }
-
-#[cfg(test)]
-mod tests;

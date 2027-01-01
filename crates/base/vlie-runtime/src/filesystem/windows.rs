@@ -37,7 +37,7 @@ const INSPECT_RIGHTS: u32 = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
 const TRAVERSE_RIGHTS: u32 = FILE_TRAVERSE | INSPECT_RIGHTS;
 const DIRECTORY_RIGHTS: u32 = FILE_GENERIC_READ | FILE_TRAVERSE;
 
-pub(super) fn open_root(path: &Path) -> io::Result<File> {
+pub fn open_root(path: &Path) -> io::Result<File> {
     let mut components = path.components();
     let (Some(Component::Prefix(prefix)), Some(Component::RootDir)) =
         (components.next(), components.next())
@@ -106,7 +106,7 @@ fn verify(file: &File, access: Access, no_follow: bool) -> io::Result<()> {
     validate_type(file, access)
 }
 
-pub(super) fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
+pub fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
     let (rights, disposition, kind) = match access {
         Access::Read => (FILE_GENERIC_READ, FILE_OPEN, FILE_NON_DIRECTORY_FILE),
         Access::Directory => (DIRECTORY_RIGHTS, FILE_OPEN, FILE_DIRECTORY_FILE),
@@ -275,7 +275,7 @@ pub(super) fn rename_file(
     rename_file_with_replace(from, from_name, to, to_name, true)
 }
 
-pub(super) fn rename_file_no_replace(
+pub fn rename_file_no_replace(
     from: &File,
     from_name: &OsStr,
     to: &File,
@@ -505,7 +505,7 @@ pub(super) fn reopen_directory(directory: &File) -> io::Result<File> {
     Ok(directory)
 }
 
-pub(super) fn read_entries(directory: &File) -> io::Result<Vec<super::DirectoryEntry>> {
+pub fn read_entries(directory: &File) -> io::Result<Vec<super::DirectoryEntry>> {
     use super::{DirectoryEntry, EntryKind};
     use windows_sys::Win32::Foundation::ERROR_NO_MORE_FILES;
     use windows_sys::Win32::Storage::FileSystem::{

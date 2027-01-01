@@ -11,3 +11,5 @@ mod groups;
 mod keymap;
 mod model;
 mod path_lints;
+mod compiler_key_fragment;
+mod diagnostic_descriptor_macros;

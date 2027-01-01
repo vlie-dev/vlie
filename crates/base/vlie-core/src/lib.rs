@@ -32,11 +32,8 @@
 //! | `-Xintrinsic-const-evaluation` opts in to its feature. | configuration, project-model or command-line parsing | — | `tests/crates/vlie-core-tests/tests/kotlin_features.rs::the_intrinsic_const_evaluation_flag_opts_in` |
 //! | An annotation kotlinc never reads is ignored under every option. | configuration, project-model or command-line parsing | REQ-9721 | `tests/crates/vlie-core-tests/tests/java_nullability.rs::an_annotation_kotlinc_never_reads_stays_ignored_under_every_option` |
 //! | A content hash reads back from 32 hexadecimal digits and from no other text. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/file_identity.rs::a_hash_reads_back_from_hexadecimal_digits_alone` |
-//! | A change time out of a clock's range never settles. | an error path that no source file can reach | REQ-3108 | `file_id::tests::a_change_time_out_of_range_never_settles` |
-//! | User roots are absolute. | configuration, project-model or command-line parsing | REQ-3316 | `user_config_path::tests::user_config_dir_ignores_empty_and_relative_values` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | A change time out of a clock's range never settles. | an error path that no source file can reach | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_stamp_settling.rs::a_change_time_out_of_range_never_settles` |
+//! | User roots are absolute. | configuration, project-model or command-line parsing | REQ-3316 | `tests/crates/vlie-core-tests/tests/user_config_paths.rs::user_config_dir_ignores_empty_and_relative_values` |
 
 pub mod config_defaults;
 mod file_id;
@@ -52,13 +49,15 @@ pub mod kmp;
 mod kotlin_features;
 mod kotlinc_changes;
 mod language;
-mod path;
+/// Path resolution.
+pub mod path;
 pub mod process;
 mod spelling;
 #[cfg(feature = "serde")]
 pub mod type_record;
 mod undecodable;
-mod user_config_path;
+/// User config path resolution.
+pub mod user_config_path;
 mod version;
 
 pub use file_id::{

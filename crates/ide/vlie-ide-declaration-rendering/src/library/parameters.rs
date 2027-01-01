@@ -86,7 +86,7 @@ fn source_parameters<'db>(
 
 /// The parameter names of the declaration in the source `class` that each of
 /// `members` is the compiled form of.
-pub(super) fn matching_parameter_names(
+pub fn matching_parameter_names(
     class: &vlie_item_tree::ClassItem,
     members: &[MemberStub],
     language: Language,

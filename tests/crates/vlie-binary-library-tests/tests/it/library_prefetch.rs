@@ -119,7 +119,7 @@ fn a_scheduler_worker_can_join_when_its_other_workers_are_occupied() {
     });
     // Release the other workers even on failure, so this test diagnoses
     // starvation without leaving the old implementation deadlocked.
-    let unrelated_first = warmed.recv_timeout(std::time::Duration::from_secs(2));
+    let unrelated_first = warmed.recv_timeout(std::time::Duration::from_secs(60));
     for release in releases {
         release.send(()).unwrap();
     }

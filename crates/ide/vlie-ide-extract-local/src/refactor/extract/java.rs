@@ -15,8 +15,8 @@ use crate::refactor::types::{Scope, Slot, TypeSyntax, Unrepresentable, type_node
 mod constants;
 pub(super) use constants::Constants;
 use constants::Narrowing;
-#[cfg(test)]
-pub(super) use constants::SEARCHES;
+#[cfg(feature = "test-utils")]
+pub use constants::SEARCHES;
 
 /// Whether the name can bind a local at this release.
 pub(super) fn valid_name(db: &dyn Db, file: SourceFile, name: &str) -> bool {

@@ -25,26 +25,26 @@ use crate::references::OverrideFamily;
 /// One workspace declaration in the override family of a Java method or
 /// constructor.
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct FamilyMember<'db> {
+pub struct FamilyMember<'db> {
     /// The method or constructor symbol.
-    pub(super) symbol: DefKind<'db>,
+    pub symbol: DefKind<'db>,
     /// The declaring type.
-    pub(super) owner: TypeId<'db>,
+    pub owner: TypeId<'db>,
     /// The member ID inside `owner`.
-    pub(super) member: MemberId<'db>,
+    pub member: MemberId<'db>,
     /// The workspace source file declaring this member.
-    pub(super) file: SourceFile,
+    pub file: SourceFile,
     /// The class view of `file`.
-    pub(super) view: ClassViewKey<'db>,
+    pub view: ClassViewKey<'db>,
     /// Whether this member is a constructor.
-    pub(super) is_constructor: bool,
+    pub is_constructor: bool,
     /// Whether the declaring type is an interface or annotation interface.
-    pub(super) is_interface_member: bool,
+    pub is_interface_member: bool,
     /// Whether this member has no body (`abstract` or interface method without
     /// `default`/`static`/`private` body).
-    pub(super) is_abstract: bool,
+    pub is_abstract: bool,
     /// Whether no other member of the family belongs to a supertype of `owner`.
-    pub(super) is_root: bool,
+    pub is_root: bool,
 }
 
 impl std::fmt::Debug for FamilyMember<'_> {
@@ -103,7 +103,7 @@ impl<'db> FamilyMember<'db> {
 /// [`Refusal::InvalidOption`] when an unresolved parameter type leaves open
 /// whether a method belongs to the family, or another [`Refusal`]
 /// when a member is generated, native, an entry point, or has a syntax error.
-pub(super) fn override_family<'db>(
+pub fn override_family<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     symbol: DefKind<'db>,

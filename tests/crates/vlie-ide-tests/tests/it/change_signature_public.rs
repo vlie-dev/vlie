@@ -480,3 +480,5 @@ open class K {
         "change-signature must not be offered on a Java call to a Kotlin function: {offers:?}"
     );
 }
+
+mod typed_contract;

@@ -22,18 +22,16 @@ mod default_place;
 mod default_reader;
 mod delegate;
 mod exceptions;
-mod family;
+pub mod family;
 mod imports;
 mod kotlin_decl;
-mod list_text;
+pub mod list_text;
 mod named_calls;
 mod names;
-mod options;
+pub mod options;
 mod own_calls;
 mod resolve;
 mod rules;
-#[cfg(test)]
-mod tests;
 mod type_checks;
 mod type_vars;
 
@@ -258,7 +256,7 @@ impl FileEditsMap {
 }
 
 /// Declares the interactive options (keys, labels, defaults) for `target`.
-fn option_specs(db: &dyn Db, file: SourceFile, target: DefKind<'_>) -> Vec<SignatureOptionSpec> {
+pub fn option_specs(db: &dyn Db, file: SourceFile, target: DefKind<'_>) -> Vec<SignatureOptionSpec> {
     let view = symbol_view(db, file);
     let Ok(family) = override_family(db, view, target) else {
         return Vec::new();
@@ -488,7 +486,8 @@ fn primary_member<'a, 'db>(
         .or_else(|| family.first())
 }
 
-fn read_current_signature(db: &dyn Db, entry: &FamilyMember<'_>) -> Option<CurrentSignature> {
+/// Read the current written signature for a family member.
+pub fn read_current_signature(db: &dyn Db, entry: &FamilyMember<'_>) -> Option<CurrentSignature> {
     let source = entry.file.content(db);
     let root = vlie_parse_queries::queries::full_cst(db, entry.file).cst();
     let node = entry.cst_node(db)?;

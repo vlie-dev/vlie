@@ -20,9 +20,6 @@
 //! | A transaction with two entries for one file is refused. | a pure data structure or algorithm | REQ-9919 | `tests/crates/vlie-ide-tests/tests/it/edit_transactions.rs::two_entries_of_one_file_are_refused` |
 //! | An override stub writes the inherited signature as the overriding class and its language read it. | a pure data structure or algorithm | REQ-8774 | `tests/crates/vlie-ide-tests/tests/core/member_stub_tests.rs::a_method_type_parameter_does_not_capture_a_type_argument` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod add_override;
 pub mod code_action_api;
 pub mod diagnostic_correspondence;

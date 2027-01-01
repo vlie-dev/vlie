@@ -51,7 +51,7 @@ fn retired_key(content: &[u8; 16]) -> Vec<u8> {
 }
 
 impl Store {
-    pub(crate) fn read_retire_seq_strict(&self) -> Result<u64, StoreError> {
+    pub fn read_retire_seq_strict(&self) -> Result<u64, StoreError> {
         self.read(|txn| {
             let Some(bytes) = self.db_get_copied(self.meta(), txn, META_RETIRE_SEQ)? else {
                 return Ok(0);
@@ -63,7 +63,7 @@ impl Store {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     pub(crate) fn count_retired_archives(
         &self,
         txn: &heed::RoTxn<'_>,
@@ -408,4 +408,12 @@ pub(crate) fn retain_prefix(
         }
     }
     Ok(())
+}
+
+#[cfg(feature = "test-utils")]
+impl<'s, 't> Writer<'s, 't> {
+    /// Borrow the active transaction for raw metadata fault injection.
+    pub fn test_txn(&mut self) -> &mut RwTxn<'t> {
+        self.txn
+    }
 }

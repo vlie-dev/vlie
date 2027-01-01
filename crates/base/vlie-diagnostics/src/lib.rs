@@ -13,11 +13,9 @@
 //! | Every descriptor's compiler counterpart maps back to its code. | a pure data structure or algorithm | REQ-9428 | `tests/crates/vlie-diagnostics-tests/tests/it/keymap.rs::every_descriptor_with_a_compiler_counterpart_is_in_the_map` |
 //! | Baseline matching normalizes paths, tracks per-file counts, and stabilizes volatile sync/workspace messages. | pure data structure or algorithm | — | `tests/crates/vlie-diagnostics-tests/tests/it/baseline.rs::baseline_counts_normalize_paths_and_stabilize_volatile_messages` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod baseline;
-mod diagnostics;
+/// Diagnostic catalog and compiler key mapping.
+pub mod diagnostics;
 
 pub use baseline::{Baseline, FileBaseline};
 pub use diagnostics::{
@@ -64,3 +62,5 @@ pub const fn java_feature_code(feature: vlie_core::JavaFeature) -> DiagnosticKin
         | F::JavaBaseTransitive => DiagnosticKind::JFeatureBelowMinVersion,
     }
 }
+
+pub use diagnostics::assigned_category;

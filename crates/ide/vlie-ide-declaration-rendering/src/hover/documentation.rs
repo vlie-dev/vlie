@@ -507,5 +507,5 @@ fn after_first(
     flowed(&markdown(&lines, markup, links))
 }
 
-#[cfg(test)]
-mod tests;
+#[cfg(feature = "test-utils")]
+pub use regions::work::taken as take_documentation_work;

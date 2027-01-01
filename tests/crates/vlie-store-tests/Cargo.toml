@@ -22,7 +22,7 @@ thiserror = "2"
 tracing = { workspace = true }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-store = { path = "../../../crates/base/vlie-store", features = ["test-utils"] }
 vlie-test-support = { path = "../vlie-test-support" }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 yoke = { version = "0.8.4", features = ["derive"] }

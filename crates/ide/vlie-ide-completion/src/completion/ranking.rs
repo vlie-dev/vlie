@@ -12,13 +12,13 @@ use super::names::{JAVA_STATEMENT_KEYWORDS, KOTLIN_STATEMENT_KEYWORDS};
 use super::{CompletionItem, CompletionKind};
 
 /// The most items a list holds (REQ-1347).
-pub(super) const LIMIT: usize = 100;
+pub const LIMIT: usize = 100;
 
 /// What a deprecated candidate loses.
 pub(super) const DEPRECATED_PENALTY: i32 = 50;
 
 /// The most candidates a list is chosen from (REQ-1347).
-pub(super) const GATHERED: usize = 1_000;
+pub const GATHERED: usize = 1_000;
 
 /// How near a name is to the cursor where a plain name is completed
 /// (REQ-8775). A nearer group ranks above every candidate of a farther one,
@@ -69,7 +69,7 @@ impl Locality {
 
 /// How `name` matches the typed prefix, as SPC-0300 scores it, or `None`
 /// when it doesn't match at all.
-pub(super) fn name_score(name: &str, prefix: &str, lowered: &str) -> Option<i32> {
+pub fn name_score(name: &str, prefix: &str, lowered: &str) -> Option<i32> {
     if prefix.is_empty() {
         return Some(0);
     }
@@ -126,7 +126,7 @@ pub(super) fn usage_points(
 /// they were gathered in (REQ-1347), and reserve matching statement keywords
 /// before the result cap or classpath checks drop lower-ranked items
 /// (REQ-9318).
-pub(super) fn rank_candidates(
+pub fn rank_candidates(
     mut gathered: Vec<CompletionItem>,
     statement_start: bool,
     kotlin: bool,

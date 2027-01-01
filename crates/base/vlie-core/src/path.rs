@@ -219,7 +219,7 @@ fn strip_windows_prefix<'t>(text: &'t str, prefix: &str, backslash: Backslash) -
 
 /// The conventions [`user_cache_dir`] follows for the operating system.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Platform {
+pub enum Platform {
     /// `%LOCALAPPDATA%`, then `%USERPROFILE%\.cache`.
     Windows,
     /// `$HOME/.cache`.
@@ -239,7 +239,7 @@ impl Platform {
 
 /// The cache directory `platform`'s conventions give for the environment
 /// `var` reads, or `None` when no variable they consult is set.
-fn cache_dir(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+pub fn cache_dir(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |key: &str| {
         var(key)
             .map(PathBuf::from)
@@ -417,75 +417,5 @@ pub fn require_under<'a>(path: &Path, roots: impl IntoIterator<Item = &'a Path>)
             io::ErrorKind::PermissionDenied,
             format!("path {} is outside the allowed roots", path.display()),
         ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
-        move |key| {
-            pairs
-                .iter()
-                .find(|(name, _)| *name == key)
-                .map(|(_, value)| OsString::from(value))
-        }
-    }
-
-    #[test]
-    fn xdg_cache_home_wins_on_every_platform() {
-        let base = std::env::temp_dir();
-        let xdg = base.join("xdg");
-        let home = base.join("home");
-        let local = base.join("local");
-        let vars = |key: &str| match key {
-            "XDG_CACHE_HOME" => Some(xdg.clone().into_os_string()),
-            "HOME" => Some(home.clone().into_os_string()),
-            "LOCALAPPDATA" => Some(local.clone().into_os_string()),
-            _ => None,
-        };
-        for platform in [Platform::Unix, Platform::Windows] {
-            assert_eq!(cache_dir(platform, vars), Some(xdg.join("vlie")));
-        }
-    }
-
-    #[test]
-    fn unix_uses_home_cache_when_xdg_is_relative() {
-        let home = std::env::temp_dir().join("home");
-        let env = |key: &str| match key {
-            "HOME" => Some(home.clone().into_os_string()),
-            "XDG_CACHE_HOME" => Some("relative".into()),
-            _ => None,
-        };
-        assert_eq!(
-            cache_dir(Platform::Unix, env),
-            Some(home.join(".cache").join("vlie"))
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_prefers_local_app_data_then_user_profile() {
-        let both = [
-            ("LOCALAPPDATA", "C:/Users/u/AppData/Local"),
-            ("USERPROFILE", "C:/Users/u"),
-        ];
-        assert_eq!(
-            cache_dir(Platform::Windows, env(&both)),
-            Some(PathBuf::from("C:/Users/u/AppData/Local/vlie"))
-        );
-        let profile = [("USERPROFILE", "C:/Users/u"), ("HOME", "/h")];
-        assert_eq!(
-            cache_dir(Platform::Windows, env(&profile)),
-            Some(PathBuf::from("C:/Users/u/.cache/vlie"))
-        );
-    }
-
-    #[test]
-    fn empty_variables_count_as_unset() {
-        let vars = [("XDG_CACHE_HOME", ""), ("HOME", "")];
-        assert_eq!(cache_dir(Platform::Unix, env(&vars)), None);
-        assert_eq!(cache_dir(Platform::Windows, env(&vars)), None);
     }
 }

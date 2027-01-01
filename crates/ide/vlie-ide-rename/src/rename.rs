@@ -680,11 +680,11 @@ fn fqn_name(db: &dyn Db, tid: vlie_salsa::TypeId<'_>) -> Option<SmolStr> {
     tid.fqn(db).class_path.last().cloned()
 }
 
-mod accessors;
+pub mod accessors;
 mod conflicts;
 mod edits;
 mod hiding;
-mod occurrences;
+pub mod occurrences;
 mod override_names;
 mod shadowing;
 use conflicts::conflict;
@@ -699,6 +699,3 @@ pub use vlie_ide_symbol_queries::identifier::{
     fits_java_slot, is_identifier, is_plain_identifier, is_restricted_type_name, kotlin_name,
     kotlin_path, kotlin_quoted,
 };
-
-#[cfg(test)]
-mod tests;

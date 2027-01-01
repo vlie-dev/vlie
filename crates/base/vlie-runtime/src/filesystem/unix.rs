@@ -56,7 +56,7 @@ fn inspect_flags() -> OFlags {
     OFlags::RDONLY
 }
 
-pub(super) fn open_root(path: &Path) -> io::Result<File> {
+pub fn open_root(path: &Path) -> io::Result<File> {
     let root = open("/", flags(Access::Traverse), Mode::empty())?;
     walk(
         &File::from(root),
@@ -74,7 +74,7 @@ pub(super) fn relative_to(path: &Path, root: &Path) -> Option<PathBuf> {
     path.strip_prefix(root).ok().map(Path::to_path_buf)
 }
 
-pub(super) fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
+pub fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
     use rustix::fs::{AtFlags, FileType, statat};
     match statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(metadata) => {
@@ -101,7 +101,7 @@ pub(super) fn open_relative(parent: &File, name: &OsStr, access: Access) -> io::
     open_at(parent, name, access)
 }
 
-pub(super) fn open_at(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
+pub fn open_at(parent: &File, name: &OsStr, access: Access) -> io::Result<File> {
     let file = openat(
         parent,
         name,
@@ -155,7 +155,7 @@ pub(super) fn open_unconfined(path: &Path, mut access: Access) -> io::Result<Fil
     Ok(file)
 }
 
-pub(super) fn read_entries(directory: &File) -> io::Result<Vec<super::DirectoryEntry>> {
+pub fn read_entries(directory: &File) -> io::Result<Vec<super::DirectoryEntry>> {
     use super::{DirectoryEntry, EntryKind};
     use rustix::fs::{AtFlags, Dir, FileType, statat};
     use std::os::unix::ffi::OsStrExt;
@@ -207,7 +207,7 @@ pub(super) fn rename_file(
     Ok(())
 }
 
-pub(super) fn rename_file_no_replace(
+pub fn rename_file_no_replace(
     from: &File,
     from_name: &OsStr,
     to: &File,
@@ -240,7 +240,7 @@ pub(super) fn rename_file_no_replace(
 /// A filesystem that cannot link a file may support an exclusive rename.
 /// The destination check must be part of the rename itself.
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-pub(super) fn rename_exclusive(
+pub fn rename_exclusive(
     from: impl rustix::fd::AsFd,
     from_name: impl rustix::path::Arg,
     to: impl rustix::fd::AsFd,

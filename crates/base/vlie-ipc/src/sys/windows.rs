@@ -37,12 +37,12 @@ use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath}
 use super::{CONNECT_RETRY_DELAY, LocalAddress, LocalListener};
 use crate::{EndpointState, Error};
 
-pub(crate) trait PipeIo: AsyncRead + AsyncWrite + Send + Unpin {}
+pub trait PipeIo: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> PipeIo for T {}
-pub(crate) type Stream = Box<dyn PipeIo>;
+pub type Stream = Box<dyn PipeIo>;
 
 #[derive(Debug)]
-pub(crate) struct Address {
+pub struct Address {
     path: String,
     name: String,
     run_dir: PathBuf,
@@ -170,20 +170,20 @@ fn named(pipe: &str) -> io::Result<Address> {
 }
 
 /// Listen on a pipe a user named, for the same user only.
-pub(crate) fn listen_at_pipe(pipe: &str) -> io::Result<Listener> {
+pub fn listen_at_pipe(pipe: &str) -> io::Result<Listener> {
     named(pipe)?.bind()
 }
 
 /// Connect to a pipe a user named, and check that this user serves it.
-pub(crate) async fn connect_to_pipe(pipe: &str) -> Result<Stream, Error> {
+pub async fn connect_to_pipe(pipe: &str) -> Result<Stream, Error> {
     named(pipe)?.connect().await
 }
 
-pub(crate) async fn listen_at_path(_path: &Path) -> io::Result<Listener> {
+pub async fn listen_at_path(_path: &Path) -> io::Result<Listener> {
     Err(super::foreign("unix://"))
 }
 
-pub(crate) async fn connect_to_path(_path: &Path) -> Result<Stream, Error> {
+pub async fn connect_to_path(_path: &Path) -> Result<Stream, Error> {
     Err(super::foreign("unix://").into())
 }
 
@@ -194,7 +194,7 @@ fn pipe_busy(error: &io::Error) -> bool {
         == Some(ERROR_PIPE_BUSY)
 }
 
-fn user_descriptor(sid: &str) -> io::Result<SecurityDescriptor> {
+pub fn user_descriptor(sid: &str) -> io::Result<SecurityDescriptor> {
     sddl(&format!("D:P(A;;GA;;;{sid})"))
 }
 
@@ -210,7 +210,7 @@ fn wide(path: &Path) -> io::Result<U16CString> {
 
 /// The user's local application data directory, from the profile rather than from
 /// `LOCALAPPDATA`, which a caller can set to anything.
-fn local_app_data() -> io::Result<PathBuf> {
+pub fn local_app_data() -> io::Result<PathBuf> {
     let mut text = null_mut();
     // SAFETY: the folder ID is a constant, a null token stands for the current user, and text is an
     // out pointer.
@@ -325,7 +325,7 @@ fn own_sid() -> io::Result<String> {
     process_sid(unsafe { GetCurrentProcess() })
 }
 
-pub(crate) struct Listener {
+pub struct Listener {
     pipe: PipeListener<Bytes, Bytes>,
     sid: String,
 }
@@ -417,28 +417,4 @@ unsafe fn sid_text(sid: PSID) -> io::Result<String> {
     // SAFETY: The Rust string conversion is complete and the Win32 string is still owned here.
     unsafe { LocalFree(text.cast()) };
     owned
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pipe_dacl_has_only_the_owner_ace() {
-        let sid = "S-1-5-21-1-2-3-1000";
-        let descriptor = user_descriptor(sid).unwrap();
-        let dacl = descriptor
-            .serialize(DACL_SECURITY_INFORMATION, U16CStr::to_string)
-            .unwrap()
-            .unwrap();
-        assert_eq!(dacl, "D:P(A;;GA;;;S-1-5-21-1-2-3-1000)");
-    }
-
-    /// REQ-0770: what already lies at the platform's place is held to the same.
-    #[test]
-    fn the_platforms_run_directory_is_the_profiles_and_private() {
-        let address = Address::new("platform").unwrap();
-        assert!(address.run_dir().starts_with(local_app_data().unwrap()));
-        address.create_run_dir().unwrap();
-    }
 }

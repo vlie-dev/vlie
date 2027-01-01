@@ -20,7 +20,7 @@ use parking_lot::{Mutex, MutexGuard};
 
 /// How long a write waits for the write lock a peer holds before the store
 /// runs read-only (REQ-8634).
-pub(crate) const WRITE_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
+pub const WRITE_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How often a write that waits for a file lock tries it again.
 const POLL: Duration = Duration::from_millis(2);
@@ -54,7 +54,7 @@ const TURNSTILE_FILE: &str = "turnstile.lock";
 const WAITERS_FILE: &str = "waiters.lock";
 
 /// Why a lock wasn't taken.
-pub(crate) enum LockError {
+pub enum LockError {
     /// A peer held the file lock for the whole wait.
     Contended,
     /// The file system refused.
@@ -186,7 +186,7 @@ impl Drop for QueueTicket<'_> {
 }
 
 /// The write lock of one store directory.
-pub(crate) struct WriteLocks {
+pub struct WriteLocks {
     /// The mutex serializes this process's threads, which one file handle
     /// can't tell apart, and a thread waits on it without a limit.
     files: Mutex<Files>,
@@ -194,7 +194,7 @@ pub(crate) struct WriteLocks {
 }
 
 /// The write lock, held by one writer of one process at a time.
-pub(crate) struct WriterLock<'a> {
+pub struct WriterLock<'a> {
     files: MutexGuard<'a, Files>,
 }
 
@@ -409,7 +409,7 @@ pub(crate) fn lock_until(file: &File, deadline: Instant) -> Result<(), LockError
 
 impl WriteLocks {
     /// The locks of the store in `dir`, created when missing.
-    pub(crate) fn open(dir: &Path) -> std::io::Result<Self> {
+    pub fn open(dir: &Path) -> std::io::Result<Self> {
         let writer_path = dir.join(WRITE_LOCK_FILE);
         Ok(WriteLocks {
             files: Mutex::new(Files {
@@ -423,7 +423,7 @@ impl WriteLocks {
 
     /// Take the write lock, waiting up to `wait` for the file locks of a
     /// peer; a thread of this process waits for the others without a limit.
-    pub(crate) fn acquire(&self, wait: Duration) -> Result<WriterLock<'_>, LockError> {
+    pub fn acquire(&self, wait: Duration) -> Result<WriterLock<'_>, LockError> {
         let files = self.files.lock();
         let deadline = Instant::now() + wait;
         let my_pid = std::process::id();
@@ -520,7 +520,7 @@ impl WriteLocks {
     }
 
     /// The process that recorded itself as the holder, for a message.
-    pub(crate) fn holder(&self) -> String {
+    pub fn holder(&self) -> String {
         read_holder(&self.writer_path)
     }
 }
@@ -560,130 +560,25 @@ impl Drop for WriterLock<'_> {
     }
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(feature = "test-utils")]
+pub mod test_utils {
     use super::*;
 
-    /// Far longer than any step of a test takes on a loaded machine.
-    const LONG: Duration = Duration::from_secs(60);
-
-    fn wait_for_queue_len(dir: &Path, expected: usize) {
+    /// Read the actual waiting queue length under the turnstile.
+    pub fn queue_len(dir: &Path, deadline: Instant) -> usize {
         let turnstile = open(&dir.join(TURNSTILE_FILE)).unwrap();
-        let deadline = Instant::now() + LONG;
-        loop {
-            let guard = TurnstileGuard::acquire(&turnstile, deadline);
-            assert!(guard.is_ok(), "turnstile stayed locked");
-            let len = read_queue(&turnstile).unwrap().entries.len();
-            drop(guard);
-            if len >= expected {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "expected {expected} queued writers, saw {len}"
-            );
-            std::thread::sleep(POLL);
-        }
+        let guard = TurnstileGuard::acquire(&turnstile, deadline);
+        assert!(guard.is_ok(), "turnstile stayed locked");
+        let len = read_queue(&turnstile).unwrap().entries.len();
+        drop(guard);
+        len
     }
 
-    /// REQ-8634: a writer that releases the lock and wants it again queues
-    /// behind the one already waiting. Two instances lock through their own
-    /// file handles, as two processes do.
-    #[test]
-    fn a_waiting_writer_goes_before_the_one_that_released() {
-        let dir = tempfile::tempdir().unwrap();
-        let (first, second) = (
-            WriteLocks::open(dir.path()).unwrap(),
-            WriteLocks::open(dir.path()).unwrap(),
-        );
-        let order = Mutex::new(Vec::new());
-        let take = |locks: &WriteLocks, name| {
-            let held = locks.acquire(LONG);
-            assert!(held.is_ok(), "{name} never got the lock");
-            order.lock().push(name);
-        };
-        let held = first.acquire(LONG);
-        assert!(held.is_ok());
-        std::thread::scope(|scope| {
-            scope.spawn(|| take(&second, "waiting"));
-            wait_for_queue_len(dir.path(), 1);
-            drop(held);
-            take(&first, "released");
-        });
-        assert_eq!(*order.lock(), ["waiting", "released"]);
-    }
-
-    /// REQ-8634: multiple queued writers acquire the write lock in strict FIFO
-    /// arrival order, even when the releasing writer immediately re-enters.
-    #[test]
-    fn queued_writers_acquire_in_fifo_order() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = WriteLocks::open(dir.path()).unwrap();
-        let second = WriteLocks::open(dir.path()).unwrap();
-        let third = WriteLocks::open(dir.path()).unwrap();
-        let order = Mutex::new(Vec::new());
-        let take = |locks: &WriteLocks, name| {
-            let held = locks.acquire(LONG);
-            assert!(held.is_ok(), "{name} never got the lock");
-            order.lock().push(name);
-        };
-        let held = first.acquire(LONG);
-        assert!(held.is_ok());
-        std::thread::scope(|scope| {
-            scope.spawn(|| take(&second, "second"));
-            wait_for_queue_len(dir.path(), 1);
-            scope.spawn(|| take(&third, "third"));
-            wait_for_queue_len(dir.path(), 2);
-            drop(held);
-            take(&first, "first-again");
-        });
-        assert_eq!(*order.lock(), ["second", "third", "first-again"]);
-    }
-
-    /// REQ-8635: orphaned queue entries left behind by a killed waiter whose
-    /// `waiters.lock` was released by the OS are cleared immediately.
-    #[test]
-    fn a_dead_waiter_in_the_queue_is_cleared_at_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let locks = WriteLocks::open(dir.path()).unwrap();
-        let turnstile = open(&dir.path().join(TURNSTILE_FILE)).unwrap();
+    /// Plant a waiter record whose process has already ended.
+    pub fn plant_orphaned_waiter(dir: &Path) {
+        let turnstile = open(&dir.join(TURNSTILE_FILE)).unwrap();
         let mut orphaned = Queue::empty();
         orphaned.push(u32::MAX - 1, now_ms());
         write_queue(&turnstile, &orphaned).unwrap();
-
-        let started = Instant::now();
-        let held = locks.acquire(WRITE_LOCK_TIMEOUT);
-        assert!(held.is_ok(), "orphaned queue entry blocked acquire");
-        assert!(
-            started.elapsed() < Duration::from_millis(500),
-            "clearing dead waiter took {:?}",
-            started.elapsed()
-        );
-        assert!(read_queue(&turnstile).unwrap().entries.is_empty());
-    }
-
-    /// REQ-8634: a zero-wait read-only probe does not cut ahead of a queued
-    /// writer once the previous holder releases `writer.lock`.
-    #[test]
-    fn a_read_only_probe_respects_a_queued_writer() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = WriteLocks::open(dir.path()).unwrap();
-        let queued = WriteLocks::open(dir.path()).unwrap();
-        let probe = WriteLocks::open(dir.path()).unwrap();
-
-        let held = first.acquire(LONG);
-        assert!(held.is_ok());
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                let acquired = queued.acquire(LONG);
-                assert!(acquired.is_ok());
-            });
-            wait_for_queue_len(dir.path(), 1);
-            drop(held);
-            assert!(matches!(
-                probe.acquire(Duration::ZERO),
-                Err(LockError::Contended)
-            ));
-        });
     }
 }

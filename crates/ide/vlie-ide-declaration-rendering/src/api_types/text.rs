@@ -118,22 +118,3 @@ fn write(out: &mut String, ty: &api::Type, kotlin: bool, depth: u32) {
         api::Type::Other => out.push_str(UNKNOWN),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_type_nested_without_end_is_cut() {
-        let mut ty = api::Type::Primitive("int".into());
-        for _ in 0..1_000 {
-            ty = api::Type::Array {
-                element: Box::new(ty),
-                nullable: api::Nullness::Unknown,
-            };
-        }
-        let text = type_text(&ty, false);
-        assert!(text.starts_with("<unknown>[]"), "{text}");
-        assert_eq!(text.matches("[]").count(), MAX_DEPTH as usize);
-    }
-}

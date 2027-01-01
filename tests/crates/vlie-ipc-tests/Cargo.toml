@@ -22,7 +22,7 @@ tempfile = "3"
 thiserror = "2"
 tokio = { version = "1.54", features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
 tokio-util = { version = "0.7", features = ["codec"] }
-vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
+vlie-ipc = { path = "../../../crates/base/vlie-ipc", features = ["test-utils"] }
 vlie-test-support = { path = "../vlie-test-support" }
 xxhash-rust = { workspace = true }
 

@@ -192,7 +192,7 @@ fn find(text: &str, range: Range<usize>, wanted: &[char]) -> Option<usize> {
     let start = range.start;
     let searched = &text[range];
     let found = searched.find(wanted);
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     work::read(found.map_or(searched.len(), |found| found + 1));
     Some(start + found?)
 }
@@ -408,7 +408,7 @@ fn elements(
         }
         if comment_ends && text[start..].starts_with("<!--") {
             let length = text[start + 4..].find("-->");
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             work::read(length.unwrap_or(text.len() - start));
             match length {
                 Some(length) => {
@@ -457,7 +457,7 @@ fn elements(
 
 /// How much text the searches of this thread read, which a test holds
 /// against the length of the text.
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 pub(super) mod work {
     use std::cell::Cell;
 
@@ -470,7 +470,7 @@ pub(super) mod work {
     }
 
     /// What was read since the last call.
-    pub(in super::super) fn taken() -> usize {
+    pub fn taken() -> usize {
         READ.take()
     }
 }

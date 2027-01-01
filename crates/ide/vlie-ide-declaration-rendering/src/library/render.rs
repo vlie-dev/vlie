@@ -90,7 +90,7 @@ fn write_classes(
 
 /// `stub` as Java with signatures and no bodies, and the classes `nested` in
 /// it, each with its depth and after the class around it.
-pub(super) fn render_java(stub: &ClassStub, nested: &[(usize, Arc<ClassStub>)]) -> String {
+pub fn render_java(stub: &ClassStub, nested: &[(usize, Arc<ClassStub>)]) -> String {
     let mut out = format!("// {STUB_HEADER}.\n");
     let package = stub_package(&stub.fqn);
     if !package.is_empty() {
@@ -361,7 +361,7 @@ fn java_type(ty: &TypeRef) -> String {
 /// `stub` as Kotlin with signatures and no bodies: the properties its
 /// metadata declares, its functions without their JVM accessors, and the
 /// classes `nested` in it, as [`render_java`] takes them. A file facade renders its top-level declarations.
-pub(super) fn render_kotlin(stub: &ClassStub, nested: &[(usize, Arc<ClassStub>)]) -> String {
+pub fn render_kotlin(stub: &ClassStub, nested: &[(usize, Arc<ClassStub>)]) -> String {
     let mut out = format!("// {STUB_HEADER}.\n");
     let package = stub_package(&stub.fqn);
     if !package.is_empty() {
@@ -724,24 +724,4 @@ pub(super) fn matches_kotlin_type(written: &vlie_item_tree::TypeRef, stub: &Type
         }
     }
     written_type(written) == kotlin_type(stub)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::render_java;
-
-    /// javac's `--release 17` output for an interface with a default, a
-    /// static, a private and an abstract method (`vlie-binary-library-tests` fixture).
-    const INTERFACE: &[u8] = include_bytes!(
-        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/iface/I.class"
-    );
-
-    #[test]
-    fn a_bytecode_default_method_renders_default() {
-        let stub = vlie_class_file::parse_class_from_bytes(INTERFACE).unwrap();
-        let text = render_java(&stub, &[]);
-        assert!(text.contains("default void m() {}"), "{text}");
-        assert!(!text.contains("default void a("), "{text}");
-        assert!(!text.contains("default void s("), "{text}");
-    }
 }

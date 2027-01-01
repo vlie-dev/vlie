@@ -174,6 +174,11 @@ pub struct FileStamp {
 }
 
 impl FileStamp {
+    /// A stamp from raw filesystem observations, including the signed change time.
+    pub fn from_observation(size: u64, modified: SystemTime, device: u64, inode: u64, changed: (i64, i64)) -> Self {
+        Self { size, modified, device, inode, changed }
+    }
+
     /// The coarsest supported filesystem change-time granularity.
     pub const SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -333,27 +338,5 @@ impl fmt::Display for ContentHash {
 impl Default for ContentHash {
     fn default() -> Self {
         Self::UNKNOWN
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A change time past what a clock can hold has not settled.
-    #[test]
-    fn a_change_time_out_of_range_never_settles() {
-        let stamp = |changed| FileStamp {
-            size: 0,
-            modified: SystemTime::UNIX_EPOCH,
-            device: 0,
-            inode: 0,
-            changed,
-        };
-        let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(10);
-        assert!(stamp((8, 0)).settled_before(now));
-        assert!(!stamp((9, 0)).settled_before(now));
-        assert!(!stamp((-1, 0)).settled_before(now));
-        assert!(!stamp((i64::MAX, 0)).settled_before(now));
     }
 }

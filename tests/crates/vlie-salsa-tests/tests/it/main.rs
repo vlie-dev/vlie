@@ -27,3 +27,6 @@ mod test_db;
 mod text_source;
 mod vfs_bridge;
 mod well_known;
+mod diagnostic_policy_contract;
+mod parse_observation_contract;
+mod cancellation_scope_contract;
