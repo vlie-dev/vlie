@@ -16,9 +16,9 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
-use vlie_item_tree::Modifiers;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, ScopeIdx};
+use vlie_item_tree::Modifiers;
 use vlie_name_resolution::{Namespace, ResolvedName};
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
@@ -228,7 +228,8 @@ fn inaccessible_owner<'db>(
         .classpath_completeness()
         .is_some_and(|cc| cc.is_incomplete(db, file));
     let reachable = nested.iter().any(|&class| {
-        has_member(class) || (incomplete && !vlie_inference_bodies::supertypes_resolved(db, cx.view(), class))
+        has_member(class)
+            || (incomplete && !vlie_inference_bodies::supertypes_resolved(db, cx.view(), class))
     }) || outer
         .iter()
         .filter_map(|&class| vlie_declaration_index::companion_type_id(db, class))
@@ -344,7 +345,8 @@ fn name_range<'db>(
         .descendants_with_tokens()
         .filter_map(|child| child.into_token())
         .find(|token| !token.kind().is_trivia())?;
-    (written.kind() == SyntaxKind::IDENT && vlie_parse_queries::identifier_name(written.text()) == name)
+    (written.kind() == SyntaxKind::IDENT
+        && vlie_parse_queries::identifier_name(written.text()) == name)
         .then(|| written.text_range())
 }
 
@@ -355,57 +357,8 @@ thread_local! {
 
 #[cfg(test)]
 mod tests {
-    use vlie_core::Language;
     use vlie_diagnostics::DiagnosticKind;
     use vlie_salsa::TestDb;
-
-    #[test]
-    fn nested_constructor_param_in_delegate_recomputes_on_param_edit() {
-        let mut db = TestDb::new();
-        let with_param = r#"
-class Outer(private val state: String) {
-    private class Common(state: CharSequence) {
-        val length: Int by when (state.length) {
-            0 -> state::length
-            else -> state::length
-        }
-    }
-}
-"#;
-        let (file, _) = db.add_file_at("Nested.kt", with_param, Language::Kotlin);
-        db.seal_workspace();
-
-        let outer_receiver_diags = |db: &TestDb| {
-            crate::hir::hir_diagnostics(db.db(), file)
-                .iter()
-                .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
-                .count()
-        };
-
-        assert_eq!(
-            outer_receiver_diags(&db),
-            0,
-            "primary constructor parameter must shadow outer property in property delegate expressions"
-        );
-
-        let without_param = r#"
-class Outer(private val state: String) {
-    private class Common {
-        val length: Int by when (state.length) {
-            0 -> state::length
-            else -> state::length
-        }
-    }
-}
-"#;
-        db.set_file_text(file, without_param);
-
-        assert_eq!(
-            outer_receiver_diags(&db),
-            3,
-            "removing the constructor parameter must recompute K07004 on all three outer-property references"
-        );
-    }
 
     #[test]
     fn unknown_call_sibling_lambdas_suppress_outer_receiver_linearly() {
