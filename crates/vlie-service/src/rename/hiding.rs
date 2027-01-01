@@ -233,7 +233,7 @@ fn value<'db>(
 /// Whether one of `uses` changes its meaning, as `through` judges the classes
 /// it goes through, in the view of the file that holds the use.
 fn any_use_changes<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     uses: &[(FileId, TextRange)],
     through: impl Fn(ClassViewKey<'db>, TypeId<'db>) -> Through,
 ) -> bool {
@@ -265,7 +265,7 @@ fn any_use_changes<'db>(
 
 /// The classes that the uses of fields in one file go through.
 struct UseClasses<'db> {
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: SyntaxNode,
     /// What each body selects a name from, by the end of the selection.
@@ -276,7 +276,7 @@ struct UseClasses<'db> {
 }
 
 impl<'db> UseClasses<'db> {
-    fn new(db: &'db dyn Db, file: SourceFile) -> Self {
+    fn new(db: &'db VlieDatabase, file: SourceFile) -> Self {
         let root = vlie_parser::queries::full_cst(db, file).cst();
         let imported = root
             .descendants()

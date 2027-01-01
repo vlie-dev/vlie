@@ -1872,6 +1872,9 @@ fn an_import_or_a_kotlin_use_of_a_hidden_field_refuses_the_rename() {
     let by = |class: &str| format!("import static p.{class}.bar; class C {{ int c = bar; }}");
     assert!(refused("foo", "bar", &by("B"), Language::Java));
     assert!(!refused("foo", "bar", &by("A"), Language::Java));
+    let imported = |class: &str| format!("import p.{class}.bar\nval c = bar");
+    assert!(refused("foo", "bar", &imported("B"), Language::Kotlin));
+    assert!(!refused("foo", "bar", &imported("A"), Language::Kotlin));
     let all = |class: &str| format!("import static p.{class}.*; class C {{ int c = bar; }}");
     assert!(refused("foo", "bar", &all("B"), Language::Java));
     assert!(!refused("foo", "bar", &all("A"), Language::Java));
