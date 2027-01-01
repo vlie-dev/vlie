@@ -84,7 +84,7 @@ pub fn workspace_options(advertise_will_create: bool) -> WorkspaceOptions {
 }
 
 /// Version of the editor-facing custom protocol, independent of IPC.
-pub const EDITOR_PROTOCOL: u32 = 13;
+pub const EDITOR_PROTOCOL: u32 = 14;
 
 /// The `experimental` server capability that lists Vlie's protocol extensions.
 pub fn experimental() -> Value {
