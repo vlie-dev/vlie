@@ -58,25 +58,8 @@ use wrapper::GradleRelease;
 #[cfg(test)]
 use vlie_sync_core::raw_files::SYNC_OUTPUT;
 
-/// Sync the Gradle build at `root` alone, with no build nested in it, and
-/// write its model to `.vlie/project.json`.
-///
-/// Uses a Gradle init script that hooks into the Tooling API to extract
-/// the resolved model. The model returned is the one written, the user's
-/// working set included (REQ-9907). Under [`SyncOptions::resync`] the model
-/// an earlier sync left is removed first, so a resync that fails leaves none
-/// (REQ-8698).
-///
-/// # Errors
-///
-/// A [`SyncError`] when the sync wrote no model: no Gradle, no JVM, a Gradle
-/// that ran past [`SyncOptions::timeout`], or one that wrote no model.
-#[cfg(test)]
-fn sync_gradle(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
-    sync_gradle_on(root, options, &Jvms::of_host(options.sync_environment()))
-}
-
-/// [`sync_gradle`] with the JVMs it may run Gradle on.
+/// Sync the Gradle build at `root` alone, with the supplied JVM candidates,
+/// and write the model without building nested projects.
 #[cfg(test)]
 fn sync_gradle_on(
     root: &Path,
