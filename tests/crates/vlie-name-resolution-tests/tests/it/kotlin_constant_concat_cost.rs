@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use vlie_hir_queries::{Expr, ExprId, FunctionLoc, LiteralKind};
+use vlie_name_resolution::file_import_map;
+use vlie_name_resolution::constant::{kotlin_constant_value_in, STRING_CONCAT_PART_STEPS, STRING_CONCAT_UNITS_COPIED};
+use vlie_type_model::constant::{Constant, MAX_KEPT_UNITS};
 use vlie_salsa::TestDb;
 
 /// The built-in types a declared type or a call names, which the test
@@ -35,7 +38,7 @@ fn kotlin_string_concat_folds_many_parts_linearly() {
     STRING_CONCAT_PART_STEPS.with(|steps| steps.set(0));
     STRING_CONCAT_UNITS_COPIED.with(|copied| copied.set(0));
     assert_eq!(
-        value_in(db, func, &bwsm, &fim, root),
+        kotlin_constant_value_in(db, func, &bwsm, &fim, root),
         Some(Constant::String("a".repeat(5_000).into()))
     );
     assert_eq!(STRING_CONCAT_PART_STEPS.with(|steps| steps.get()), 5_000);
@@ -73,7 +76,7 @@ fn kotlin_string_concat_past_the_kept_length_copies_no_more_units() {
     let root = bwsm.body.exprs.alloc(Expr::StringConcat(parts));
     let fim = file_import_map(db, sf);
     STRING_CONCAT_UNITS_COPIED.with(|copied| copied.set(0));
-    let value = value_in(db, func, &bwsm, &fim, root);
+    let value = kotlin_constant_value_in(db, func, &bwsm, &fim, root);
     assert_eq!(
         value,
         Some(Constant::String(format!("{half}{half}cd").into()))

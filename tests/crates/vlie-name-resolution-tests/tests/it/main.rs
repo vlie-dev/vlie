@@ -40,3 +40,8 @@ mod type_aliases;
 mod type_aliases_bounds;
 mod type_aliases_coverage;
 mod value_class_abi;
+mod declaration_erasure_and_scope;
+mod java_import_classification;
+mod kotlin_import_recovery;
+mod java_constant_on_demand;
+mod kotlin_constant_concat_cost;

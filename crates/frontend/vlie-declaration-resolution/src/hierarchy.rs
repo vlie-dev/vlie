@@ -23,8 +23,7 @@ use vlie_salsa::{Db, DeclOrigin, Name, TypeId};
 pub use nested::is_inherited_nested_accessible;
 pub use nested::{inherited_nested_types_in, resolve_nested_type_in};
 pub use scopes::class_in_expression;
-#[cfg(test)]
-pub(crate) use scopes::collect_body_scope_chain;
+pub use scopes::collect_body_scope_chain;
 pub(crate) use scopes::{body_enclosing_type_params, body_resolve_type_ref};
 pub use scopes::body_scopes;
 pub(crate) use supertypes::body_supertype_type_refs;

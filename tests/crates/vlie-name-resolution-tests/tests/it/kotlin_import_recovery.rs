@@ -5,7 +5,7 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_salsa::TestDb;
 
-use super::super::*;
+use vlie_declaration_resolution::import_map::{ImportAt, resolve_kotlin_named_import};
 
 #[test]
 fn named_import_empty_kotlin_path() {
@@ -19,10 +19,7 @@ fn named_import_empty_kotlin_path() {
         db.db(),
         &[],
         &SmolStr::default(),
-        ImportAt {
-            spans: None,
-            position: 0,
-        },
+        ImportAt::new(None, 0),
         &index,
         &mut explicit,
         &mut diagnostics,

@@ -12,7 +12,7 @@ use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 /// How a member shape keys a parameter's class.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum ParamKeys {
+pub enum ParamKeys {
     /// By the class it names: a source parameter through its declaring
     /// file's import map, a class file's by its binary name (REQ-7933).
     Resolved,
@@ -45,9 +45,9 @@ pub(super) type MemberShape = Option<Shape>;
 
 /// Substituted class type parameters along the inheritance chain so far, keyed
 /// by each type parameter's index in its declaring class.
-pub(super) type Substitution = FxHashMap<u16, SmolStr>;
+pub type Substitution = FxHashMap<u16, SmolStr>;
 
-pub(super) type NamedKey<'a> = &'a dyn Fn(&vlie_item_tree::TypeRef) -> Option<SmolStr>;
+pub type NamedKey<'a> = &'a dyn Fn(&vlie_item_tree::TypeRef) -> Option<SmolStr>;
 
 /// Canonical lowercase keyword for a primitive type in shape keys, shared by
 /// `erase_supertype_arg` and `type_ref_shape_key` so primitive and
@@ -151,7 +151,7 @@ fn class_key(fqn: &vlie_salsa::FqName) -> SmolStr {
 
 /// The key of a class type a class file names: its qualifier then its own
 /// name, or `None` for the unnamed package.
-pub(super) fn bytecode_named_key(tr: &vlie_item_tree::TypeRef) -> Option<SmolStr> {
+pub fn bytecode_named_key(tr: &vlie_item_tree::TypeRef) -> Option<SmolStr> {
     let vlie_item_tree::TypeRef::Named {
         qualifier, name, ..
     } = tr.unannotated()
@@ -270,7 +270,7 @@ pub(super) fn member_signature_by_index<'db>(
 /// their first declared bound (or `java.lang.Object` when unbounded or cyclic)
 /// for method type parameters and through `subst` (falling back to their first
 /// bound) for class type parameters.
-pub(super) fn erased_param_key(
+pub fn erased_param_key(
     tr: &vlie_item_tree::TypeRef,
     method_type_params: &[(&str, &[vlie_item_tree::TypeRef])],
     cls_type_params: &[(&str, &[vlie_item_tree::TypeRef])],

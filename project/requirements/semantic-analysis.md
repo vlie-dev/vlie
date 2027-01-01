@@ -104,7 +104,7 @@ setting, serial or parallel.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-name-resolution/src/constant.rs,
+- tests: [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs]
 
 A semantic phase MUST NOT panic or abort analysis on any input,
@@ -621,7 +621,7 @@ MUST be controlled by a setting that is off by default.
 - verification: evaluation
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   crates/frontend/vlie-hir-model/src/scope_index.rs,
-  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs]
 

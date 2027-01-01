@@ -13,9 +13,6 @@
 //! | Deep local-class chains run linearly and cyclic parent links terminate safely. | pure data structure or algorithm | REQ-9889 | `tests/it/name_lookup.rs::class_layers_handles_deep_acyclic_chain_linearly_and_breaks_cycles` |
 //! | Explicit-import completion candidates are ordered deterministically regardless of hash-map bucket order. | pure data structure or algorithm | REQ-2520 | `tests/it/name_lookup.rs::explicit_import_visible_names_are_sorted_deterministically` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod completion;
 pub mod constant;
 pub use vlie_declaration_resolution::convention;

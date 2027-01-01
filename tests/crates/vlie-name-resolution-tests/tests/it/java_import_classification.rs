@@ -5,7 +5,8 @@ use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::ImportItem;
 
-use super::super::*;
+use vlie_declaration_resolution::import_map::{StarPath, star_path, import_map_with, file_import_map, OWNER_SCAN_STEPS};
+use vlie_declaration_resolution::StarImportSource;
 use vlie_salsa::TestDb;
 
 #[test]
@@ -69,9 +70,9 @@ fn owner_scan_steps_are_linear_for_deep_nested_star_import() {
     let (pkg_sf, _) = db.add_java(&pkg_src);
     db.seal_workspace();
 
-    super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.set(0));
+    OWNER_SCAN_STEPS.with(|steps| steps.set(0));
     let nested_map = file_import_map(db.db(), nested_sf);
-    let nested_steps = super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.get());
+    let nested_steps = OWNER_SCAN_STEPS.with(|steps| steps.get());
     assert!(
         nested_map
             .diagnostics
@@ -87,9 +88,9 @@ fn owner_scan_steps_are_linear_for_deep_nested_star_import() {
         k * (k + 1) / 2
     );
 
-    super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.set(0));
+    OWNER_SCAN_STEPS.with(|steps| steps.set(0));
     let pkg_map = file_import_map(db.db(), pkg_sf);
-    let pkg_steps = super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.get());
+    let pkg_steps = OWNER_SCAN_STEPS.with(|steps| steps.get());
     assert!(
         pkg_map
             .diagnostics

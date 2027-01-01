@@ -566,7 +566,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/ExplicitImportOutranksDefaultNamedImport.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiverInvalid.kt,
-  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,

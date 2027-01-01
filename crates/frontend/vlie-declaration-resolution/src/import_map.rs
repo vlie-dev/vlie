@@ -9,8 +9,6 @@
 
 mod java;
 mod kotlin;
-#[cfg(test)]
-mod tests;
 
 use std::sync::Arc;
 
@@ -29,7 +27,10 @@ use crate::types::{ImportTarget, StarImport, StarImportSource};
 pub use self::java::uncompletable_prefix;
 pub(crate) use self::java::{resolve_java_import_owner, resolve_nested_type_path};
 pub use self::kotlin::declaring_file_name;
-pub use self::kotlin::members_through_class;
+pub use self::kotlin::{members_through_class, resolve_kotlin_named_import};
+
+#[cfg(feature = "test-utils")]
+pub use self::java::OWNER_SCAN_STEPS;
 
 use self::java::{
     declares_top_level_type, inaccessible_import, is_own_top_level_type, java_static_members,
@@ -38,7 +39,6 @@ use self::java::{
 };
 use self::kotlin::{
     is_object_decl, names_another_classifier, operator_renamed_on_import,
-    resolve_kotlin_named_import,
 };
 
 /// Per-file import resolution result (Layer 1 of name resolution).
@@ -174,14 +174,19 @@ const KOTLIN_IMPORT_CODES: &[DiagnosticKind] = &[
 /// The import at `position` of a file's item tree, where a diagnostic about
 /// it reports. Its span is read from the file's parse only when one does.
 #[derive(Copy, Clone)]
-pub(super) struct ImportAt<'a, 'db> {
+pub struct ImportAt<'a, 'db> {
     /// `None` for a hypothetical import list, which has no syntax to point at
     /// and whose diagnostics nobody reads.
     spans: Option<&'a vlie_item_tree::LazyImportSpans<'db>>,
     position: usize,
 }
 
-impl ImportAt<'_, '_> {
+impl<'a, 'db> ImportAt<'a, 'db> {
+    /// A position in the file's imports, with optional syntax spans.
+    pub fn new(spans: Option<&'a vlie_item_tree::LazyImportSpans<'db>>, position: usize) -> Self {
+        Self { spans, position }
+    }
+
     /// The whole import declaration.
     ///
     /// A hypothetical import list (`spans == None`) has no source syntax and
@@ -280,7 +285,7 @@ fn build_import_map<'db>(
         && vlie_salsa::check_enabled(db, file_id, DiagnosticKind::KOperatorRenamedOnImport);
 
     for (position, import) in imports.iter().enumerate() {
-        let at = ImportAt { spans, position };
+        let at = ImportAt::new(spans, position);
         match import {
             ImportItem::Named { path, alias } => {
                 let key = alias
@@ -579,7 +584,7 @@ pub(crate) fn is_compact_unit(tree: &vlie_item_tree::ItemTree) -> bool {
 
 /// What the path of an on-demand import names.
 #[derive(Copy, Clone)]
-pub(crate) enum StarPath<'db> {
+pub enum StarPath<'db> {
     /// A package, whose top-level types it brings in.
     Package,
     /// A Kotlin object, from which it can bring in nothing.
@@ -597,7 +602,7 @@ pub(crate) enum StarPath<'db> {
 
 impl<'db> StarPath<'db> {
     /// The on-demand import of `path`, which names `self`.
-    pub(crate) fn import(self, path: &[Name]) -> Option<StarImport<'db>> {
+    pub fn import(self, path: &[Name]) -> Option<StarImport<'db>> {
         let source = match self {
             Self::Singleton => return None,
             Self::Type { owner, .. } => StarImportSource::Type(owner),
@@ -615,7 +620,7 @@ impl<'db> StarPath<'db> {
 /// What the on-demand import of `path` names in the file `index` reads for.
 /// A package comes before a type of the same dotted name, except that a
 /// Kotlin object is refused first. An empty path (`import .*;`) names nothing.
-pub(crate) fn star_path<'db>(
+pub fn star_path<'db>(
     db: &'db dyn Db,
     language: Language,
     path: &[Name],

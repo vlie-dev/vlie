@@ -11,8 +11,6 @@ pub mod member_closure;
 pub mod member_shape;
 pub mod shared;
 pub mod visibility;
-#[cfg(test)]
-mod tests;
 
 pub use enclosing_types::enclosing_type_ids;
 pub use file_imports::{ImportLookup, java_file_scope, resolve_callable_type_name, resolve_name_via_import_map};

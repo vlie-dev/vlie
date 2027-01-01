@@ -16,6 +16,9 @@
 mod java;
 mod kotlin;
 
+#[cfg(feature = "test-utils")]
+pub use kotlin::{STRING_CONCAT_PART_STEPS, STRING_CONCAT_UNITS_COPIED};
+
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
@@ -162,7 +165,7 @@ pub fn body_constants_with<'db>(
 /// [`body_constants`]: that query resolves every name of the body, and a
 /// name's scope can depend on whether a loop's condition is constant
 /// (JLS 6.3.2, 14.22), so reading it from there would be a query cycle.
-pub(crate) struct OnDemandConstants<'a, 'db>(Evaluator<'a, 'db>);
+pub struct OnDemandConstants<'a, 'db>(Evaluator<'a, 'db>);
 
 impl<'a, 'db> OnDemandConstants<'a, 'db> {
     pub(crate) fn with_switches(
@@ -181,7 +184,8 @@ impl<'a, 'db> OnDemandConstants<'a, 'db> {
         ))
     }
 
-    pub(crate) fn with_facts(
+    /// Evaluate a body with the caller’s flow resolution facts.
+    pub fn with_facts(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
         bwsm: &'a BodyWithSourceMap<'db>,
@@ -198,7 +202,7 @@ impl<'a, 'db> OnDemandConstants<'a, 'db> {
     }
 
     /// The value of `expr`, or `None` when it isn't a constant expression.
-    pub(crate) fn eval(&mut self, expr: ExprId<'db>) -> Option<Constant> {
+    pub fn eval(&mut self, expr: ExprId<'db>) -> Option<Constant> {
         self.0.eval(expr)
     }
 }
@@ -500,125 +504,5 @@ fn const_type<'db>(db: &'db dyn Db, fim: &FileImportMap<'db>, ty: &TypeRef) -> O
                 .then_some(ConstType::String)
         }
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_hir_queries::{BinaryOp, Binding, Body, Expr, Pat, Stmt};
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    #[test]
-    fn folds_ten_thousand_left_nested_string_operands() {
-        let (mut db, sf) = TestDb::single_java("class C { String s = \"a\"; }");
-        db.seal_workspace();
-        let db = db.db();
-        let func = FunctionLoc::of_member(
-            db,
-            sf.file_id(db),
-            vlie_declaration_types::ItemLoc::top_level(0),
-            0,
-        );
-        let mut bwsm = (*function_body(db, func)).clone();
-        let literal = bwsm.body.body_expr.unwrap();
-        // Allocate directly in HIR to exercise evaluation independently of lowering.
-        let mut root = literal;
-        for _ in 1..10_000 {
-            let rhs = bwsm.body.exprs.alloc(bwsm.body.exprs[literal].clone());
-            root = bwsm.body.exprs.alloc(Expr::BinaryOp {
-                lhs: root,
-                rhs,
-                op: BinaryOp::Add,
-            });
-        }
-        let fim = file_import_map(db, sf);
-        let mut evaluator =
-            OnDemandConstants::with_facts(db, func, &bwsm, &fim, &crate::WrittenFacts);
-        assert_eq!(
-            evaluator.eval(root),
-            Some(Constant::String("a".repeat(10_000).into()))
-        );
-    }
-
-    /// Adds a final local and returns a reference to it for synthetic HIR tests.
-    fn final_int_local<'db>(
-        body: &mut Body<'db>,
-        name: smol_str::SmolStr,
-        initializer: ExprId<'db>,
-    ) -> ExprId<'db> {
-        let binding = body.bindings.alloc(Binding {
-            name,
-            is_mutable: false,
-            annotations: Box::default(),
-        });
-        let pat = body.pats.alloc(Pat::Bind {
-            binding,
-            subpat: None,
-        });
-        let declaration = body.stmts.alloc(Stmt::Let {
-            pat,
-            type_ref: Some(TypeRef::Primitive(vlie_item_tree::PrimitiveType::Int)),
-            initializer: Some(initializer),
-            delegate: None,
-            is_mutable: false,
-        });
-        body.local_declarations.insert(binding, declaration);
-        body.exprs.alloc(Expr::LocalRef(binding))
-    }
-
-    #[test]
-    fn a_local_that_reads_itself_is_not_constant() {
-        let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
-        db.seal_workspace();
-        let db = db.db();
-        let func = FunctionLoc::of_member(
-            db,
-            sf.file_id(db),
-            vlie_declaration_types::ItemLoc::top_level(0),
-            0,
-        );
-        let mut bwsm = (*function_body(db, func)).clone();
-        let initializer = bwsm.body.body_expr.unwrap();
-        let one = bwsm.body.exprs.alloc(bwsm.body.exprs[initializer].clone());
-        let local = final_int_local(&mut bwsm.body, "x".into(), initializer);
-        // Model `final int x = x + 1` with a resolved local reference so the
-        // evaluator necessarily reaches its own in-progress memo entry.
-        bwsm.body.exprs[initializer] = Expr::BinaryOp {
-            lhs: local,
-            rhs: one,
-            op: BinaryOp::Add,
-        };
-
-        let fim = file_import_map(db, sf);
-        let mut evaluator =
-            OnDemandConstants::with_facts(db, func, &bwsm, &fim, &crate::WrittenFacts);
-        assert_eq!(evaluator.eval(initializer), None);
-        assert_eq!(evaluator.eval(local), None);
-        assert_eq!(evaluator.eval(one), Some(Constant::Int(1)));
-    }
-
-    #[test]
-    fn folds_a_chain_of_ten_thousand_final_locals() {
-        let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
-        db.seal_workspace();
-        let db = db.db();
-        let func = FunctionLoc::of_member(
-            db,
-            sf.file_id(db),
-            vlie_declaration_types::ItemLoc::top_level(0),
-            0,
-        );
-        let mut bwsm = (*function_body(db, func)).clone();
-        let mut value = bwsm.body.body_expr.unwrap();
-        for index in 0..10_000 {
-            value = final_int_local(&mut bwsm.body, smol_str::format_smolstr!("x{index}"), value);
-        }
-
-        let fim = file_import_map(db, sf);
-        let mut evaluator =
-            OnDemandConstants::with_facts(db, func, &bwsm, &fim, &crate::WrittenFacts);
-        assert_eq!(evaluator.eval(value), Some(Constant::Int(1)));
     }
 }

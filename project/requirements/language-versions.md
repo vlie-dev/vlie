@@ -184,7 +184,7 @@ version.
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
-  crates/frontend/vlie-name-resolution/src/constant/kotlin/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/kotlin_constant_concat_cost.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/kotlin_constant_evaluation.rs,
   tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
   tests/crates/vlie-core-tests/tests/versions.rs,

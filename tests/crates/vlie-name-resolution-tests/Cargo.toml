@@ -39,7 +39,8 @@ vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-name-completion = { path = "../../../crates/frontend/vlie-name-completion" }
-vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution", features = ["test-utils"] }
+vlie-declaration-resolution = { path = "../../../crates/frontend/vlie-declaration-resolution", features = ["test-utils"] }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../../crates/base/vlie-store" }

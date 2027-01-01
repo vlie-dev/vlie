@@ -3,7 +3,7 @@
 
 //! Java import resolution: single-type, static, and nested-type walks.
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use std::cell::Cell;
 
 use smallvec::SmallVec;
@@ -17,12 +17,13 @@ use crate::types::ImportTarget;
 
 use super::{ImportAt, dotted, package_name, resolve_type_path};
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    pub(super) static OWNER_SCAN_STEPS: Cell<usize> = const { Cell::new(0) };
+    /// Number of owner path steps on the current thread.
+    pub static OWNER_SCAN_STEPS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 fn bump_owner_scan_step() {
     OWNER_SCAN_STEPS.with(|steps| steps.set(steps.get() + 1));
 }
@@ -264,7 +265,7 @@ pub(super) fn report_uncompletable_owner<'db>(
     let mut chains: SmallVec<[TypeId<'db>; 2]> = SmallVec::new();
     for (i, segment) in path[..len].iter().enumerate() {
         let seg = segment.as_str();
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         bump_owner_scan_step();
         let top = if i == 0 {
             vlie_declaration_index::resolve_type_id_from(db, importing, "", seg)
@@ -275,7 +276,7 @@ pub(super) fn report_uncompletable_owner<'db>(
         };
         if i > 0 {
             chains.retain_mut(|current| {
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 bump_owner_scan_step();
                 match crate::resolve_nested_type_in(db, view, *current, seg) {
                     vlie_declaration_index::NestedLookup::Declared(child) => {
@@ -419,7 +420,7 @@ pub(super) fn prefix_names_type<'db>(
     let mut pkg = String::new();
     for segment in &path[..path.len().saturating_sub(1)] {
         let seg = segment.as_str();
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         bump_owner_scan_step();
         let found = !index.lookup(&pkg, seg).is_empty()
             || vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg)

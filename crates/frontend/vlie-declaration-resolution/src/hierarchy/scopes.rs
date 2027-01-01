@@ -98,7 +98,7 @@ pub(crate) fn body_enclosing_type_params(
 
 /// Walk enclosing body-class parents from `owner` with a cycle guard so
 /// malformed `parent_local_index` / `inner_class_type_id` chains terminate.
-pub(crate) fn collect_body_scope_chain<'db>(
+pub fn collect_body_scope_chain<'db>(
     owner: TypeId<'db>,
     mut parent_of: impl FnMut(TypeId<'db>) -> Option<TypeId<'db>>,
 ) -> Vec<TypeId<'db>> {

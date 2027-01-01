@@ -19,9 +19,6 @@
 //! | Same-package classpath types, binary nested star imports, and qualified binary paths resolve. | bytecode decoding | REQ-2508 | `tests/it/name_lookup.rs::bytecode_same_package_nested_type_and_qualified_path` |
 //! | Overriding a bytecode method shadows only the matching erased signature and keeps sibling overloads. | bytecode decoding | REQ-2522 | `tests/it/member_closure_erasure.rs::member_closure_shadows_bytecode_override_while_keeping_sibling_overload` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod convention;
 pub mod counters;
 pub mod hierarchy;

@@ -83,7 +83,7 @@ member type of the name is private or package-private in another package
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
+- tests: [tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
@@ -800,7 +800,7 @@ language of the file being resolved, Java or Kotlin.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs]

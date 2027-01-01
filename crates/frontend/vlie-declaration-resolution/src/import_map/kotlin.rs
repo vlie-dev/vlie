@@ -124,7 +124,7 @@ fn package_of_file(db: &dyn Db, file: FileId) -> String {
 /// check), or one of [`DiagnosticKind::KCannotBeImported`],
 /// [`DiagnosticKind::KPackageCannotBeImported`],
 /// [`DiagnosticKind::KUnresolvedImport`].
-pub(super) fn resolve_kotlin_named_import<'db>(
+pub fn resolve_kotlin_named_import<'db>(
     db: &'db dyn Db,
     path: &[Name],
     key: &SmolStr,

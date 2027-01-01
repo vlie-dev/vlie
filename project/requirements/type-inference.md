@@ -41,7 +41,7 @@ produces an `InferenceResult` side table.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/frontend/vlie-name-resolution/src/constant.rs,
+- tests: [tests/crates/vlie-name-resolution-tests/tests/it/java_constant_on_demand.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
@@ -2456,7 +2456,7 @@ class-level return type.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [crates/frontend/vlie-hir-model/src/scope_index.rs,
-  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/declaration_erasure_and_scope.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]

@@ -12,7 +12,7 @@
 mod resolve;
 
 use std::borrow::Cow;
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use std::cell::Cell;
 
 use resolve::NamedIntrinsic;
@@ -37,10 +37,12 @@ use vlie_type_model::{Nullability, PrimitiveType};
 use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{PathResolution, ResolvedName};
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    pub(super) static STRING_CONCAT_PART_STEPS: Cell<usize> = const { Cell::new(0) };
-    pub(super) static STRING_CONCAT_UNITS_COPIED: Cell<usize> = const { Cell::new(0) };
+    /// String concatenation parts visited on the current thread.
+    pub static STRING_CONCAT_PART_STEPS: Cell<usize> = const { Cell::new(0) };
+    /// UTF-16 code units copied on the current thread.
+    pub static STRING_CONCAT_UNITS_COPIED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The value of `expr` in the Kotlin body `func`, when it is a constant
@@ -596,7 +598,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         let mut long: Option<ConstantString> = None;
         for &part in parts {
             let piece = kotlin_string(self.value(part)?);
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             STRING_CONCAT_PART_STEPS.with(|steps| steps.set(steps.get() + 1));
             len = len.saturating_add(piece.utf16_len());
             let kept = piece.text().filter(|_| len <= MAX_KEPT_UNITS);
@@ -609,7 +611,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             };
             match (&mut units, piece.as_str()) {
                 (None, Some(s)) => {
-                    #[cfg(test)]
+                    #[cfg(feature = "test-utils")]
                     STRING_CONCAT_UNITS_COPIED
                         .with(|copied| copied.set(copied.get() + piece.utf16_len()));
                     text.push_str(s);
@@ -617,21 +619,21 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 (None, None) => {
                     let mut buf: Vec<u16> = text.encode_utf16().collect();
                     let piece_units = piece.to_units();
-                    #[cfg(test)]
+                    #[cfg(feature = "test-utils")]
                     STRING_CONCAT_UNITS_COPIED
                         .with(|copied| copied.set(copied.get() + buf.len() + piece_units.len()));
                     buf.extend(piece_units);
                     units = Some(buf);
                 }
                 (Some(buf), Some(s)) => {
-                    #[cfg(test)]
+                    #[cfg(feature = "test-utils")]
                     STRING_CONCAT_UNITS_COPIED
                         .with(|copied| copied.set(copied.get() + piece.utf16_len()));
                     buf.extend(s.encode_utf16());
                 }
                 (Some(buf), None) => {
                     let piece_units = piece.to_units();
-                    #[cfg(test)]
+                    #[cfg(feature = "test-utils")]
                     STRING_CONCAT_UNITS_COPIED
                         .with(|copied| copied.set(copied.get() + piece_units.len()));
                     buf.extend(piece_units);
@@ -989,6 +991,3 @@ fn property_of(receiver: &Constant, name: &str) -> Option<Constant> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests;
