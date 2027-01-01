@@ -1,9 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::test_support::{java_module, project};
+use super::support::{java_module, project};
+use rustc_hash::FxHashSet;
+use std::path::PathBuf;
+use vlie_salsa::Db;
 use vlie_salsa::VlieDatabase;
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::bootstrap::walk_source_files;
+use vlie_workspace::{bootstrap_workspace, discover_workspace, scan_workspace};
 
 /// REQ-8540, issue #508: `Workspace.files` keeps the order the walk
 /// discovered the files in, so when two files declare the same type the

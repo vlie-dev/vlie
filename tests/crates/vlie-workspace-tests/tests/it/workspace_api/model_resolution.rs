@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::test_support::{module_with_roots, project, write_java};
+use super::support::{module_with_roots, project, write_java};
+use rustc_hash::FxHashSet;
+use std::path::{Path, PathBuf};
 use vlie_salsa::VlieDatabase;
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::bootstrap_workspace;
 
 #[test]
 fn bootstrap_marks_unsynced_build_sources_and_catch_all_incomplete() {

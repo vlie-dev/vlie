@@ -603,13 +603,4 @@ pub(super) fn resolve_modules_with_overlay(
 mod version_tests;
 
 #[cfg(test)]
-mod resolution_tests;
-
-#[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod completeness_tests;
-
-#[cfg(test)]
-mod generator_tests;

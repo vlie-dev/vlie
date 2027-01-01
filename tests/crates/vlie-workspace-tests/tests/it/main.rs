@@ -12,4 +12,5 @@ mod kotlin_compilations;
 mod lazy_text;
 mod source_paths;
 mod test_sources;
+mod workspace_api;
 mod write;

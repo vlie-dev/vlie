@@ -478,9 +478,3 @@ pub fn intern_into_db_with_shared(
     }
     true
 }
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod placement_tests;

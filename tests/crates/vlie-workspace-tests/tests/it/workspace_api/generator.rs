@@ -3,7 +3,9 @@
 
 use vlie_salsa::VlieDatabase;
 
-use super::*;
+use vlie_salsa::Db;
+use vlie_vfs::Vfs;
+use vlie_workspace::bootstrap_workspace;
 
 /// REQ-1113, REQ-8721: recovering dependency lists after a reactor failure
 /// must preserve the distinction between available and missing generator outputs.

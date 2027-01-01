@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::test_support::{generated_stems, module_with_roots, project, write_java};
+use super::support::{generated_stems, module_with_roots, project, write_java};
 use vlie_salsa::VlieDatabase;
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::bootstrap_workspace;
 
 /// A source root the project model declares generated marks its files
 /// generated wherever it lies, and an ordinary synced root, trusted all

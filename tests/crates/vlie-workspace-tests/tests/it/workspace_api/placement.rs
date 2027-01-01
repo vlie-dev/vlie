@@ -1,8 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::bootstrap_workspace;
+use std::sync::Arc;
+use vlie_salsa::Db;
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::bootstrap::bootstrap_workspace;
+use vlie_workspace::{
+    TemporarySource, TemporarySourceError, add_text_file, with_temporary_sources,
+};
 
 /// A stray file beside the text lies outside the synced build, so the
 /// text takes the module of a built file instead, and adding it again

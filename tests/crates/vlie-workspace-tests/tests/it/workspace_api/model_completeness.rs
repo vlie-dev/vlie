@@ -3,7 +3,9 @@
 
 use vlie_salsa::VlieDatabase;
 
-use super::*;
+use vlie_salsa::{Db, FileId};
+use vlie_vfs::Vfs;
+use vlie_workspace::{bootstrap_classpath, bootstrap_workspace};
 
 /// REQ-1113: a synced compilation whose classpath is incomplete — from its own
 /// `classpath_incomplete` flag, its module's `unresolved_dependencies`, or a
@@ -187,8 +189,8 @@ fn incomplete_compilation_gates_unresolved_diagnostics_per_view_and_incrementall
         "healthy/src/main/kotlin/AddedHealthy.kt",
         "package ok\nfun addedHealthy(x: MissingExternalType): Int = 2\n",
     );
-    let discovery = crate::Discovery::of(std::slice::from_ref(&root), &vfs.disk_reader());
-    crate::reconcile_membership(&mut db, &mut vfs, &discovery, &[]);
+    let discovery = vlie_workspace::Discovery::of(std::slice::from_ref(&root), &vfs.disk_reader());
+    vlie_workspace::reconcile_membership(&mut db, &mut vfs, &discovery, &[]);
 
     let added_views = find_views(&db, &vfs, "Added.kt");
     assert_eq!(added_views.len(), 2, "{added_views:?}");
@@ -524,7 +526,7 @@ fn partial_model_gates_java_and_kotlin_codes_fast_placement_propagation_refresh_
         durability: vlie_vfs::FileDurability::Medium,
         undecodable: None,
     };
-    crate::apply_validated_changes(&mut db, &mut vfs, &report.layout, vec![fresh_change]);
+    vlie_workspace::apply_validated_changes(&mut db, &mut vfs, &report.layout, vec![fresh_change]);
     let fast_views = find_views(&db, &vfs, "FastNew.java");
     assert_eq!(fast_views.len(), 2, "{fast_views:?}");
     let fast_complete = fast_views

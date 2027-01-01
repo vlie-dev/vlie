@@ -890,6 +890,3 @@ fn create(vfs: &mut Vfs, id: FileId) -> VfsChange {
     )
     .decoded_from_disk(vfs.undecodable(id))
 }
-
-#[cfg(test)]
-mod tests;

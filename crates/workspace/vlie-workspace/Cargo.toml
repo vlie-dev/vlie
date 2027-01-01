@@ -41,10 +41,8 @@ walkdir = "2"
 tempfile = "3"
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
-vlie-sync-dispatch = { path = "../vlie-sync-dispatch" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-type-model = { path = "../../frontend/vlie-type-model" }
 zip = { workspace = true }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

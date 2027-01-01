@@ -799,9 +799,3 @@ fn discover_modules_inner(
         pre_read,
     }
 }
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod generated_tests;

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use vlie_salsa::VlieDatabase;
 
 pub(super) fn java_module(
     id: &str,
@@ -113,27 +112,4 @@ pub(super) fn write_java(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
-}
-
-/// Which of the indexed files the workspace treats as generated, by the
-/// file name's stem.
-pub(super) fn generated_stems(
-    db: &VlieDatabase,
-    vfs: &Vfs,
-    report: &BootstrapReport,
-) -> Vec<String> {
-    let mut stems: Vec<String> = report
-        .files_indexed
-        .iter()
-        .filter(|&&id| vlie_salsa::is_generated(db, db.lookup_file(id).unwrap()))
-        .map(|&id| {
-            vfs.file_path(id)
-                .file_stem()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    stems.sort();
-    stems
 }

@@ -1,9 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::test_support::project;
+use super::support::project;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use vlie_salsa::VlieDatabase;
+use vlie_salsa::{ContentHash, Db, FileId};
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::bootstrap::{SeededScanEntry, apply_workspace_scan_with_interner};
+use vlie_workspace::{bootstrap_workspace, scan_workspace};
 
 #[test]
 fn bootstrap_populates_workspace_from_plain_directory() {
@@ -366,9 +371,9 @@ fn seeded_workspace_scan_rejects_corrupt_seeds_and_recovers_real_disk_text() {
     std::fs::write(root.join("src/A.java"), "class RealA {}\n").unwrap();
     std::fs::write(root.join("src/B.java"), "class RealB {}\n").unwrap();
 
-    let interner = crate::interner::ContentInterner::new();
-    let partition = crate::interner::InternerPartition::new(
-        crate::interner::TenantId::LOCAL,
+    let interner = vlie_workspace::interner::ContentInterner::new();
+    let partition = vlie_workspace::interner::InternerPartition::new(
+        vlie_workspace::interner::TenantId::LOCAL,
         vlie_project_model::repo_group_id(&root),
     );
     let poison_text: Arc<str> = Arc::from("class STALE_POISON {}\n");
@@ -413,7 +418,7 @@ fn seeded_workspace_scan_rejects_corrupt_seeds_and_recovers_real_disk_text() {
             );
         }
 
-        let mut retention = crate::interner::SessionRetention::new(partition);
+        let mut retention = vlie_workspace::interner::SessionRetention::new(partition);
         let (report, interned_by_id) = apply_workspace_scan_with_interner(
             &mut db,
             &mut vfs,
@@ -449,9 +454,9 @@ fn trusted_shrunk_subset_seeded_scan_compacts_ids_without_rereading() {
     let path = root.join("Survivor.java");
     std::fs::write(&path, "class Survivor {}\n").unwrap();
 
-    let interner = crate::interner::ContentInterner::new();
-    let partition = crate::interner::InternerPartition::new(
-        crate::interner::TenantId::LOCAL,
+    let interner = vlie_workspace::interner::ContentInterner::new();
+    let partition = vlie_workspace::interner::InternerPartition::new(
+        vlie_workspace::interner::TenantId::LOCAL,
         vlie_project_model::repo_group_id(&root),
     );
     let trusted_text: Arc<str> = Arc::from("class Survivor {}\n");
@@ -479,7 +484,7 @@ fn trusted_shrunk_subset_seeded_scan_compacts_ids_without_rereading() {
         },
     );
 
-    let mut retention = crate::interner::SessionRetention::new(partition);
+    let mut retention = vlie_workspace::interner::SessionRetention::new(partition);
     let (report, _) = apply_workspace_scan_with_interner(
         &mut db,
         &mut vfs,

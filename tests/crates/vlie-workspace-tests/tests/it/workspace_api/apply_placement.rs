@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::bootstrap::test_support::{java_module, project};
+use super::support::{java_module, project};
+use std::path::{Path, PathBuf};
+use vlie_salsa::Db;
 use vlie_salsa::VlieDatabase;
+use vlie_vfs::Vfs;
+use vlie_workspace::bootstrap_workspace;
 
 /// REQ-9760: with a synced model, a file only convention detection finds,
 /// as in a module only an inactive profile lists, is outside the default
