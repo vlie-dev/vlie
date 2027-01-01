@@ -109,7 +109,7 @@ pub fn java_import_reaches(
 
 /// Whether `candidate` is an enum constant. Enum entries are static members of
 /// their enum class and are not accessible through an extension receiver.
-pub(super) fn is_enum_constant_member<'db>(
+pub fn is_enum_constant_member<'db>(
     db: &'db dyn Db,
     from: FileId,
     candidate: &ResolvedName<'db>,
@@ -273,7 +273,7 @@ pub fn type_is_visible<'db>(
 /// Whether the member with `member_index` on `owner` is visible from
 /// `from_file`/`from_package`. A member the owner does not declare has nothing
 /// to enforce.
-pub(super) fn member_is_visible<'db>(
+pub fn member_is_visible<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
     member_index: u32,

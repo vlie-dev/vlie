@@ -621,7 +621,7 @@ MUST be controlled by a setting that is off by default.
 - verification: evaluation
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   crates/frontend/vlie-hir-model/src/scope_index.rs,
-  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs]
 

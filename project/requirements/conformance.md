@@ -566,7 +566,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/ExplicitImportOutranksDefaultNamedImport.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiverInvalid.kt,
-  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
@@ -1560,7 +1560,7 @@ declared `import module java.base;`, as JLS 7.3 specifies.
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/typed_java_ast.rs,
   crates/frontend/vlie-declaration-visibility/src/module_imports.rs,
-  crates/frontend/vlie-name-resolution/src/import_map.rs,
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
 
 A single-module-import declaration MUST make visible, on demand, every

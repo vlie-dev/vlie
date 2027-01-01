@@ -347,7 +347,7 @@ persistent stub caches by toolchain identity with bounded eviction.
   tests/crates/vlie-name-resolution-tests/tests/it/override_visibility.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/internal_names.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/value_class_abi.rs,
-  crates/frontend/vlie-name-resolution/src/import_map.rs]
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict
 acyclic crate boundaries with cross-language Kotlin-to-Java projection

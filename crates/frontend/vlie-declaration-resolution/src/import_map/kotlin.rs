@@ -528,7 +528,7 @@ fn hidden_java_statics<'db>(
 
 /// What `name` names after the class name `owner` in the Kotlin file `from`,
 /// as an import of it finds it; empty when it takes an instance.
-pub(crate) fn members_through_class<'db>(
+pub fn members_through_class<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
     from: FileId,

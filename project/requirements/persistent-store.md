@@ -274,7 +274,7 @@ lock MUST be treated as stale.
 - verification: behavioural
 - tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
-  crates/frontend/vlie-name-resolution/src/import_map.rs,
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs]
 

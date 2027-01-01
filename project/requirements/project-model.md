@@ -463,7 +463,7 @@ lines of the build tool's standard error.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/frontend/vlie-name-resolution/src/import_map.rs]
+- tests: [crates/frontend/vlie-declaration-resolution/src/import_map.rs]
 
 When the model `vlie sync` writes lists a compilation's class path, Vlie
 MUST NOT resolve a class for that compilation from an archive the list

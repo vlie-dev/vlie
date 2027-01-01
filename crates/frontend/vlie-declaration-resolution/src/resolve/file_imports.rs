@@ -20,14 +20,14 @@ use super::{is_kotlin_callable_available_at, kotlin_scopes};
 
 /// What a lookup through a file's imports asks of them.
 #[derive(Clone, Copy)]
-pub(super) struct ImportLookup {
+pub struct ImportLookup {
     /// The namespace of the name.
-    pub(super) ns: Namespace,
+    pub ns: Namespace,
     /// Whether a declaration hidden from the file drops out.
-    pub(super) enforce_visibility: bool,
+    pub enforce_visibility: bool,
     /// Whether a Kotlin file's default imports are a scope.
-    pub(super) default_imports: bool,
-    pub(super) use_site: vlie_declaration_index::KotlinApiUseSite,
+    pub default_imports: bool,
+    pub use_site: vlie_declaration_index::KotlinApiUseSite,
 }
 
 /// Resolve a simple type name `name` in Kotlin constructor-call position
@@ -62,7 +62,7 @@ pub fn resolve_callable_type_name<'db>(
 
 /// Steps 5-7: explicit imports, same-package declarations, then `on_demand`
 /// (star and implicit imports) and `module_on_demand`.
-pub(super) fn resolve_name_via_import_map<'db>(
+pub fn resolve_name_via_import_map<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
     from_file: FileId,

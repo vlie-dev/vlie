@@ -14,7 +14,7 @@ use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
 
 use crate::types::ResolvedName;
 
-use super::enclosing::member_name;
+use super::enclosing_types::member_name;
 use super::is_kotlin_callable_available;
 pub use super::member_shape::supertypes_of;
 use super::member_shape::{
@@ -102,7 +102,7 @@ pub fn is_inherited_by<'db>(
 
 /// [`members_over_type_closure`], filtered by access only when
 /// `enforce_visibility` is set.
-pub(crate) fn members_over_type_closure_impl<'db>(
+pub fn members_over_type_closure_impl<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
     name: &str,
@@ -123,7 +123,7 @@ pub(crate) fn members_over_type_closure_impl<'db>(
 /// Like [`members_over_type_closure_impl`], but excludes Java `static` fields
 /// before shadowing so an instance receiver sees inherited instance fields
 /// even when a subclass declares a same-named static field.
-pub(super) fn members_over_type_closure_instance<'db>(
+pub fn members_over_type_closure_instance<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
     name: &str,

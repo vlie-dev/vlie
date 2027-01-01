@@ -83,7 +83,7 @@ member type of the name is private or package-private in another package
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+- tests: [crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
@@ -407,7 +407,7 @@ receiver outward and before a top-level declaration.
   tests/diagnostics/kotlin/06-resolution/DslMarkerHidesDispatchReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_hides_outer_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_in_nested_literals.kt,
-  crates/frontend/vlie-name-resolution/src/receivers.rs]
+  crates/frontend/vlie-declaration-resolution/src/receivers.rs]
 
 When an inner implicit receiver's type carries a `@DslMarker`
 annotation, resolution MUST hide every outer implicit receiver whose
@@ -435,7 +435,7 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
-  crates/frontend/vlie-name-resolution/src/import_map.rs,
+  crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-ide-tests/tests/core/access_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_members.rs]
 
@@ -800,7 +800,7 @@ language of the file being resolved, Java or Kotlin.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs]

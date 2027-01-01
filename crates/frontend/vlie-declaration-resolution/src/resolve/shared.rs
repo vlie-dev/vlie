@@ -29,7 +29,7 @@ pub fn is_visible(
     }
 }
 
-pub(super) fn filter_ns<'db>(
+pub fn filter_ns<'db>(
     candidates: SmallVec<[ResolvedName<'db>; 1]>,
     ns: Namespace,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
@@ -81,7 +81,7 @@ pub fn is_extension_property<'db>(
 /// constructor; a field, property or enum constant is not. A local is never
 /// callable in Java, and in Kotlin a lambda-typed local is reached through the
 /// caller's own fallback rather than here.
-pub(super) fn filter_callable<'db>(
+pub fn filter_callable<'db>(
     db: &'db dyn vlie_salsa::Db,
     from: vlie_salsa::FileId,
     candidates: SmallVec<[ResolvedName<'db>; 1]>,
@@ -143,7 +143,7 @@ pub fn without_functions<'db>(
 /// the first identifier of an ambiguous name, never names a method (JLS
 /// 6.5.2, 6.5.6.1), so a method neither matches nor ends the walk outward to a
 /// field or a captured local of the same name.
-pub(super) fn filter_variables<'db>(
+pub fn filter_variables<'db>(
     db: &'db dyn vlie_salsa::Db,
     from: vlie_salsa::FileId,
     candidates: SmallVec<[ResolvedName<'db>; 1]>,

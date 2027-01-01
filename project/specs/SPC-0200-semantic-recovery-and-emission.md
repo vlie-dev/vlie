@@ -356,7 +356,7 @@ Every semantic stage produces recoverable values rather than aborting
 (`REQ-1200`).
 
 1. **Poison, don't fail**: Resolution exposes `ResolvedName::Error`
-   (`crates/frontend/vlie-name-resolution/src/types.rs`) and
+   (`crates/frontend/vlie-declaration-resolution/src/types.rs`) and
    `ImportTarget::Unresolved`; typing interns `TypeKind::Error`
    (`crates/frontend/vlie-type-model/src/kind.rs`, canonically
    `NotNull`) as a single interned unit placeholder so Salsa `PartialEq`

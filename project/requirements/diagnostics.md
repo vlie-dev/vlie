@@ -796,7 +796,7 @@ analysis.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/frontend/vlie-name-resolution/src/import_map.rs]
+- tests: [crates/frontend/vlie-declaration-resolution/src/import_map.rs]
 
 An unresolved or invalid import MUST NOT stop resolution of the rest of
 the import list or of the file's bodies.

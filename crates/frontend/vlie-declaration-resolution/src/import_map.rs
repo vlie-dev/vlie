@@ -29,7 +29,7 @@ use crate::types::{ImportTarget, StarImport, StarImportSource};
 pub use self::java::uncompletable_prefix;
 pub(crate) use self::java::{resolve_java_import_owner, resolve_nested_type_path};
 pub use self::kotlin::declaring_file_name;
-pub(crate) use self::kotlin::members_through_class;
+pub use self::kotlin::members_through_class;
 
 use self::java::{
     declares_top_level_type, inaccessible_import, is_own_top_level_type, java_static_members,
@@ -848,5 +848,4 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) {
     };
     resolution_diagnostics::set_lru_capacity(db, cap);
     file_import_map::set_lru_capacity(db, cap);
-    crate::constant::set_memo_capacity(db, budget);
 }

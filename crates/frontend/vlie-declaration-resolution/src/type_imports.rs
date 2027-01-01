@@ -24,7 +24,7 @@ use crate::import_map::{self, FileImportMap};
 use crate::types::{ImportTarget, StarImport, StarImportSource};
 
 /// The imports of a file as it writes them.
-pub(crate) struct HeaderScope {
+pub struct HeaderScope {
     source: SourceFile,
     language: Language,
     header: Arc<FileHeader>,
@@ -58,7 +58,7 @@ impl HeaderScope {
 
 /// The imports a type name resolves through.
 #[derive(Copy, Clone)]
-pub(crate) enum TypeImports<'a, 'db> {
+pub enum TypeImports<'a, 'db> {
     Map(&'a FileImportMap<'db>),
     Header(&'a HeaderScope),
 }
@@ -342,7 +342,7 @@ fn class_named_in_file_inner<'db>(
 /// typealias `loc` applied to `use_args`, preserving the declaring view's
 /// resolved class identity instead of re-resolving projected text in the use
 /// site's view.
-pub(crate) fn resolved_alias_loc_class<'db>(
+pub fn resolved_alias_loc_class<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
     loc: vlie_declaration_index::TypeAliasLoc<'db>,

@@ -57,6 +57,7 @@ members = [
     "crates/frontend/vlie-hir-model",
     "crates/frontend/vlie-hir-lower-java",
     "crates/frontend/vlie-hir-lower-kotlin",
+    "crates/frontend/vlie-declaration-resolution",
     "crates/frontend/vlie-name-resolution",
     "crates/frontend/vlie-source-index",
     "crates/frontend/vlie-constant-evaluation",

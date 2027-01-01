@@ -773,10 +773,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Message:
   `"Cannot read the class file for '{0}' — it is corrupt, truncated, or was compiled with an incompatible tool version. Check the dependency on the classpath."`
 - Emission: `file_import_map`
-  (`crates/frontend/vlie-name-resolution/src/import_map.rs`); FIR
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`); FIR
   `DESERIALIZATION_ERROR`. Verified by byte-level unit tests over
   hand-built temporary JARs in
-  `crates/frontend/vlie-name-resolution/src/import_map.rs`.
+  `crates/frontend/vlie-declaration-resolution/src/import_map.rs`.
 
 ### K06014 MissingDependencyClass
 
@@ -791,10 +791,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   `"'{1}' depends on '{0}', which is missing from the classpath. Add the transitive dependency that declares '{0}'."`,
   where `{0}` is the missing dependency and `{1}` is the imported class.
 - Emission: `file_import_map`
-  (`crates/frontend/vlie-name-resolution/src/import_map.rs`); FIR
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`); FIR
   `MISSING_DEPENDENCY_CLASS`, `MISSING_DEPENDENCY_SUPERCLASS`. Verified
   by byte-level unit tests over hand-built temporary JARs in
-  `crates/frontend/vlie-name-resolution/src/import_map.rs` for the same
+  `crates/frontend/vlie-declaration-resolution/src/import_map.rs` for the same
   classpath-injection reason as `K06013`.
 
 ### K06015 ConventionCallAmbiguity

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use smol_str::SmolStr;
+use vlie_salsa::TypeId;
 use vlie_salsa::{DeclOrigin, TestDb};
 
 // These tests resolve below inference, so resolution reads only written facts.

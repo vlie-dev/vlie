@@ -45,7 +45,7 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
 
 - **Import-map model by-products**: Every code is emitted while
   `build_file_import_map`
-  (`crates/frontend/vlie-name-resolution/src/import_map.rs`) builds
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`) builds
   `FileImportMap` for the `file_import_map` Salsa query, and surfaced
   through `resolution_diagnostics`. Import diagnostics are emitted
   during `build_file_import_map` rather than in a separate post-map

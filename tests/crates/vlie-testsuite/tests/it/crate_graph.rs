@@ -107,6 +107,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-hir-queries", 18),
     // Layer 19.
     ("vlie-constant-evaluation", 19),
+    ("vlie-declaration-resolution", 19),
     ("vlie-inference-interface", 19),
     ("vlie-source-conformance-corpus", 19),
     ("vlie-statement-flow", 19),

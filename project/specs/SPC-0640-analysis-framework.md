@@ -268,7 +268,7 @@ stack), `semantic_diagnostics` (Rowan `descendants` cursor), and
 non-recursive, as are expression typing
 (`crates/infer/vlie-inference-bodies/src/worklist_walk.rs`) and
 import-map construction
-(`crates/frontend/vlie-name-resolution/src/import_map.rs`). The Java
+(`crates/frontend/vlie-declaration-resolution/src/import_map.rs`). The Java
 checked-exception diagnostic walk inside inference uses a task stack for
 HIR traversal and for handler, catch, and lambda scopes, and its
 collection of each `try` body's thrown set uses another (`SPC-0650`).

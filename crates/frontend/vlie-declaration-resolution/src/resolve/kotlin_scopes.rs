@@ -371,7 +371,7 @@ pub fn package_callable_class<'db>(
 }
 
 /// The class the typealias `alias` stands for, `None` for a function type.
-pub(super) fn aliased_class<'db>(
+pub fn aliased_class<'db>(
     db: &'db dyn Db,
     from: FileId,
     alias: TypeAliasLoc<'db>,

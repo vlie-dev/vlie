@@ -2456,7 +2456,7 @@ class-level return type.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [crates/frontend/vlie-hir-model/src/scope_index.rs,
-  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]

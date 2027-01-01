@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 144 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 153 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -290,7 +290,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 152 member crates grouped in ten
+The workspace comprises root `vlie`, 153 member crates grouped in ten
 directories under `crates/<group>/`, and 47 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -352,6 +352,7 @@ together (`default-members`).
 | `vlie-binary-declarations`    | Owned JVM and Kotlin binary declaration records and type models.                                         |
 | `vlie-class-file`             | Class-file decoding, JVM signatures, and reference extraction.                                           |
 | `vlie-constant-evaluation`    | Pure Java and Kotlin constant value evaluation and intrinsics.                                           |
+| `vlie-declaration-resolution` | Import maps, declaration hierarchies, written receiver and type resolution, visibility, and inherited member lookup. |
 | `vlie-declaration-index`      | Declaration providers, tracked scoped queries, canonicalization, and Java source nullability.            |
 | `vlie-declaration-types`      | Owned declaration type and member records, contracts, and pure type projections.                         |
 | `vlie-declaration-visibility` | Compilation and module visibility, source path ranking, archive views, and JPMS export scope.            |
@@ -365,7 +366,7 @@ together (`default-members`).
 | `vlie-library-index`          | Tracked library indexes, archive lookup, cache lifecycle, and prefetch.                                  |
 | `vlie-metadata-kotlin`        | Kotlin metadata decoding, reconciliation, built-in declarations, module mappings, and name decoding.     |
 | `vlie-name-completion`        | Visible-name enumeration, candidate names, and completion query capacity.                                |
-| `vlie-name-resolution`        | Import maps, type hierarchy, implicit receivers, lexical name resolution, and query-aware constants.     |
+| `vlie-name-resolution` | Body lexical name lookup, capture scopes, flow-sensitive Java scope completion, and query-aware constants. |
 | `vlie-source-index`           | Source word filters, declaration tokens, subtype edges, and source-path diagnostics.                     |
 | `vlie-statement-flow`         | Java statement normal-completion graph traversal.                                                        |
 | `vlie-type-model`             | Interned type representation, nullability, and mapped Java/Kotlin type conversions.                      |

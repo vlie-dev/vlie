@@ -117,7 +117,7 @@ pub(crate) fn collect_body_scope_chain<'db>(
 
 /// Enclosing classes, innermost first, including the member classes of
 /// local or anonymous classes along the declaring function's chain.
-pub(crate) fn body_scopes<'db>(
+pub fn body_scopes<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     owner: TypeId<'db>,

@@ -85,26 +85,26 @@ states:
   ]
 ---
 
-# Name resolution (vlie-name-resolution)
+# Name resolution
 
 ## Status
 
 | Aspect                                                                       | State                                                                          | Owning crates / modules                                                                                                                                                              |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Overall                                                                      | **Implemented**                                                                | `crates/frontend/vlie-name-resolution`, `crates/frontend/vlie-declaration-index`, `crates/frontend/vlie-hir-queries`                                                                 |
-| File-level imports (`FileImportMap`) and import diagnostics                  | Implemented                                                                    | `crates/frontend/vlie-name-resolution/src/import_map.rs`                                                                                                                             |
+| Overall                                                                      | **Implemented**                                                                | `crates/frontend/vlie-declaration-resolution`, `crates/frontend/vlie-name-resolution`, `crates/frontend/vlie-declaration-index`, `crates/frontend/vlie-hir-queries`                                                                 |
+| File-level imports (`FileImportMap`) and import diagnostics                  | Implemented                                                                    | `crates/frontend/vlie-declaration-resolution/src/import_map.rs`                                                                                                                             |
 | Workspace and module/compilation-scoped type index                           | Implemented (`ScopedTypeIndex`, `ModuleVisibility`, `FileCompilations`)        | `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, visibility.rs}`                                                                                           |
 | Body scope tower, enclosing/inner classes, member closure                    | Implemented (name-indexed scope lookup, per-scope answers)                     | `crates/frontend/vlie-name-resolution/src/resolve/mod.rs`, `crates/frontend/vlie-hir-model/src/scopes.rs`                                                                            |
-| Java simple/nested type resolution and enclosing member types                | Implemented (`resolve_type_ref_to_id_in_class_scope`, `resolve_supertype_ref`) | `crates/frontend/vlie-name-resolution/src/receivers.rs`, `crates/analysis/vlie-analysis/src/semantic.rs`                                                                             |
+| Java simple/nested type resolution and enclosing member types                | Implemented (`resolve_type_ref_to_id_in_class_scope`, `resolve_supertype_ref`) | `crates/frontend/vlie-declaration-resolution/src/receivers.rs`, `crates/analysis/vlie-analysis/src/semantic.rs`                                                                             |
 | JLS 14.22 pattern-scope completion; JLS 15.29 and Kotlin constant evaluation | Implemented                                                                    | `crates/frontend/vlie-name-resolution/src/completion.rs`, `crates/frontend/vlie-name-resolution/src/constant/java.rs`, `crates/frontend/vlie-name-resolution/src/constant/kotlin.rs` |
 | Scope-level completion enumeration (`visible_names_at`)                      | Implemented (memoized via `visible_names_in_scope`, `lru = 256`)               | `crates/frontend/vlie-name-completion/src/visible_names.rs`                                                                                                                          |
 
 ## Scope
 
-`vlie-name-resolution` maps source-level identifiers, qualified paths,
-and type references to declaration candidates across two invalidation
-layers: per-file imports (`FileImportMap`) and per-body lexical scopes
-(`BodyScopes`). It returns all matching candidates, including overloads,
+`vlie-declaration-resolution` owns declaration-level name lookup,
+including per-file imports (`FileImportMap`), written type references,
+visibility and inherited members. `vlie-name-resolution` consumes those
+queries and resolves identifiers in per-body lexical scopes (`BodyScopes`). It returns all matching candidates, including overloads,
 and delegates applicability filtering, overload selection, and
 receiver-type resolution to `vlie-inference-bodies` (`REQ-2500`,
 `REQ-9300`). `vlie-name-resolution` does not depend on
@@ -341,7 +341,7 @@ unchanged outputs.
 
 ### Core data types
 
-Defined in `crates/frontend/vlie-name-resolution/src/types.rs`
+Defined in `crates/frontend/vlie-declaration-resolution/src/types.rs`
 (`REQ-2501`). Public name-resolution data types (`ResolvedName`,
 `PathResolution`, `ImportTarget`, `StarImport`, `FileImportMap`,
 `CompletionCandidate`) store no `&'db dyn Db` field; callers pass `db`
@@ -392,7 +392,7 @@ per call (`REQ-2538`).
 ### Layer 1: `FileImportMap` and import resolution
 
 `file_import_map(db, file) -> Arc<FileImportMap<'db>>`
-(`crates/frontend/vlie-name-resolution/src/import_map.rs`) is a
+(`crates/frontend/vlie-declaration-resolution/src/import_map.rs`) is a
 `#[salsa::tracked(lru = 128, returns(clone))]` query. `FileImportMap`
 and its element types (`ImportTarget`, `StarImport`, `StarImportSource`)
 use derived structural `PartialEq` rather than a count or length proxy
@@ -1860,7 +1860,7 @@ arms.
 #### Visibility and resolve-then-flag
 
 `is_visible(db, visibility, decl_file, decl_package, from_file, from_package)`
-(`crates/frontend/vlie-name-resolution/src/resolve/shared.rs`,
+(`crates/frontend/vlie-declaration-resolution/src/resolve/shared.rs`,
 `REQ-2527`) filters candidates at steps 2–7 and in `resolve_path`:
 
 | Visibility       | `is_visible` result            | Enforcement                                                                                                                                                                                                                                                                       |

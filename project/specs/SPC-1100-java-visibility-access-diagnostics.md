@@ -359,7 +359,7 @@ qualified name gives it its own way to resolve a prefix. The report is
 at the `.` that selects the class's name:
 
 - `file_import_map`
-  (`crates/frontend/vlie-name-resolution/src/import_map.rs`) checks
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`) checks
   every Java import form: single-type, single-static, on-demand and
   static on-demand. A static import from such a class also reports
   `J03006`.
@@ -382,7 +382,7 @@ ref: `compiler.err.cant.access`). Message:
 ### J04006 InaccessibleType
 
 Four sites report `J04006`: `inaccessible_import`
-(`crates/frontend/vlie-name-resolution/src/import_map.rs`, at each kind
+(`crates/frontend/vlie-declaration-resolution/src/import_map.rs`, at each kind
 of import), `resolve_name_as_type_id` (bare single-segment name via
 `vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier` (each
 non-leading segment of a dotted qualifier chain, spanning `.` and the

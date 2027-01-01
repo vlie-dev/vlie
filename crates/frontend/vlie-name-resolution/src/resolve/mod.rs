@@ -13,52 +13,30 @@ use smallvec::{SmallVec, smallvec};
 use smol_str::SmolStr;
 use vlie_hir_queries::{BodyWithSourceMap, FunctionLoc, Path, ScopeIdx};
 use vlie_item_tree::{Name, PackageName};
-use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
+use vlie_salsa::{Db, FileId, Language, TypeId};
 
 use crate::import_map::FileImportMap;
 use crate::types::{ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource};
 
 pub mod enclosing;
 mod facts;
-mod file_imports;
-pub mod kotlin_scopes;
 mod lookup;
-pub mod member_closure;
-pub mod member_shape;
-pub mod shared;
-pub mod visibility;
 
-#[cfg(test)]
-mod tests;
-
-// ── Re-exports ──────────────────────────────────────────────────────────────
-
-pub use enclosing::{
-    CaptureSite, CapturedLocal, capture_scope, capture_site, captured_local, class_layers,
-    enclosing_type_ids,
-};
+pub use enclosing::{CaptureSite, CapturedLocal, capture_scope, capture_site, captured_local, class_layers};
 pub use facts::{ResolutionFacts, SwitchFacts, WrittenFacts};
-pub use file_imports::{java_file_scope, resolve_callable_type_name};
-pub use kotlin_scopes::{package_callable_class, package_class};
-pub use member_closure::{
+pub use vlie_declaration_resolution::resolve::{
+    enclosing_type_ids, file_imports, is_kotlin_callable_available, is_kotlin_callable_available_at,
+    is_kotlin_member_available, java_file_scope, kotlin_scopes, member_closure, member_shape,
+    resolve_callable_type_name, shared, visibility, package_callable_class, package_class,
     is_inherited, is_inherited_by, members_over_type_closure, members_over_type_closure_any,
+    is_visible, without_functions, visible_by_origin,
 };
-pub(crate) use member_closure::{members_over_type_closure_impl, members_over_type_closure_keyed};
-pub(crate) use member_shape::ParamKeys;
-pub use shared::{is_visible, without_functions};
-pub use visibility::visible_by_origin;
-pub(crate) use visibility::{
-    is_java_static_importable, is_static_imported_member, java_import_reaches,
-};
-
+use member_closure::members_over_type_closure_impl;
 use enclosing::members_of_enclosing;
 use file_imports::{ImportLookup, resolve_name_via_import_map};
 use visibility::{import_target_to_resolved, is_resolved_name_visible, type_is_visible};
 
-/// Size all resolution query memos (`member_closure`, `body_uses`,
-/// `scope_answers`, and `visible_names_in_scope`) for `budget`.
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_core::MemoBudget) {
-    member_closure::set_memo_capacity(db, budget);
     lookup::set_memo_capacity(db, budget);
 }
 
@@ -683,83 +661,6 @@ pub fn resolve_extension_in_body_any<'db>(
     .resolve(name, facts)
 }
 
-/// Whether member `member_index` of `owner` is available to `from_file` at
-/// `use_site` under the compilation's effective Kotlin API version.
-///
-/// Always returns `true` for non-Kotlin readers.
-pub fn is_kotlin_member_available<'db>(
-    db: &'db dyn Db,
-    owner: TypeId<'db>,
-    member_index: u32,
-    from_file: FileId,
-    use_site: vlie_declaration_index::KotlinApiUseSite,
-) -> bool {
-    let Some(sf) = db.lookup_file(from_file) else {
-        return true;
-    };
-    if !sf.language(db).is_kotlin() {
-        return true;
-    }
-    let api = vlie_salsa::kotlin_api_version(db, from_file);
-    if let DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } = owner.origin(db)
-        && let Some(members) = vlie_hir_queries::local_or_anon_members(db, owner)
-    {
-        return members
-            .get(member_index as usize)
-            .is_none_or(|member| local_member_available_at(db, file, member, api, use_site));
-    }
-    vlie_declaration_index::type_decl_from(db, from_file, owner)
-        .member_kotlin_api_availability(db, member_index)
-        .available_at(api, use_site)
-}
-
-/// Whether `candidate` is available at the Kotlin API version effective for
-/// `from_file` for `use_site`.
-///
-/// Always returns `true` for non-Kotlin readers and for non-callable
-/// declarations (classifiers, locals, packages, errors). Callable declarations
-/// annotated with `@SinceKotlin("V")` (without `@WasExperimental`) or carrying
-/// a hidden `API_VERSION` requirement in bytecode metadata are hidden from
-/// resolution when the bound applying to `use_site` exceeds the compilation's
-/// effective API version.
-pub fn is_kotlin_callable_available_at<'db>(
-    db: &'db dyn Db,
-    candidate: &ResolvedName<'db>,
-    from_file: FileId,
-    use_site: vlie_declaration_index::KotlinApiUseSite,
-) -> bool {
-    let Some(sf) = db.lookup_file(from_file) else {
-        return true;
-    };
-    if !sf.language(db).is_kotlin() {
-        return true;
-    }
-    let api = vlie_salsa::kotlin_api_version(db, from_file);
-    match *candidate {
-        ResolvedName::Member {
-            owner,
-            member_index,
-        }
-        | ResolvedName::Extension {
-            receiver: owner,
-            member_index,
-        } => is_kotlin_member_available(db, owner, member_index, from_file, use_site),
-        ResolvedName::TopLevelFn { file, item_index } => {
-            vlie_declaration_index::top_level_fn_api_availability(db, file, item_index)
-                .available_at(api, use_site)
-        }
-        ResolvedName::ScriptProperty { file, item_index } => {
-            vlie_declaration_index::script_property_api_availability(db, file, item_index)
-                .available_at(api, use_site)
-        }
-        ResolvedName::Type(_)
-        | ResolvedName::Local(_)
-        | ResolvedName::Captured { .. }
-        | ResolvedName::Package(_)
-        | ResolvedName::Error => true,
-    }
-}
-
 /// Whether `name` matches an unqualified Kotlin callable or typealias in scope
 /// of `func` that was hidden by Kotlin API-version availability for a callable
 /// reference ([`vlie_declaration_index::KotlinApiUseSite::Reference`]).
@@ -875,56 +776,6 @@ pub fn has_api_hidden_unqualified_reference<'db>(
         }
     }
     false
-}
-
-/// [`is_kotlin_callable_available_at`] for an ordinary read or call
-/// ([`vlie_declaration_index::KotlinApiUseSite::Read`]).
-pub fn is_kotlin_callable_available<'db>(
-    db: &'db dyn Db,
-    candidate: &ResolvedName<'db>,
-    from_file: FileId,
-) -> bool {
-    is_kotlin_callable_available_at(
-        db,
-        candidate,
-        from_file,
-        vlie_declaration_index::KotlinApiUseSite::Read,
-    )
-}
-
-/// Whether `member` of a local or anonymous class `file` declares is
-/// available at `api` for `use_site`.
-fn local_member_available_at(
-    db: &dyn Db,
-    file: FileId,
-    member: &vlie_item_tree::MemberItem,
-    api: vlie_core::KotlinVersion,
-    use_site: vlie_declaration_index::KotlinApiUseSite,
-) -> bool {
-    match member {
-        vlie_item_tree::MemberItem::Method(m) => {
-            vlie_declaration_index::source_api_availability(db, file, &m.annotations)
-                .available_at(api, use_site)
-        }
-        vlie_item_tree::MemberItem::Constructor(c) => {
-            vlie_declaration_index::source_api_availability(db, file, &c.annotations)
-                .available_at(api, use_site)
-        }
-        vlie_item_tree::MemberItem::Property(p) => {
-            vlie_declaration_index::source_property_api_availability(
-                db,
-                file,
-                &p.annotations,
-                &p.accessors,
-            )
-            .available_at(api, use_site)
-        }
-        vlie_item_tree::MemberItem::EnumConstant(ec) => {
-            vlie_declaration_index::source_api_availability(db, file, &ec.annotations)
-                .available_at(api, use_site)
-        }
-        _ => true,
-    }
 }
 
 /// The extension properties named `name` on one dispatch receiver that the

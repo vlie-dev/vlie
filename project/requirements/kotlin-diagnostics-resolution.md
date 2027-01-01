@@ -92,7 +92,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs,
   crates/frontend/vlie-declarations-kotlin/src/type_aliases/tests.rs,
   tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs,
-  crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  crates/frontend/vlie-declaration-resolution/src/resolve/tests.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverLegacyDefaultForwarders.kt,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverMiscControls.kt,

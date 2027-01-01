@@ -25,7 +25,8 @@ pub use nested::{inherited_nested_types_in, resolve_nested_type_in};
 pub use scopes::class_in_expression;
 #[cfg(test)]
 pub(crate) use scopes::collect_body_scope_chain;
-pub(crate) use scopes::{body_enclosing_type_params, body_resolve_type_ref, body_scopes};
+pub(crate) use scopes::{body_enclosing_type_params, body_resolve_type_ref};
+pub use scopes::body_scopes;
 pub(crate) use supertypes::body_supertype_type_refs;
 
 // The JVM projection, typealias expansion and the bounds of a source

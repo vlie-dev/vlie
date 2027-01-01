@@ -35,7 +35,7 @@ whole-catalog contract lives in `SPC-1500`.
 ## Boundary
 
 - Every code is a model by-product of building `file_import_map`
-  (`crates/frontend/vlie-name-resolution/src/import_map.rs`), recorded
+  (`crates/frontend/vlie-declaration-resolution/src/import_map.rs`), recorded
   in `FileImportMap.diagnostics` and surfaced by
   `resolution_diagnostics`: `K03001`–`K03003`, `K03005`, and `K03007`
   are emitted in `resolve_kotlin_named_import`, `K03006` is checked per

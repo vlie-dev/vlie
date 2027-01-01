@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Import maps, type hierarchy, implicit receivers, lexical name resolution, and query-aware constants."
+description = "Body lexical name lookup, capture scopes, flow-sensitive Java scope completion, and query-aware constants."
 
 [package.metadata.vlie]
 test-tools = ["jdk", "kotlinc"]
@@ -15,11 +15,11 @@ test-tools = ["jdk", "kotlinc"]
 workspace = true
 
 [dependencies]
+vlie-declaration-resolution = { path = "../vlie-declaration-resolution" }
 vlie-constant-evaluation = { path = "../vlie-constant-evaluation" }
 vlie-statement-flow = { path = "../vlie-statement-flow" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-core = { path = "../../base/vlie-core" }
-vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-declaration-index = { path = "../vlie-declaration-index" }
@@ -27,13 +27,10 @@ vlie-declaration-types = { path = "../vlie-declaration-types" }
 vlie-item-tree = { path = "../vlie-item-tree" }
 vlie-declarations-kotlin = { path = "../vlie-declarations-kotlin" }
 vlie-extension-declarations = { path = "../vlie-extension-declarations" }
-vlie-metadata-kotlin = { path = "../vlie-metadata-kotlin" }
 vlie-hir-queries = { path = "../vlie-hir-queries" }
-vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-type-model = { path = "../vlie-type-model" }
 rowan = "0.17"
 rustc-hash = { workspace = true }
-inventory = "0.3"
 smol_str = { workspace = true }
 smallvec = "1"
 salsa = "0.28"
