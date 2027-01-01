@@ -777,6 +777,33 @@ fn locked_tools_have_checksums() -> Result<()> {
     Ok(())
 }
 
+/// `download-artifact` unpacks the only match of a pattern without its folder,
+/// and a run may have no other artifact of a report's pattern, as a push to
+/// `main` does. The reports are then found only when asked for by name.
+#[test]
+fn the_run_reports_download_the_coverage_reports_by_name() -> Result<()> {
+    let definitions = definitions()?;
+    for path in ["ci.yml", "nightly.yml", "release-prepare.yml"] {
+        let workflow = definitions
+            .iter()
+            .find(|definition| definition.path.ends_with(&format!("workflows/{path}")))
+            .context("a workflow")?;
+        let steps = workflow.value["jobs"]["report"]["steps"]
+            .as_array()
+            .with_context(|| format!("{path} has no report steps"))?;
+        let named = steps.iter().any(|step| {
+            step["with"]["name"] == "coverage-report"
+                && step["with"]["path"] == "${{ runner.temp }}/artifacts/coverage-report"
+        });
+        assert!(named, "{path}");
+        for step in steps {
+            let pattern = step["with"]["pattern"].as_str().unwrap_or_default();
+            assert!(!pattern.contains("coverage-report"), "{path}: {pattern}");
+        }
+    }
+    Ok(())
+}
+
 /// The coverage jobs run beside the required check, and the instrumented build
 /// stays on the runner: only the plan, the parts and the reports are uploaded.
 #[test]

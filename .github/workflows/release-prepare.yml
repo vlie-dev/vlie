@@ -265,8 +265,17 @@ jobs:
       - uses: ./.github/actions/release-xtask
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{binary-*,build-info,coverage-report}"
+          pattern: "{binary-*,build-info}"
           path: ${{ runner.temp }}/artifacts
+      # By name: a pattern that matches one artifact alone unpacks it without
+      # its folder.
+      - name: Download the coverage reports
+        if: needs.coverage.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-report
+          path: ${{ runner.temp }}/artifacts/coverage-report
       - name: Write the report
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

@@ -24,6 +24,10 @@ const LANGUAGES: [&str; 2] = ["java", "kotlin"];
 /// each gets before another one starts.
 const GOLD_JOBS: usize = 8;
 const FIXTURES_PER_JOB: usize = 150;
+/// The same for the crates whose unit tests run no build. Each crate is built
+/// and measured on its own, which takes minutes.
+const UNIT_JOBS: usize = 8;
+const CRATES_PER_JOB: usize = 4;
 
 #[derive(Args)]
 pub(super) struct PlanArgs {
@@ -141,20 +145,23 @@ impl Job {
     }
 }
 
-/// A job for each crate whose tests run builds, which take minutes, and one
-/// for all the others.
+/// A job for each crate whose tests run builds, which take minutes. The others
+/// are dealt out in turn to a few jobs.
 fn unit_jobs(selected: &BTreeSet<String>, graph: &WorkspaceGraph) -> Vec<Job> {
     let tools = |krate: &str| graph.test_tools.get(krate).into_iter().flatten().copied();
     let (slow, quick): (Vec<_>, Vec<_>) = selected
         .iter()
         .cloned()
         .partition(|krate| tools(krate).any(TestTool::is_build_tool));
-    let shared = (!quick.is_empty()).then(|| ("unit".to_owned(), quick));
+    let shards = quick.len().div_ceil(CRATES_PER_JOB).min(UNIT_JOBS);
+    let shared = (1..=shards).map(|shard| {
+        let share = quick.iter().skip(shard - 1).step_by(shards).cloned();
+        (format!("unit-{shard}-of-{shards}"), share.collect())
+    });
     let own = slow
         .into_iter()
         .map(|krate| (format!("unit-{krate}"), vec![krate]));
     shared
-        .into_iter()
         .chain(own)
         .map(|(name, crates)| {
             let tools = crates.iter().flat_map(|krate| tools(krate)).collect();
@@ -344,7 +351,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "unit",
+                "unit-1-of-1",
                 "unit-tools",
                 "gold-diagnostics-java-1-of-1",
                 "gold-layers-kotlin-1-of-1",
@@ -364,6 +371,27 @@ mod tests {
         let plan = make(root, &graph, Some(&changed), commit()).expect("a plan");
         assert_eq!(plan.mode, Mode::Changed);
         assert_eq!(plan.jobs.len(), 1, "no gold on a pull request");
+    }
+
+    #[test]
+    fn many_crates_are_divided_among_a_few_jobs() {
+        let graph = WorkspaceGraph::load(&workspace_root().expect("the root")).expect("a graph");
+        let named = |count: usize| (0..count).map(|n| format!("c{n:02}")).collect();
+        for (count, jobs) in [(0, 0), (4, 1), (5, 2), (33, 8), (100, 8)] {
+            let crates: BTreeSet<String> = named(count);
+            let planned = unit_jobs(&crates, &graph);
+            assert_eq!(planned.len(), jobs, "{count} crates");
+            let mut measured = Vec::new();
+            for job in &planned {
+                let Work::Unit { crates } = &job.work else {
+                    panic!("{} is no unit job", job.name);
+                };
+                assert!(crates.len() <= count.div_ceil(jobs), "{}", job.name);
+                measured.extend(crates.iter().cloned());
+            }
+            measured.sort();
+            assert_eq!(measured, Vec::from_iter(crates), "each crate once");
+        }
     }
 
     /// The repository's own trees and manifests give a job for every kind and

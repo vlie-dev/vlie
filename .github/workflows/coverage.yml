@@ -4,8 +4,9 @@
 #
 # `plan` lists the jobs from the workspace and the gold trees, each `measure`
 # job runs its share under `cargo llvm-cov`, and `report` merges their parts.
-# With `reuse`, `plan` takes the reports that an earlier run made for the same
-# commit, and the other jobs are skipped. The instrumented build stays on the
+# With `reuse`, `plan` takes the reports that another run made for the same
+# commit, and waits for a run that is still making them. The other jobs are
+# then skipped. The instrumented build stays on the
 # runner: only figures and reports are uploaded.
 name: "Check: Coverage"
 
@@ -62,7 +63,8 @@ jobs:
   plan:
     name: Plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Longer than `find` waits for the reports of another run.
+    timeout-minutes: 180
     outputs:
       hit: ${{ steps.restored.outputs.hit }}
       jobs: ${{ steps.plan.outputs.jobs }}

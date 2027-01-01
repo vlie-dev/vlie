@@ -105,8 +105,9 @@ mod tests {
         assert_eq!(outbox.flush(short), Err(WaitError::Timeout));
         outbox.queue(&json!("two"));
         assert_eq!(outbox.flush(short), Err(WaitError::Timeout));
-        drop(open);
+        // Taken first: the writer may stamp "two" as soon as `open` is gone.
         let unblocked = Instant::now();
+        drop(open);
         assert!(outbox.flush(Duration::from_secs(5)).unwrap() >= unblocked);
         let bodies: Vec<String> = written
             .try_iter()

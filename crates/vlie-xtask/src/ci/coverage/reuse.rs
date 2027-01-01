@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -26,6 +27,12 @@ use crate::workspace::{git, workspace_root};
 const OLDEST: SignedDuration = SignedDuration::from_hours(14 * 24);
 /// The reports of `main` stay longer: a quiet month must not lose them.
 const OLDEST_BASELINE: SignedDuration = SignedDuration::from_hours(90 * 24);
+/// The workflow whose runs measure the commit that lands on `main`.
+const WORKFLOW: &str = "ci.yml";
+/// How long `find` waits for a run that is still measuring. The timeout of
+/// the job that runs it is longer.
+const WAIT: Duration = Duration::from_secs(150 * 60);
+const POLL: Duration = Duration::from_secs(60);
 
 #[derive(Args)]
 pub(super) struct FindArgs {
@@ -57,18 +64,32 @@ pub(super) struct BaselineArgs {
 }
 
 /// Sets the output `name` of the artifact with the reports of this content,
-/// and `run` when an earlier run that this one trusts has it.
+/// and `run` when another run that this one trusts has it. While such a run of
+/// this commit is still going, its reports are waited for: the required check
+/// doesn't wait for them, so a push to `main` is often ahead of its group.
 pub(super) fn find(args: &FindArgs) -> Result<()> {
     let (_, tree) = super::checked_out()?;
     let name = format!("coverage-group-{tree}");
     actions::output("name", &name)?;
     let github = GitHub::from_env()?;
-    let found = list(&github, &name).and_then(|artifacts| {
-        newest_of(artifacts, &name, Timestamp::now(), OLDEST, |id| {
-            args.current
-                .accepts(id, || github.get(&format!("actions/runs/{id}")))
-        })
-    });
+    let deadline = Instant::now() + WAIT;
+    let found = awaited(
+        || still_measuring(&github, &args.current),
+        || {
+            let artifacts = list(&github, &name)?;
+            newest_of(artifacts, &name, Timestamp::now(), OLDEST, |id| {
+                args.current
+                    .accepts(id, || github.get(&format!("actions/runs/{id}")))
+            })
+        },
+        || {
+            let wait = Instant::now() < deadline;
+            if wait {
+                std::thread::sleep(POLL);
+            }
+            wait
+        },
+    );
     match found {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
         Ok(None) => println!("no run has measured this commit"),
@@ -76,6 +97,48 @@ pub(super) fn find(args: &FindArgs) -> Result<()> {
         Err(error) => println!("::warning::earlier reports are unknown: {error:#}"),
     }
     Ok(())
+}
+
+/// What `search` finds, asked again after each `pause` for as long as a run is
+/// `measuring`.
+fn awaited(
+    mut measuring: impl FnMut() -> Result<bool>,
+    mut search: impl FnMut() -> Result<Option<u64>>,
+    mut pause: impl FnMut() -> bool,
+) -> Result<Option<u64>> {
+    loop {
+        // Asked first: a run that ends between the two has uploaded by then.
+        let running = measuring()?;
+        let found = search()?;
+        if found.is_some() || !running || !pause() {
+            return Ok(found);
+        }
+        println!("waiting for the run that measures this commit");
+    }
+}
+
+fn still_measuring(github: &GitHub, current: &Current) -> Result<bool> {
+    let commit = &current.commit;
+    let endpoint = format!("actions/workflows/{WORKFLOW}/runs?head_sha={commit}&per_page=100");
+    let runs = github.list(&endpoint, Some("workflow_runs"))?;
+    any_unfinished(&runs, current)
+}
+
+/// Whether one of `runs`, other than this one, is yet to end and is one that
+/// this run takes reports from.
+fn any_unfinished(runs: &[Value], current: &Current) -> Result<bool> {
+    for run in runs {
+        let Some(id) = run["id"].as_u64() else {
+            continue;
+        };
+        if id != current.run
+            && run["status"] != "completed"
+            && current.accepts(id, || Ok(run.clone()))?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn list(github: &GitHub, name: &str) -> Result<Vec<Value>> {
@@ -305,16 +368,20 @@ mod tests {
         })
     }
 
-    /// What a push to `main` takes, of the artifacts and their runs.
-    fn taken(artifacts: Vec<Value>, run: &Value) -> Option<u64> {
-        let current = Current {
+    fn push() -> Current {
+        Current {
             run: 99,
             event: "push".to_owned(),
             reference: "refs/heads/main".to_owned(),
             commit: "sha".to_owned(),
             branch: "main".to_owned(),
             repository: 42,
-        };
+        }
+    }
+
+    /// What a push to `main` takes, of the artifacts and their runs.
+    fn taken(artifacts: Vec<Value>, run: &Value) -> Option<u64> {
+        let current = push();
         let now = "2026-12-30T12:00:00Z".parse().expect("a time");
         newest_of(artifacts, "reports", now, OLDEST, |id| {
             current.accepts(id, || Ok(run.clone()))
@@ -352,6 +419,57 @@ mod tests {
         ] {
             assert_eq!(taken(vec![artifact(7, false)], &foreign), None, "{foreign}");
         }
+    }
+
+    #[test]
+    fn a_push_waits_for_the_group_that_is_still_measuring() {
+        let mut asked = 0;
+        let found = awaited(
+            || Ok(true),
+            || {
+                asked += 1;
+                Ok((asked == 3).then_some(7))
+            },
+            || true,
+        );
+        assert_eq!(found.expect("a search"), Some(7));
+        assert_eq!(asked, 3);
+    }
+
+    /// The push then measures itself.
+    #[test]
+    fn a_push_stops_waiting_without_a_report() {
+        let mut states = [true, true, false].into_iter();
+        let mut pauses = 0;
+        let ended = awaited(
+            || Ok(states.next().expect("no question after the end")),
+            || Ok(None),
+            || {
+                pauses += 1;
+                true
+            },
+        );
+        assert_eq!((ended.expect("a search"), pauses), (None, 2));
+        let late = awaited(|| Ok(true), || Ok(None), || false);
+        assert_eq!(late.expect("a search"), None);
+    }
+
+    #[test]
+    fn only_an_unfinished_run_that_is_trusted_is_waited_for() {
+        let going = |id: u64, event: &str, commit: &str| {
+            let mut run = run(event, commit, 42);
+            run["id"] = json!(id);
+            run["status"] = json!("in_progress");
+            run
+        };
+        let unfinished = |run: Value| any_unfinished(&[run], &push()).expect("runs");
+        assert!(unfinished(going(7, "merge_group", "sha")));
+        assert!(!unfinished(going(99, "merge_group", "sha")), "this run");
+        assert!(!unfinished(going(7, "pull_request", "sha")));
+        assert!(!unfinished(going(7, "merge_group", "other")));
+        let mut ended = going(7, "merge_group", "sha");
+        ended["status"] = json!("completed");
+        assert!(!unfinished(ended));
     }
 
     /// A checkout with a crate and a tool crate, and whole reports of it.
