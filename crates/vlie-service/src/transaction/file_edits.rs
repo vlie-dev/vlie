@@ -11,6 +11,13 @@ use vlie_common::FileId;
 
 use super::{FileEdit, TextEdit};
 
+#[cfg(test)]
+thread_local! {
+    /// The entries read or indexed: all of them each time the list is read
+    /// as a slice or its index is built again.
+    static VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The edits of each file a transaction changes, in the order they were
 /// added. It reads as a slice of its entries, and finds the entry of a file
 /// without reading the others.
@@ -29,6 +36,8 @@ impl FileEdits {
     /// Add `entry` at the end. A file that has an entry then has two, which
     /// no valid transaction has; [`FileEdits::join`] keeps one.
     pub fn push(&mut self, entry: FileEdit) {
+        #[cfg(test)]
+        VISITED.set(VISITED.get() + 1);
         self.positions
             .entry(entry.file)
             .or_insert(self.entries.len());
@@ -53,6 +62,8 @@ impl FileEdits {
     /// The edits of `file`, or `None` when it has no entry.
     pub fn edits_of_mut(&mut self, file: FileId) -> Option<&mut Vec<TextEdit>> {
         let &at = self.positions.get(&file)?;
+        #[cfg(test)]
+        VISITED.set(VISITED.get() + 1);
         self.entries.get_mut(at).map(|entry| &mut entry.edits)
     }
 
@@ -80,6 +91,8 @@ impl Deref for FileEdits {
     type Target = [FileEdit];
 
     fn deref(&self) -> &[FileEdit] {
+        #[cfg(test)]
+        VISITED.set(VISITED.get() + self.entries.len());
         &self.entries
     }
 }
@@ -114,7 +127,7 @@ impl<'a> IntoIterator for &'a FileEdits {
     type IntoIter = std::slice::Iter<'a, FileEdit>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.entries.iter()
+        self.iter()
     }
 }
 
@@ -158,19 +171,46 @@ mod tests {
             .collect()
     }
 
+    /// The entries that `work` visits.
+    fn visited(work: impl FnOnce()) -> usize {
+        let before = VISITED.get();
+        work();
+        VISITED.get() - before
+    }
+
     #[test]
-    fn edits_in_turn_of_many_files_keep_one_entry_each() {
+    fn edits_in_turn_of_many_files_visit_no_other_entry() {
         let (db, ids) = files(50);
         let mut tx = RefactoringTransaction::new("many");
         for offset in [0, 5] {
             for &id in &ids {
-                tx.edit(db.db(), id, TextRange::empty(offset.into()), " ")
-                    .unwrap();
+                let visits = visited(|| {
+                    tx.edit(db.db(), id, TextRange::empty(offset.into()), " ")
+                        .unwrap();
+                });
+                // A new entry is indexed and then read; one that exists is
+                // found and then read.
+                assert_eq!(visits, 2, "an edit at {offset} of {id:?}");
             }
         }
+        assert_eq!(visited(|| assert!(!tx.file_edits.is_empty())), ids.len());
         let expected: Vec<_> = ids.iter().map(|&id| (id, vec![0, 5])).collect();
         assert_eq!(offsets(&tx.file_edits), expected);
         assert!(tx.validate(db.db()).is_ok());
+    }
+
+    #[test]
+    fn joined_entries_of_many_files_visit_no_other_entry() {
+        let (_db, ids) = files(50);
+        let mut edits = FileEdits::default();
+        for (offset, known) in [(0, false), (1, true)] {
+            for &id in &ids {
+                let visits = visited(|| assert_eq!(edits.join(entry(id, offset)), known));
+                assert_eq!(visits, 1, "an entry at {offset} of {id:?}");
+            }
+        }
+        let expected: Vec<_> = ids.iter().map(|&id| (id, vec![0, 1])).collect();
+        assert_eq!(offsets(&edits), expected);
     }
 
     #[test]
