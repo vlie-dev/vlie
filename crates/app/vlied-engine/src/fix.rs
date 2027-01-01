@@ -153,7 +153,7 @@ pub enum FixError {
         position: Option<(u32, u32)>,
         /// The fix identifier requested by the caller.
         requested: String,
-        /// CodeActionMode offered on that line (for a position target) or for that file.
+        /// Code actions offered on that line (for a position target) or for that file.
         offered: Vec<OfferedFix>,
     },
     /// Analysis of the target file was interrupted by a panic (exit 2).

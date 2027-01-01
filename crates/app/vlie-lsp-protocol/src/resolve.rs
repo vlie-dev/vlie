@@ -20,7 +20,7 @@ use vlie_ide_edit::code_action_api::{ActionAnchor, CodeActionData};
 use vlie_ide_symbol_queries::symbol::SymbolId;
 
 /// The payload format; a payload of any other version names nothing.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// What a client hands back to resolve an item or follow it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,13 +53,15 @@ pub enum ResolveItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         import: Option<String>,
     },
-    /// A code action: its title, which names what it does, and its fix.
+    /// A code action: its title and the data needed to compute its edit.
     Action {
         /// The title, by which the action is found again on a changed text.
         title: String,
-        /// The fix, whose offsets belong to the hashed text.
-        fix: CodeActionData,
-        /// The diagnostic that offered the fix, absent for source actions and refactorings.
+        /// Code action data, whose offsets belong to the hashed text.
+        #[serde(rename = "codeAction")]
+        code_action: CodeActionData,
+        /// The diagnostic that offered the action, absent for source actions
+        /// and refactorings.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         anchor: Option<ActionAnchor>,
     },

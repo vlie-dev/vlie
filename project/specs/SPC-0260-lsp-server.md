@@ -1246,7 +1246,7 @@ standalone server owns a private scheduler and transport runtime:
 ### Shared mechanisms
 
 - Completion items, code actions, hierarchy items, code lenses and inlay
-  hints carry `ResolveData` version 2 with the document URI, content
+  hints carry `ResolveData` version 3 with the document URI, content
   hash and a typed `ResolveItem` (`REQ-9921`). Only `resolve.rs` encodes
   and decodes these payloads. An incompatible version returns `None`.
   Locals and anonymous classes require unchanged text. Symbols resolve

@@ -288,8 +288,8 @@ pub fn run(
             }
             Err(Stopped::Failed(error)) => return Err(error),
         };
-        if let ResolveItem::Action { fix, .. } = &mut data.item {
-            fix.set_answers(answered.answers);
+        if let ResolveItem::Action { code_action, .. } = &mut data.item {
+            code_action.set_answers(answered.answers);
         }
         let (computed, ready) = oneshot::channel();
         client
@@ -542,7 +542,7 @@ mod tests {
             &ContentHash::of(&text),
             ResolveItem::Action {
                 title: "Change header".to_owned(),
-                fix: CodeActionData::Refactoring {
+                code_action: CodeActionData::Refactoring {
                     action: "pause_once".into(),
                     kind: CodeActionKind::Rewrite,
                     start: 0,
@@ -578,10 +578,10 @@ mod tests {
 
         // 2. Internal change during post-answer edit computation (`AnswersReady`) reruns cleanly.
         let mut answered = data;
-        if let ResolveItem::Action { fix, .. } = &mut answered.item {
+        if let ResolveItem::Action { code_action, .. } = &mut answered.item {
             let mut answers = Answers::new();
             answers.insert("name".into(), "Fresh".into());
-            fix.set_answers(answers);
+            code_action.set_answers(answers);
         }
         let (computed_tx, computed_rx) = oneshot::channel();
         client

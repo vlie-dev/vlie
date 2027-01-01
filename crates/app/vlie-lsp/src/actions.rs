@@ -354,12 +354,12 @@ pub(crate) fn current_fix(
     report: impl FnOnce() -> FileReport,
     layout: &dyn Fn() -> ImportLayout,
 ) -> Option<CodeActionData> {
-    let ResolveItem::Action { title, fix, anchor } = &data.item else {
+    let ResolveItem::Action { title, code_action, anchor } = &data.item else {
         return None;
     };
-    let needs_complete = needs_complete_report(fix);
+    let needs_complete = needs_complete_report(code_action);
     if matches!(
-        fix,
+        code_action,
         CodeActionData::AddOverride { .. }
             | CodeActionData::ExtractLocal { .. }
             | CodeActionData::RemoveParameter { .. }
@@ -367,14 +367,14 @@ pub(crate) fn current_fix(
             | CodeActionData::ChangeSignature { .. }
     ) || (data.is_current(file.content(db)) && !needs_complete)
     {
-        return Some(fix.clone());
+        return Some(code_action.clone());
     }
     let report = report();
     if report.partial && needs_complete {
         return None;
     }
     let all = report.sources.as_slice();
-    let diagnostics = match fix.kind() {
+    let diagnostics = match code_action.kind() {
         CodeActionKind::QuickFix => std::slice::from_ref(anchor.as_ref()?.locate(all)?),
         CodeActionKind::OrganizeImports | CodeActionKind::FixAll => &[],
         _ => return None,
@@ -386,7 +386,7 @@ pub(crate) fn current_fix(
             range: None,
             diagnostics,
             shown: all,
-            wanted: &|kind| kind == fix.kind(),
+            wanted: &|kind| kind == code_action.kind(),
             layout,
         },
     );
@@ -463,7 +463,7 @@ pub fn register(router: &mut Router<ServerState>) {
                             &hash,
                             ResolveItem::Action {
                                 title: action.title.clone(),
-                                fix: action.data.clone(),
+                                code_action: action.data.clone(),
                                 anchor: trigger.map(|(_, anchor)| anchor.clone()),
                             },
                         );
@@ -585,7 +585,7 @@ mod tests {
             &vlie_core::ContentHash::of("class A {}"),
             ResolveItem::Action {
                 title: "Import".to_owned(),
-                fix: CodeActionData::AddImport { fqn: "p.A".into() },
+                code_action: CodeActionData::AddImport { fqn: "p.A".into() },
                 anchor: None,
             },
         )
@@ -658,7 +658,7 @@ mod tests {
                     &ContentHash::of(offered_text),
                     ResolveItem::Action {
                         title: action.title.clone(),
-                        fix: action.data.clone(),
+                        code_action: action.data.clone(),
                         anchor: action.diagnostic.map(|_| ActionAnchor {
                             code: DiagnosticKind::UnusedImport.code().into(),
                             args: Vec::new(),

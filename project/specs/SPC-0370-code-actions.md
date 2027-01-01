@@ -1462,8 +1462,9 @@ flowchart LR
   `textDocument/codeAction` to show the lightbulb.
 
 1. `Delivery::Resolve` (literal, data and edit resolve support): omits
-   `edit` and attaches versioned `ResolveData` (`v: 2`, document URI,
-   `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
+   `edit` and attaches versioned `ResolveData` (`v: 3`, document URI,
+   `ContentHash`, `ResolveItem::Action { title, code_action, anchor }`).
+   The action payload field is `codeAction` on the wire.
 2. `Delivery::Command` (`apply_edit` without literal edit resolve):
    attaches command `vlie.applyCodeAction` with `[data]` (`REQ-9941`).
    Running it computes the edit on current text, sends
