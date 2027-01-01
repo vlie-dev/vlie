@@ -232,10 +232,7 @@ pub(super) fn start(
         }));
     });
     Ok(Some(Running {
-        body: Body::Session(Session {
-            outcome,
-            stop: Some(Stop::Script(stop)),
-        }),
+        body: Body::Session(Session::new(outcome, Some(Stop::Script(stop)))),
         input: Box::new(tokio::io::sink()),
         outputs,
     }))

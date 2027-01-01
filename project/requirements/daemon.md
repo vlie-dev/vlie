@@ -51,7 +51,7 @@ down the daemon cleanly without manually locating and killing processes.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
-  crates/app/vlied/src/daemon/host.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
   crates/base/vlie-salsa/src/cancellation.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
@@ -59,7 +59,7 @@ down the daemon cleanly without manually locating and killing processes.
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
-  crates/app/vlied/src/daemon/mcp/stream.rs]
+  tests/crates/vlied-tests/tests/it/daemon_mcp_stream_contract.rs]
 
 Vlie MUST offer a multiplexed daemon (`vlied`) that keeps workspace
 analysis warm in memory across CLI, MCP, and script calls.
@@ -84,7 +84,7 @@ resolve every candidate file from scratch.
   src/client/relay/lsp.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
-  crates/app/vlied/src/daemon.rs,
+  tests/crates/vlied-tests/tests/it/daemon_lifecycle_contract.rs,
   tests/crates/vlied-tests/tests/it/logging_contract.rs,
   tests/crates/vlied-tests/tests/it/transport_listening.rs,
   tests/crates/vlied-tests/tests/it/transport_listen.rs,
@@ -179,8 +179,10 @@ are loaded and consuming resources.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon/memory.rs,
-  crates/app/vlied/src/daemon/pressure.rs,
-  crates/app/vlied/src/daemon.rs,
+  tests/crates/vlied-tests/tests/it/daemon_pressure_linux_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_pressure_macos_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_pressure_other_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_lifecycle_contract.rs,
   tests/crates/vlied-tests/tests/it/logging_contract.rs]
 
 On Linux and macOS, an idle daemon (`vlied`) MUST exit when the
@@ -232,7 +234,7 @@ unsaved overlay is open.
   tests/crates/vlie-tests/tests/it/editor_bridge.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
-  crates/app/vlied/src/daemon/editors.rs,
+  tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/worker_request_contract.rs,
   tests/crates/vlied-tests/tests/it/worker_client_engine.rs,
@@ -266,7 +268,7 @@ text version produced the answer.
   tests/crates/vlie-tests/tests/it/daemon/parity.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  crates/app/vlied/src/daemon/host.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
   tests/crates/vlie-tests/tests/it/engine.rs,
   tests/crates/vlie-tests/tests/it/build_id.rs,
   tests/crates/vlied-tests/tests/it/main.rs,

@@ -93,14 +93,19 @@ async fn run(call: &Call, log: Option<&Path>, cancelled: &AtomicBool) -> Result<
 }
 
 /// What a worker writes to its standard error.
-struct Report {
+pub struct Report {
     /// The stream, until it ends.
     stream: Option<Output>,
     text: Vec<u8>,
 }
 
 impl Report {
-    fn new(stream: Option<Output>) -> Self {
+    /// Whether the worker's report stream has ended.
+    pub fn stream_ended(&self) -> bool {
+        self.stream.is_none()
+    }
+
+    pub fn new(stream: Option<Output>) -> Self {
         Self {
             stream,
             text: Vec::new(),
@@ -118,7 +123,7 @@ impl Report {
     }
 
     /// Reads until `worker` ends, so its writes never wait.
-    async fn read_during<T>(&mut self, worker: impl Future<Output = T>) -> T {
+    pub async fn read_during<T>(&mut self, worker: impl Future<Output = T>) -> T {
         let mut worker = std::pin::pin!(worker);
         loop {
             tokio::select! {
@@ -130,7 +135,7 @@ impl Report {
 
     /// The whole text of a worker that ended. A build tool's own daemon can
     /// hold the stream open for hours, so the text ends at a silence.
-    async fn finish(mut self) -> String {
+    pub async fn finish(mut self) -> String {
         let rest = async {
             while self.stream.is_some() && tokio::time::timeout(SILENCE, self.read()).await.is_ok()
             {
@@ -139,50 +144,5 @@ impl Report {
         // One that keeps writing has had its time.
         drop(tokio::time::timeout(END_PATIENCE, rest).await);
         String::from_utf8_lossy(&self.text).into_owned()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use tokio::io::AsyncWriteExt as _;
-
-    use super::*;
-
-    fn runtime() -> tokio::runtime::Runtime {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-    }
-
-    /// What a worker wrote survives a process it left behind that holds the
-    /// stream open, and the stream closes with the report.
-    #[test]
-    fn a_report_ends_while_its_stream_is_held_open() {
-        runtime().block_on(async {
-            let (mut held, stream) = tokio::io::duplex(8);
-            let mut report = Report::new(Some(Box::new(stream)));
-            // More than the stream holds, so the worker needs its reader.
-            let worker = async {
-                held.write_all(b"Error: the build failed\n").await.unwrap();
-                2
-            };
-            assert_eq!(report.read_during(worker).await, 2);
-            assert_eq!(report.finish().await, "Error: the build failed\n");
-            assert!(held.write_all(b"later").await.is_err());
-        });
-    }
-
-    /// A stream that ended before its worker leaves only the worker to wait
-    /// for.
-    #[test]
-    fn a_report_outlives_its_stream() {
-        runtime().block_on(async {
-            let mut report = Report::new(Some(Box::new(&b"warning: old model\n"[..])));
-            let worker = tokio::time::sleep(std::time::Duration::from_millis(20));
-            report.read_during(worker).await;
-            assert!(report.stream.is_none());
-            assert_eq!(report.finish().await, "warning: old model\n");
-        });
     }
 }

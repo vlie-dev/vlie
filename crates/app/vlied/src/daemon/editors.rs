@@ -25,14 +25,14 @@ const ANSWER_PATIENCE: Duration = Duration::from_secs(10);
 /// How long a registration outlasts the daemon's stop. A draining daemon
 /// kills a worker after five seconds, and until then the worker's editor may
 /// still hold unsaved buffers.
-const DRAIN_PATIENCE: Duration = Duration::from_secs(10);
+pub const DRAIN_PATIENCE: Duration = Duration::from_secs(10);
 
 /// How often a registration that can no longer be read looks whether its
 /// worker is still there.
 const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// What a session answers, or why it couldn't be asked.
-type Answer = Result<Vec<(OsString, String)>, String>;
+pub type Answer = Result<Vec<(OsString, String)>, String>;
 
 struct Query {
     paths: Vec<OsString>,
@@ -40,44 +40,57 @@ struct Query {
 }
 
 /// The editor sessions that can hold unsaved buffers.
-pub(super) struct Editors {
+pub struct Editors {
     served: Mutex<Vec<Weak<SessionEndpoint>>>,
     workers: Mutex<Vec<mpsc::Sender<Query>>>,
     /// [`ANSWER_PATIENCE`], shorter in tests.
     patience: Duration,
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     writer_lookups: std::sync::atomic::AtomicUsize,
 }
 
 impl Default for Editors {
     fn default() -> Self {
+        Self::with_patience(ANSWER_PATIENCE)
+    }
+}
+
+impl Editors {
+    /// Create an editor registry with the given answer deadline.
+    pub fn with_patience(patience: Duration) -> Self {
         Self {
             served: Mutex::default(),
             workers: Mutex::default(),
-            patience: ANSWER_PATIENCE,
-            #[cfg(test)]
+            patience,
+            #[cfg(feature = "test-utils")]
             writer_lookups: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
 
 impl Editors {
+    /// Count writer lookups made by the registry.
+    #[cfg(feature = "test-utils")]
+    pub fn writer_lookups(&self) -> usize {
+        self.writer_lookups.load(Ordering::Relaxed)
+    }
+
     /// Record a session this daemon serves itself.
-    pub(super) fn serve(&self, endpoint: &Arc<SessionEndpoint>) {
+    pub fn serve(&self, endpoint: &Arc<SessionEndpoint>) {
         let mut served = self.served.lock();
         served.retain(|session| session.strong_count() > 0);
         served.push(Arc::downgrade(endpoint));
     }
 
     /// The distinct writers of the live editor sessions, in registration order.
-    fn served_writers(&self) -> Vec<Arc<WorkspaceActor>> {
+    pub fn served_writers(&self) -> Vec<Arc<WorkspaceActor>> {
         let mut writers = Vec::new();
         let mut seen = FxHashSet::default();
         for endpoint in self.served.lock().iter().filter_map(Weak::upgrade) {
             let Some(writer) = endpoint.attached_actor() else {
                 continue;
             };
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             self.writer_lookups.fetch_add(1, Ordering::Relaxed);
             // Each retained Arc keeps its identity alive throughout the scan.
             if seen.insert(Arc::as_ptr(&writer)) {
@@ -102,7 +115,7 @@ impl Editors {
     /// # Errors
     /// Returns an error if a registered worker can't be asked or doesn't
     /// answer.
-    pub(super) async fn unsaved(&self, paths: Vec<OsString>) -> Answer {
+    pub async fn unsaved(&self, paths: Vec<OsString>) -> Answer {
         let mut found = tokio::task::block_in_place(|| self.served_overlays(&paths));
         let workers = {
             let mut workers = self.workers.lock();
@@ -128,7 +141,7 @@ impl Editors {
 
     /// Carry the registration of one worker until its connection ends, or for
     /// [`DRAIN_PATIENCE`] after `stopping` turns true.
-    pub(super) async fn register(
+    pub async fn register(
         &self,
         id: u64,
         sender: &mut Sender,
@@ -150,13 +163,7 @@ impl Editors {
         if sender.send(&registered).await.is_err() {
             return;
         }
-        let mut connection = Connection {
-            id,
-            sender,
-            receiver,
-            patience: self.patience,
-            broken: None,
-        };
+        let mut connection = Connection::new(id, sender, receiver, self.patience);
         let mut deadline = None;
         let mut probes = tokio::time::interval(PROBE_INTERVAL);
         probes.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -204,7 +211,7 @@ impl Editors {
 }
 
 /// The daemon's end of one registration.
-struct Connection<'a> {
+pub struct Connection<'a> {
     id: u64,
     sender: &'a mut Sender,
     receiver: &'a mut Receiver,
@@ -214,9 +221,14 @@ struct Connection<'a> {
     broken: Option<String>,
 }
 
-impl Connection<'_> {
+impl<'a> Connection<'a> {
+    /// Create a registration adapter over an established channel.
+    pub fn new(id: u64, sender: &'a mut Sender, receiver: &'a mut Receiver, patience: Duration) -> Self {
+        Self { id, sender, receiver, patience, broken: None }
+    }
+
     /// Send one query and wait for its answer: `None` once the worker is gone.
-    async fn ask(&mut self, paths: Vec<OsString>) -> Option<Answer> {
+    pub async fn ask(&mut self, paths: Vec<OsString>) -> Option<Answer> {
         static NEXT_QUERY: AtomicU64 = AtomicU64::new(1);
         if let Some(why) = self.broken.clone() {
             return self.probe().await.then(|| Err(unusable(&why)));
@@ -264,7 +276,7 @@ impl Connection<'_> {
 
     /// Whether the worker may still hold buffers. A timed-out probe leaves the
     /// registration intact until a disconnect.
-    async fn probe(&mut self) -> bool {
+    pub async fn probe(&mut self) -> bool {
         let probe = Message::Progress {
             id: self.id,
             payload: Vec::new(),
@@ -278,242 +290,4 @@ impl Connection<'_> {
 
 fn unusable(why: &str) -> String {
     format!("an editor session couldn't be asked: {why}")
-}
-
-#[cfg(test)]
-mod tests {
-    use tokio::task::JoinHandle;
-    use vlie_ipc::{Channel, Listener, Token, connect_at};
-
-    use super::*;
-
-    #[test]
-    fn shared_editor_writers_are_selected_once_in_registration_order() {
-        let editors = Editors::default();
-        let writers: Vec<_> = (0..4).map(|_| WorkspaceActor::new().unwrap()).collect();
-        let mut endpoints = Vec::new();
-        for writer in writers.iter().cycle().take(32) {
-            let endpoint = SessionEndpoint::new(|_, _, _| Ok(()));
-            endpoint.set_actor(writer.clone());
-            editors.serve(&endpoint);
-            endpoints.push(endpoint);
-        }
-        let unattached = SessionEndpoint::new(|_, _, _| Ok(()));
-        editors.serve(&unattached);
-        let disconnected = SessionEndpoint::new(|_, _, _| Ok(()));
-        disconnected.set_actor(WorkspaceActor::new().unwrap());
-        editors.serve(&disconnected);
-        drop(disconnected);
-
-        let selected = editors.served_writers();
-        assert_eq!(selected.len(), writers.len());
-        assert!(
-            selected
-                .iter()
-                .zip(&writers)
-                .all(|(a, b)| Arc::ptr_eq(a, b))
-        );
-        assert_eq!(
-            editors.writer_lookups.load(Ordering::Relaxed),
-            endpoints.len()
-        );
-    }
-
-    struct Registration {
-        editors: Arc<Editors>,
-        worker: Channel,
-        stop: watch::Sender<bool>,
-        daemon: JoinHandle<()>,
-    }
-
-    /// A registered worker whose end of the connection the test drives.
-    async fn registration() -> Registration {
-        let token = Token::new("token").unwrap();
-        let listener =
-            Listener::bind_at(&"tcp://127.0.0.1:0".parse().unwrap(), Some(token.clone()))
-                .await
-                .unwrap();
-        let address = format!("tcp://127.0.0.1:{}", listener.port().unwrap())
-            .parse()
-            .unwrap();
-        let editors = Arc::new(Editors {
-            patience: Duration::from_millis(500),
-            ..Editors::default()
-        });
-        let (stop, stopping) = watch::channel(false);
-        let served = Arc::clone(&editors);
-        let daemon = tokio::spawn(async move {
-            let channel = listener.accept().await.unwrap().handshake().await.unwrap();
-            let (mut sender, mut receiver) = channel.split();
-            served
-                .register(1, &mut sender, &mut receiver, stopping)
-                .await;
-        });
-        let mut worker = connect_at(&address, "test", Some(&token)).await.unwrap();
-        assert!(matches!(
-            worker.receive().await.unwrap(),
-            Some(Message::Progress { .. })
-        ));
-        Registration {
-            editors,
-            worker,
-            stop,
-            daemon,
-        }
-    }
-
-    fn ask(editors: &Arc<Editors>, path: &str) -> JoinHandle<Answer> {
-        let editors = Arc::clone(editors);
-        let paths = vec![OsString::from(path)];
-        tokio::spawn(async move { editors.unsaved(paths).await })
-    }
-
-    async fn query(worker: &mut Channel) -> OverlayQuery {
-        match worker.receive().await.unwrap() {
-            Some(Message::Progress { payload, .. }) => {
-                vlie::daemon::from_payload(&payload).unwrap()
-            }
-            other => panic!("no query: {other:?}"),
-        }
-    }
-
-    async fn send(worker: &mut Channel, payload: Vec<u8>) {
-        worker
-            .send(&Message::Progress { id: 1, payload })
-            .await
-            .unwrap();
-    }
-
-    /// Answer the next query with one held file.
-    async fn assert_answers(registration: &mut Registration) {
-        let asked = ask(&registration.editors, "/a");
-        let query = query(&mut registration.worker).await;
-        let held = vec![(OsString::from("/a"), "session".to_owned())];
-        let answer = OverlayAnswer {
-            number: query.number,
-            held: held.clone(),
-        };
-        let payload = vlie::daemon::to_payload(&answer).unwrap();
-        send(&mut registration.worker, payload).await;
-        assert_eq!(asked.await.unwrap(), Ok(held));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_worker_that_does_not_answer_refuses_and_stays_registered() {
-        let mut registration = registration().await;
-        let asked = ask(&registration.editors, "/a");
-        let _unanswered = query(&mut registration.worker).await;
-
-        let refused = asked.await.unwrap().unwrap_err();
-
-        assert!(refused.contains("didn't answer"), "{refused}");
-        assert_answers(&mut registration).await;
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_worker_that_stops_reading_cannot_block_a_query_or_probe() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let directory = tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in("/tmp")
-            .unwrap();
-        let endpoint =
-            vlie_ipc::Endpoint::in_directory("overlay-backpressure", directory.path()).unwrap();
-        let listener = endpoint.bind().unwrap();
-        let (server, worker) = tokio::join!(
-            async { listener.accept().await.unwrap().handshake().await.unwrap() },
-            endpoint.connect(),
-        );
-        let worker = worker.unwrap();
-        let (mut sender, mut receiver) = server.split();
-        let mut connection = Connection {
-            id: 1,
-            sender: &mut sender,
-            receiver: &mut receiver,
-            patience: Duration::from_millis(100),
-            broken: None,
-        };
-        // The worker is alive but does not drain its socket. A frame well
-        // within the wire limit exceeds the Unix socket's send buffer.
-        let path = OsString::from("a".repeat(3 * 1024 * 1024));
-        let refused = tokio::time::timeout(Duration::from_secs(2), connection.ask(vec![path]))
-            .await
-            .expect("the query deadline includes sending")
-            .unwrap()
-            .unwrap_err();
-        assert!(refused.contains("didn't accept"), "{refused}");
-        assert!(
-            tokio::time::timeout(Duration::from_secs(2), connection.probe())
-                .await
-                .expect("probing is bounded")
-        );
-        drop(worker);
-        assert!(!connection.probe().await);
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_unreadable_answer_refuses_and_stays_registered() {
-        let mut registration = registration().await;
-        let asked = ask(&registration.editors, "/a");
-        let _query = query(&mut registration.worker).await;
-        send(&mut registration.worker, vec![0xff; 3]).await;
-
-        assert!(asked.await.unwrap().is_err());
-        assert_answers(&mut registration).await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_query_too_large_to_send_refuses_and_stays_registered() {
-        let mut registration = registration().await;
-        let huge = "a".repeat(9 * 1024 * 1024);
-
-        assert!(ask(&registration.editors, &huge).await.unwrap().is_err());
-
-        assert_answers(&mut registration).await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_protocol_error_refuses_every_later_query_while_the_worker_runs() {
-        let mut registration = registration().await;
-        let asked = ask(&registration.editors, "/a");
-        let _query = query(&mut registration.worker).await;
-        registration
-            .worker
-            .send(&Message::Cancel { id: 1 })
-            .await
-            .unwrap();
-
-        assert!(asked.await.unwrap().is_err());
-        assert!(ask(&registration.editors, "/a").await.unwrap().is_err());
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_worker_that_leaves_holds_nothing() {
-        let Registration {
-            editors,
-            mut worker,
-            daemon,
-            stop: _stop,
-        } = registration().await;
-        let asked = ask(&editors, "/a");
-        let _query = query(&mut worker).await;
-        drop(worker);
-
-        assert_eq!(asked.await.unwrap(), Ok(Vec::new()));
-        daemon.await.unwrap();
-        assert_eq!(ask(&editors, "/a").await.unwrap(), Ok(Vec::new()));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_draining_daemon_still_asks_and_then_lets_go() {
-        let mut registration = registration().await;
-        registration.stop.send_replace(true);
-        assert_answers(&mut registration).await;
-
-        tokio::time::timeout(DRAIN_PATIENCE * 2, registration.daemon)
-            .await
-            .expect("the registration ends")
-            .unwrap();
-    }
 }

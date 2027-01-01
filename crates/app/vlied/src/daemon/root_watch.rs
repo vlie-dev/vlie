@@ -22,22 +22,28 @@ const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Identity of one retained slot's watch, shared by its owner and event
 /// snapshots without keeping the workspace itself alive.
-pub(super) struct Registration;
+pub struct Registration;
 
 #[derive(Default)]
-struct WatchedRoots {
+pub struct WatchedRoots {
     by_parent: FxHashMap<PathBuf, FxHashMap<PathBuf, Arc<Registration>>>,
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     candidates_examined: std::cell::Cell<usize>,
 }
 
 impl WatchedRoots {
-    fn candidates(
+    /// Number of candidate registrations inspected during the last selection.
+    #[cfg(feature = "test-utils")]
+    pub fn candidates_examined(&self) -> usize {
+        self.candidates_examined.get()
+    }
+
+    pub fn candidates(
         &self,
         event: Option<&Path>,
         lost_events: bool,
     ) -> Vec<(PathBuf, Arc<Registration>)> {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         self.candidates_examined.set(0);
         if lost_events {
             return self
@@ -60,7 +66,7 @@ impl WatchedRoots {
         }
         if let Some(children) = self.by_parent.get(path) {
             for (root, registration) in children {
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 self.candidates_examined
                     .set(self.candidates_examined.get() + 1);
                 candidates.push((root.clone(), Arc::clone(registration)));
@@ -72,7 +78,7 @@ impl WatchedRoots {
 
 /// Watches registered canonical workspace roots for deletion and invokes a
 /// callback whenever a watched root disappears from disk.
-pub(super) struct RootWatcher {
+pub struct RootWatcher {
     // Take `backend` before checking the host registry or locking `watched`.
     // The notify callback takes neither lock (`DiskSender::send` is
     // non-blocking), so backend registration calls cannot deadlock with it.
@@ -83,11 +89,17 @@ pub(super) struct RootWatcher {
 }
 
 impl RootWatcher {
+    /// Hold the event-selection index while a fixture examines it.
+    #[cfg(feature = "test-utils")]
+    pub fn test_watched(&self) -> parking_lot::MutexGuard<'_, WatchedRoots> {
+        self.watched.lock()
+    }
+
     /// Start watching roots and call `on_removed` whenever a watched root no
     /// longer exists on disk. `on_removed` returns `true` when teardown
     /// completed and the root should be unwatched, or `false` when teardown
     /// was deferred (for example because a call still holds the session lock).
-    pub(super) fn new(
+    pub fn new(
         on_removed: impl Fn(&Path, &Arc<Registration>) -> bool + Send + Sync + 'static,
     ) -> Self {
         let (sender, receiver) = vlie_vfs::disk_channel(ROOT_WATCH_CAPACITY);
@@ -154,7 +166,7 @@ impl RootWatcher {
     /// `is_current` while serializing watcher changes, so an old slot cannot
     /// register after its replacement. The caller must release the host
     /// registry lock before calling this method.
-    pub(super) fn watch(
+    pub fn watch(
         &self,
         root: &Path,
         registration: &Arc<Registration>,
@@ -192,13 +204,13 @@ impl RootWatcher {
 
     /// Stop watching the observed registration, unwatching its parent once
     /// no watched root shares it. A replacement registration stays watched.
-    pub(super) fn unwatch(&self, root: &Path, registration: &Arc<Registration>) {
+    pub fn unwatch(&self, root: &Path, registration: &Arc<Registration>) {
         unwatch_locked(&self.backend, &self.watched, root, registration);
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     /// Whether this precise slot still has a watch.
-    pub(super) fn watches(&self, root: &Path, registration: &Arc<Registration>) -> bool {
+    pub fn watches(&self, root: &Path, registration: &Arc<Registration>) -> bool {
         self.watched
             .lock()
             .by_parent
@@ -207,8 +219,8 @@ impl RootWatcher {
             .is_some_and(|current| Arc::ptr_eq(current, registration))
     }
 
-    #[cfg(test)]
-    fn tracked_counts(&self) -> (usize, usize) {
+    #[cfg(feature = "test-utils")]
+    pub fn tracked_counts(&self) -> (usize, usize) {
         let watched = self.watched.lock();
         (
             watched.by_parent.values().map(FxHashMap::len).sum(),
@@ -259,141 +271,5 @@ impl Drop for RootWatcher {
         *self.backend.lock() = None;
         // Do not block inside Drop; the thread exits promptly on channel close.
         drop(self.thread.lock().take());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::sync::mpsc;
-
-    use rustc_hash::FxHashSet;
-
-    use super::*;
-
-    #[test]
-    fn parent_events_select_only_their_roots_including_nested_roots() {
-        let tmp = tempfile::tempdir().unwrap();
-        let parent = tmp.path().canonicalize().unwrap();
-        let first = parent.join("first");
-        let nested = first.join("nested");
-        let sibling = parent.join("sibling");
-        let other_parent = parent.join("other");
-        fs::create_dir_all(&nested).unwrap();
-        fs::create_dir_all(&sibling).unwrap();
-        fs::create_dir_all(&other_parent).unwrap();
-        let watcher = RootWatcher::new(|_, _| false);
-        let first_registration = Arc::new(Registration);
-        watcher.watch(&first, &first_registration, || true);
-        watcher.watch(&first, &first_registration, || true);
-        watcher.watch(&nested, &Arc::new(Registration), || true);
-        watcher.watch(&sibling, &Arc::new(Registration), || true);
-        for id in 0..32 {
-            let root = other_parent.join(id.to_string());
-            fs::create_dir(&root).unwrap();
-            watcher.watch(&root, &Arc::new(Registration), || true);
-        }
-        {
-            let watched = watcher.watched.lock();
-            let paths = |path: &Path| {
-                watched
-                    .candidates(Some(path), false)
-                    .into_iter()
-                    .map(|(root, _)| root)
-                    .collect::<FxHashSet<_>>()
-            };
-            let selected = paths(&parent);
-            assert_eq!(
-                selected,
-                FxHashSet::from_iter([first.clone(), sibling.clone()])
-            );
-            assert_eq!(watched.candidates_examined.get(), 2);
-            let selected = paths(&first);
-            assert_eq!(
-                selected,
-                FxHashSet::from_iter([first.clone(), nested.clone()])
-            );
-            assert_eq!(paths(&nested), FxHashSet::from_iter([nested.clone()]));
-            assert!(
-                watched
-                    .candidates(Some(&parent.join("unrelated")), false)
-                    .is_empty()
-            );
-            assert_eq!(watched.candidates(None, true).len(), 35);
-            assert!(watched.candidates(None, false).is_empty());
-        }
-        watcher.unwatch(&first, &first_registration);
-        watcher.unwatch(&first, &first_registration);
-        let watched = watcher.watched.lock();
-        let paths = |path: &Path| {
-            watched
-                .candidates(Some(path), false)
-                .into_iter()
-                .map(|(root, _)| root)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(paths(&parent), [sibling]);
-        assert_eq!(paths(&first), [nested]);
-        assert_eq!(watched.candidates(None, true).len(), 34);
-    }
-
-    #[test]
-    fn concurrent_parent_events_do_not_deadlock_watch_and_teardown_unwatches() {
-        let tmp = tempfile::tempdir().unwrap();
-        let parent = tmp.path().canonicalize().unwrap();
-        let (tx, rx) = mpsc::channel();
-        let watcher = RootWatcher::new(move |removed, _| {
-            let _ = tx.send(removed.to_path_buf());
-            true
-        });
-
-        let first = parent.join("ws-0");
-        fs::create_dir(&first).unwrap();
-        let first_registration = Arc::new(Registration);
-        watcher.watch(&first, &first_registration, || true);
-
-        // Generate rapid create/remove noise inside the watched parent while
-        // registering and unregistering 32 sibling roots concurrently.
-        let stop_noise = Arc::new(AtomicBool::new(false));
-        let noise_flag = Arc::clone(&stop_noise);
-        let noise_parent = parent.clone();
-        let noise = std::thread::spawn(move || {
-            let mut i = 0u64;
-            while !noise_flag.load(Ordering::Relaxed) {
-                let probe = noise_parent.join(format!("noise-{}", i % 16));
-                let _ = fs::write(&probe, b"x");
-                let _ = fs::remove_file(&probe);
-                i = i.wrapping_add(1);
-            }
-        });
-
-        let mut dirs = vec![(first.clone(), first_registration)];
-        for idx in 1..32 {
-            let dir = parent.join(format!("ws-{idx}"));
-            fs::create_dir(&dir).unwrap();
-            let registration = Arc::new(Registration);
-            watcher.watch(&dir, &registration, || true);
-            dirs.push((dir, registration));
-        }
-        for (dir, registration) in dirs.iter().skip(1) {
-            watcher.unwatch(dir, registration);
-        }
-
-        // Removing the remaining watched root triggers teardown and unwatches it.
-        fs::remove_dir_all(&first).unwrap();
-        let removed = rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("watcher should report removed root without deadlocking");
-        assert_eq!(removed, first);
-
-        // Wait briefly for the receiver thread to finish `unwatch_locked`.
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while watcher.tracked_counts() != (0, 0) && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(watcher.tracked_counts(), (0, 0));
-
-        stop_noise.store(true, Ordering::Relaxed);
-        noise.join().unwrap();
     }
 }

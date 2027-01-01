@@ -187,7 +187,7 @@ silently overwritten.
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
   crates/app/vlie-lsp-session/src/session/actor.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
-  crates/app/vlied/src/daemon/editors.rs,
+  tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_buffer_query_contract.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a

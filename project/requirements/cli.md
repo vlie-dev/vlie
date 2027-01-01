@@ -1762,7 +1762,7 @@ builds or filesystem writes.
   tests/crates/vlie-release-check-tests/tests/it/release.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/release_notice.rs,
-  crates/app/vlied/src/daemon/host.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/windows_engine.rs,

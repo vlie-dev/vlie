@@ -50,34 +50,41 @@ const PATH_VARIABLES: &[&str] = &[
 
 /// The filesystem identity that keys a daemon workspace session.
 #[derive(PartialEq, Eq, Hash)]
-pub(super) struct CanonicalRoot(PathBuf);
+#[derive(Clone)]
+pub struct CanonicalRoot(PathBuf);
 
-type WorkspaceRegistry = FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>;
+pub type WorkspaceRegistry = FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>;
 
 impl CanonicalRoot {
+    /// Construct a previously resolved root even when it no longer exists.
+    #[cfg(feature = "test-utils")]
+    pub fn test_from_canonical(path: PathBuf) -> Self {
+        Self(path)
+    }
+
     /// Resolve a root, including symlink aliases, before indexing it.
-    pub(super) fn new(path: &Path) -> std::io::Result<Self> {
+    pub fn new(path: &Path) -> std::io::Result<Self> {
         path.canonicalize().map(Self)
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.0
     }
 }
 
 /// A language server's root snapshot, owned by its server state.
-pub(super) type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
+pub type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
 
 /// A trusted automatic sync that can invoke build tools needs a process
 /// group of its own for cancellation.
-pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
+pub fn needs_worker_for_sync(root: &Path) -> bool {
     vlie_sync_dispatch::is_workspace_trusted(root)
         && vlie_sync_dispatch::sync::needs_automatic_sync(root)
 }
 
 /// Whether an automatic sync of `root` has to run the build tool: the model
 /// isn't current, and no sibling worktree left one for the same build files.
-pub(super) fn needs_build(root: &Path) -> bool {
+pub fn needs_build(root: &Path) -> bool {
     let options = vlie_sync_dispatch::sync::SyncOptions::new(root.to_path_buf());
     needs_worker_for_sync(root)
         // A template that can't be read is as good as none.
@@ -156,7 +163,7 @@ fn lock_attachment_slots<'a>(
 }
 
 /// What the daemon's process was started as.
-pub(super) struct DaemonHost {
+pub struct DaemonHost {
     /// The `--listen` address, as it prints.
     pub(super) listens_at: Option<String>,
     pub(super) scheduler: vlie_runtime::scheduler::Scheduler,
@@ -183,9 +190,68 @@ pub(super) struct DaemonHost {
 }
 
 impl DaemonHost {
+    /// Scheduler for the daemon's admitted work.
+    pub fn scheduler(&self) -> &vlie_runtime::scheduler::Scheduler {
+        &self.scheduler
+    }
+
+    /// Install a scheduler with a controlled lane budget for a fixture.
+    #[cfg(feature = "test-utils")]
+    pub fn test_set_scheduler(&mut self, scheduler: vlie_runtime::scheduler::Scheduler) {
+        self.scheduler = scheduler;
+    }
+
+    /// Registry of retained roots, to inject a concurrent attachment or retirement.
+    #[cfg(feature = "test-utils")]
+    pub fn test_registry(&self) -> &Arc<Mutex<WorkspaceRegistry>> {
+        &self.workspaces
+    }
+
+    /// Root watcher for a fixture-driven removal event.
+    #[cfg(feature = "test-utils")]
+    pub fn test_root_watcher(&self) -> &RootWatcher {
+        &self.root_watcher
+    }
+
+    /// Resolve a fixture's attachment while its lookup simulates a registry race.
+    #[cfg(feature = "test-utils")]
+    pub fn test_attachment_slots<'a>(&'a self, added: &[PathBuf], group: impl Fn(&Path) -> RepoGroupId) -> (parking_lot::MutexGuard<'a, WorkspaceRegistry>, Vec<Arc<WorkspaceSlot>>) {
+        lock_attachment_slots(&self.workspaces, &self.interner, added, group)
+    }
+
+    /// Construct a replacement for a fixture's previously registered slot.
+    #[cfg(feature = "test-utils")]
+    pub fn test_replacement(&self, slot: &WorkspaceSlot) -> Arc<WorkspaceSlot> {
+        WorkspaceSlot::new(slot.root.clone(), slot.repo_group, &self.workspaces, &self.interner)
+    }
+
+    /// Register the fixture's replacement slot with the actual watcher.
+    #[cfg(feature = "test-utils")]
+    pub fn test_watch(&self, slot: &Arc<WorkspaceSlot>) {
+        slot.watch(&self.root_watcher, &self.workspaces);
+    }
+
+    /// Deliver a fixture's filesystem removal event for a particular slot.
+    #[cfg(feature = "test-utils")]
+    pub fn test_teardown(&self, slot: &WorkspaceSlot) -> bool {
+        teardown_removed_root(&self.workspaces, &self.interner, &slot.root, &slot.watch_registration)
+    }
+
+    /// Run reclamation with a fixture-controlled root existence query.
+    #[cfg(feature = "test-utils")]
+    pub fn test_prune_missing_roots_with(&self, exists: impl Fn(&Path) -> bool) {
+        self.prune_missing_roots_with(exists);
+    }
+
+    /// Notify the host that the operating system reports memory pressure.
+    #[cfg(feature = "test-utils")]
+    pub fn signal_memory_pressure(&self) {
+        self.pressed.send_replace(true);
+    }
+
     /// Reads this process's own state. Call it before another thread starts,
     /// as [`vlie::daemon::umask`] asks.
-    pub(super) fn of_this_process(log_notice: Option<String>) -> std::io::Result<Self> {
+    pub fn of_this_process(log_notice: Option<String>) -> std::io::Result<Self> {
         let launch = Launch {
             engine: std::env::current_exe()
                 .ok()
@@ -228,7 +294,7 @@ impl DaemonHost {
     /// `call` as this daemon runs one that came to its `--listen` address. The
     /// client's engine, environment and umask mean nothing here, so it gets
     /// the daemon's, in the client's working directory.
-    pub(super) fn localize(&self, call: Call) -> Result<Call, String> {
+    pub fn localize(&self, call: Call) -> Result<Call, String> {
         let directory = Path::new(&call.directory);
         if !directory.is_absolute() || !directory.is_dir() {
             return Err(format!(
@@ -248,7 +314,7 @@ impl DaemonHost {
 
     /// Whether this process does for `call` what the engine beside its client
     /// would.
-    pub(super) fn matches(&self, call: &Call) -> bool {
+    pub fn matches(&self, call: &Call) -> bool {
         self.launch.serves(&Launch {
             engine: EngineFile::read(Path::new(&call.engine)),
             environment: call.environment.iter().cloned().collect(),
@@ -257,7 +323,7 @@ impl DaemonHost {
     }
 
     /// One session per canonical root, with a lock held only for work on that root.
-    pub(super) fn workspace(&self, root: CanonicalRoot) -> Arc<WorkspaceSlot> {
+    pub fn workspace(&self, root: CanonicalRoot) -> Arc<WorkspaceSlot> {
         // Check the fast path first; if absent, compute `repo_group_id` off the
         // map lock so disk I/O never runs while `workspaces` is locked.
         let slot = if let Some(existing) = self.workspaces.lock().get(&root).cloned() {
@@ -285,7 +351,7 @@ impl DaemonHost {
     /// Tear down any workspace session whose root directory no longer exists
     /// on disk (for example after `git worktree remove`) and prune its
     /// zero-reference interner entries without waiting on any active session lock.
-    pub(super) fn prune_missing_roots(&self) {
+    pub fn prune_missing_roots(&self) {
         self.prune_missing_roots_with(Path::exists);
     }
 
@@ -301,8 +367,8 @@ impl DaemonHost {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn interner(&self) -> &Arc<ContentInterner> {
+    #[cfg(feature = "test-utils")]
+    pub fn interner(&self) -> &Arc<ContentInterner> {
         &self.interner
     }
 
@@ -317,8 +383,8 @@ impl DaemonHost {
         Connected(self)
     }
 
-    #[cfg(test)]
-    pub(super) fn lsp_link(&self) -> Arc<HostLink> {
+    #[cfg(feature = "test-utils")]
+    pub fn lsp_link(&self) -> Arc<HostLink> {
         Self::track_link(&self.lsp)
     }
 
@@ -336,7 +402,7 @@ impl DaemonHost {
     }
 
     /// Every retained command session.
-    pub(super) fn slots(&self) -> Vec<Arc<WorkspaceSlot>> {
+    pub fn slots(&self) -> Vec<Arc<WorkspaceSlot>> {
         self.workspaces.lock().values().cloned().collect()
     }
 
@@ -456,7 +522,7 @@ impl DaemonHost {
         (endpoint, tracked)
     }
 
-    fn sessions(&self) -> Vec<SessionInfo> {
+    pub fn sessions(&self) -> Vec<SessionInfo> {
         self.prune_missing_roots();
         let slots: Vec<_> = self
             .workspaces
@@ -519,7 +585,7 @@ impl DaemonHost {
     }
 
     /// Execute an authenticated local administration request.
-    pub(super) async fn control(self: &Arc<Self>, request: Control) -> ControlReply {
+    pub async fn control(self: &Arc<Self>, request: Control) -> ControlReply {
         match request {
             Control::Status => tokio::task::block_in_place(|| {
                 ControlReply::Status(Status {
@@ -830,7 +896,7 @@ fn find_warm_sibling(
 }
 
 /// A serialized workspace, including the recovery boundary for every call.
-pub(super) struct WorkspaceSlot {
+pub struct WorkspaceSlot {
     root: PathBuf,
     watch_registration: Arc<Registration>,
     repo_group: RepoGroupId,
@@ -888,6 +954,28 @@ impl Default for SessionMetrics {
 }
 
 impl WorkspaceSlot {
+    /// The canonical root of this slot.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The per-root admission gate used before scheduling work.
+    pub fn admission(&self) -> &Arc<tokio::sync::Mutex<()>> {
+        &self.admission
+    }
+
+    /// Hold the actual retained session lock to simulate concurrent work.
+    #[cfg(feature = "test-utils")]
+    pub fn test_session(&self) -> &Mutex<WorkspaceSession> {
+        &self.session
+    }
+
+    /// The watcher identity, for simulating a stale removal event.
+    #[cfg(feature = "test-utils")]
+    pub fn test_registration(&self) -> &Arc<Registration> {
+        &self.watch_registration
+    }
+
     fn new(
         root: PathBuf,
         repo_group: RepoGroupId,
@@ -961,7 +1049,7 @@ impl WorkspaceSlot {
 
     /// Does `work` on the session once no other call holds it, or gives
     /// `None` when `cancellation` comes first. A panic of `work` is caught.
-    pub(super) fn run<T>(
+    pub fn run<T>(
         &self,
         cancellation: &vlied::CallCancellation,
         work: impl FnOnce(&mut WorkspaceSession) -> T,
@@ -1062,17 +1150,17 @@ impl WorkspaceSlot {
     }
 
     /// When the last call on the session ended.
-    pub(super) fn last_used(&self) -> Instant {
+    pub fn last_used(&self) -> Instant {
         self.metrics.lock().last_used
     }
 
-    #[cfg(test)]
-    pub(super) fn is_hibernated(&self) -> bool {
+    #[cfg(feature = "test-utils")]
+    pub fn is_hibernated(&self) -> bool {
         self.metrics.lock().hibernated
     }
 
-    #[cfg(test)]
-    pub(super) fn is_swept(&self) -> bool {
+    #[cfg(feature = "test-utils")]
+    pub fn is_swept(&self) -> bool {
         self.metrics.lock().swept
     }
 
@@ -1112,10 +1200,10 @@ impl WorkspaceSlot {
 /// What a process has from its start that can change an answer. Its working
 /// directory is left out: see [`Launch::serves`].
 #[derive(Clone, Debug)]
-struct Launch {
-    engine: Option<EngineFile>,
-    environment: BTreeMap<OsString, OsString>,
-    umask: Option<u32>,
+pub struct Launch {
+    pub engine: Option<EngineFile>,
+    pub environment: BTreeMap<OsString, OsString>,
+    pub umask: Option<u32>,
 }
 
 impl Launch {
@@ -1127,7 +1215,7 @@ impl Launch {
     /// stay in a client's working directory, which a session reaches through
     /// relative paths in the environment alone, so a call that has one needs a
     /// process of its own.
-    fn serves(&self, call: &Launch) -> bool {
+    pub fn serves(&self, call: &Launch) -> bool {
         call.engine.is_some()
             && call.engine == self.engine
             && call.umask == self.umask
@@ -1151,10 +1239,10 @@ impl Launch {
 
 /// One version of an engine file.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct EngineFile {
-    path: PathBuf,
-    length: u64,
-    modified: SystemTime,
+pub struct EngineFile {
+    pub path: PathBuf,
+    pub length: u64,
+    pub modified: SystemTime,
 }
 
 impl EngineFile {
@@ -1166,705 +1254,5 @@ impl EngineFile {
             modified: metadata.modified().ok()?,
             path,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stale_model_needs_a_worker_only_with_a_build_tool() {
-        let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path();
-        vlie_sync_dispatch::trust_workspace(root).unwrap();
-        assert!(!needs_worker_for_sync(root));
-        std::fs::create_dir(root.join(".vlie")).unwrap();
-        std::fs::write(
-            root.join(".vlie/project.json"),
-            r#"{"version": 4, "build_system": "gradle", "modules": []}"#,
-        )
-        .unwrap();
-        assert!(!needs_worker_for_sync(root));
-        assert!(!needs_build(root));
-        // A wrapper alone can refresh an existing model.
-        std::fs::write(root.join("gradlew"), "").unwrap();
-        assert!(needs_worker_for_sync(root));
-        // A wrapper alone is insufficient to start a first sync.
-        std::fs::remove_file(root.join(".vlie/project.json")).unwrap();
-        assert!(!needs_worker_for_sync(root));
-        std::fs::write(root.join("build.gradle"), "").unwrap();
-        assert!(needs_worker_for_sync(root));
-        vlie_sync_dispatch::revoke_workspace(root).unwrap();
-        assert!(!needs_worker_for_sync(root));
-    }
-
-    #[tokio::test]
-    async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
-        use std::time::Duration;
-        let mut host = DaemonHost::of_this_process(None).unwrap();
-        host.scheduler = vlie_runtime::scheduler::Scheduler::new(2, 1).unwrap();
-        let host = Arc::new(host);
-        let busy = tempfile::tempdir().unwrap();
-        let other = tempfile::tempdir().unwrap();
-        for request in [
-            Control::Gc,
-            Control::Evict(busy.path().as_os_str().to_owned()),
-        ] {
-            let slot = host.workspace(CanonicalRoot::new(busy.path()).unwrap());
-            let held = slot.admission.lock().await;
-            let (entered, wait_entered) = std::sync::mpsc::channel();
-            let (release, wait_release) = std::sync::mpsc::channel::<()>();
-            let busy_slot = slot.clone();
-            let running = std::thread::spawn(move || {
-                let _workspace = busy_slot.session.lock();
-                entered.send(()).unwrap();
-                let _ = wait_release.recv();
-            });
-            wait_entered.recv_timeout(Duration::from_secs(5)).unwrap();
-            let maintenance = host.control(request);
-            tokio::pin!(maintenance);
-            // Poll the maintenance into its root wait before admitting
-            // background work on an independent root.
-            assert!(
-                std::future::poll_fn(|cx| std::task::Poll::Ready(maintenance.as_mut().poll(cx)))
-                    .await
-                    .is_pending()
-            );
-            let other = host.workspace(CanonicalRoot::new(other.path()).unwrap());
-            let other_root = other.root.clone();
-            let other_guard = other
-                .admission
-                .clone()
-                .try_lock_owned()
-                .expect("waiting maintenance held an unrelated root's admission");
-            let (background, _) = host.scheduler.background();
-            let permit = background
-                .try_acquire_owned()
-                .expect("waiting maintenance took the background permit");
-            // Exercise the real session lock and worker pool, with a bounded
-            // operation independent of classpath discovery and cache I/O.
-            let visited = host.scheduler.submit(Lane::Background, move || {
-                let _root = other_guard;
-                let _permit = permit;
-                other
-                    .run(&vlied::CallCancellation::default(), |_| other.root.clone())
-                    .unwrap()
-                    .unwrap()
-            });
-            assert_eq!(
-                tokio::time::timeout(Duration::from_secs(10), visited)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .unwrap(),
-                other_root
-            );
-            release.send(()).unwrap();
-            running.join().unwrap();
-            drop(held);
-            assert!(matches!(maintenance.await, ControlReply::Done));
-        }
-    }
-
-    #[test]
-    fn a_panicked_workspace_is_rebuilt_and_others_stay_warm() {
-        let host = DaemonHost::of_this_process(None).unwrap();
-        let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
-        let slots: Vec<_> = dirs
-            .iter()
-            .map(|dir| {
-                std::fs::write(dir.path().join("A.java"), "class A {}").unwrap();
-                host.workspace(CanonicalRoot::new(dir.path()).unwrap())
-            })
-            .collect();
-        let alias = host.workspace(CanonicalRoot::new(&dirs[0].path().join(".")).unwrap());
-        assert!(Arc::ptr_eq(&alias, &slots[0]));
-        let check = |slot: &WorkspaceSlot, dir: &Path| {
-            slot.run(&vlied::CallCancellation::default(), |workspace| {
-                workspace
-                    .check(
-                        vlied::CheckRequest {
-                            project_dir: dir,
-                            config_path: None,
-                            jobs_flag: Some(1),
-                            scope: vlied::CheckScope::WorkingSet,
-                            min_severity: None,
-                            reporting: vlied::CheckReporting {
-                                strict: false,
-                                measure: vlied::Measure::default(),
-                                format: vlie::cli::OutputFormat::Text,
-                            },
-                        },
-                        |_| {},
-                    )
-                    .unwrap()
-                    .timings
-                    .warm
-            })
-            .unwrap()
-            .unwrap()
-        };
-        for (slot, dir) in slots.iter().zip(&dirs) {
-            assert!(!check(slot, dir.path()));
-        }
-        std::thread::scope(|scope| {
-            let panicked = scope.spawn(|| {
-                slots[0].run(&vlied::CallCancellation::default(), |_| {
-                    panic!("injected workspace panic")
-                })
-            });
-            let second = scope.spawn(|| check(&slots[1], dirs[1].path()));
-            let third = scope.spawn(|| check(&slots[2], dirs[2].path()));
-            assert!(panicked.join().unwrap().is_err());
-            assert!(second.join().unwrap());
-            assert!(third.join().unwrap());
-        });
-        assert!(!check(&slots[0], dirs[0].path()));
-        assert!(check(&slots[0], dirs[0].path()));
-    }
-
-    /// REQ-6222: a call from an address runs as the daemon's own, where its
-    /// directory exists.
-    #[test]
-    fn a_call_from_an_address_takes_the_daemons_launch() {
-        let host = DaemonHost::of_this_process(None).unwrap();
-        let directory = tempfile::tempdir().unwrap();
-        let call = |directory: &Path| Call {
-            request_id: vlie::daemon::RequestId::generate(),
-            client_pid: std::process::id(),
-            engine: OsString::new(),
-            args: vec!["check".into()],
-            path_map: Vec::new(),
-            directory: directory.into(),
-            environment: Vec::new(),
-            umask: None,
-            stdout_terminal: false,
-            stderr_terminal: false,
-            one_stream: false,
-            no_release_check: false,
-        };
-        let local = host.localize(call(directory.path())).unwrap();
-        assert!(!local.engine.is_empty());
-        assert_eq!(local.umask, vlie::daemon::umask());
-        assert!(!local.environment.is_empty());
-        assert_eq!(local.args, ["check"]);
-        let mut opted_out = call(directory.path());
-        opted_out.args = vec!["lsp".into()];
-        opted_out.no_release_check = true;
-        opted_out.environment = vec![("VLIE_UNTRUSTED_REMOTE_TEST".into(), "discarded".into())];
-        let opted_out = host.localize(opted_out).unwrap();
-        assert!(opted_out.no_release_check);
-        assert!(host.matches(&opted_out));
-        assert_eq!(opted_out.environment, local.environment);
-        assert!(
-            !opted_out
-                .environment
-                .iter()
-                .any(|(key, _)| key == "VLIE_UNTRUSTED_REMOTE_TEST")
-        );
-        let absent = host.localize(call(&directory.path().join("absent")));
-        assert!(absent.unwrap_err().contains("doesn't exist"));
-    }
-
-    /// REQ-0768: a call whose engine, environment or umask differs isn't
-    /// answered by this process, and neither is one whose environment leads to
-    /// its working directory.
-    #[test]
-    fn only_a_call_like_this_process_is_served() {
-        let root = if cfg!(windows) { r"C:\" } else { "/" };
-        let absolute = |name: &str| format!("{root}{name}");
-        let engine = |path: &str, length| {
-            Some(EngineFile {
-                path: path.into(),
-                length,
-                modified: SystemTime::UNIX_EPOCH,
-            })
-        };
-        let environment = |set: &[(&str, &str)]| -> BTreeMap<OsString, OsString> {
-            let base = [("SHLVL", "1"), ("JAVA_HOME", &*absolute("jdk"))];
-            let all = base.iter().chain(set);
-            all.map(|(name, value)| (name.into(), value.into()))
-                .collect()
-        };
-        let host = Launch {
-            engine: engine("vlied", 1),
-            environment: environment(&[]),
-            umask: Some(0o022),
-        };
-        let with = |set: &[(&str, &str)]| Launch {
-            environment: environment(set),
-            ..host.clone()
-        };
-        assert!(host.serves(&host), "the same");
-        for (case, call) in [
-            ("another shell level", with(&[("SHLVL", "2")])),
-            ("another JDK", with(&[("JAVA_HOME", &absolute("other"))])),
-            ("one variable more", with(&[("EXTENSIONS", "x")])),
-            (
-                "another umask",
-                Launch {
-                    umask: Some(0o077),
-                    ..host.clone()
-                },
-            ),
-            (
-                "another copy of the engine",
-                Launch {
-                    engine: engine("copy/vlied", 1),
-                    ..host.clone()
-                },
-            ),
-            (
-                "a rebuilt engine",
-                Launch {
-                    engine: engine("vlied", 2),
-                    ..host.clone()
-                },
-            ),
-            (
-                "no engine",
-                Launch {
-                    engine: None,
-                    ..host.clone()
-                },
-            ),
-        ] {
-            assert!(!host.serves(&call), "{case}");
-        }
-
-        let entries = |last: &str| {
-            let paths = [PathBuf::from(absolute("bin")), PathBuf::from(last)];
-            std::env::join_paths(paths).unwrap().into_string().unwrap()
-        };
-        for (name, value, served) in [
-            ("JAVA_HOME", "jdk".to_owned(), false),
-            ("TMPDIR", "tmp".to_owned(), false),
-            ("TMPDIR", String::new(), true),
-            ("PATH", entries("tools"), false),
-            ("PATH", entries(""), false),
-            ("PATH", entries(&absolute("tools")), true),
-            ("LANG", "en_US.UTF-8".to_owned(), true),
-        ] {
-            let same = with(&[(name, &value)]);
-            assert_eq!(same.serves(&same), served, "{name}={value:?}");
-        }
-    }
-
-    #[test]
-    fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entries() {
-        let git = |dir: &Path, args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .current_dir(dir)
-                .args([
-                    "-c",
-                    "user.name=test",
-                    "-c",
-                    "user.email=test@example.com",
-                    "-c",
-                    "commit.gpgsign=false",
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                ])
-                .args(args)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?} failed: {status}");
-        };
-
-        let tmp = tempfile::tempdir().unwrap();
-        let base_dir = tmp.path().join("base");
-        let sibling_dir = tmp.path().join("sibling");
-        std::fs::create_dir_all(base_dir.join("src")).unwrap();
-        for i in 0..5 {
-            std::fs::write(
-                base_dir.join(format!("src/C{i}.java")),
-                format!("class C{i} {{ int v = {i}; }}\n"),
-            )
-            .unwrap();
-        }
-        git(&base_dir, &["init", "-q"]);
-        git(&base_dir, &["add", "-A"]);
-        git(&base_dir, &["commit", "-qm", "init"]);
-        git(
-            &base_dir,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "--detach",
-                sibling_dir.to_str().unwrap(),
-            ],
-        );
-        std::fs::write(
-            sibling_dir.join("src/C0.java"),
-            "class C0 { int uniqueToSibling = 42; }\n",
-        )
-        .unwrap();
-
-        let host = DaemonHost::of_this_process(None).unwrap();
-        let run_check = |dir: &Path| {
-            let slot = host.workspace(CanonicalRoot::new(dir).unwrap());
-            slot.run(&vlied::CallCancellation::default(), |workspace| {
-                workspace
-                    .check(
-                        vlied::CheckRequest {
-                            project_dir: dir,
-                            config_path: None,
-                            jobs_flag: Some(1),
-                            scope: vlied::CheckScope::WorkingSet,
-                            min_severity: None,
-                            reporting: vlied::CheckReporting {
-                                strict: false,
-                                measure: vlied::Measure::default(),
-                                format: vlie::cli::OutputFormat::Text,
-                            },
-                        },
-                        |_| {},
-                    )
-                    .unwrap();
-            })
-            .unwrap()
-            .unwrap();
-        };
-
-        run_check(&base_dir);
-        run_check(&sibling_dir);
-
-        let group = vlie_workspace::repo_group_id(&base_dir);
-        let partition = InternerPartition::new(TenantId::LOCAL, group);
-        let before = host.interner().partition_stats(partition);
-        assert_eq!(before.live_entries, 6);
-        assert_eq!(before.shared_entries, 4);
-
-        let sessions = host.sessions();
-        assert_eq!(sessions.len(), 2);
-        let sibling_canonical = sibling_dir
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        let sibling_info = sessions
-            .iter()
-            .find(|s| s.root == sibling_canonical)
-            .expect("sibling listed");
-        assert_eq!(sibling_info.delta_files, Some(1));
-        assert_eq!(sibling_info.shared_entries, Some(4));
-        assert_eq!(
-            sibling_info.repo_group.as_deref(),
-            Some(group.to_hex().as_str())
-        );
-
-        // Remove the sibling worktree via `git worktree remove` and wait for
-        // the root watcher to tear down the session and prune its interner entries.
-        git(
-            &base_dir,
-            &[
-                "worktree",
-                "remove",
-                "--force",
-                sibling_dir.to_str().unwrap(),
-            ],
-        );
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if host.interner().slot_count(partition) == 5 {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        assert_eq!(host.interner().slot_count(partition), 5);
-        let after = host.interner().partition_stats(partition);
-        assert_eq!(after.live_entries, 5);
-        assert_eq!(after.shared_entries, 0);
-        assert!(
-            !host
-                .workspaces
-                .lock()
-                .contains_key(&CanonicalRoot(PathBuf::from(&sibling_canonical)))
-        );
-        let remaining = host.sessions();
-        assert_eq!(remaining.len(), 1);
-        assert_ne!(remaining[0].root, sibling_canonical);
-    }
-
-    #[test]
-    fn attachment_resolves_newly_missing_roots_without_holding_the_registry() {
-        let host = DaemonHost::of_this_process(None).unwrap();
-        let first = tempfile::tempdir().unwrap();
-        let second = tempfile::tempdir().unwrap();
-        let previous = host.workspace(CanonicalRoot::new(first.path()).unwrap());
-        let roots = [previous.root.clone(), second.path().canonicalize().unwrap()];
-        let lookups = std::cell::RefCell::new(Vec::new());
-        let (map, slots) =
-            lock_attachment_slots(&host.workspaces, &host.interner, &roots, |root| {
-                let mut registry = host.workspaces.try_lock().expect("the registry is free");
-                if root == roots[1] {
-                    registry.remove(&CanonicalRoot(roots[0].clone()));
-                }
-                drop(registry);
-                lookups.borrow_mut().push(root.to_path_buf());
-                vlie_workspace::repo_group_id(root)
-            });
-        assert_eq!(*lookups.borrow(), [roots[1].clone(), roots[0].clone()]);
-        assert_eq!(map.len(), 2);
-        for (root, slot) in roots.iter().zip(&slots) {
-            assert!(Arc::ptr_eq(&map[&CanonicalRoot(root.clone())], slot));
-        }
-        assert!(!Arc::ptr_eq(&slots[0], &previous));
-        drop(map);
-        let (_map, reused) =
-            lock_attachment_slots(&host.workspaces, &host.interner, &roots, |_| {
-                panic!("a warm attachment already has its groups")
-            });
-        assert!(reused.iter().zip(&slots).all(|(a, b)| Arc::ptr_eq(a, b)));
-    }
-
-    #[test]
-    fn delayed_root_retirement_keeps_the_replacement_registered() {
-        let host = DaemonHost::of_this_process(None).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let root = CanonicalRoot::new(dir.path()).unwrap();
-        let old = host.workspace(CanonicalRoot(root.0.clone()));
-        let replacement = WorkspaceSlot::new(
-            old.root.clone(),
-            old.repo_group,
-            &host.workspaces,
-            &host.interner,
-        );
-        host.workspaces
-            .lock()
-            .insert(CanonicalRoot(root.0.clone()), replacement.clone());
-        replacement.watch(&host.root_watcher, &host.workspaces);
-        // A filesystem observation about the old slot completes only
-        // after another call has published and watched the new slot.
-        assert!(teardown_removed_root(
-            &host.workspaces,
-            &host.interner,
-            &old.root,
-            &old.watch_registration,
-        ));
-        host.root_watcher
-            .unwatch(&old.root, &old.watch_registration);
-        old.watch(&host.root_watcher, &host.workspaces);
-        assert!(
-            host.root_watcher
-                .watches(&replacement.root, &replacement.watch_registration)
-        );
-        assert!(
-            host.workspaces
-                .lock()
-                .get(&root)
-                .is_some_and(|slot| Arc::ptr_eq(slot, &replacement))
-        );
-    }
-
-    #[test]
-    fn root_reclamation_checks_filesystem_outside_the_registry_lock() {
-        let host = DaemonHost::of_this_process(None).unwrap();
-        let retained = tempfile::tempdir().unwrap();
-        let removed = tempfile::tempdir().unwrap();
-        let recreated = tempfile::tempdir().unwrap();
-        let retained_slot = host.workspace(CanonicalRoot::new(retained.path()).unwrap());
-        let removed_slot = host.workspace(CanonicalRoot::new(removed.path()).unwrap());
-        let stale_slot = host.workspace(CanonicalRoot::new(recreated.path()).unwrap());
-        let replacement = WorkspaceSlot::new(
-            stale_slot.root.clone(),
-            stale_slot.repo_group,
-            &host.workspaces,
-            &host.interner,
-        );
-        host.prune_missing_roots_with(|path| {
-            let mut registry = host.workspaces.try_lock().expect("the registry is free");
-            if path == stale_slot.root {
-                // The path has acquired a new slot since the snapshot. An
-                // earlier observation must not remove its new session.
-                registry.insert(CanonicalRoot(path.to_path_buf()), replacement.clone());
-                return false;
-            }
-            path != removed_slot.root
-        });
-        let slots = host.slots();
-        assert_eq!(slots.len(), 2);
-        assert!(slots.iter().any(|slot| Arc::ptr_eq(slot, &retained_slot)));
-        assert!(slots.iter().any(|slot| Arc::ptr_eq(slot, &replacement)));
-    }
-
-    #[test]
-    fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root_dir = tmp.path().join("ephemeral");
-        std::fs::create_dir_all(root_dir.join("src")).unwrap();
-        std::fs::write(root_dir.join("src/A.java"), "class A {}\n").unwrap();
-
-        let host = DaemonHost::of_this_process(None).unwrap();
-        let slot = host.workspace(CanonicalRoot::new(&root_dir).unwrap());
-        slot.run(&vlied::CallCancellation::default(), |workspace| {
-            workspace
-                .check(
-                    vlied::CheckRequest {
-                        project_dir: &root_dir,
-                        config_path: None,
-                        jobs_flag: Some(1),
-                        scope: vlied::CheckScope::WorkingSet,
-                        min_severity: None,
-                        reporting: vlied::CheckReporting {
-                            strict: false,
-                            measure: vlied::Measure::default(),
-                            format: vlie::cli::OutputFormat::Text,
-                        },
-                    },
-                    |_| {},
-                )
-                .unwrap();
-        })
-        .unwrap()
-        .unwrap();
-
-        let group = vlie_workspace::repo_group_id(&root_dir);
-        let partition = InternerPartition::new(TenantId::LOCAL, group);
-        assert_eq!(host.interner().partition_stats(partition).live_entries, 1);
-
-        // Hold the session lock across root removal so inspection and reclaim
-        // must skip teardown rather than blocking.
-        let held = slot.session.lock();
-        std::fs::remove_dir_all(&root_dir).unwrap();
-
-        let started = Instant::now();
-        let sessions = host.sessions();
-        host.reclaim(Instant::now(), None, || None);
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "sessions() and reclaim must not wait on an active session lock"
-        );
-        assert_eq!(sessions.len(), 1);
-        assert!(sessions[0].busy);
-
-        // Releasing the lock allows the next pass to tear down and reclaim.
-        drop(held);
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
-        while Instant::now() < deadline {
-            host.prune_missing_roots();
-            if host.interner().slot_count(partition) == 0 {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        assert_eq!(host.interner().slot_count(partition), 0);
-        assert!(host.sessions().is_empty());
-    }
-
-    #[test]
-    fn delta_attached_sibling_persists_item_trees_to_its_workspace_store() {
-        let git = |dir: &Path, args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .current_dir(dir)
-                .args([
-                    "-c",
-                    "user.name=test",
-                    "-c",
-                    "user.email=test@example.com",
-                    "-c",
-                    "commit.gpgsign=false",
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                ])
-                .args(args)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?} failed: {status}");
-        };
-
-        let tmp = tempfile::tempdir().unwrap();
-        let base_dir = tmp.path().join("base");
-        let sibling_dir = tmp.path().join("sibling");
-        std::fs::create_dir_all(base_dir.join("src")).unwrap();
-        for i in 0..4 {
-            std::fs::write(
-                base_dir.join(format!("src/C{i}.java")),
-                format!("class C{i} {{ int v = {i}; }}\n"),
-            )
-            .unwrap();
-        }
-        git(&base_dir, &["init", "-q"]);
-        git(&base_dir, &["add", "-A"]);
-        git(&base_dir, &["commit", "-qm", "init"]);
-        git(
-            &base_dir,
-            &[
-                "worktree",
-                "add",
-                "-q",
-                "--detach",
-                sibling_dir.to_str().unwrap(),
-            ],
-        );
-        std::fs::write(
-            sibling_dir.join("src/C0.java"),
-            "class C0 { int changed = 1; }\n",
-        )
-        .unwrap();
-
-        let host = DaemonHost::of_this_process(None).unwrap();
-        for dir in [&base_dir, &sibling_dir] {
-            let slot = host.workspace(CanonicalRoot::new(dir).unwrap());
-            slot.run(&vlied::CallCancellation::default(), |workspace| {
-                workspace
-                    .check(
-                        vlied::CheckRequest {
-                            project_dir: dir,
-                            config_path: None,
-                            jobs_flag: Some(1),
-                            scope: vlied::CheckScope::WorkingSet,
-                            min_severity: None,
-                            reporting: vlied::CheckReporting {
-                                strict: false,
-                                measure: vlied::Measure::default(),
-                                format: vlie::cli::OutputFormat::Text,
-                            },
-                        },
-                        |_| {},
-                    )
-                    .unwrap();
-            })
-            .unwrap()
-            .unwrap();
-        }
-
-        let sibling_canon = sibling_dir.canonicalize().unwrap();
-        let mut vfs = vlie_vfs::Vfs::new();
-        let mut db = vlie_salsa::VlieDatabase::new();
-        let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &sibling_canon);
-        let store = vlied::open_store(&sibling_canon, report.model_fingerprint)
-            .expect("sibling store opens");
-        let entries: Vec<_> = report
-            .files_indexed
-            .iter()
-            .map(|&id| {
-                let sf = db.lookup_file(id).unwrap();
-                vlie_item_tree::persist::StoreEntry {
-                    path: sf.path(&db).clone(),
-                    compilation: None,
-                    language: sf.language(&db),
-                    content_hash: sf.content_hash(&db),
-                }
-            })
-            .collect();
-        let indexes = [vlie_item_tree::persist::erased::<
-            vlie_item_tree::persist::ItemTreeIndex,
-        >()];
-        let presence = vlie_item_tree::persist::probe_paths(&store, &entries, &indexes);
-        let stored_count = report
-            .files_indexed
-            .iter()
-            .filter(|&&id| {
-                let sf = db.lookup_file(id).unwrap();
-                presence.needs_attach(&db, sf)
-            })
-            .count();
-        assert_eq!(
-            stored_count, 4,
-            "all 4 files in delta-attached sibling must be persisted to its LMDB store"
-        );
     }
 }

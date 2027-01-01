@@ -211,8 +211,8 @@ class into an error.
   tests/crates/vlie-workspace-tests/tests/it/workspace_interner_partitions.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/ref_overlay.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
-  crates/app/vlied/src/daemon/host.rs,
-  crates/app/vlied/src/daemon/root_watch.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
+  tests/crates/vlied-tests/tests/it/daemon_root_watch_contract.rs,
   tests/crates/vlied-tests/tests/it/worktrees.rs,
   tests/crates/vlie-tests/tests/it/daemon/worktrees.rs]
 

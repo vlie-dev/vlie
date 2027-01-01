@@ -86,12 +86,6 @@ rustix = { version = "1", features = ["process"] }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
 
-[dev-dependencies]
-tempfile = "3"
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-zip = { workspace = true }
-
 [features]
 test-utils = []
 ## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.

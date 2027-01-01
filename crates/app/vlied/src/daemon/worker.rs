@@ -144,7 +144,7 @@ fn separate(command: &mut Command) {
     }
 }
 
-fn worker_handoff(call: &Call, log: Option<&Path>, linked: &Handoff) -> Handoff {
+pub fn worker_handoff(call: &Call, log: Option<&Path>, linked: &Handoff) -> Handoff {
     Handoff {
         client_build_id: Some(crate::BUILD_ID.to_owned()),
         client_process: linked.client_process,
@@ -164,32 +164,4 @@ fn outcome(status: ExitStatus) -> Outcome {
         return Outcome::Signaled(signal);
     }
     Outcome::Exited(status.code().unwrap_or(2))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn worker_handoff_forwards_stdout_and_stderr_terminal_state() {
-        for (stdout_terminal, stderr_terminal) in [(true, true), (true, false), (false, true)] {
-            let call = Call {
-                request_id: vlie::daemon::RequestId::generate(),
-                client_pid: std::process::id(),
-                engine: "/bin/vlied".into(),
-                args: vec!["check".into()],
-                path_map: Vec::new(),
-                directory: ".".into(),
-                environment: Vec::new(),
-                umask: Some(0o022),
-                stdout_terminal,
-                stderr_terminal,
-                one_stream: false,
-                no_release_check: false,
-            };
-            let handoff = worker_handoff(&call, None, &Handoff::default());
-            assert_eq!(handoff.stdout_terminal, Some(stdout_terminal));
-            assert_eq!(handoff.stderr_terminal, Some(stderr_terminal));
-        }
-    }
 }

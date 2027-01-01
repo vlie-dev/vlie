@@ -4,8 +4,8 @@
 //! An agent's session in the daemon's own process. Its calls read the
 //! workspace the daemon keeps for commands and editors.
 
-mod stream;
-mod sync;
+pub mod stream;
+pub mod sync;
 
 use std::io::{BufReader, BufWriter, Write as _};
 use std::panic::AssertUnwindSafe;
@@ -110,10 +110,7 @@ pub(super) fn start(
             drop(ended.send(outcome));
         })?;
     Ok(Some(Running {
-        body: Body::Session(Session {
-            outcome,
-            stop: Some(Stop::Mcp(stop)),
-        }),
+        body: Body::Session(Session::new(outcome, Some(Stop::Mcp(stop)))),
         input: Box::new(input),
         outputs: vec![
             (StreamKind::Stdout, Box::new(output)),

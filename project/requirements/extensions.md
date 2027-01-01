@@ -16,7 +16,7 @@ revised: 2026-12-19
 - tests: [tests/crates/vlie-mcp-tests/tests/it/resource_watch.rs,
   tests/crates/vlie-mcp-tests/tests/it/scripts.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
-  crates/app/vlied/src/daemon/mcp/stream.rs]
+  tests/crates/vlied-tests/tests/it/daemon_mcp_stream_contract.rs]
 
 When the set of scripts available to a running MCP server changes, the
 server MUST notify connected clients using the list-change mechanism

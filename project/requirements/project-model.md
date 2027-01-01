@@ -37,7 +37,7 @@ workspace-trust refusal from diagnostic findings and other errors.
   tests/crates/vlie-project-tests/tests/it/freshness/settings.rs,
   tests/crates/vlie-project-tests/tests/it/run_record.rs,
   tests/crates/vlie-project-tests/tests/it/snapshot.rs,
-  crates/app/vlied/src/daemon/host.rs,
+  tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
   tests/crates/vlie-project-tests/tests/it/concurrency.rs,
   tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/flight.rs,

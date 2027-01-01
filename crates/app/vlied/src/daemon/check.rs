@@ -198,10 +198,7 @@ pub(super) fn start(
         drop(ended.send(outcome));
     });
     Ok(Some(Running {
-        body: Body::Session(Session {
-            outcome,
-            stop: Some(Stop::Check(stop)),
-        }),
+        body: Body::Session(Session::new(outcome, Some(Stop::Check(stop)))),
         input: Box::new(tokio::io::sink()),
         outputs,
     }))

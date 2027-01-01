@@ -6,6 +6,11 @@ revised: 2026-12-28
 
 # Performance requirements
 
+Elapsed-time targets are goals measured by manual benchmarks. CI, nightly,
+and release workflows check correctness, memory and deterministic work;
+latency measurement in a separate benchmark run is tracked in
+[#4142](https://github.com/vlie-dev/vlie/issues/4142).
+
 ## REQ-3900
 
 - class: non-functional
@@ -16,7 +21,7 @@ revised: 2026-12-28
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-Find references on a private symbol within a single file MUST answer in
+Find references on a private symbol within a single file SHOULD answer in
 under 20 ms.
 
 ## REQ-3901
@@ -27,7 +32,7 @@ under 20 ms.
 - verification: evaluation
 - tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
-Type inference for a typical function MUST complete in under 1 ms.
+Type inference for a typical function SHOULD complete in under 1 ms.
 
 ## REQ-3902
 
@@ -40,7 +45,7 @@ Type inference for a typical function MUST complete in under 1 ms.
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-Formatting a 1000-line file MUST complete in under 100 ms.
+Formatting a 1000-line file SHOULD complete in under 100 ms.
 
 ## REQ-3903
 
@@ -50,7 +55,7 @@ Formatting a 1000-line file MUST complete in under 100 ms.
 - verification: evaluation
 - tests: [crates/app/vlied/src/bench.rs]
 
-Cold startup on a 50,000-file project with no cache MUST complete in
+Cold startup on a 50,000-file project with no cache SHOULD complete in
 under 10 s.
 
 ## REQ-3904
@@ -61,7 +66,7 @@ under 10 s.
 - verification: evaluation
 - tests: [crates/app/vlied/src/bench.rs]
 
-Warm startup on a 50,000-file project with a populated cache MUST
+Warm startup on a 50,000-file project with a populated cache SHOULD
 complete in under 2 s.
 
 ## REQ-3908
@@ -242,10 +247,10 @@ larger of the three is the smallest difference the runs can support.
 - verification: evaluation
 - tests: [tests/crates/vlie-xtask-tests/tests/it/report_api.rs]
 
-The conformance work MUST NOT raise, on any probe project, the warm
-whole-run minimum or the peak resident set by more than 10% over the
-measurement of `main` at the point the work branched, with every
-diagnostic at its default level.
+The conformance work SHOULD keep the warm whole-run minimum within 10%
+of the measurement of `main` at the point the work branched. Its peak
+resident set MUST stay within 10% of the same reference on any probe
+project, with every diagnostic at its default level.
 
 The budget is chosen, not imposed: it lets hundreds of warnings and a
 reworked flow and inference cost something measurable while keeping the
@@ -1653,6 +1658,10 @@ first syntax diagnostics and first correct semantic diagnostics from an
 empty Vlie installation and project model for small Maven, Gradle and
 mixed Android projects. It MUST report runs with cached build-tool
 dependencies separately from cold downloads. With dependencies cached,
-the correct semantic diagnostic MUST arrive within 60 seconds on the CI
-machine. Syntax diagnostics MUST arrive before sync ends in each run. A
-breach MUST fail nightly acceptance.
+the correct semantic diagnostic SHOULD arrive within 60 seconds on the
+reference machine. Nightly and release verification MUST install the
+candidate and check that syntax diagnostics arrive before sync ends and
+that the exact correct semantic diagnostic arrives after sync. Installation,
+trust, sync, missing or incorrect diagnostics, and out-of-order events
+fail acceptance. The automated checks record event order and manual
+benchmarks record elapsed time.

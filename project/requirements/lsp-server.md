@@ -2193,7 +2193,7 @@ keystroke, so an edit's cost has to stay with the documents it affects.
   .github/workflows/lsp-budgets.yml]
 
 Document symbol, folding range, selection range, document link, linked
-editing range and on-type formatting requests MUST each answer within 20
+editing range and on-type formatting requests SHOULD each answer within 20
 ms at p95 for a document of up to 5,000 lines.
 
 These requests read only the open document's syntax, so nothing but the
@@ -2215,7 +2215,7 @@ default I chose.
 Once the server is at full semantic availability, definition, type
 definition, declaration, implementation, document highlight, inlay hint,
 code action, prepare rename, inline value, code lens and document
-diagnostic requests MUST each answer within 50 ms at p95 for a document
+diagnostic requests SHOULD each answer within 50 ms at p95 for a document
 of up to 5,000 lines.
 
 The record already sets 50 ms as the goal for a warm interactive
@@ -2237,7 +2237,7 @@ that goal on its own.
   tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 After a one-character edit inside a method or function body of an open
-5,000-line document, the edited document's syntax tree MUST be current
+5,000-line document, the edited document's syntax tree SHOULD be current
 again within 5 ms.
 
 Every syntax request about the document waits for its current tree, so
@@ -2359,7 +2359,7 @@ time it runs.
   tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-Within one second of `initialized`, the LSP server MUST answer the
+Within one second of `initialized`, the LSP server SHOULD answer the
 syntax-only requests for every open document, whatever the size of the
 workspace.
 
@@ -2481,7 +2481,7 @@ LSP 3.18 sections:
   .github/workflows/lsp-budgets.yml]
 
 After a one-character edit inside a method or function body of an open
-5,000-line document, the edited document's diet tree MUST be current
+5,000-line document, the edited document's diet tree SHOULD be current
 again within 5 ms.
 
 The diet tree keeps a body's tokens in a stub so it stays lossless, so

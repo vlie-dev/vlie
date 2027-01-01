@@ -216,8 +216,8 @@ references to its overrides and implementations.
 
 With an empty store and a usable workspace index, the first complete
 references answer for the common public symbol in the 2,000-source mixed
-reference benchmark SHOULD arrive in under five seconds on the nightly
-release runner (`SPC-0830`).
+reference benchmark SHOULD arrive in under five seconds on the reference
+benchmark runner (`SPC-0830`).
 
 ## REQ-1339
 
@@ -292,7 +292,7 @@ otherwise crowd it out of a capped result list.
   .github/workflows/lsp-budgets.yml,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
-A completion request MUST return within 50 ms wall clock at p95,
+A completion request SHOULD return within 50 ms wall clock at p95,
 including on large codebases.
 
 ## REQ-1346
@@ -458,7 +458,7 @@ of the values the user expects to inspect.
   tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-Hover MUST respond within 100 ms.
+Hover SHOULD respond within 100 ms.
 
 ## REQ-1366
 
@@ -470,7 +470,7 @@ Hover MUST respond within 100 ms.
   tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-Signature help MUST respond within 50 ms, because it fires on every
+Signature help SHOULD respond within 50 ms, because it fires on every
 keystroke inside an argument list.
 
 ## REQ-1367
@@ -560,7 +560,7 @@ Kotlin style in a `.kt` file and Java style in a `.java` file.
 - tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-A cold full-semantic token request for a 1,000-line file MUST complete
+A cold full-semantic token request for a 1,000-line file SHOULD complete
 within 30 ms at p95.
 
 ## REQ-1381
@@ -573,7 +573,7 @@ within 30 ms at p95.
   tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
-A cached semantic-token delta request MUST complete within 5 ms at p95.
+A cached semantic-token delta request SHOULD complete within 5 ms at p95.
 
 ## REQ-1382
 

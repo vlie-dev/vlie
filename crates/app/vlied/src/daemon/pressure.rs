@@ -13,7 +13,7 @@ const PRESSURE_FILE_VAR: &str = "VLIE_DAEMON_PRESSURE_FILE";
 /// Set `pressed` once the system warns of memory pressure. Call it on the
 /// daemon's runtime.
 #[cfg(target_os = "linux")]
-pub(super) fn watch(pressed: watch::Sender<bool>) {
+pub fn watch(pressed: watch::Sender<bool>) {
     let path = std::env::var_os(PRESSURE_FILE_VAR)
         .map_or_else(|| "/proc/pressure/memory".into(), std::path::PathBuf::from);
     tokio::spawn(linux::watch(path, pressed));
@@ -21,19 +21,19 @@ pub(super) fn watch(pressed: watch::Sender<bool>) {
 
 /// Set `pressed` once the system warns of memory pressure.
 #[cfg(target_os = "macos")]
-pub(super) fn watch(pressed: watch::Sender<bool>) {
+pub fn watch(pressed: watch::Sender<bool>) {
     macos::watch(pressed);
 }
 
 /// Set `pressed` once the system warns of memory pressure.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn watch(_pressed: watch::Sender<bool>) {}
+pub fn watch(_pressed: watch::Sender<bool>) {}
 
 /// Linux reports pressure as the time tasks have stalled for memory (PSI).
 /// The stall total is sampled, because a PSI trigger needs a privilege on
 /// older kernels.
 #[cfg(target_os = "linux")]
-mod linux {
+pub mod linux {
     use std::fs::OpenOptions;
     use std::io::Read as _;
     use std::os::unix::fs::OpenOptionsExt as _;
@@ -44,7 +44,7 @@ mod linux {
     use tokio::time::Instant;
 
     /// How often the stall total is read.
-    const SAMPLE: Duration = Duration::from_secs(2);
+    pub const SAMPLE: Duration = Duration::from_secs(2);
     /// The share of a sample, one in this many, that stalled tasks make a
     /// warning.
     const WARNING_SHARE: u128 = 10;
@@ -73,7 +73,7 @@ mod linux {
         }
     }
 
-    fn read_stall_total(path: &Path) -> Option<u64> {
+    pub fn read_stall_total(path: &Path) -> Option<u64> {
         // A mistaken FIFO override must not block a transport thread at open.
         let file = OpenOptions::new()
             .read(true)
@@ -94,7 +94,7 @@ mod linux {
     }
 
     /// The microseconds some task has stalled for memory since boot.
-    fn stall_total(text: &str) -> Option<u64> {
+    pub fn stall_total(text: &str) -> Option<u64> {
         text.lines()
             .find_map(|line| line.strip_prefix("some "))?
             .split_whitespace()
@@ -104,79 +104,14 @@ mod linux {
     }
 
     /// Whether `stalled` microseconds over `elapsed` are a warning.
-    fn warns(stalled: u64, elapsed: Duration) -> bool {
+    pub fn warns(stalled: u64, elapsed: Duration) -> bool {
         stalled > 0 && u128::from(stalled) * WARNING_SHARE >= elapsed.as_micros()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn stall_totals_handle_boundaries_and_malformed_samples() {
-            for total in [0, 1, 200_000, u64::MAX] {
-                let sample = format!("some avg10=0.00 total={total}\nfull total=1\n");
-                assert_eq!(stall_total(&sample), Some(total));
-            }
-            for sample in [
-                "",
-                "some avg10=0.00",
-                "some total=",
-                "some total=-1",
-                "some total=18446744073709551616",
-            ] {
-                assert_eq!(stall_total(sample), None, "{sample:?}");
-            }
-            assert!(warns(u64::MAX, Duration::from_secs(2)));
-            assert!(!warns(0, Duration::ZERO));
-        }
-
-        #[test]
-        fn pressure_file_samples_are_bounded_and_complete() {
-            let directory = tempfile::tempdir().unwrap();
-            let path = directory.path().join("pressure");
-            assert_eq!(read_stall_total(&path), None);
-            let sample = "some avg10=0.00 total=1234\nfull total=1\n";
-            std::fs::write(&path, sample).unwrap();
-            assert_eq!(read_stall_total(&path), Some(1234));
-            for size in [4096, 4097] {
-                std::fs::write(
-                    &path,
-                    format!("{sample}{}", " ".repeat(size - sample.len())),
-                )
-                .unwrap();
-                assert_eq!(read_stall_total(&path), (size == 4096).then_some(1234));
-            }
-            std::fs::write(&path, b"some total=1234\n\xff").unwrap();
-            assert_eq!(read_stall_total(&path), None);
-            assert_eq!(read_stall_total(directory.path()), None);
-            let fifo = directory.path().join("fifo");
-            assert!(
-                std::process::Command::new("mkfifo")
-                    .arg(&fifo)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            assert_eq!(read_stall_total(&fifo), None);
-        }
-
-        #[test]
-        fn a_tenth_of_the_time_stalled_is_a_warning() {
-            let text = "some avg10=0.00 avg60=0.00 avg300=0.00 total=1234\n\
-                        full avg10=0.00 avg60=0.00 avg300=0.00 total=99\n";
-            assert_eq!(stall_total(text), Some(1234));
-            assert_eq!(stall_total("full total=1\n"), None);
-            assert!(!warns(0, SAMPLE));
-            assert!(!warns(199_999, SAMPLE));
-            assert!(warns(200_000, SAMPLE));
-        }
     }
 }
 
 /// macOS sends pressure warnings to a dispatch source.
 #[cfg(target_os = "macos")]
-mod macos {
+pub mod macos {
     use std::ffi::c_void;
 
     use tokio::sync::watch;
@@ -214,7 +149,7 @@ mod macos {
         pressed.send_replace(true);
     }
 
-    pub(super) fn watch(pressed: watch::Sender<bool>) {
+    pub fn watch(pressed: watch::Sender<bool>) {
         // SAFETY: the calls create a source of the memory pressure kind on a
         // global queue, which needs no handle. The context outlives the
         // source, because both live as long as the process, and both are set
@@ -239,34 +174,12 @@ mod macos {
         }
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn a_pressure_event_sets_the_warning() {
-            let (pressed, warning) = watch::channel(false);
-            // The real source is created too, and the system stays silent.
-            super::watch(pressed.clone());
-            let context = Box::into_raw(Box::new(pressed));
-            warned(context.cast());
-            assert!(*warning.borrow());
-            // SAFETY: the box was leaked just above, and only the call to
-            // `warned`, which has returned, read it.
-            drop(unsafe { Box::from_raw(context) });
-        }
-    }
-}
-
-#[cfg(all(test, not(any(target_os = "linux", target_os = "macos"))))]
-mod tests {
-    use super::*;
-
-    /// The budget is all such a system gets: nothing warns it.
-    #[test]
-    fn no_pressure_is_watched() {
-        let (pressed, warning) = watch::channel(false);
-        watch(pressed);
-        assert!(!*warning.borrow());
+    /// Drive the installed callback using a fixture-owned context.
+    #[cfg(feature = "test-utils")]
+    pub fn test_pressure_event(pressed: watch::Sender<bool>) {
+        let context = Box::into_raw(Box::new(pressed));
+        warned(context.cast());
+        // SAFETY: the synchronous callback has returned, and no dispatch source owns this box.
+        drop(unsafe { Box::from_raw(context) });
     }
 }

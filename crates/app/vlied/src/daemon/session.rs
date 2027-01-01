@@ -19,14 +19,14 @@ use vlied_logging::trace::RequestTrace;
 use vlied_transport::pipes;
 
 /// A running in-process call.
-pub(super) struct Session {
+pub struct Session {
     pub(super) outcome: oneshot::Receiver<Outcome>,
     /// Interrupts the in-process call.
     pub(super) stop: Option<Stop>,
 }
 
 /// The cancellation mechanism belonging to a running call.
-pub(super) enum Stop {
+pub enum Stop {
     /// Dropping the sender ends a language server session.
     Lsp(oneshot::Sender<()>),
     /// Signal a finite workspace call.
@@ -40,7 +40,7 @@ pub(super) enum Stop {
 /// Distinguishes closing the session from a server-initiated shutdown whose
 /// subscription streams have terminal protocol messages to send.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum McpStop {
+pub enum McpStop {
     Running,
     Interrupted,
     Shutdown { deadline: Instant },
@@ -50,7 +50,7 @@ impl McpStop {
     /// Give an active relay a bounded chance to finish terminal frames. The
     /// deadline belongs to the whole session, including its stderr stream,
     /// so partial writes cannot renew the shutdown budget.
-    pub(super) fn shutdown() -> Self {
+    pub fn shutdown() -> Self {
         const DRAIN: std::time::Duration = std::time::Duration::from_secs(1);
         Self::Shutdown {
             deadline: Instant::now() + DRAIN,
@@ -59,6 +59,16 @@ impl McpStop {
 }
 
 impl Session {
+    /// A session with its outcome and cancellation owner.
+    pub fn new(outcome: oneshot::Receiver<Outcome>, stop: Option<Stop>) -> Self {
+        Self { outcome, stop }
+    }
+
+    /// Whether a cancellation owner is still attached.
+    pub fn has_stop(&self) -> bool {
+        self.stop.is_some()
+    }
+
     /// Starts a session. `log_notice` is what the process's log had to say
     /// about the environment's filter, which is the client's environment too.
     pub(super) fn start(
@@ -99,10 +109,7 @@ impl Session {
                 drop(ended.send(outcome));
             })?;
         Ok(Running {
-            body: Body::Session(Session {
-                outcome,
-                stop: Some(Stop::Lsp(stop)),
-            }),
+            body: Body::Session(Session::new(outcome, Some(Stop::Lsp(stop)))),
             input: Box::new(input),
             outputs: vec![
                 (StreamKind::Stdout, Box::new(output)),
@@ -111,18 +118,18 @@ impl Session {
         })
     }
 
-    pub(super) async fn wait(&mut self) -> Outcome {
+    pub async fn wait(&mut self) -> Outcome {
         // Every way out of the thread sends an outcome.
         (&mut self.outcome).await.unwrap_or(Outcome::Exited(2))
     }
 
     /// Ends the session where it stands.
-    pub(super) fn stop(&mut self) {
+    pub fn stop(&mut self) {
         self.stop_with(McpStop::Interrupted);
     }
 
     /// Ends the session during daemon shutdown.
-    pub(super) fn shutdown(&mut self) {
+    pub fn shutdown(&mut self) {
         self.stop_with(McpStop::shutdown());
     }
 
@@ -207,67 +214,4 @@ pub(super) fn interrupted() -> Outcome {
     return Outcome::Signaled(libc::SIGINT);
     #[cfg(windows)]
     return Outcome::Exited(vlie::handoff::console::INTERRUPTED_EXIT);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    #[tokio::test]
-    async fn a_session_delivers_its_outcome_or_failed_run_when_sender_disappears() {
-        let (sender, outcome) = oneshot::channel();
-        let mut session = Session {
-            outcome,
-            stop: None,
-        };
-        sender.send(Outcome::Exited(1)).unwrap();
-        assert_eq!(session.wait().await, Outcome::Exited(1));
-        let (sender, outcome) = oneshot::channel();
-        let mut session = Session {
-            outcome,
-            stop: None,
-        };
-        drop(sender);
-        assert_eq!(session.wait().await, Outcome::Exited(2));
-    }
-
-    #[test]
-    fn every_session_stop_variant_signals_its_owner_once() {
-        let session = |stop| {
-            let (_sender, outcome) = oneshot::channel();
-            Session {
-                outcome,
-                stop: Some(stop),
-            }
-        };
-        let (sender, mut stopped) = oneshot::channel();
-        let mut lsp = session(Stop::Lsp(sender));
-        lsp.stop();
-        assert!(matches!(
-            stopped.try_recv(),
-            Err(oneshot::error::TryRecvError::Closed)
-        ));
-        let cancellation = Arc::new(vlied::CallCancellation::default());
-        let mut check = session(Stop::Check(cancellation.clone()));
-        check.stop();
-        assert!(cancellation.is_cancelled());
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let mut script = session(Stop::Script(cancelled.clone()));
-        script.stop();
-        assert!(cancelled.load(Ordering::Acquire));
-        let (stop, stopped) = tokio::sync::watch::channel(McpStop::Running);
-        let mut mcp = session(Stop::Mcp(stop));
-        mcp.stop();
-        assert_eq!(*stopped.borrow(), McpStop::Interrupted);
-        let (stop, stopped) = tokio::sync::watch::channel(McpStop::Running);
-        let mut shutting_down = session(Stop::Mcp(stop));
-        shutting_down.shutdown();
-        assert!(matches!(*stopped.borrow(), McpStop::Shutdown { .. }));
-        for session in [&mut lsp, &mut check, &mut script, &mut mcp] {
-            assert!(session.stop.is_none());
-            session.stop();
-        }
-    }
 }
