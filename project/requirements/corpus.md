@@ -833,7 +833,9 @@ the run has a warning and no error.
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/nested_builds.rs,
   crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
-  crates/workspace/vlie-sync-core/src/nested.rs]
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
+  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs]
 
 When the sync of a nested build fails, the model `vlie sync` writes MUST
 record the build's path and the start of its build tool's error, which

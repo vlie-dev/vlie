@@ -1016,6 +1016,7 @@ the ingestion boundary.
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_collection.rs,
   crates/workspace/vlie-sync-core/src/capture/exchange.rs,
   crates/workspace/vlie-sync-core/src/capture/kit.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
   crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
@@ -1042,6 +1043,7 @@ a build whose javac reported nothing.
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/capture.rs,
   crates/workspace/vlie-sync-core/src/capture/kit.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-core/src/run.rs,

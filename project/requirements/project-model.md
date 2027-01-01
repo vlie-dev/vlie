@@ -80,6 +80,7 @@ instead of analyzing against a stale project model.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
@@ -285,6 +286,7 @@ module and write the modules that succeeded.
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs]
 
 When the build tool exceeds its timeout, `vlie sync` MUST kill the build
@@ -715,6 +717,7 @@ reported `J11002` that javac doesn't.
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/app/vlie-lsp-session/src/sync.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
@@ -742,6 +745,7 @@ JDK that satisfies the requirement.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs]
 
@@ -824,6 +828,7 @@ fall back gracefully when no convention matches.
   crates/workspace/vlie-sync-maven/src/generated.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/refinement.rs,
   tests/crates/vlie-project-tests/tests/it/kotlin_sync.rs,
   tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
@@ -1205,6 +1210,7 @@ once the sibling's `compile` phase ran.
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
   crates/workspace/vlie-sync-core/src/capture/kit.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/options.rs,

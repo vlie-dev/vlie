@@ -1696,6 +1696,7 @@ non-sealed, and a local class that extends a sealed class.
   crates/workspace/vlie-sync-maven/src/tree.rs,
   crates/workspace/vlie-sync-maven/src/version.rs,
   crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
   crates/workspace/vlie-sync-maven/src/recovery_tests.rs,
   crates/workspace/vlie-sync-maven/src/unpacked.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
@@ -1725,6 +1726,7 @@ show it.
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
@@ -1766,7 +1768,9 @@ their output reports Errors the build never sees.
 - tests: [crates/workspace/vlie-sync-gradle/src/invocation_tests.rs,
   crates/workspace/vlie-sync-gradle/src/wrapper_tests.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_merge.rs,
   tests/crates/vlie-project-tests/tests/it/concurrency.rs]
 
 When a directory of one build holds a complete build of another kind, or
@@ -2420,6 +2424,7 @@ refused read as a run with no diagnostic.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs]
 
 When a directory one level below the root of a Maven project holds a
