@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 142 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 143 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -175,6 +175,7 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `PathProbe`           | `vlie-compiler-options` | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
 | `CostLedger`          | `vlie-analysis`         | `StoreCosts` (`vlied-engine`)                                                                        | `MemoryCostLedger`          |
 | `LibrarySourceReader` | `vlie-ide-view`         | `ZipLibrarySourceReader` (`vlie-ide-view`, via `SourceArchive`)                                      | `MemoryLibrarySourceReader` |
+| `vlie-ide-signature` | Signature help, overload presentation, argument mapping, and active parameter selection. |
 | `EvalHost`            | `vlie-mcp`              | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
 
 `tests/crates/vlie-test-mocks/tests/ports.rs` carries paired contract
@@ -278,7 +279,7 @@ Key structural properties of the workspace graph:
 
 The root `vlie` crate owns the shared logging filter (`src/logging.rs`).
 The engine installs its process subscriber in
-`crates/app/vlied/src/logging.rs`; the thin client installs its own
+`crates/app/vlied-logging/src/logging.rs`; the thin client installs its own
 subscriber for locally executed commands. Both select the stderr log
 formatter from the global `--log-format` option, with human-readable
 records by default and structured line-delimited JSON on request.
@@ -286,7 +287,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 142 member crates grouped in ten
+The workspace comprises root `vlie`, 143 member crates grouped in ten
 directories under `crates/<group>/`, and 47 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -435,7 +436,7 @@ together (`default-members`).
 | `vlie-ide-rename` | Symbol rename and file-move refactorings (`SPC-0360`). |
 | `vlie-ide-symbol-search` | Per-file declaration indexes, per-module FSTs, symbol match ranking, and library symbol search. |
 | `vlie-ide-text-search` | Trigram indexes, regular expression filtering, and attached library source search. |
-| `vlie-ide-view` | Read-only IDE views: library documents (`LibrarySourceReader`), hover, signature help, inlay hints, lenses, colors, and navigation targets. |
+| `vlie-ide-view` | Read-only IDE views: library documents (`LibrarySourceReader`), hover, inlay hints, lenses, colors, and navigation targets. |
 | `vlie-service` | Protocol-agnostic IDE service facade and semantic tokens (`SPC-0220`, `SPC-0320`). |
 
 #### `crates/ext/`
@@ -791,7 +792,7 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package, all 142 crates grouped
+Every workspace crate (the root `vlie` package, all 143 crates grouped
 under `crates/`, and all 47 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
